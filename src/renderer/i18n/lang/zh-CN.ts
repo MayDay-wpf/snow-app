@@ -5925,6 +5925,7 @@ export const zhCN = {
   "rightPanel.svgCodeMode": "以代码查看",
   "rightPanel.fileViewerEmpty": "没有可显示的内容",
   "rightPanel.fileViewerReadOnlyPreview": "只读预览",
+  "rightPanel.officeAddSelectionToInput": "添加到输入框",
   "rightPanel.fileViewerDocumentPreviewHint":
     "显示提取后的文档文本，可搜索和复制；不保留原始排版，也不能覆盖保存原文档。",
   "rightPanel.fileViewerTextPreviewHint":
@@ -5937,6 +5938,8 @@ export const zhCN = {
   "rightPanel.filePreview.reason.read_failed": "文件读取失败",
   "rightPanel.filePreview.mismatch.database": "不是 SQLite 数据库",
   "rightPanel.filePreview.mismatch.docx": "不是有效的 DOCX 文件",
+  "rightPanel.filePreview.mismatch.xlsx": "不是有效的 XLSX 文件",
+  "rightPanel.filePreview.mismatch.pptx": "不是有效的 PPTX 文件",
   "rightPanel.filePreview.fieldName": "名称",
   "rightPanel.filePreview.fieldSize": "大小",
   "rightPanel.filePreview.fieldType": "类型",
@@ -5967,10 +5970,8 @@ export const zhCN = {
   "rightPanel.filePreview.databaseRowLimit": "只读 · 最多 {{count}} 行",
   "rightPanel.filePreview.walPending":
     "存在未合并的 -wal 文件，其中的写入不可见",
-  "rightPanel.filePreview.slideIndex": "第 {{index}} 页",
-  "rightPanel.filePreview.slideHidden": "已隐藏",
-  "rightPanel.filePreview.slideNoText": "无文本",
-  "rightPanel.filePreview.truncatedSlides": "仅显示前 {{count}} 页",
+  "rightPanel.officeDiscardConfirm":
+    "存在未保存的修改，切换到抽取文本将放弃这些修改，是否继续？",
   "rightPanel.fileViewerEdit": "编辑文件",
   "rightPanel.fileViewerExitEdit": "退出编辑模式（Esc）",
   "rightPanel.fileViewerSave": "保存",

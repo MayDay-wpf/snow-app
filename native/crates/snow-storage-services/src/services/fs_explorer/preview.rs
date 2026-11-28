@@ -1,47 +1,42 @@
-//! 右侧文件查看器的结构化只读预览。
+//! 右侧文件查看器的结构化预览与 Office 文档读写。
 //!
 //! 统一返回判别式结果 `FilePreviewResult`：
-//! - `ready`：已生成结构化预览（表格 / 数据库 / 幻灯片大纲），或 DOCX
-//!   的原始字节（由渲染层的 docx-preview 渲染）；
+//! - `ready`：已生成结构化预览（旧版表格 / 数据库），或 OOXML 文档
+//!   （xlsx / docx / pptx）的原始字节与摘要（由渲染层的 Office 编辑器打开）；
 //! - `unavailable`：带枚举原因（not_found / unsupported / too_large /
 //!   format_mismatch / parse_failed / read_failed）与原始细节，渲染层据此本地化；
 //! - `passthrough`：不属于结构化预览范围且未超限，渲染层继续走 `read_file_content`。
 //!
-//! 所有解析都是同步 CPU/IO 操作，只能在 tokio 阻塞线程池中调用；
-//! 文档与数据库一律只读打开（SQLite 使用 `mode=ro&immutable=1`），不写回原文件。
+//! 所有解析与读写都是同步 CPU/IO 操作，只能在 tokio 阻塞线程池中调用；
+//! 数据库一律只读打开（SQLite 使用 `mode=ro&immutable=1`）。Office 文档只通过
+//! `write_office_document` 原子替换写回。
 
 use std::fs;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::Path;
 use std::sync::mpsc;
 use std::time::Duration;
 
-use napi::bindgen_prelude::Buffer;
+use napi::bindgen_prelude::{Buffer, Error, Result};
 use napi_derive::napi;
 
 use super::{preview_document_kind, MAX_DOCUMENT_INPUT_BYTES, MAX_RAW_TEXT_READ_BYTES};
-use snow_text::office::{open_ooxml_archive, unescape_xml_entities};
 
-/// DOCX 在渲染进程主线程解析，上限与抽取文本保持一致。
-const MAX_DOCX_BYTES: u64 = MAX_DOCUMENT_INPUT_BYTES;
+/// Office 编辑器在 Worker 内解析整份文档，输入与写回共用同一上限。
+const MAX_OFFICE_EDITOR_BYTES: u64 = 100 * 1024 * 1024;
 /// calamine 会把整张工作表载入内存，限制输入大小避免内存放大。
 const MAX_SPREADSHEET_BYTES: u64 = 50 * 1024 * 1024;
-/// PPTX 只解压幻灯片 XML，输入上限与工具侧 Office 解析一致。
-const MAX_SLIDES_BYTES: u64 = 200 * 1024 * 1024;
-/// 单个幻灯片 XML 解压后的上限，防止 zip 炸弹。
-const MAX_SLIDE_XML_BYTES: u64 = 16 * 1024 * 1024;
 
 const MAX_SHEET_ROWS: usize = 500;
 const MAX_TABLE_ROWS: usize = 200;
 const MAX_GRID_COLUMNS: usize = 100;
 const MAX_CELL_CHARS: usize = 1000;
 const MAX_DATABASE_TABLES: usize = 500;
-const MAX_SLIDES: usize = 500;
-const MAX_SLIDE_BLOCK_CHARS: usize = 4000;
 /// 单次数据库查询的超时：复杂视图可能很慢，到时中断查询。
 const DATABASE_QUERY_TIMEOUT: Duration = Duration::from_secs(5);
 
 const SQLITE_HEADER: &[u8; 16] = b"SQLite format 3\0";
+const ZIP_HEADER: &[u8; 4] = b"PK\x03\x04";
 const SIGNATURE_BYTES: usize = 16;
 
 #[napi(object)]
@@ -89,18 +84,10 @@ pub struct PreviewGrid {
 }
 
 #[napi(object)]
-pub struct PreviewSlide {
-    pub index: u32,
-    pub title: String,
-    pub blocks: Vec<String>,
-    pub hidden: bool,
-}
-
-#[napi(object)]
 pub struct FilePreviewResult {
     /// "ready" | "unavailable" | "passthrough"
     pub status: String,
-    /// "spreadsheet" | "database" | "slides" | "docx"；非结构化预览为空串
+    /// "spreadsheet" | "database" | "xlsx" | "docx" | "pptx"；非结构化预览为空串
     pub kind: String,
     /// unavailable 原因："not_found" | "unsupported" | "too_large" |
     /// "format_mismatch" | "parse_failed" | "read_failed"；其余状态为空串
@@ -121,30 +108,33 @@ pub struct FilePreviewResult {
     pub grid: Option<PreviewGrid>,
     /// 当前工作表 / 数据表读取失败的原始原因（列表仍可用）。
     pub grid_error: String,
-    pub slides: Vec<PreviewSlide>,
-    pub truncated_slides: bool,
     /// SQLite 存在非空 -wal 文件：immutable 只读打开看不到其中未合并的写入。
     pub wal_pending: bool,
-    /// DOCX 的原始字节。
+    /// Office 文档（xlsx / docx / pptx）的原始字节。
     pub data: Option<Buffer>,
+    /// `data` 的 blake3 摘要（十六进制），用于识别文件变更是否来自自身保存。
+    pub digest: String,
 }
 
 #[derive(Clone, Copy)]
 enum PreviewKind {
+    /// calamine 只读表格：OOXML 以外的旧版 / 开放格式工作簿。
     Spreadsheet,
     Database,
-    Slides,
-    Docx,
+    Workbook,
+    Document,
+    Presentation,
 }
 
 impl PreviewKind {
     fn from_path(path: &Path) -> Option<Self> {
         let ext = path.extension()?.to_str()?.to_lowercase();
         match ext.as_str() {
-            "xlsx" | "xls" | "xlsb" | "xlsm" | "ods" => Some(Self::Spreadsheet),
+            "xls" | "xlsb" | "ods" => Some(Self::Spreadsheet),
             "db" | "sqlite" | "sqlite3" | "db3" => Some(Self::Database),
-            "pptx" => Some(Self::Slides),
-            "docx" => Some(Self::Docx),
+            "xlsx" | "xlsm" => Some(Self::Workbook),
+            "docx" => Some(Self::Document),
+            "pptx" => Some(Self::Presentation),
             _ => None,
         }
     }
@@ -153,9 +143,15 @@ impl PreviewKind {
         match self {
             Self::Spreadsheet => "spreadsheet",
             Self::Database => "database",
-            Self::Slides => "slides",
-            Self::Docx => "docx",
+            Self::Workbook => "xlsx",
+            Self::Document => "docx",
+            Self::Presentation => "pptx",
         }
+    }
+
+    /// 由渲染层 Office 编辑器打开并可写回的 OOXML 文档。
+    fn is_office_document(self) -> bool {
+        matches!(self, Self::Workbook | Self::Document | Self::Presentation)
     }
 
     /// 数据库按需查询，不受文件大小限制。
@@ -163,8 +159,7 @@ impl PreviewKind {
         match self {
             Self::Spreadsheet => Some(MAX_SPREADSHEET_BYTES),
             Self::Database => None,
-            Self::Slides => Some(MAX_SLIDES_BYTES),
-            Self::Docx => Some(MAX_DOCX_BYTES),
+            Self::Workbook | Self::Document | Self::Presentation => Some(MAX_OFFICE_EDITOR_BYTES),
         }
     }
 }
@@ -185,10 +180,9 @@ impl FilePreviewResult {
             truncated_tables: false,
             grid: None,
             grid_error: String::new(),
-            slides: Vec::new(),
-            truncated_slides: false,
             wal_pending: false,
             data: None,
+            digest: String::new(),
         }
     }
 
@@ -252,8 +246,9 @@ pub fn read_file_preview(file_path: &str, section: Option<&str>) -> FilePreviewR
     let mut result = match kind {
         PreviewKind::Spreadsheet => build_spreadsheet(path, size, section),
         PreviewKind::Database => build_database(path, size, section),
-        PreviewKind::Slides => build_slides(path, size),
-        PreviewKind::Docx => build_binary_document(path, size, kind),
+        PreviewKind::Workbook | PreviewKind::Document | PreviewKind::Presentation => {
+            build_office_document(path, size, kind)
+        }
     };
     result.text_available =
         preview_document_kind(path).is_some() && size <= MAX_DOCUMENT_INPUT_BYTES;
@@ -283,10 +278,14 @@ fn truncate_chars(text: &str, max_chars: usize) -> String {
 }
 
 // ============================================================================
-// DOCX：校验文件头后返回原始字节
+// Office 文档（xlsx / docx / pptx）：校验文件头后返回原始字节；编辑后原子写回
 // ============================================================================
 
-fn build_binary_document(path: &Path, size: u64, kind: PreviewKind) -> FilePreviewResult {
+fn content_digest(bytes: &[u8]) -> String {
+    blake3::hash(bytes).to_hex().to_string()
+}
+
+fn build_office_document(path: &Path, size: u64, kind: PreviewKind) -> FilePreviewResult {
     let kind_name = kind.name();
     let head = match read_signature(path, SIGNATURE_BYTES) {
         Ok(head) => head,
@@ -294,14 +293,15 @@ fn build_binary_document(path: &Path, size: u64, kind: PreviewKind) -> FilePrevi
             return FilePreviewResult::unavailable(kind_name, "read_failed", size, error.to_string());
         }
     };
-    if !head.starts_with(b"PK\x03\x04") {
+    if !head.starts_with(ZIP_HEADER) {
         let signature = &head[..head.len().min(SIGNATURE_BYTES)];
         return FilePreviewResult::format_mismatch(kind_name, size, signature);
     }
 
     match fs::read(path) {
         Ok(bytes) => {
-            let mut result = FilePreviewResult::new("ready", kind_name, size);
+            let mut result = FilePreviewResult::new("ready", kind_name, bytes.len() as u64);
+            result.digest = content_digest(&bytes);
             result.data = Some(Buffer::from(bytes));
             result
         }
@@ -309,6 +309,73 @@ fn build_binary_document(path: &Path, size: u64, kind: PreviewKind) -> FilePrevi
             FilePreviewResult::unavailable(kind_name, "read_failed", size, error.to_string())
         }
     }
+}
+
+/// 写回 Office 编辑器保存的文档字节，返回新内容的摘要。
+///
+/// 只覆盖已存在的 xlsx / xlsm / docx / pptx 文件；先写入同目录临时文件并落盘，
+/// 再原子替换原文件，写入中途失败不会损坏原文件。目标被其他程序独占
+/// （如 Excel 正打开）时替换失败并返回错误，原文件保持不变。
+pub fn write_office_document(file_path: &str, data: &[u8]) -> Result<String> {
+    let path = Path::new(file_path);
+    let kind = PreviewKind::from_path(path)
+        .filter(|kind| kind.is_office_document())
+        .ok_or_else(|| {
+            Error::from_reason(format!("Not an editable Office document: {file_path}"))
+        })?;
+    let metadata = fs::metadata(path)
+        .map_err(|e| Error::from_reason(format!("Failed to inspect file '{file_path}': {e}")))?;
+    if !metadata.is_file() {
+        return Err(Error::from_reason(format!("Path is not a file: {file_path}")));
+    }
+    if !data.starts_with(ZIP_HEADER) {
+        return Err(Error::from_reason(format!(
+            "Refusing to write invalid {} data to '{file_path}'",
+            kind.name()
+        )));
+    }
+    if data.len() as u64 > MAX_OFFICE_EDITOR_BYTES {
+        return Err(Error::from_reason(format!(
+            "Document exceeds the {} MiB editor limit: {} bytes",
+            MAX_OFFICE_EDITOR_BYTES / 1024 / 1024,
+            data.len()
+        )));
+    }
+
+    let parent = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let file_name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let temp_path = parent.join(format!(
+        ".{file_name}.{}.snow-save",
+        uuid::Uuid::new_v4().simple()
+    ));
+
+    let write_temp = || -> std::io::Result<()> {
+        let mut file = fs::File::create(&temp_path)?;
+        file.write_all(data)?;
+        file.sync_all()?;
+        drop(file);
+        // 保留原文件权限（Unix 权限位等），替换后与原文件一致。
+        fs::set_permissions(&temp_path, metadata.permissions())
+    };
+    if let Err(error) = write_temp() {
+        let _ = fs::remove_file(&temp_path);
+        return Err(Error::from_reason(format!(
+            "Failed to write file '{file_path}': {error}"
+        )));
+    }
+    if let Err(error) = fs::rename(&temp_path, path) {
+        let _ = fs::remove_file(&temp_path);
+        return Err(Error::from_reason(format!(
+            "Failed to replace file '{file_path}': {error}"
+        )));
+    }
+    Ok(content_digest(data))
 }
 
 // ============================================================================
@@ -610,189 +677,4 @@ fn with_query_deadline<T>(connection: &rusqlite::Connection, run: impl FnOnce() 
     drop(done);
     let _ = watchdog.join();
     output
-}
-
-// ============================================================================
-// 幻灯片：按演示文稿顺序提取标题与文本块
-// ============================================================================
-
-fn build_slides(path: &Path, size: u64) -> FilePreviewResult {
-    let kind_name = PreviewKind::Slides.name();
-    let mut archive = match open_ooxml_archive(path) {
-        Ok(archive) => archive,
-        Err(error) => {
-            return FilePreviewResult::unavailable(
-                kind_name,
-                "parse_failed",
-                size,
-                error.reason.clone(),
-            );
-        }
-    };
-
-    let entries = slide_entries(&mut archive);
-    if entries.is_empty() {
-        return FilePreviewResult::unavailable(
-            kind_name,
-            "parse_failed",
-            size,
-            "No slides found under ppt/slides/",
-        );
-    }
-
-    let shape_re = regex::Regex::new(
-        r"(?s)<p:sp\b[^>]*>.*?</p:sp>|<p:graphicFrame\b[^>]*>.*?</p:graphicFrame>",
-    )
-    .expect("pptx shape regex must compile");
-    let title_re = regex::Regex::new(r#"<p:ph\b[^>]*\btype="(?:title|ctrTitle)""#)
-        .expect("pptx title regex must compile");
-    let hidden_re =
-        regex::Regex::new(r#"<p:sld\b[^>]*\bshow="0""#).expect("pptx hidden regex must compile");
-    let token_re = regex::Regex::new(
-        r"(?s)<a:t(?:\s[^>]*)?>(.*?)</a:t>|<a:br\b[^>]*/>|</a:p>|</a:tc>|</a:tr>",
-    )
-    .expect("pptx token regex must compile");
-
-    let mut result = FilePreviewResult::new("ready", kind_name, size);
-    result.truncated_slides = entries.len() > MAX_SLIDES;
-    for (position, entry_name) in entries.iter().take(MAX_SLIDES).enumerate() {
-        let xml = match read_zip_text(&mut archive, entry_name) {
-            Ok(xml) => xml,
-            Err(error) => {
-                return FilePreviewResult::unavailable(kind_name, "parse_failed", size, error);
-            }
-        };
-
-        let mut title = String::new();
-        let mut blocks = Vec::new();
-        for shape in shape_re.find_iter(&xml) {
-            let shape = shape.as_str();
-            let text = shape_text(shape, &token_re);
-            if text.is_empty() {
-                continue;
-            }
-            if title.is_empty() && title_re.is_match(shape) {
-                title = text.split_whitespace().collect::<Vec<_>>().join(" ");
-            } else {
-                blocks.push(truncate_chars(&text, MAX_SLIDE_BLOCK_CHARS));
-            }
-        }
-        result.slides.push(PreviewSlide {
-            index: (position + 1) as u32,
-            title,
-            blocks,
-            hidden: hidden_re.is_match(&xml),
-        });
-    }
-    result
-}
-
-/// 幻灯片条目按 presentation.xml 的 sldIdLst 顺序排列；
-/// 关系解析失败时退回到 slideN.xml 的编号顺序。
-fn slide_entries<R: std::io::Read + std::io::Seek>(archive: &mut zip::ZipArchive<R>) -> Vec<String> {
-    let ordered = read_zip_text(archive, "ppt/presentation.xml")
-        .ok()
-        .zip(read_zip_text(archive, "ppt/_rels/presentation.xml.rels").ok())
-        .map(|(presentation, relationships)| {
-            let slide_id_re = regex::Regex::new(r#"<p:sldId\b[^>]*\br:id="([^"]+)""#)
-                .expect("pptx slide id regex must compile");
-            let relationship_re = regex::Regex::new(r"<Relationship\b[^>]*>")
-                .expect("pptx relationship regex must compile");
-            let id_re = regex::Regex::new(r#"\bId="([^"]+)""#).expect("rel id regex must compile");
-            let target_re =
-                regex::Regex::new(r#"\bTarget="([^"]+)""#).expect("rel target regex must compile");
-
-            let targets: std::collections::HashMap<String, String> = relationship_re
-                .find_iter(&relationships)
-                .filter_map(|tag| {
-                    let tag = tag.as_str();
-                    let id = id_re.captures(tag)?.get(1)?.as_str().to_string();
-                    let target = target_re.captures(tag)?.get(1)?.as_str();
-                    let entry = match target.strip_prefix('/') {
-                        Some(absolute) => absolute.to_string(),
-                        None => format!("ppt/{target}"),
-                    };
-                    Some((id, entry))
-                })
-                .collect();
-
-            slide_id_re
-                .captures_iter(&presentation)
-                .filter_map(|captures| targets.get(captures.get(1)?.as_str()).cloned())
-                .filter(|entry| archive.index_for_name(entry).is_some())
-                .collect::<Vec<_>>()
-        })
-        .unwrap_or_default();
-    if !ordered.is_empty() {
-        return ordered;
-    }
-
-    let mut numbered: Vec<(u32, String)> = archive
-        .file_names()
-        .filter_map(|name| {
-            let number = name
-                .strip_prefix("ppt/slides/slide")?
-                .strip_suffix(".xml")?
-                .parse::<u32>()
-                .ok()?;
-            Some((number, name.to_string()))
-        })
-        .collect();
-    numbered.sort_by_key(|(number, _)| *number);
-    numbered.into_iter().map(|(_, name)| name).collect()
-}
-
-fn read_zip_text<R: std::io::Read + std::io::Seek>(
-    archive: &mut zip::ZipArchive<R>,
-    name: &str,
-) -> Result<String, String> {
-    let entry = archive
-        .by_name(name)
-        .map_err(|error| format!("Failed to read {name}: {error}"))?;
-    let mut bytes = Vec::new();
-    entry
-        .take(MAX_SLIDE_XML_BYTES + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|error| format!("Failed to read {name}: {error}"))?;
-    if bytes.len() as u64 > MAX_SLIDE_XML_BYTES {
-        return Err(format!(
-            "{name} exceeds the {} MiB XML limit",
-            MAX_SLIDE_XML_BYTES / 1024 / 1024
-        ));
-    }
-    String::from_utf8(bytes).map_err(|error| format!("{name} is not valid UTF-8: {error}"))
-}
-
-/// 提取形状 / 表格框中的文本：段落换行，表格单元格以 " | " 分隔、行换行。
-fn shape_text(shape: &str, token_re: &regex::Regex) -> String {
-    let mut text = String::new();
-    for captures in token_re.captures_iter(shape) {
-        if let Some(run) = captures.get(1) {
-            text.push_str(&unescape_xml_entities(run.as_str()));
-            continue;
-        }
-        let token = captures.get(0).map(|m| m.as_str()).unwrap_or_default();
-        match token {
-            "</a:tc>" => {
-                let trimmed = text.trim_end().len();
-                text.truncate(trimmed);
-                text.push_str(" | ");
-            }
-            "</a:tr>" => {
-                let trimmed = text.trim_end_matches([' ', '|']).len();
-                text.truncate(trimmed);
-                text.push('\n');
-            }
-            _ => text.push('\n'),
-        }
-    }
-
-    let mut lines: Vec<&str> = Vec::new();
-    for line in text.lines().map(str::trim_end) {
-        if line.trim().is_empty() && lines.last().is_none_or(|last| last.trim().is_empty()) {
-            continue;
-        }
-        lines.push(line);
-    }
-    lines.join("\n").trim().to_string()
 }

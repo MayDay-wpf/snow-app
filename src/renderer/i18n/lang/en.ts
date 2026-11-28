@@ -6323,6 +6323,7 @@ export const en = {
   "rightPanel.svgCodeMode": "View as code",
   "rightPanel.fileViewerEmpty": "No content to display",
   "rightPanel.fileViewerReadOnlyPreview": "Read-only preview",
+  "rightPanel.officeAddSelectionToInput": "Add to input",
   "rightPanel.fileViewerDocumentPreviewHint":
     "Extracted document text can be searched and copied. Original layout is not preserved and the document cannot be overwritten.",
   "rightPanel.fileViewerTextPreviewHint":
@@ -6336,6 +6337,8 @@ export const en = {
   "rightPanel.filePreview.reason.read_failed": "Failed to read file",
   "rightPanel.filePreview.mismatch.database": "Not an SQLite database",
   "rightPanel.filePreview.mismatch.docx": "Not a valid DOCX file",
+  "rightPanel.filePreview.mismatch.xlsx": "Not a valid XLSX file",
+  "rightPanel.filePreview.mismatch.pptx": "Not a valid PPTX file",
   "rightPanel.filePreview.fieldName": "Name",
   "rightPanel.filePreview.fieldSize": "Size",
   "rightPanel.filePreview.fieldType": "Type",
@@ -6366,10 +6369,8 @@ export const en = {
   "rightPanel.filePreview.databaseRowLimit": "Read-only · up to {{count}} rows",
   "rightPanel.filePreview.walPending":
     "Unmerged -wal file present; its writes are not visible",
-  "rightPanel.filePreview.slideIndex": "Slide {{index}}",
-  "rightPanel.filePreview.slideHidden": "Hidden",
-  "rightPanel.filePreview.slideNoText": "No text",
-  "rightPanel.filePreview.truncatedSlides": "Showing first {{count}} slides",
+  "rightPanel.officeDiscardConfirm":
+    "You have unsaved changes. Switching to extracted text discards them. Continue?",
   "rightPanel.fileViewerEdit": "Edit file",
   "rightPanel.fileViewerExitEdit": "Exit edit mode (Esc)",
   "rightPanel.fileViewerSave": "Save",

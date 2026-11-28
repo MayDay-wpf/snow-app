@@ -663,6 +663,22 @@ export const registerWorkspaceHandlers = (native: NativeBridge): void => {
   );
 
   ipcMain.handle(
+    "workspace-directories:write-office-document",
+    (_event, filePath: unknown, data: unknown) => {
+      if (typeof filePath !== "string" || !filePath.trim()) {
+        throw new Error("File path is required");
+      }
+      if (!(data instanceof Uint8Array)) {
+        throw new Error("Document data must be a Uint8Array");
+      }
+      return native.writeOfficeDocument(
+        filePath.trim(),
+        Buffer.from(data.buffer, data.byteOffset, data.byteLength),
+      );
+    },
+  );
+
+  ipcMain.handle(
     "workspace-directories:resolve-file-link",
     (_event, rootDir: unknown, rawPath: unknown) => {
       if (typeof rawPath !== "string" || !rawPath.trim()) {

@@ -318,6 +318,24 @@ export const ContentChips = ({
           );
         }
 
+        if (segment.type === "selection") {
+          return (
+            <span
+              key={index}
+              className="user-message-file-chip selection-chip"
+              title={segment.tag.location || segment.tag.fileName}
+            >
+              {getFileTypeIcon(segment.tag.fileName, false, false, {
+                size: 12,
+                className: "user-message-file-chip-icon",
+              })}
+              <span className="user-message-file-chip-name">
+                {getChipDisplayLabel(segment)}
+              </span>
+            </span>
+          );
+        }
+
         if (segment.type === "workflow") {
           return (
             <span

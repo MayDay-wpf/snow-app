@@ -304,7 +304,7 @@ export const workspaceApi = {
     ),
   readFileContent: (filePath: string): Promise<FileContentResult> =>
     ipcRenderer.invoke("workspace-directories:read-file", filePath),
-  /** 结构化只读预览；section 为工作表名或数据表名，缺省取第一个。 */
+  /** 结构化预览；section 为工作表名或数据表名，缺省取第一个。 */
   readFilePreview: (
     filePath: string,
     section?: string | null,
@@ -316,6 +316,13 @@ export const workspaceApi = {
     ),
   writeFileContent: (filePath: string, content: string): Promise<void> =>
     ipcRenderer.invoke("workspace-directories:write-file", filePath, content),
+  /** 原子写回 Office 编辑器保存的文档（xlsx / docx / pptx），返回新内容摘要。 */
+  writeOfficeDocument: (filePath: string, data: Uint8Array): Promise<string> =>
+    ipcRenderer.invoke(
+      "workspace-directories:write-office-document",
+      filePath,
+      data,
+    ),
   /** 解析正文中的文件路径引用：返回磁盘上真实存在的条目，找不到为 null。 */
   resolveFileLink: (
     rootDir: string | null,

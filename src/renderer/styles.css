@@ -30102,12 +30102,84 @@ button.user-message-source:hover {
   max-height: none;
 }
 
-/* 撑满后行内弹层（@ 提及 / 斜杠命令 / 回滚）改挂在面板顶部，避免被顶出视口 */
-.input-area.is-composer-expanded .input-content > .file-mention-popup,
-.input-area.is-composer-expanded .input-content > .chat-command-panel,
-.input-area.is-composer-expanded .input-content > .rollback-picker-popup {
-  top: 50px;
-  bottom: auto;
+/* ===== 输入框内嵌弹层 ===== */
+/* 加号菜单 / @ 提及 / 斜杠指令 / 回滚目标经 portal 渲染进输入框顶部的这一块：
+   弹层成为输入框的一部分，打开时把输入内容往下推，不再浮在文本上方遮挡内容。
+   高度随内容自适应，只设上限，避免内容少时留出大片空白。 */
+.input-popover-layer {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 auto;
+  min-height: 0;
+  /* 抵消 .input-box 的内边距，让弹层贴住输入框内沿 */
+  margin: -10px -14px 0;
+  overflow: hidden;
+  border-bottom: 1px solid var(--border-color);
+  border-radius: inherit;
+  border-bottom-right-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+.input-popover-layer:empty {
+  display: none;
+}
+
+/* 悬浮弹层在这个上下文里退化为静态区块，高度由内容决定 */
+.input-popover-layer > .plus-menu-dropdown,
+.input-popover-layer > .file-mention-popup,
+.input-popover-layer > .chat-command-panel,
+.input-popover-layer > .rollback-picker-popup {
+  position: static;
+  inset: auto;
+  flex: 0 1 auto;
+  width: auto;
+  min-width: 0;
+  min-height: 0;
+  max-width: none;
+  max-height: min(340px, 42vh);
+  margin: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  transform-origin: center top;
+  /* 只做极短的透明度渐入：不改几何，高度变化一次性完成；
+     关闭立即卸载，避免退场动画拖住高度回收 */
+  animation: input-popover-fade 0.14s ease-out;
+}
+
+@keyframes input-popover-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* 加号菜单分组多，单独放宽内边距与高度上限 */
+.input-popover-layer > .plus-menu-dropdown {
+  max-height: min(420px, 46vh);
+  padding: 4px 10px 8px;
+}
+
+/* 斜杠指令面板按列布局，列表在限高内滚动 */
+.input-popover-layer > .chat-command-panel {
+  display: flex;
+  flex-direction: column;
+}
+
+/* 列表区可伸缩：内容少时随内容收拢，超出上限时在弹层内滚动 */
+.input-popover-layer > .chat-command-panel > .chat-command-list,
+.input-popover-layer > .file-mention-popup > .file-mention-list {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+}
+
+/* 大屏输入：弹层排在标题行下方，不再抵消内边距 */
+.input-area.is-composer-expanded .input-popover-layer {
+  margin-top: 0;
 }
 
 /* ===== File Chip (input + message) ===== */
@@ -30285,6 +30357,16 @@ button.user-message-source:hover {
 }
 
 .file-selection-chip:hover {
+  border-color: var(--accent-color, #4a9eff);
+  color: var(--accent-color, #4a9eff);
+}
+
+/* ===== Selection Chip（Office 文档选区引用） ===== */
+.selection-chip {
+  cursor: pointer;
+}
+
+.selection-chip:hover {
   border-color: var(--accent-color, #4a9eff);
   color: var(--accent-color, #4a9eff);
 }
@@ -30755,27 +30837,13 @@ button.user-message-source:hover {
 }
 
 .plus-menu-dropdown {
-  position: absolute;
-  min-width: 200px;
-  max-width: 280px;
-  max-height: min(520px, 70vh);
   display: flex;
   flex-direction: column;
-  padding: 4px;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
   scrollbar-color: var(--scrollbar-thumb) transparent;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-lg);
-  background: var(--bg-secondary);
-  box-shadow:
-    var(--island-shadow),
-    0 12px 32px rgba(0, 0, 0, 0.14),
-    0 2px 8px rgba(0, 0, 0, 0.1);
   z-index: 100;
-  transform-origin: top left;
-  animation: dropdown-pop-in 0.18s cubic-bezier(0.2, 0.9, 0.25, 1.15);
 }
 
 @keyframes dropdown-pop-in {
@@ -30800,19 +30868,10 @@ button.user-message-source:hover {
   }
 }
 
-.plus-menu-dropdown.is-closing,
-.chat-command-panel.is-closing,
 .model-dropdown.is-closing,
-.file-mention-popup.is-closing,
 .top-bar-todo-dropdown.is-closing {
   animation: dropdown-pop-out 0.12s ease-in forwards;
   pointer-events: none;
-}
-
-.plus-menu-dropdown.drop-up {
-  bottom: calc(100% + 6px);
-  left: 0;
-  transform-origin: bottom left;
 }
 
 .plus-menu-dropdown::-webkit-scrollbar {
@@ -30822,11 +30881,6 @@ button.user-message-source:hover {
 .plus-menu-dropdown::-webkit-scrollbar-thumb {
   background: var(--scrollbar-thumb);
   border-radius: 999px;
-}
-
-.plus-menu-dropdown.drop-down {
-  top: calc(100% + 6px);
-  left: 0;
 }
 
 .plus-menu-item {
@@ -31337,17 +31391,6 @@ button.user-message-source:hover {
   animation: dropdown-pop-in 0.18s cubic-bezier(0.2, 0.9, 0.25, 1.15);
 }
 
-@keyframes mention-popup-in {
-  from {
-    opacity: 0;
-    transform: translateY(4px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
 /* ===== Chat Command Panel ===== */
 .chat-command-panel {
   position: absolute;
@@ -31361,8 +31404,6 @@ button.user-message-source:hover {
   border: 1px solid var(--border-color);
   border-radius: var(--radius-lg);
   box-shadow: 0 4px 20px rgba(0, 0, 0, 0.15);
-  transform-origin: center bottom;
-  animation: dropdown-pop-in 0.18s cubic-bezier(0.2, 0.9, 0.25, 1.15);
 }
 
 .chat-command-list {
@@ -31909,7 +31950,6 @@ button.user-message-source:hover {
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  animation: mention-popup-in 0.12s ease-out;
 }
 
 .rollback-picker-header {
@@ -51502,6 +51542,9 @@ body.ctrl-held [data-path] {
   gap: 2px;
   padding: 4px 8px 0;
   overflow-x: auto;
+  /* 选中页签 margin-bottom: -1px 压住底边，会让内容比容器高 1px；
+     overflow-x 非 visible 时纵向也会变成 auto，因此显式禁止纵向滚动条。 */
+  overflow-y: hidden;
   border-bottom: 1px solid var(--border-light);
   background: var(--surface-island-muted);
   flex-shrink: 0;
@@ -51727,84 +51770,298 @@ body.ctrl-held [data-path] {
   }
 }
 
-/* 演示文稿大纲卡片 */
-.file-preview-slides {
+/* Office 文档编辑器（BetterOffice）：工具栏配色经 --bo-toolbar-* 跟随应用主题，
+   编辑器根节点以 height: 100% 铺满本容器。 */
+.file-office-editor {
   flex: 1;
+  width: 100%;
+  max-width: 100%;
   min-height: 0;
-  overflow-y: auto;
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 14px 16px 24px;
+  overflow: hidden;
   background: var(--bg-primary);
+  --bo-toolbar-ink: var(--text-primary);
+  --bo-toolbar-ink-muted: var(--text-secondary);
+  --bo-toolbar-rail: var(--bg-secondary);
+  --bo-toolbar-surface: var(--bg-primary);
+  --bo-toolbar-hover: var(--bg-hover);
+  --bo-toolbar-selected: var(--bg-tertiary);
+  --bo-toolbar-line: var(--border-color);
+  --bo-toolbar-accent: var(--text-primary);
+  --bo-toolbar-accent-ink: var(--bg-primary);
 }
 
-.file-preview-slide {
-  padding: 10px 14px 12px;
-  border: 1px solid var(--border-light);
-  border-radius: var(--radius-md, 8px);
-  background: var(--bg-secondary);
-  user-select: text;
+/* 编辑器宿主固定在面板内：宽高只由面板决定，内容再多也在编辑器内部滚动。 */
+.file-office-editor > div {
+  min-width: 0;
+  min-height: 0;
+  max-width: 100%;
 }
 
-.file-preview-slide-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 6px;
-  font-size: 11px;
-  color: var(--text-muted);
+/* xlsx 网格滚动容器：宽度较大时横竖滚动条互相挤占可视区，overflow: auto 会让
+   两者反复出现 / 消失（闪烁）；始终保留滚动条，可视区尺寸不再随之抖动。 */
+.file-office-editor [data-testid="xlsx-scroll"] {
+  overflow: scroll !important;
 }
 
-.file-preview-slide-hidden {
+/* Excel 式滚动范围：库把滚动区域限制在已用范围内，滚到数据末尾就停住，
+   空行空列和右侧的空列也翻不出来。网格内部用一个绝对定位的空 div 撑开滚动
+   范围，这里把它放大到整张工作表（默认行高 24px、列宽 96px，留出边距），
+   min-* 只放大不缩小，库写入的已用区域尺寸更大时仍以库为准。 */
+.file-office-editor [data-testid="xlsx-scroll"] > div:first-child {
+  min-width: 1500000px;
+  min-height: 25000000px;
+}
+
+/* ---- 深色主题（xlsx / pptx）----
+   BetterOffice 的表格 / 演示文稿只有浅色界面：单元格网格由 WASM 引擎画在 canvas
+   上，其余界面颜色写死在内联样式里。深色下：
+   1) 网格画布整体反色，hue-rotate 让填充色保持原色相；
+   2) 表头、工具栏、页签这类 DOM 界面不反色，直接按主题色重绘；
+   3) 其余硬编码的浅色背景 / 深色文字 / 浅色边框按内联样式取值映射到主题色。
+   幻灯片画布是文档内容，保持原样不反色。 */
+.file-office-editor--dark {
+  color-scheme: dark;
+  /* 工具栏默认是单独的圆角胶囊（rail 底色 + 18px 圆角），深色下与编辑器色差明显；
+     去掉底色，让它并进面板。 */
+  --bo-toolbar-rail: transparent;
+  --bo-toolbar-surface: var(--bg-secondary);
+}
+
+/* 工具栏：去掉胶囊圆角与内缩，铺满编辑器宽度并加一条分隔线。 */
+.file-office-editor--dark [data-testid="xlsx-toolbar"] > div {
+  border-radius: 0 !important;
+  padding: 3px 8px !important;
+  min-height: 34px !important;
+}
+
+.file-office-editor--dark [data-testid="xlsx-toolbar"] {
+  border-bottom: 1px solid var(--border-light);
+}
+
+/* 选区变化时库会重算撤销 / 重做状态，按钮会短暂回到禁用态；过渡吸收这一帧的抖动。 */
+.file-office-editor [data-testid="xlsx-toolbar"] button {
+  transition: opacity 160ms linear;
+}
+
+/* 网格画布：invert(0.95) 让白底落到接近 --bg-primary 的深灰，避免纯黑与浅灰的强对比。 */
+.file-office-editor--dark [data-testid="xlsx-scroll"] canvas {
+  filter: invert(0.95) hue-rotate(180deg);
+}
+
+/* docx 工具栏：库默认渲染为独立圆角胶囊（rounded-full + mx-2 + rail 底色），
+   与 xlsx 一样改成一整条贴边的工具条。 */
+.file-office-editor .oox-toolbar-rail {
+  border-radius: 0 !important;
+  margin: 0 !important;
+  padding: 3px 8px !important;
+  min-height: 34px !important;
+  background: var(--bg-primary) !important;
+  border-bottom: 1px solid var(--border-light);
+}
+
+/* xlsx 保存按钮的替换图标容器（图标由 OfficeEditorView 在运行时注入）。 */
+.file-office-editor .snow-save-icon {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  justify-content: center;
+  flex: 0 0 auto;
 }
 
-.file-preview-slide-title {
-  margin: 0 0 6px;
-  font-size: 14px;
-  font-weight: 600;
+/* 表头（行号 / 列标 / 左上角）：不参与反色，按主题色重绘。 */
+.file-office-editor--dark [data-testid="xlsx-column-headers"],
+.file-office-editor--dark [data-testid="xlsx-row-headers"],
+.file-office-editor--dark [data-testid="xlsx-grid-corner"] {
+  background: var(--bg-secondary) !important;
+  color: var(--text-secondary) !important;
+}
+
+.file-office-editor--dark [data-testid="xlsx-grid-corner"] {
+  border-color: var(--border-color) !important;
+}
+
+/* 表头单元格状态：整行 / 整列选中、与选区交叉，映射成淡绿强调而不是整块浅灰。 */
+.file-office-editor--dark
+  :is(
+    [data-testid="xlsx-column-headers"] [data-col],
+    [data-testid="xlsx-row-headers"] [data-row]
+  )[style*="rgb(227, 231, 234)"] {
+  background: color-mix(
+    in srgb,
+    var(--accent-green, #4ade80) 20%,
+    transparent
+  ) !important;
+  color: var(--text-primary) !important;
+}
+
+.file-office-editor--dark
+  :is(
+    [data-testid="xlsx-column-headers"] [data-col],
+    [data-testid="xlsx-row-headers"] [data-row]
+  )[style*="rgb(236, 239, 241)"] {
+  background: color-mix(
+    in srgb,
+    var(--accent-green, #4ade80) 12%,
+    transparent
+  ) !important;
+  color: var(--text-primary) !important;
+}
+
+/* 表头悬停 / 拖拽目标 */
+.file-office-editor--dark
+  :is(
+    [data-testid="xlsx-column-headers"] [data-col],
+    [data-testid="xlsx-row-headers"] [data-row]
+  )[style*="rgb(241, 243, 244)"] {
+  background: var(--bg-hover) !important;
+}
+
+/* 表头分隔线 */
+.file-office-editor--dark
+  :is(
+    [data-testid="xlsx-column-headers"],
+    [data-testid="xlsx-row-headers"],
+    [data-testid="xlsx-grid-corner"]
+  )
+  [style*="rgb(224, 224, 224)"] {
+  background: var(--border-light) !important;
+}
+
+/* 选区与填充柄：深色下默认的深绿对比不足，改用主题绿。 */
+.file-office-editor--dark [data-testid="xlsx-selection"],
+.file-office-editor--dark [data-testid="xlsx-selection-fill"] {
+  background: color-mix(
+    in srgb,
+    var(--accent-green, #4ade80) 16%,
+    transparent
+  ) !important;
+}
+
+.file-office-editor--dark [data-testid="xlsx-active-cell"],
+.file-office-editor--dark [data-testid="xlsx-selection"] {
+  border-color: var(--accent-green, #4ade80) !important;
+}
+
+.file-office-editor--dark [data-testid="xlsx-fill-handle"] {
+  background: var(--accent-green, #4ade80) !important;
+  border-color: var(--bg-primary) !important;
+}
+
+/* 工作表页签 */
+.file-office-editor--dark [data-testid="xlsx-sheet-tabs"] {
+  background: var(--bg-secondary) !important;
+  border-top-color: var(--border-light) !important;
+}
+
+.file-office-editor--dark
+  [data-testid="xlsx-sheet-tabs"]
+  [aria-selected="true"] {
   color: var(--text-primary);
+  border-bottom-color: var(--accent-green) !important;
 }
 
-.file-preview-slide-block {
-  margin: 0 0 6px;
-  font-size: 12.5px;
-  line-height: 1.6;
-  color: var(--text-secondary);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+.file-office-editor--dark [data-testid="xlsx-cell-editor"] {
+  background: var(--bg-primary) !important;
+  color: var(--text-primary) !important;
 }
 
-.file-preview-slide-empty {
-  margin: 0;
-  font-size: 12px;
-  color: var(--text-muted);
+.file-office-editor--dark
+  :is(
+    [style*="background: rgb(255, 255, 255)"],
+    [style*="background-color: rgb(255, 255, 255)"]
+  ):not(
+    canvas,
+    [data-testid="xlsx-column-headers"] *,
+    [data-testid="xlsx-row-headers"] *,
+    [data-testid="xlsx-grid-corner"]
+  ) {
+  background: var(--bg-primary) !important;
 }
 
-.file-preview-slides-truncated {
-  padding: 0 2px;
+.file-office-editor--dark
+  :is(
+    [style*="background: rgb(250, 250, 250)"],
+    [style*="background-color: rgb(250, 250, 250)"],
+    [style*="background: rgb(248, 249, 250)"],
+    [style*="background-color: rgb(248, 249, 250)"],
+    [style*="background: rgb(248, 250, 252)"],
+    [style*="background: rgb(243, 245, 248)"],
+    [style*="background: rgb(238, 241, 245)"]
+  ):not(
+    canvas,
+    [data-testid="xlsx-column-headers"] *,
+    [data-testid="xlsx-row-headers"] *,
+    [data-testid="xlsx-grid-corner"]
+  ) {
+  background: var(--bg-secondary) !important;
 }
 
-/* DOCX：Shadow DOM 宿主，文档样式与应用样式隔离 */
-.file-preview-docx {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  position: relative;
-  background: var(--bg-secondary);
+/* pptx 舞台底色 */
+.file-office-editor--dark [style*="background: rgb(226, 232, 240)"] {
+  background: var(--bg-tertiary) !important;
 }
 
-.file-preview-docx-loading {
-  position: absolute;
-  inset: 0;
+.file-office-editor--dark
+  :is(
+    [style^="color: rgb(32, 33, 36)"],
+    [style*=" color: rgb(32, 33, 36)"],
+    [style^="color: rgb(32, 32, 32)"],
+    [style*=" color: rgb(32, 32, 32)"],
+    [style^="color: rgb(17, 24, 39)"],
+    [style*=" color: rgb(17, 24, 39)"],
+    [style^="color: rgb(23, 32, 51)"],
+    [style*=" color: rgb(23, 32, 51)"],
+    [style^="color: rgb(51, 65, 85)"],
+    [style*=" color: rgb(51, 65, 85)"],
+    [style^="color: rgb(57, 68, 90)"],
+    [style*=" color: rgb(57, 68, 90)"],
+    [style^="color: rgb(60, 64, 67)"],
+    [style*=" color: rgb(60, 64, 67)"],
+    [style^="color: rgb(64, 64, 64)"],
+    [style*=" color: rgb(64, 64, 64)"]
+  ):not(
+    [data-testid="xlsx-column-headers"] *,
+    [data-testid="xlsx-row-headers"] *,
+    [data-testid="xlsx-grid-corner"]
+  ) {
+  color: var(--text-primary) !important;
 }
 
-.file-preview-docx-host {
-  display: block;
-  width: 100%;
+.file-office-editor--dark
+  :is(
+    [style^="color: rgb(95, 99, 104)"],
+    [style*=" color: rgb(95, 99, 104)"],
+    [style^="color: rgb(100, 112, 135)"],
+    [style*=" color: rgb(100, 112, 135)"],
+    [style^="color: rgb(100, 116, 139)"],
+    [style*=" color: rgb(100, 116, 139)"],
+    [style^="color: rgb(107, 117, 135)"],
+    [style*=" color: rgb(107, 117, 135)"]
+  ):not(
+    [data-testid="xlsx-column-headers"] *,
+    [data-testid="xlsx-row-headers"] *,
+    [data-testid="xlsx-grid-corner"]
+  ) {
+  color: var(--text-secondary) !important;
+}
+
+.file-office-editor--dark
+  :is(
+    [style*="solid rgb(218, 220, 224)"],
+    [style*="solid rgb(224, 224, 224)"],
+    [style*="solid rgb(208, 208, 208)"],
+    [style*="solid rgb(216, 222, 233)"],
+    [style*="solid rgb(203, 213, 225)"],
+    [style*="solid rgb(219, 227, 238)"],
+    [style*="solid rgb(226, 232, 240)"]
+  ):not(
+    [data-testid="xlsx-column-headers"] *,
+    [data-testid="xlsx-row-headers"] *,
+    [data-testid="xlsx-grid-corner"]
+  ) {
+  border-color: var(--border-color) !important;
 }
 
 /* ===== File Viewer Edit Mode ===== */

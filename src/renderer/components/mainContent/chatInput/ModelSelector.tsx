@@ -315,13 +315,27 @@ export const ModelSelector = ({
     if (!query) {
       return effectiveApiConfigs;
     }
-    return effectiveApiConfigs.filter(
-      (config) =>
+    // 供应商名称命中优先于仅模型命中，同级保持原有排序（sort 稳定）。
+    const rankApiConfig = (config: ApiConfigRecord): number => {
+      if (
         config.displayName.toLowerCase().includes(query) ||
-        config.profileName.toLowerCase().includes(query) ||
+        config.profileName.toLowerCase().includes(query)
+      ) {
+        return 0;
+      }
+      if (
         (config.advancedModel || "").toLowerCase().includes(query) ||
-        (config.basicModel || "").toLowerCase().includes(query),
-    );
+        (config.basicModel || "").toLowerCase().includes(query)
+      ) {
+        return 1;
+      }
+      return -1;
+    };
+    return effectiveApiConfigs
+      .map((config) => ({ config, rank: rankApiConfig(config) }))
+      .filter((entry) => entry.rank >= 0)
+      .sort((a, b) => a.rank - b.rank)
+      .map((entry) => entry.config);
   }, [effectiveApiConfigs, apiProfileSearchQuery]);
 
   const apiConfigNames = useMemo(

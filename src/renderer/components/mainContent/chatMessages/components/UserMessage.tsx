@@ -33,6 +33,7 @@ import {
   formatFileChipLinesLabel,
   formatFileLinesLabel,
   formatLinesStr,
+  formatSelectionLabel,
   formatWorkflowTagLabel,
   parseContentSegments,
 } from "../../chatInput/fileTagUtils";
@@ -627,6 +628,24 @@ export const UserMessage = memo(
                     </span>
                     <span className="user-message-file-chip-meta">
                       {workflowStats}
+                    </span>
+                  </span>
+                );
+              }
+
+              if (segment.type === "selection") {
+                return (
+                  <span
+                    className="user-message-file-chip selection-chip"
+                    key={index}
+                    title={segment.tag.location || segment.tag.fileName}
+                  >
+                    {getFileTypeIcon(segment.tag.fileName, false, false, {
+                      size: 12,
+                      className: "user-message-file-chip-icon",
+                    })}
+                    <span className="user-message-file-chip-name">
+                      {formatSelectionLabel(segment.tag)}
                     </span>
                   </span>
                 );

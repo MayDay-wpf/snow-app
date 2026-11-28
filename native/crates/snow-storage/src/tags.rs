@@ -30,16 +30,18 @@ pub fn parse_chat_message_content(
     const ELEMENT_TAG_PREFIX: &str = "@@element:";
     const CONVERSATION_TAG_PREFIX: &str = "@@conversation:";
     const ANNOTATION_TAG_PREFIX: &str = "@@annotation:";
+    const SELECTION_TAG_PREFIX: &str = "@@selection:";
     const FILE_SELECTION_TAG_PREFIX: &str = "@@file-selection:";
     const FILE_TAG_PREFIX: &str = "@@file:";
     const WORKFLOW_TAG_PREFIX: &str = "@@workflow:";
-    const TAG_PREFIXES: [&str; 9] = [
+    const TAG_PREFIXES: [&str; 10] = [
         IMAGE_TAG_PREFIX,
         REVIEW_TAG_PREFIX,
         COMMAND_TAG_PREFIX,
         ELEMENT_TAG_PREFIX,
         CONVERSATION_TAG_PREFIX,
         ANNOTATION_TAG_PREFIX,
+        SELECTION_TAG_PREFIX,
         FILE_SELECTION_TAG_PREFIX,
         FILE_TAG_PREFIX,
         WORKFLOW_TAG_PREFIX,
@@ -117,6 +119,14 @@ pub fn parse_chat_message_content(
             // annotation 标签：将文件审阅标注展开为「文件:行号 + 引用原文 +
             // 标注正文」的可读文本，使 AI 直接理解用户标注了哪段文字。
             if let Some(text) = try_expand_annotation_tag(value) {
+                parsed.text.push_str(&text);
+            } else {
+                parsed.text.push_str(&remaining[tag_start..full_tag_end]);
+            }
+        } else if prefix == SELECTION_TAG_PREFIX {
+            // selection 标签：Office 文档里选中的内容。展开为「文档 + 位置 +
+            // 选中原文」，让 AI 直接看到用户选中的表格区域或文档片段。
+            if let Some(text) = try_expand_selection_tag(value) {
                 parsed.text.push_str(&text);
             } else {
                 parsed.text.push_str(&remaining[tag_start..full_tag_end]);
@@ -378,6 +388,43 @@ fn try_expand_file_selection_tag(value: &str) -> Option<String> {
     Some(text)
 }
 
+/// 尝试将 `@@selection:{"fileName":"...","location":"<base64>","content":"<base64>",
+/// "summary":"<base64>","charCount":N}@@` 标签展开为「Office 文档 + 位置 + 选中
+/// 原文」的可读文本。
+///
+/// 与 file-selection 不同，位置是文档内部坐标（如 `Sheet1!A1:D4`），没有源码
+/// 行号；content 为自由文本，前端以 base64 承载。非法 JSON 或字段全空时返回
+/// None，调用方保留原始标签。
+fn try_expand_selection_tag(value: &str) -> Option<String> {
+    let parsed: serde_json::Value = serde_json::from_str(value).ok()?;
+    let file_name = json_text(&parsed, "fileName");
+    let content = json_base64_text(&parsed, "content");
+    if file_name.trim().is_empty() && content.trim().is_empty() {
+        return None;
+    }
+    let location = json_base64_text(&parsed, "location");
+    let document = if file_name.trim().is_empty() {
+        "Office 文档".to_string()
+    } else {
+        format!("Office 文档「{}」", file_name.trim())
+    };
+    let mut text = if location.trim().is_empty() {
+        format!("用户选中了{document}的以下内容：")
+    } else {
+        format!("用户选中了{document}的以下内容（{}）：", location.trim())
+    };
+    if !content.trim().is_empty() {
+        let quoted = content
+            .lines()
+            .map(|line| format!("> {line}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        text.push('\n');
+        text.push_str(&quoted);
+    }
+    Some(text)
+}
+
 /// 展开 `@@workflow:{"title":"<b64>","nodeCount":N,"edgeCount":M,"outline":"<b64>"}@@`
 /// 为流程概要；节点 prompt 等完整参数在紧随其后的 workflow-workflow-generate 调用里。
 fn try_expand_workflow_tag(value: &str) -> Option<String> {
@@ -539,7 +586,8 @@ fn truncate_line(text: &str, max_chars: usize) -> String {
 }
 
 /// 展示型 chip 标签前缀（与前端 fileTagUtils 的 encode* 编码格式一一对应）。
-const DISPLAY_TAG_PREFIXES: [&str; 17] = [
+const DISPLAY_TAG_PREFIXES: [&str; 18] = [
+    "@@selection:",
     "@@file-selection:",
     "@@file:",
     "@@dir:",
@@ -669,6 +717,7 @@ fn display_text_for_tag(prefix: &str, value: &str) -> Option<String> {
             Some(plugin_id)
         }
         "@@annotation:" => display_annotation_reference(&parsed),
+        "@@selection:" => display_selection_reference(&parsed),
         "@@file-selection:" => display_file_selection_reference(&parsed),
         "@@workflow:" => {
             let title = json_base64_text(&parsed, "title");
@@ -842,6 +891,23 @@ fn display_file_selection_reference(parsed: &serde_json::Value) -> Option<String
     } else {
         format!("{name}:L{start_line}")
     })
+}
+
+/// Office 选区引用的展示文本：`文件名 · 位置`（位置为空时仅文件名，与前端
+/// `formatSelectionLabel` 一致）。
+fn display_selection_reference(parsed: &serde_json::Value) -> Option<String> {
+    let file_name = json_text(parsed, "fileName");
+    let location = json_base64_text(parsed, "location");
+    if file_name.trim().is_empty() && location.trim().is_empty() {
+        return None;
+    }
+    if location.trim().is_empty() {
+        return Some(file_name.trim().to_string());
+    }
+    if file_name.trim().is_empty() {
+        return Some(location.trim().to_string());
+    }
+    Some(format!("{} · {}", file_name.trim(), location.trim()))
 }
 
 /// 读取标签 JSON 的无符号整数字段，缺失或非数字时返回 0。

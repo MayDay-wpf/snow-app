@@ -65,6 +65,11 @@ import {
 } from "./fileViewer/fileReviewAnchors";
 import { FilePreviewView } from "./fileViewer/FilePreviewView";
 import { formatSize } from "./fileViewer/formatSize";
+import { OfficeEditorView } from "./fileViewer/OfficeEditorView";
+import {
+  isOfficeDocumentKind,
+  type OfficeEditorHandle,
+} from "./fileViewer/officeEditor";
 import {
   PreviewUnavailable,
   type PreviewUnavailableInfo,
@@ -231,7 +236,7 @@ export function FileViewerContent({
   const [unavailable, setUnavailable] = useState<PreviewUnavailableInfo | null>(
     null,
   );
-  // 本地文件的结构化只读预览（表格 / SQLite / 幻灯片大纲 / DOCX）。
+  // 本地文件的结构化预览（表格 / SQLite）与 Office 文档编辑（xlsx / docx / pptx）。
   const [preview, setPreview] = useState<FilePreviewResult | null>(null);
   const previewRef = useRef<FilePreviewResult | null>(null);
   previewRef.current = preview;
@@ -245,9 +250,19 @@ export function FileViewerContent({
   const previewSectionRef = useRef(previewSection);
   previewSectionRef.current = previewSection;
   const [loadingSection, setLoadingSection] = useState<string | null>(null);
-  // DOCX 在渲染层解析失败。
+  // Office 编辑器打开失败（渲染层解析失败）。
   const [previewFailure, setPreviewFailure] =
     useState<PreviewUnavailableInfo | null>(null);
+  // Office 文档编辑（xlsx / docx / pptx）：编辑器命令接口、编辑序号（判断保存期间
+  // 是否又有新编辑）、磁盘内容摘要（识别自身保存触发的文件变更）、编辑器挂载代次
+  // （打开新的磁盘内容时重新挂载）以及有未保存修改时等待用户确认的外部修改。
+  const officeEditorRef = useRef<OfficeEditorHandle | null>(null);
+  const officeChangeSeqRef = useRef(0);
+  const officeDigestRef = useRef("");
+  const officeSavingRef = useRef(false);
+  const [officeEpoch, setOfficeEpoch] = useState(0);
+  const [officePendingPreview, setOfficePendingPreview] =
+    useState<FilePreviewResult | null>(null);
   const [textLoading, setTextLoading] = useState(false);
   const [textError, setTextError] = useState<string | null>(null);
   const [svgMode, setSvgMode] = useState<"image" | "code">("image");
@@ -374,6 +389,7 @@ export function FileViewerContent({
     setPreviewMode("preview");
     setPreviewSection(null);
     setPreviewFailure(null);
+    setOfficePendingPreview(null);
     setTextError(null);
     setEditMode(false);
     setDirty(false);
@@ -407,6 +423,7 @@ export function FileViewerContent({
           setContent(null);
           originalContentRef.current = "";
           if (previewResult.status === "ready") {
+            officeDigestRef.current = previewResult.digest;
             setPreview(previewResult);
           } else {
             setUnavailable(toUnavailableInfo(previewResult));
@@ -838,7 +855,7 @@ export function FileViewerContent({
     [filePath],
   );
 
-  /** DOCX 渲染失败：保留头部（可切到抽取文本），正文显示不可预览面板。 */
+  /** Office 编辑器打开失败：保留头部（可切到抽取文本），正文显示不可预览面板。 */
   const handlePreviewFailure = useCallback(
     (info: Omit<PreviewUnavailableInfo, "size">): void => {
       setPreviewFailure({ ...info, size: previewRef.current?.size ?? null });
@@ -846,8 +863,112 @@ export function FileViewerContent({
     [],
   );
 
+  /** 已提交的 Office 编辑：编辑序号递增并标记未保存。 */
+  const handleOfficeChange = useCallback((): void => {
+    officeChangeSeqRef.current += 1;
+    if (!dirtyRef.current) {
+      dirtyRef.current = true;
+      setDirty(true);
+    }
+    setSavedAt(false);
+  }, []);
+
+  /** 打开失败转不可预览面板；编辑过程中的错误显示在保存错误条，不打断编辑。 */
+  const handleOfficeError = useCallback(
+    (error: Error, fatal: boolean): void => {
+      if (fatal) {
+        handlePreviewFailure({
+          reason: "parse_failed",
+          kind: previewRef.current?.kind ?? "",
+          detail: error.message,
+        });
+        return;
+      }
+      setSaveError(error.message);
+    },
+    [handlePreviewFailure],
+  );
+
+  /** 应用磁盘上的新内容：重新挂载编辑器，作废已缓存的抽取文本。 */
+  const applyOfficePreview = useCallback((next: FilePreviewResult): void => {
+    officeDigestRef.current = next.digest;
+    setOfficeEpoch((epoch) => epoch + 1);
+    setPreview(next);
+    setPreviewFailure(null);
+    setOfficePendingPreview(null);
+    contentRef.current = null;
+    setContent(null);
+    dirtyRef.current = false;
+    setDirty(false);
+    setSaveError(null);
+    setSavedAt(false);
+  }, []);
+
+  /**
+   * 保存 Office 文档：编辑器序列化后由 Rust 原子写回。序列化完成后记下编辑序号，
+   * 写盘期间若又有新编辑则保持未保存状态。
+   */
+  const handleOfficeSave = useCallback(async (): Promise<void> => {
+    const editor = officeEditorRef.current;
+    if (!editor || officeSavingRef.current) return;
+    officeSavingRef.current = true;
+    setSaving(true);
+    setSaveError(null);
+    setSavedAt(false);
+    try {
+      const bytes = await editor.save();
+      const savedSeq = officeChangeSeqRef.current;
+      const digest = await window.snow.writeOfficeDocument(filePath, bytes);
+      officeDigestRef.current = digest;
+      // 编辑器只在挂载时读取字节：更新预览只为切换视图后重新挂载时打开最新内容。
+      setPreview((prev) =>
+        prev ? { ...prev, data: bytes, size: bytes.byteLength, digest } : prev,
+      );
+      setOfficePendingPreview(null);
+      setContent(null);
+      const stillDirty = officeChangeSeqRef.current !== savedSeq;
+      dirtyRef.current = stillDirty;
+      setDirty(stillDirty);
+      if (!stillDirty) {
+        setSavedAt(true);
+        window.setTimeout(() => setSavedAt(false), 2000);
+      }
+    } catch (err) {
+      setSaveError(
+        errorMessage(err) ||
+          t("rightPanel.fileViewerSaveError", {
+            defaultValue: "Failed to save file",
+          }),
+      );
+    } finally {
+      officeSavingRef.current = false;
+      setSaving(false);
+    }
+  }, [filePath, t]);
+
+  /** 编辑器内的保存入口（工具栏 / Ctrl/Cmd+S）：无修改时不写盘。 */
+  const handleOfficeSaveRequest = useCallback((): void => {
+    if (dirtyRef.current) {
+      void handleOfficeSave();
+    }
+  }, [handleOfficeSave]);
+
   /** 切到抽取文本：首次切换时读取文档文本，之后复用缓存。 */
   const handleShowExtractedText = useCallback((): void => {
+    const current = previewRef.current;
+    if (current && isOfficeDocumentKind(current.kind) && dirtyRef.current) {
+      // 抽取文本读取磁盘内容，切换会卸载编辑器并丢弃未保存的修改。
+      if (!window.confirm(t("rightPanel.officeDiscardConfirm"))) {
+        return;
+      }
+      if (officePendingPreview) {
+        applyOfficePreview(officePendingPreview);
+      } else {
+        dirtyRef.current = false;
+        setDirty(false);
+        setSaveError(null);
+      }
+    }
     setSearchOpen(false);
     setPreviewMode("text");
     if (contentRef.current) return;
@@ -861,7 +982,7 @@ export function FileViewerContent({
       })
       .catch((err: unknown) => setTextError(errorMessage(err)))
       .finally(() => setTextLoading(false));
-  }, [filePath]);
+  }, [applyOfficePreview, filePath, officePendingPreview, t]);
 
   const handleShowStructuredPreview = useCallback((): void => {
     setSearchOpen(false);
@@ -1258,6 +1379,8 @@ export function FileViewerContent({
 
     // 结构化预览：保持当前工作表 / 数据表重新生成；已缓存的抽取文本在
     // 文本视图下原地刷新，预览视图下作废，下次切换时重新抽取。
+    // Office 文档：自身保存触发的变更（摘要一致）忽略；有未保存修改时只提示，
+    // 由用户决定是否重新加载；否则重新挂载编辑器打开磁盘上的新内容。
     const reloadPreview = async (): Promise<void> => {
       const next = await window.snow.readFilePreview(
         filePath,
@@ -1265,6 +1388,17 @@ export function FileViewerContent({
       );
       if (disposed || next.status !== "ready") {
         return;
+      }
+      if (isOfficeDocumentKind(next.kind)) {
+        if (next.digest === officeDigestRef.current) {
+          return;
+        }
+        if (dirtyRef.current) {
+          setOfficePendingPreview(next);
+          return;
+        }
+        officeDigestRef.current = next.digest;
+        setOfficeEpoch((epoch) => epoch + 1);
       }
       setPreview(next);
       setPreviewFailure(null);
@@ -1815,6 +1949,9 @@ export function FileViewerContent({
       preview.sheets[0] ??
       preview.tables[0]?.name ??
       "";
+    const officeKind = isOfficeDocumentKind(preview.kind) ? preview.kind : null;
+    const officeEditing =
+      officeKind != null && previewMode === "preview" && !previewFailure;
     return (
       <div className="file-viewer">
         <div className="file-viewer-header">
@@ -1824,11 +1961,83 @@ export function FileViewerContent({
           <span className="file-viewer-file-size">
             {formatSize(preview.size)}
           </span>
-          <span className="file-viewer-edit-status">
-            {t("rightPanel.fileViewerReadOnlyPreview")}
-          </span>
+          {officeKind == null ? (
+            <span className="file-viewer-edit-status">
+              {t("rightPanel.fileViewerReadOnlyPreview")}
+            </span>
+          ) : officeEditing ? (
+            <span
+              className={`file-viewer-edit-status ${dirty ? "dirty" : ""} ${
+                savedAt ? "saved" : ""
+              }`}
+            >
+              {dirty
+                ? t("rightPanel.fileViewerUnsaved", {
+                    defaultValue: "Unsaved",
+                  })
+                : savedAt
+                  ? t("rightPanel.fileViewerSaved", {
+                      defaultValue: "Saved",
+                    })
+                  : t("rightPanel.fileViewerEditing", {
+                      defaultValue: "Editing",
+                    })}
+            </span>
+          ) : null}
           {renderPreviewModeToggle()}
+          {officeEditing ? (
+            <button
+              type="button"
+              className={`file-viewer-save-btn ${dirty ? "dirty" : ""}`}
+              onClick={() => void handleOfficeSave()}
+              disabled={!dirty || saving}
+              title={`${t("rightPanel.fileViewerSave", {
+                defaultValue: "Save",
+              })} (${keyToDisplay("mod+s")})`}
+            >
+              {saving ? (
+                <Loader2 className="spin" size={13} />
+              ) : (
+                <Save size={13} />
+              )}
+            </button>
+          ) : null}
         </div>
+        {officeEditing && saveError ? (
+          <div className="file-viewer-save-error">
+            <AlertCircle size={14} />
+            <span>{saveError}</span>
+          </div>
+        ) : null}
+        {officeEditing && officePendingPreview ? (
+          <div className="file-viewer-external-change">
+            <AlertCircle size={14} />
+            <span className="file-viewer-external-change-text">
+              {t("rightPanel.fileViewerExternalChange", {
+                defaultValue: "This file was changed on disk.",
+              })}
+            </span>
+            <button
+              type="button"
+              className="file-viewer-external-reload"
+              onClick={() => applyOfficePreview(officePendingPreview)}
+            >
+              {t("rightPanel.fileViewerExternalReload", {
+                defaultValue: "Reload",
+              })}
+            </button>
+            <button
+              type="button"
+              className="file-viewer-external-dismiss"
+              onClick={() => setOfficePendingPreview(null)}
+              title={t("rightPanel.fileViewerExternalDismiss", {
+                defaultValue: "Dismiss",
+              })}
+            >
+              <X size={13} />
+            </button>
+          </div>
+        ) : null}
         <div className="file-viewer-body">
           {previewMode === "text" ? (
             textError && !textLoading ? (
@@ -1853,13 +2062,23 @@ export function FileViewerContent({
               filePath={filePath}
               local={isLocalFile}
             />
+          ) : officeKind != null && preview.data ? (
+            <OfficeEditorView
+              key={`${filePath}:${officeEpoch}`}
+              ref={officeEditorRef}
+              kind={officeKind}
+              data={preview.data}
+              fileName={fileName}
+              onChange={handleOfficeChange}
+              onSaveRequest={handleOfficeSaveRequest}
+              onError={handleOfficeError}
+            />
           ) : (
             <FilePreviewView
               preview={preview}
               activeSection={activeSection}
               loadingSection={loadingSection}
               onSelectSection={handleSelectSection}
-              onFailure={handlePreviewFailure}
             />
           )}
         </div>

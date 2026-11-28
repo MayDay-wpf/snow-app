@@ -22,6 +22,7 @@ import {
 } from "./projectMcpNavigation";
 import { ChatInputToolbar } from "./ChatInputToolbar";
 import { FileMentionPopup } from "./FileMentionPopup";
+import { InputPopover, InputPopoverHost } from "./InputPopover";
 import { RollbackTargetPopup } from "./RollbackTargetPopup";
 import { useRollbackPicker } from "./useRollbackPicker";
 import { useReplyPrediction } from "./useReplyPrediction";
@@ -941,36 +942,6 @@ export const ChatInputView = ({
         onCloseCustomCommands={() => setIsCustomCommandsOpen(false)}
       />
       <div className="input-content" ref={mentionAnchorRef}>
-        <FileMentionPopup
-          ref={mentionPopupRef}
-          visible={isMentionOpen}
-          query={mentionQuery}
-          onClose={handleCloseMention}
-          onSelect={handleMentionSelect}
-          onSelectBatch={handleMentionSelectBatch}
-          textareaRef={textareaRef}
-          onDragStart={handleMentionDragStart}
-          onNavigateTo={handleMentionNavigateTo}
-          projectId={projectId}
-        />
-        <CommandPanel
-          ref={commandPanelRef}
-          commands={commands}
-          query={commandQuery}
-          visible={isCommandOpen}
-          onClose={handleCloseCommand}
-          onSelect={handleCommandSelect}
-        />
-        <RollbackTargetPopup
-          visible={rollbackPicker.isOpen}
-          targets={rollbackPicker.targets}
-          selectedIndex={rollbackPicker.selectedIndex}
-          isLoadingTargets={rollbackPicker.isLoadingTargets}
-          preparingMessageId={rollbackPicker.preparingMessageId}
-          loadError={rollbackPicker.loadError}
-          containerRef={rollbackPicker.containerRef}
-          onSelect={rollbackPicker.select}
-        />
         {isStreaming && (
           <div className="stream-metrics-bar">
             <StreamMetrics
@@ -1079,6 +1050,43 @@ export const ChatInputView = ({
               <Minimize2 size={14} strokeWidth={1.9} aria-hidden="true" />
             </button>
           </div>
+          <InputPopoverHost>
+            <InputPopover>
+              <FileMentionPopup
+                ref={mentionPopupRef}
+                visible={isMentionOpen}
+                query={mentionQuery}
+                onClose={handleCloseMention}
+                onSelect={handleMentionSelect}
+                onSelectBatch={handleMentionSelectBatch}
+                textareaRef={textareaRef}
+                onDragStart={handleMentionDragStart}
+                onNavigateTo={handleMentionNavigateTo}
+                projectId={projectId}
+              />
+            </InputPopover>
+            <InputPopover>
+              <CommandPanel
+                ref={commandPanelRef}
+                commands={commands}
+                query={commandQuery}
+                visible={isCommandOpen}
+                onClose={handleCloseCommand}
+                onSelect={handleCommandSelect}
+              />
+            </InputPopover>
+            <InputPopover>
+              <RollbackTargetPopup
+                visible={rollbackPicker.isOpen}
+                targets={rollbackPicker.targets}
+                selectedIndex={rollbackPicker.selectedIndex}
+                isLoadingTargets={rollbackPicker.isLoadingTargets}
+                preparingMessageId={rollbackPicker.preparingMessageId}
+                loadError={rollbackPicker.loadError}
+                containerRef={rollbackPicker.containerRef}
+                onSelect={rollbackPicker.select}
+              />
+            </InputPopover>
           <div
             ref={textareaRef}
             className="input-field input-field-editable"
@@ -1247,6 +1255,7 @@ export const ChatInputView = ({
             handleSelectThinking={handleSelectThinking}
             handleSelectResponsesFastMode={handleSelectResponsesFastMode}
           />
+          </InputPopoverHost>
         </div>
       </div>
       <HelpSkillDisabledDialog

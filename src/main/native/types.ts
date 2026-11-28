@@ -965,14 +965,12 @@ export type PreviewGrid = {
   merges: PreviewMerge[];
 };
 
-export type PreviewSlide = {
-  index: number;
-  title: string;
-  blocks: string[];
-  hidden: boolean;
-};
-
-export type FilePreviewKind = "spreadsheet" | "database" | "slides" | "docx";
+export type FilePreviewKind =
+  | "spreadsheet"
+  | "database"
+  | "xlsx"
+  | "docx"
+  | "pptx";
 
 export type FilePreviewReason =
   | "not_found"
@@ -997,10 +995,9 @@ export type FilePreviewResult = {
   truncatedTables: boolean;
   grid?: PreviewGrid | null;
   gridError: string;
-  slides: PreviewSlide[];
-  truncatedSlides: boolean;
   walPending: boolean;
   data?: Uint8Array | null;
+  digest: string;
 };
 
 export type ResolvedFileLink = {
@@ -3106,12 +3103,14 @@ export type NativeBridge = ImageGenerationNativeApi & {
     replaceExisting: boolean,
   ) => Promise<BatchWorkspaceCopyResult>;
   readFileContent: (filePath: string) => Promise<FileContentResult>;
-  /** 结构化只读预览；section 为工作表名或数据表名，缺省取第一个。 */
+  /** 结构化预览；section 为工作表名或数据表名，缺省取第一个。 */
   readFilePreview: (
     filePath: string,
     section: string | null,
   ) => Promise<FilePreviewResult>;
   writeFileContent: (filePath: string, content: string) => Promise<void>;
+  /** 原子写回 Office 编辑器保存的文档（xlsx / docx / pptx），返回新内容摘要。 */
+  writeOfficeDocument: (filePath: string, data: Buffer) => Promise<string>;
   /** 解析聊天正文中的文件路径引用（绝对 / 相对项目根 / 项目内后缀查找），找不到返回 null。 */
   resolveFileLink: (
     rootDir: string | null,

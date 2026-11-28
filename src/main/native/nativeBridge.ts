@@ -69,6 +69,7 @@ const STORAGE_INDEPENDENT_METHODS = new Set<string>([
   "readFileContent",
   "readFilePreview",
   "writeFileContent",
+  "writeOfficeDocument",
   "searchFiles",
   "searchFileContents",
   "sha256File",

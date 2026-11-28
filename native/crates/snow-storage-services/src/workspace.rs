@@ -308,6 +308,10 @@ pub fn write_file_content(file_path: String, content: String) -> Result<()> {
     services::fs_explorer::write_file_content(&file_path, &content)
 }
 
+pub fn write_office_document(file_path: String, data: Vec<u8>) -> Result<String> {
+    services::fs_explorer::write_office_document(&file_path, &data)
+}
+
 pub fn resolve_file_link(
     root_dir: Option<String>,
     raw_path: String,

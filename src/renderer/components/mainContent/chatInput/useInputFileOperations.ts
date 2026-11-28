@@ -12,6 +12,7 @@ import {
   INSERT_ELEMENT_TAG_EVENT,
   INSERT_FILE_TAGS_EVENT,
   INSERT_QUOTE_TAG_EVENT,
+  INSERT_SELECTION_TAG_EVENT,
   buildTextSnippetSummary,
   createChipHtml,
   createElementChipHtml,
@@ -19,6 +20,7 @@ import {
   createImageChipHtml,
   createMentionChipHtml,
   createQuoteChipHtml,
+  createSelectionChipHtml,
   createTextSnippetChipHtml,
   createWebTagChipHtml,
   insertHtmlAtSelection,
@@ -31,6 +33,7 @@ import {
   type ImageTag,
   type MentionTag,
   type QuoteTag,
+  type SelectionTag,
   type TextSnippetTag,
   type WebTag,
 } from "./fileTagUtils";
@@ -256,6 +259,18 @@ export const useInputFileOperations = ({
     [restoreCaret, syncContent, textareaRef],
   );
 
+  const insertSelectionTag = useCallback(
+    (tag: SelectionTag) => {
+      if (textareaRef.current) {
+        textareaRef.current.focus();
+        restoreCaret();
+      }
+      insertHtmlAtSelection(createSelectionChipHtml(tag));
+      syncContent();
+    },
+    [restoreCaret, syncContent, textareaRef],
+  );
+
   useEffect(() => {
     const onInsertText = (event: Event): void => {
       const detail = (event as CustomEvent<TerminalInsertTextPayload>).detail;
@@ -325,6 +340,23 @@ export const useInputFileOperations = ({
       window.removeEventListener(INSERT_QUOTE_TAG_EVENT, handleInsertQuoteTag);
     };
   }, [insertQuoteTag]);
+
+  // Office 编辑器右键菜单「添加到输入框」：文档里选中的内容编码为 selection chip。
+  useEffect(() => {
+    const handleInsertSelectionTag = (event: Event): void => {
+      const tag = (event as CustomEvent<SelectionTag>).detail;
+      if (tag) {
+        insertSelectionTag(tag);
+      }
+    };
+    window.addEventListener(INSERT_SELECTION_TAG_EVENT, handleInsertSelectionTag);
+    return () => {
+      window.removeEventListener(
+        INSERT_SELECTION_TAG_EVENT,
+        handleInsertSelectionTag,
+      );
+    };
+  }, [insertSelectionTag]);
 
   // 资源管理器 / 文件查看器右键菜单「添加到输入框」「添加到会话」：与拖拽条目
   // 到输入框走同一条插入路径（insertFileTags），因此 chip 形态与后续序列化完全一致。

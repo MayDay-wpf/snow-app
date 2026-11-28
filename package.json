@@ -33,6 +33,14 @@
     "preview": "electron-vite build && node scripts/preview.cjs"
   },
   "dependencies": {
+    "@betteroffice/docx": "^0.6.1",
+    "@betteroffice/docx-i18n": "^0.6.1",
+    "@betteroffice/docx-react": "^0.6.1",
+    "@betteroffice/fonts-cjk": "^0.5.0",
+    "@betteroffice/pptx-i18n": "^0.6.1",
+    "@betteroffice/pptx-react": "^0.6.1",
+    "@betteroffice/xlsx-i18n": "^0.6.1",
+    "@betteroffice/xlsx-react": "^0.6.1",
     "@codemirror/commands": "^6.11.1",
     "@codemirror/language": "^6.13.1",
     "@codemirror/state": "^6.7.6",
@@ -51,7 +59,6 @@
     "@xyflow/react": "^12.11.5",
     "axe-core": "^4.13.0",
     "diff": "^8.0.4",
-    "docx-preview": "^0.4.1",
     "electron-updater": "^6.8.9",
     "highlight.js": "^11.11.1",
     "katex": "^0.18.1",
@@ -120,6 +127,7 @@
       "!**/node_modules/node-pty/prebuilds/win32-arm64/**",
       "!**/node_modules/node-pty/third_party/conpty/**/win10-arm64/**",
       "!**/node_modules/@napi-rs/canvas*/**",
+      "!**/node_modules/@betteroffice/**",
       "resources/skills/**",
       "docs/**"
     ],

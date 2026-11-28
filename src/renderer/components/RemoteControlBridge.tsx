@@ -49,6 +49,7 @@ import {
 import {
   formatAnnotationLabel,
   formatFileLinesLabel,
+  formatSelectionLabel,
   formatWorkflowTagLabel,
   parseContentSegments,
 } from "./mainContent/chatInput/fileTagUtils";
@@ -362,15 +363,17 @@ const toRemoteContentBlocks = (
                           ? `/${segment.tag.name}`
                           : segment.type === "annotation"
                             ? formatAnnotationLabel(segment.tag)
-                            : segment.type === "file-selection"
-                              ? formatFileLinesLabel(
-                                  segment.tag.path,
-                                  segment.tag.startLine,
-                                  segment.tag.endLine,
-                                )
-                              : segment.type === "workflow"
-                                ? formatWorkflowTagLabel(segment.tag)
-                                : segment.tag.name || "Skill";
+                            : segment.type === "selection"
+                              ? formatSelectionLabel(segment.tag)
+                              : segment.type === "file-selection"
+                                ? formatFileLinesLabel(
+                                    segment.tag.path,
+                                    segment.tag.startLine,
+                                    segment.tag.endLine,
+                                  )
+                                : segment.type === "workflow"
+                                  ? formatWorkflowTagLabel(segment.tag)
+                                  : segment.tag.name || "Skill";
       const detail =
         segment.type === "text-snippet" ||
         segment.type === "quote" ||
@@ -382,20 +385,27 @@ const toRemoteContentBlocks = (
               ? segment.tag.description
               : segment.type === "annotation"
                 ? segment.tag.content
-                : segment.type === "file-selection"
+                : segment.type === "selection"
                   ? segment.tag.content
-                  : segment.type === "workflow"
-                    ? segment.tag.outline
-                    : undefined;
+                  : segment.type === "file-selection"
+                    ? segment.tag.content
+                    : segment.type === "workflow"
+                      ? segment.tag.outline
+                      : undefined;
       return [
         {
           type: "reference",
-          kind: segment.type,
+          kind:
+            segment.type === "selection" ? "file-selection" : segment.type,
           label: truncateTo(label, 240) ?? "附件",
           detail: truncateTo(detail, 500),
           // 文件片段带原始文件名：移动端据扩展名取文件类型图标。
           name:
-            segment.type === "file-selection" ? segment.tag.name : undefined,
+            segment.type === "file-selection"
+              ? segment.tag.name
+              : segment.type === "selection"
+                ? segment.tag.fileName
+                : undefined,
         },
       ];
     },
@@ -432,6 +442,9 @@ const toRemotePreview = (content: string | undefined): string => {
       if (segment.type === "command") return `[指令 /${segment.tag.name}]`;
       if (segment.type === "annotation") {
         return `[标注 ${formatAnnotationLabel(segment.tag)}]`;
+      }
+      if (segment.type === "selection") {
+        return `[Office 选区 ${formatSelectionLabel(segment.tag)}]`;
       }
       if (segment.type === "file-selection") {
         return `[文件选区 ${formatFileLinesLabel(

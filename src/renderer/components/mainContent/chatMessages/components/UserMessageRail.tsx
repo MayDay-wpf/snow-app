@@ -125,6 +125,7 @@ const LOCATE_STABLE_FRAMES = 5;
 const LOCATE_SETTLE_MAX_FRAMES = 90;
 
 const CHIP_TAG_MARKERS = [
+  "@@selection:",
   "@@file-selection:",
   "@@file:",
   "@@dir:",

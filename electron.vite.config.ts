@@ -165,7 +165,22 @@ export default defineConfig({
         },
       },
     ],
+    // BetterOffice 的核心包以 new URL("./x.wasm" / "./worker.mjs", import.meta.url)
+    // 引用 WASM、Worker 与字体资源；dev 预构建会把模块搬进 .vite/deps 打断这些相对
+    // 路径，因此排除预构建，直接按原始文件提供。
+    optimizeDeps: {
+      exclude: [
+        "@betteroffice/xlsx",
+        "@betteroffice/docx",
+        "@betteroffice/pptx",
+        "@betteroffice/fonts",
+        "@betteroffice/fonts-latin",
+        "@betteroffice/fonts-cjk",
+      ],
+    },
     worker: {
+      // Office 编辑器的 Worker 是代码分割的 module worker，IIFE 格式无法输出。
+      format: "es",
       rollupOptions: {
         output: {
           entryFileNames: "assets/[name].js",

@@ -269,7 +269,7 @@ export const useChipInteractions = ({
     (event: React.MouseEvent<HTMLDivElement>) => {
       const target = event.target as HTMLElement;
       const chip = target.closest(
-        "[data-file-selection-tag='true'],[data-file-tag='true'],[data-commit-tag='true'],[data-change-tag='true'],[data-review-tag='true'],[data-element-tag='true'],[data-web-tag='true'],[data-command-tag='true'],[data-annotation-tag='true']",
+        "[data-selection-tag='true'],[data-file-selection-tag='true'],[data-file-tag='true'],[data-commit-tag='true'],[data-change-tag='true'],[data-review-tag='true'],[data-element-tag='true'],[data-web-tag='true'],[data-command-tag='true'],[data-annotation-tag='true']",
       ) as HTMLElement | null;
       const clear = (): void => {
         if (chipDetailsTimerRef.current) {
@@ -316,6 +316,32 @@ export const useChipInteractions = ({
           if (annotationContent.trim()) {
             content = annotationContent;
             copyText = annotationContent;
+          }
+        } else if (chip.dataset.selectionTag === "true") {
+          const data = JSON.parse(chip.dataset.selectionData ?? "{}") as {
+            fileName?: string;
+            location?: string;
+            content?: string;
+          };
+          if (data.fileName) {
+            rows.push({
+              label: t("chatInput.chipDetailsFile"),
+              value: data.fileName,
+            });
+          }
+          const location = data.location ? base64ToUtf8(data.location) : "";
+          if (location) {
+            rows.push({
+              label: t("chatInput.chipDetailsLines"),
+              value: location,
+            });
+          }
+          const selectionContent = data.content
+            ? base64ToUtf8(data.content)
+            : "";
+          if (selectionContent.trim()) {
+            content = selectionContent;
+            copyText = selectionContent;
           }
         } else if (chip.dataset.fileSelectionTag === "true") {
           const data = JSON.parse(chip.dataset.fileSelectionData ?? "{}") as {

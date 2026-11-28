@@ -24,34 +24,10 @@ export const CommandPanel = forwardRef<CommandPanelHandle, CommandPanelProps>(
   function CommandPanel({ commands, query, visible, onClose, onSelect }, ref) {
     const { t } = useI18n();
     const [selectedIndex, setSelectedIndex] = useState(0);
-    const [isClosing, setIsClosing] = useState(false);
-    const [prevVisible, setPrevVisible] = useState(visible);
-    const [lastQuery, setLastQuery] = useState(query);
     const listRef = useRef<HTMLDivElement>(null);
 
-    if (visible !== prevVisible) {
-      setPrevVisible(visible);
-      setIsClosing(!visible);
-    }
-
-    useEffect(() => {
-      if (!isClosing) {
-        return;
-      }
-      const timer = window.setTimeout(() => setIsClosing(false), 160);
-      return () => window.clearTimeout(timer);
-    }, [isClosing]);
-
-    useEffect(() => {
-      if (visible) {
-        setLastQuery(query);
-      }
-    }, [visible, query]);
-
-    const displayQuery = visible ? query : lastQuery;
-
     const groupedCommands = useMemo(() => {
-      const normalizedQuery = displayQuery.trim().toLowerCase();
+      const normalizedQuery = query.trim().toLowerCase();
       const matched = !normalizedQuery
         ? commands
         : commands.filter(
@@ -80,7 +56,7 @@ export const CommandPanel = forwardRef<CommandPanelHandle, CommandPanelProps>(
           ),
         },
       ];
-    }, [commands, displayQuery]);
+    }, [commands, query]);
 
     const filteredCommands = useMemo(
       () => groupedCommands.flatMap((group) => group.commands),
@@ -183,9 +159,9 @@ export const CommandPanel = forwardRef<CommandPanelHandle, CommandPanelProps>(
     );
 
     return (
-      (visible || isClosing) && (
+      visible && (
         <div
-          className={`chat-command-panel${isClosing ? " is-closing" : ""}`}
+          className="chat-command-panel"
           data-esc-panel
           role="listbox"
           aria-label={t("chatCommand.title")}

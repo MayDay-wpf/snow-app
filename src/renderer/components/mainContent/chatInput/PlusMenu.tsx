@@ -26,7 +26,7 @@ import { createPortal } from "react-dom";
 import { useI18n } from "../../../i18n";
 import { Tooltip } from "../../common/Tooltip";
 import { useReplyPredictionPreference } from "../../../hooks/useReplyPredictionPreference";
-import { useDropdownDirection } from "./useDropdownDirection";
+import { InputPopover } from "./InputPopover";
 
 export type PlusMenuItem = {
   id: string;
@@ -178,9 +178,8 @@ export const PlusMenu = ({
   const { replyPredictionEnabled, setReplyPredictionEnabled } =
     useReplyPredictionPreference();
   const [isOpen, setIsOpen] = useState(false);
-  const [isClosing, setIsClosing] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
-  const dropdownDir = useDropdownDirection(containerRef, isOpen);
+  const dropdownRef = useRef<HTMLDivElement>(null);
   const [showGoalBudget, setShowGoalBudget] = useState(false);
   const [isModesOpen, setIsModesOpen] = useState(false);
   const [modeFlyoutPosition, setModeFlyoutPosition] = useState<{
@@ -203,21 +202,11 @@ export const PlusMenu = ({
     }
   }, [isOpen]);
 
-  useEffect(() => {
-    if (!isClosing) {
-      return;
-    }
-    const timer = window.setTimeout(() => setIsClosing(false), 160);
-    return () => window.clearTimeout(timer);
-  }, [isClosing]);
-
   const handleClose = useCallback(() => {
     setIsOpen(false);
-    setIsClosing(true);
   }, []);
 
   const handleToggle = useCallback(() => {
-    setIsClosing(false);
     setIsOpen((prev) => {
       const next = !prev;
       if (next) {
@@ -344,8 +333,11 @@ export const PlusMenu = ({
     }
     const handleDocumentPointerDown = (event: MouseEvent) => {
       const target = event.target as Node;
-      // 二级面板挂在 body 上，需单独放行
-      if (modesFlyoutRef.current?.contains(target)) {
+      // 下拉本体经 portal 渲染到输入框内，二级面板挂在 body 上，需分别放行
+      if (
+        dropdownRef.current?.contains(target) ||
+        modesFlyoutRef.current?.contains(target)
+      ) {
         return;
       }
       if (containerRef.current && !containerRef.current.contains(target)) {
@@ -369,18 +361,18 @@ export const PlusMenu = ({
       >
         <Plus size={16} />
       </button>
-      {(isOpen || isClosing) && (
-        <div
-          className={`plus-menu-dropdown drop-${dropdownDir}${
-            isClosing ? " is-closing" : ""
-          }`}
-          onScroll={() => {
-            // 滚动后触发器位置失效，收掉二级面板
-            if (isModesOpen) {
-              setIsModesOpen(false);
-            }
-          }}
-        >
+      {isOpen && (
+        <InputPopover>
+          <div
+            ref={dropdownRef}
+            className="plus-menu-dropdown"
+            onScroll={() => {
+              // 滚动后触发器位置失效，收掉二级面板
+              if (isModesOpen) {
+                setIsModesOpen(false);
+              }
+            }}
+          >
           {sections.map((section, sectionIndex) => (
             <div key={section.id} className="plus-menu-section">
               <div className="plus-menu-section-title">{section.label}</div>
@@ -613,7 +605,8 @@ export const PlusMenu = ({
                 document.body,
               )}
           </div>
-        </div>
+          </div>
+        </InputPopover>
       )}
     </div>
   );

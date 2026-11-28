@@ -281,7 +281,7 @@ export const FileMentionPopup = forwardRef<
 >(function FileMentionPopup(
   {
     visible,
-    query: propQuery,
+    query,
     onClose,
     onSelect,
     onSelectBatch,
@@ -295,29 +295,6 @@ export const FileMentionPopup = forwardRef<
   ref,
 ): React.JSX.Element | null {
   const { t, locale } = useI18n();
-  const [isClosing, setIsClosing] = useState(false);
-  const [prevVisible, setPrevVisible] = useState(visible);
-  const [lastQuery, setLastQuery] = useState(propQuery);
-  const query = visible ? propQuery : lastQuery;
-
-  if (visible !== prevVisible) {
-    setPrevVisible(visible);
-    setIsClosing(!visible);
-  }
-
-  useEffect(() => {
-    if (!isClosing) {
-      return;
-    }
-    const timer = window.setTimeout(() => setIsClosing(false), 160);
-    return () => window.clearTimeout(timer);
-  }, [isClosing]);
-
-  useEffect(() => {
-    if (visible) {
-      setLastQuery(propQuery);
-    }
-  }, [visible, propQuery]);
   const [directories, setDirectories] = useState<WorkspaceDirectoryRecord[]>(
     [],
   );
@@ -1354,9 +1331,9 @@ export const FileMentionPopup = forwardRef<
   ]);
 
   const popup =
-    visible || isClosing ? (
+    visible ? (
       <div
-        className={`file-mention-popup${isClosing ? " is-closing" : ""}`}
+        className="file-mention-popup"
         ref={popupRef}
         style={style}
         data-esc-panel

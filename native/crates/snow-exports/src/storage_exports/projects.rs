@@ -434,7 +434,7 @@ pub async fn read_file_content(file_path: String) -> napi::Result<FileContentRes
         .map_err(map_spawn_error)?
 }
 
-/// 文件查看器结构化预览（表格 / SQLite / 幻灯片大纲 / PDF / DOCX 字节），
+/// 文件查看器结构化预览（旧版表格 / SQLite / Office 文档字节与摘要），
 /// 失败以判别式结果返回而非抛错；`section` 为工作表名或数据表名。
 #[napi]
 pub async fn read_file_preview(
@@ -449,6 +449,15 @@ pub async fn read_file_preview(
 #[napi]
 pub async fn write_file_content(file_path: String, content: String) -> napi::Result<()> {
     tokio::task::spawn_blocking(move || crate::storage::write_file_content(file_path, content))
+        .await
+        .map_err(map_spawn_error)?
+}
+
+/// 原子写回 Office 编辑器保存的文档（xlsx / docx / pptx），返回新内容摘要。
+#[napi]
+pub async fn write_office_document(file_path: String, data: Buffer) -> napi::Result<String> {
+    let bytes = data.to_vec();
+    tokio::task::spawn_blocking(move || crate::storage::write_office_document(file_path, bytes))
         .await
         .map_err(map_spawn_error)?
 }

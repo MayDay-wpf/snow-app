@@ -203,14 +203,16 @@ export type PreviewGrid = {
   merges: PreviewMerge[];
 };
 
-export type PreviewSlide = {
-  index: number;
-  title: string;
-  blocks: string[];
-  hidden: boolean;
-};
-
-export type FilePreviewKind = "spreadsheet" | "database" | "slides" | "docx";
+/**
+ * 结构化预览类型：spreadsheet = calamine 只读表格（xls / xlsb / ods）；
+ * xlsx / docx / pptx = Office 编辑器打开的 OOXML 文档。
+ */
+export type FilePreviewKind =
+  | "spreadsheet"
+  | "database"
+  | "xlsx"
+  | "docx"
+  | "pptx";
 
 /** 不可预览的原因枚举（渲染层据此本地化，不解析原始错误文本）。 */
 export type FilePreviewReason =
@@ -223,7 +225,7 @@ export type FilePreviewReason =
 
 /**
  * 文件查看器结构化预览的判别式结果：
- * ready = 已生成结构化预览（或 DOCX 原始字节）；
+ * ready = 已生成结构化预览（或 Office 文档原始字节）；
  * unavailable = 不可预览（reason + 原始 detail）；
  * passthrough = 不属于结构化预览范围，继续走 readFileContent。
  */
@@ -244,11 +246,12 @@ export type FilePreviewResult = {
   truncatedTables: boolean;
   grid?: PreviewGrid | null;
   gridError: string;
-  slides: PreviewSlide[];
-  truncatedSlides: boolean;
   /** SQLite 存在未合并的 -wal 文件。 */
   walPending: boolean;
+  /** Office 文档（xlsx / docx / pptx）的原始字节。 */
   data?: Uint8Array | null;
+  /** data 的 blake3 摘要，用于识别文件变更是否来自自身保存。 */
+  digest: string;
 };
 
 /**

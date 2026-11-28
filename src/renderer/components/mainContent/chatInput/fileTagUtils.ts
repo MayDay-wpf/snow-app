@@ -172,6 +172,26 @@ export type FileSelectionTag = {
   representation: "source" | "extracted-text";
 };
 
+/**
+ * Office 文档（表格 / 文档 / 幻灯片）里选中的内容。
+ *
+ * 与 file-selection 的区别：Office 选区的「位置」是单元格范围、页/段落等
+ * 文档内部坐标，没有源码行号，因此单独成一个标签，避免让 AI 误以为可以按
+ * 行号读取文件。
+ */
+export type SelectionTag = {
+  /** 来源文档文件名 */
+  fileName: string;
+  /** 选区位置（如 `Sheet1!A1:D4`） */
+  location: string;
+  /** 选中内容原文（随消息发送给 AI） */
+  content: string;
+  /** 摘要标签，用于 chip 显示 */
+  summary: string;
+  /** 字符数 */
+  charCount: number;
+};
+
 /** WorkFlow 手动编排提交的折叠标签：完整图在随后的工具调用里，这里只存概要。 */
 export type WorkflowTag = {
   title: string;
@@ -201,6 +221,12 @@ export const INSERT_QUOTE_TAG_EVENT = "snow:insert-quote-tag";
  * 效果与拖拽条目到输入框一致。
  */
 export const INSERT_FILE_TAGS_EVENT = "snow:insert-file-tags";
+
+/**
+ * Office 编辑器右键菜单「添加到输入框」通过该全局事件把文档里选中的内容
+ * 派发给聊天输入框插入为 selection chip。
+ */
+export const INSERT_SELECTION_TAG_EVENT = "snow:insert-selection-tag";
 
 /**
  * 自定义剪贴板 MIME 类型：应用内复制/剪切选区时携带编辑区的完整
@@ -249,6 +275,7 @@ export type ContentSegment =
   | { type: "plugin"; tag: PluginTag }
   | { type: "annotation"; tag: AnnotationTag }
   | { type: "file-selection"; tag: FileSelectionTag }
+  | { type: "selection"; tag: SelectionTag }
   | { type: "workflow"; tag: WorkflowTag };
 
 /**
@@ -352,6 +379,10 @@ export const formatFileLinesLabel = (
 /** 标注 chip 的显示文本（复用文件 + 行号标签）。 */
 export const formatAnnotationLabel = (tag: AnnotationTag): string =>
   formatFileLinesLabel(tag.filePath, tag.startLine, tag.endLine);
+
+/** Office 选区 chip 的显示文本：`文件名 · 位置`（位置为空时仅文件名）。 */
+export const formatSelectionLabel = (tag: SelectionTag): string =>
+  tag.location ? `${tag.fileName} · ${tag.location}` : tag.fileName;
 
 export const encodeFileTag = (tag: FileTag): string => {
   const kind = tag.isDirectory ? "dir" : "file";
@@ -508,6 +539,20 @@ export const encodeFileSelectionTag = (tag: FileSelectionTag): string =>
     representation: tag.representation,
   })}@@`;
 
+/**
+ * 将 Office 文档里选中的内容编码为 selection 标签。
+ * fileName / location 用于 chip 显示与 AI 定位，content / summary 为自由文本
+ * （可能含 `@@`），以 base64 承载。
+ */
+export const encodeSelectionTag = (tag: SelectionTag): string =>
+  `@@selection:${JSON.stringify({
+    fileName: tag.fileName,
+    location: utf8ToBase64(tag.location),
+    content: utf8ToBase64(tag.content),
+    summary: utf8ToBase64(tag.summary),
+    charCount: tag.charCount,
+  })}@@`;
+
 /** title / outline / graph 为自由文本（可能含 `@@`），以 base64 承载。 */
 export const encodeWorkflowTag = (tag: WorkflowTag): string =>
   `@@workflow:${JSON.stringify({
@@ -605,7 +650,7 @@ export const buildTextSnippetSummary = (text: string, maxLen = 30): string => {
 };
 
 const contentTagPattern =
-  /@@(file-selection|file|dir|image|commit|change|text-snippet|review|element|web|conversation|quote|command|skill|plugin|annotation|workflow):(.+?)@@/g;
+  /@@(selection|file-selection|file|dir|image|commit|change|text-snippet|review|element|web|conversation|quote|command|skill|plugin|annotation|workflow):(.+?)@@/g;
 
 /** Treat chips as opaque encoded spans: no attachment loading or re-encoding. */
 export const splitDraftText = (
@@ -834,6 +879,41 @@ export const parseContentSegments = (content: string): ContentSegment[] => {
       } catch {
         segments.push({ type: "text", content: match[0] });
       }
+    } else if (kind === "selection") {
+      try {
+        const data = JSON.parse(value) as Partial<
+          Record<keyof SelectionTag, unknown>
+        >;
+        const fileName =
+          typeof data.fileName === "string" ? data.fileName : "";
+        const content =
+          typeof data.content === "string" ? base64ToUtf8(data.content) : "";
+        if (!fileName.trim() && !content.trim()) {
+          segments.push({ type: "text", content: match[0] });
+        } else {
+          segments.push({
+            type: "selection",
+            tag: {
+              fileName,
+              location:
+                typeof data.location === "string"
+                  ? base64ToUtf8(data.location)
+                  : "",
+              content,
+              summary:
+                typeof data.summary === "string"
+                  ? base64ToUtf8(data.summary)
+                  : buildTextSnippetSummary(content),
+              charCount:
+                typeof data.charCount === "number"
+                  ? data.charCount
+                  : content.length,
+            },
+          });
+        }
+      } catch {
+        segments.push({ type: "text", content: match[0] });
+      }
     } else if (kind === "file-selection") {
       try {
         const data = JSON.parse(value) as Partial<FileSelectionTag>;
@@ -1053,6 +1133,8 @@ export const summarizeContentAsPlainText = (content: string): string => {
       );
     } else if (segment.type === "annotation") {
       parts.push(formatAnnotationLabel(segment.tag));
+    } else if (segment.type === "selection") {
+      parts.push(formatSelectionLabel(segment.tag));
     } else if (segment.type === "file-selection") {
       parts.push(
         formatFileLinesLabel(
@@ -1131,6 +1213,8 @@ export const getChipDisplayLabel = (segment: ChipSegment): string => {
       return `/${segment.tag.name}`;
     case "annotation":
       return formatAnnotationLabel(segment.tag);
+    case "selection":
+      return formatSelectionLabel(segment.tag);
     case "file-selection":
       return formatFileLinesLabel(
         segment.tag.path,
@@ -1469,6 +1553,30 @@ export const createFileSelectionChipHtml = (tag: FileSelectionTag): string => {
 };
 
 /**
+ * 生成 Office 选区 chip HTML。显示「文件名 · 位置」，悬停提示选中内容摘要；
+ * 完整选区信息存放在 data-selection-data 中，供序列化（发送给 AI）、
+ * 悬停预览与剪贴板复制/粘贴还原使用。
+ */
+export const createSelectionChipHtml = (tag: SelectionTag): string => {
+  const selectionData = escapeHtml(
+    JSON.stringify({
+      fileName: tag.fileName,
+      location: utf8ToBase64(tag.location),
+      content: utf8ToBase64(tag.content),
+      summary: utf8ToBase64(tag.summary),
+      charCount: tag.charCount,
+    }),
+  );
+  const label = formatSelectionLabel(tag);
+  const icon = getFileTypeIconHtml(tag.fileName, false, false, 12);
+  return `<span class="file-chip selection-chip" contenteditable="false" data-selection-tag="true" data-selection-data="${selectionData}" title="${escapeHtml(
+    `${label} · ${tag.summary}`,
+  )}"><span class="file-chip-icon">${icon}</span><span class="file-chip-name">${escapeHtml(
+    label,
+  )}</span><span class="file-chip-remove" data-chip-remove="true">${CLOSE_ICON_SVG}</span></span>`;
+};
+
+/**
  * 将内容片段列表渲染为可插入编辑区的 HTML：纯文本做 HTML 转义
  * （换行转为 <br>），各类标签转换为对应 chip。用于剪贴板粘贴、
  * 草稿还原等场景重建 chip。
@@ -1518,6 +1626,9 @@ export const buildSegmentsHtml = (segments: ContentSegment[]): string =>
       if (segment.type === "annotation") {
         return createAnnotationChipHtml(segment.tag);
       }
+      if (segment.type === "selection") {
+        return createSelectionChipHtml(segment.tag);
+      }
       if (segment.type === "file-selection") {
         return createFileSelectionChipHtml(segment.tag);
       }
@@ -1545,6 +1656,7 @@ type ChipSerializers = {
   plugin: (tag: PluginTag) => string;
   annotation: (tag: AnnotationTag) => string;
   fileSelection: (tag: FileSelectionTag) => string;
+  selection: (tag: SelectionTag) => string;
 };
 
 const readEditableContentWith = (
@@ -1818,6 +1930,38 @@ const readEditableContentWith = (
         } catch {
           // Ignore malformed file-selection data
         }
+      } else if (elem.dataset.selectionTag === "true") {
+        try {
+          const data = JSON.parse(
+            elem.dataset.selectionData || "{}",
+          ) as Partial<
+            Record<keyof SelectionTag, unknown>
+          >;
+          const fileName =
+            typeof data.fileName === "string" ? data.fileName : "";
+          const content =
+            typeof data.content === "string" ? base64ToUtf8(data.content) : "";
+          if (fileName.trim() || content.trim()) {
+            result += serializers.selection({
+              fileName,
+              location:
+                typeof data.location === "string"
+                  ? base64ToUtf8(data.location)
+                  : "",
+              content,
+              summary:
+                typeof data.summary === "string"
+                  ? base64ToUtf8(data.summary)
+                  : buildTextSnippetSummary(content),
+              charCount:
+                typeof data.charCount === "number"
+                  ? data.charCount
+                  : content.length,
+            });
+          }
+        } catch {
+          // Ignore malformed selection data
+        }
       } else if (elem.tagName === "BR") {
         result += "\n";
       } else {
@@ -1854,6 +1998,7 @@ export const readEditableContent = (el: HTMLElement): string =>
     plugin: encodePluginTag,
     annotation: encodeAnnotationTag,
     fileSelection: encodeFileSelectionTag,
+    selection: encodeSelectionTag,
   });
 
 /**
@@ -1912,6 +2057,10 @@ export const readEditableContentAsPlainText = (el: HTMLElement): string =>
         : formatAnnotationLabel(tag),
     fileSelection: (tag) => {
       const label = formatFileLinesLabel(tag.path, tag.startLine, tag.endLine);
+      return tag.content.trim() ? `${label}\n${tag.content}` : label;
+    },
+    selection: (tag) => {
+      const label = formatSelectionLabel(tag);
       return tag.content.trim() ? `${label}\n${tag.content}` : label;
     },
   });

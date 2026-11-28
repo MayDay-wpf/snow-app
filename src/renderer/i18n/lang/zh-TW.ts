@@ -6049,6 +6049,7 @@ export const zhTW = {
   "rightPanel.svgCodeMode": "以程式碼檢視",
   "rightPanel.fileViewerEmpty": "沒有可顯示的內容",
   "rightPanel.fileViewerReadOnlyPreview": "唯讀預覽",
+  "rightPanel.officeAddSelectionToInput": "加入輸入框",
   "rightPanel.fileViewerDocumentPreviewHint":
     "顯示擷取後的文件文字，可搜尋和複製；不保留原始排版，也不能覆寫儲存原文件。",
   "rightPanel.fileViewerTextPreviewHint":
@@ -6061,6 +6062,8 @@ export const zhTW = {
   "rightPanel.filePreview.reason.read_failed": "檔案讀取失敗",
   "rightPanel.filePreview.mismatch.database": "不是 SQLite 資料庫",
   "rightPanel.filePreview.mismatch.docx": "不是有效的 DOCX 檔案",
+  "rightPanel.filePreview.mismatch.xlsx": "不是有效的 XLSX 檔案",
+  "rightPanel.filePreview.mismatch.pptx": "不是有效的 PPTX 檔案",
   "rightPanel.filePreview.fieldName": "名稱",
   "rightPanel.filePreview.fieldSize": "大小",
   "rightPanel.filePreview.fieldType": "類型",
@@ -6091,10 +6094,8 @@ export const zhTW = {
   "rightPanel.filePreview.databaseRowLimit": "唯讀 · 最多 {{count}} 列",
   "rightPanel.filePreview.walPending":
     "存在未合併的 -wal 檔案，其中的寫入不可見",
-  "rightPanel.filePreview.slideIndex": "第 {{index}} 頁",
-  "rightPanel.filePreview.slideHidden": "已隱藏",
-  "rightPanel.filePreview.slideNoText": "無文字",
-  "rightPanel.filePreview.truncatedSlides": "僅顯示前 {{count}} 頁",
+  "rightPanel.officeDiscardConfirm":
+    "存在未儲存的修改，切換到擷取文字將放棄這些修改，是否繼續？",
   "rightPanel.fileViewerEdit": "編輯檔案",
   "rightPanel.fileViewerExitEdit": "退出編輯模式（Esc）",
   "rightPanel.fileViewerSave": "儲存",

@@ -22,6 +22,7 @@ import {
   formatFileChipLinesLabel,
   formatFileLinesLabel,
   formatLinesStr,
+  formatSelectionLabel,
   formatWorkflowTagLabel,
   parseContentSegments,
   type ContentSegment,
@@ -324,6 +325,24 @@ const renderSegments = (
           pluginId={segment.tag.pluginId}
           name={segment.tag.name}
         />
+      );
+    }
+
+    if (segment.type === "selection") {
+      return (
+        <span
+          key={index}
+          className="user-message-file-chip selection-chip"
+          title={segment.tag.location || segment.tag.fileName}
+        >
+          {getFileTypeIcon(segment.tag.fileName, false, false, {
+            size: 12,
+            className: "user-message-file-chip-icon",
+          })}
+          <span className="user-message-file-chip-name">
+            {formatSelectionLabel(segment.tag)}
+          </span>
+        </span>
       );
     }
 
