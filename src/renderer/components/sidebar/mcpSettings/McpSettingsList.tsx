@@ -25,6 +25,10 @@ export type McpSettingsListItem = {
   unavailableReason?: string;
   /** 远程 HTTP 服务器：支持 OAuth 浏览器授权。 */
   authSupported?: boolean;
+  /** 是否提供延迟加载开关：内置服务器按项目生效，全局内置视图不提供。 */
+  deferSupported?: boolean;
+  /** 当前是否延迟加载。 */
+  deferred?: boolean;
 };
 
 const formatToolSchema = (inputSchemaJson: string): string => {
@@ -43,6 +47,7 @@ type McpSettingsListProps = {
   toolsByServerId: Readonly<Record<string, readonly McpServerTool[]>>;
   fetchingToolServerIds: ReadonlySet<string>;
   onToggleEnabled: (server: McpSettingsListItem) => void;
+  onToggleDeferred: (server: McpSettingsListItem, deferred: boolean) => void;
   onFetchTools: (server: McpSettingsListItem) => void;
   onAuthorize: (server: McpSettingsListItem) => void;
   onToggleTool: (
@@ -63,6 +68,7 @@ export function McpSettingsList({
   toolsByServerId,
   fetchingToolServerIds,
   onToggleEnabled,
+  onToggleDeferred,
   onFetchTools,
   onAuthorize,
   onToggleTool,
@@ -193,6 +199,34 @@ export function McpSettingsList({
                   </div>
                 </div>
                 <div className="system-prompt-item-actions">
+                  {server.deferSupported ? (
+                    <label
+                      className="toggle-switch mcp-defer-switch"
+                      title={t("settings.mcpDeferLoadingHint", {
+                        defaultValue:
+                          "This server's tool schemas stay out of the request context; the agent finds them with toolSearch-discover and loads matched tools on demand.",
+                      })}
+                    >
+                      <input
+                        aria-label={t("settings.mcpDeferLoading", {
+                          defaultValue: "Defer tool loading (tool search)",
+                        })}
+                        type="checkbox"
+                        checked={server.deferred === true}
+                        onChange={(event) =>
+                          onToggleDeferred(server, event.target.checked)
+                        }
+                        disabled={isBusy || unavailable || !server.enabled}
+                        hidden
+                      />
+                      <span className="toggle-slider" />
+                      <span>
+                        {t("settings.mcpDeferLoadingShort", {
+                          defaultValue: "Deferred",
+                        })}
+                      </span>
+                    </label>
+                  ) : null}
                   <button
                     className="mcp-tools-count-button"
                     onClick={() => {

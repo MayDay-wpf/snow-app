@@ -1037,6 +1037,8 @@ export type McpServerConfigInput = {
   headersJson: string;
   /** HTTP 传输是否走 OAuth 浏览器授权（非 HTTP 传输忽略该标记）。 */
   oauth: boolean;
+  /** 工具延迟加载：工具 schema 不进请求上下文，改为经 toolSearch 按需搜索注入。 */
+  deferLoading: boolean;
   enabled: boolean;
   timeoutMs?: number;
   sortOrder: number;
@@ -2193,6 +2195,8 @@ export type McpProjectServerStatus = {
   globalEnabled: boolean;
   enabled: boolean;
   tools: McpProjectToolStatus[];
+  /** 延迟加载：工具 schema 不进请求上下文，由 toolSearch 按需注入。 */
+  deferred: boolean;
   /** 工具尚未从缓存获得（需要后台发现）；仅快速列表会返回 true。 */
   toolsPending: boolean;
   error?: string;
@@ -3570,6 +3574,12 @@ export type NativeBridge = ImageGenerationNativeApi & {
     projectId: string,
     serverId: string,
     enabled: boolean,
+  ) => Promise<void>;
+  /** 一键设置延迟加载：工具 schema 不进上下文，由 toolSearch 按需注入。 */
+  setMcpProjectServerDeferredLoading: (
+    projectId: string,
+    serverId: string,
+    deferred: boolean,
   ) => Promise<void>;
   setMcpProjectToolEnabled: (
     projectId: string,

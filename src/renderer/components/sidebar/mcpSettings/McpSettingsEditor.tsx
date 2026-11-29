@@ -427,6 +427,22 @@ export function McpSettingsEditor({
                 </span>
               </label>
             )}
+            <label className="toggle-switch mcp-enabled-switch">
+              <input
+                type="checkbox"
+                checked={draft.deferLoading}
+                onChange={(event) =>
+                  onDraftChange({ deferLoading: event.target.checked })
+                }
+                disabled={isBusy}
+              />
+              <span className="toggle-slider" />
+              <span>
+                {t("settings.mcpDeferLoading", {
+                  defaultValue: "Defer tool loading (tool search)",
+                })}
+              </span>
+            </label>
           </div>
 
           {isHttp && draft.oauth && (
@@ -434,6 +450,15 @@ export function McpSettingsEditor({
               {t("settings.mcpOAuthEnabledHint", {
                 defaultValue:
                   "This server requires OAuth. Save it, then use the OAuth sign-in action on the server row to finish the browser login.",
+              })}
+            </div>
+          )}
+
+          {draft.deferLoading && (
+            <div className="mcp-editor-json-hint">
+              {t("settings.mcpDeferLoadingHint", {
+                defaultValue:
+                  "This server's tool schemas stay out of the request context; the agent finds them with toolSearch-discover and loads matched tools on demand.",
               })}
             </div>
           )}

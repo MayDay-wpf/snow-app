@@ -500,6 +500,8 @@ pub struct McpServerConfigInput {
     pub headers_json: String,
     /// HTTP 传输是否走 OAuth 浏览器授权（非 HTTP 传输忽略该标记）。
     pub oauth: bool,
+    /// 工具延迟加载：工具 schema 不进请求上下文，改为经 toolSearch 按需搜索注入。
+    pub defer_loading: bool,
     pub enabled: bool,
     pub timeout_ms: Option<i32>,
     pub sort_order: i32,
@@ -519,6 +521,8 @@ pub struct McpServerConfigRecord {
     pub headers_json: String,
     /// HTTP 传输是否走 OAuth 浏览器授权（非 HTTP 传输忽略该标记）。
     pub oauth: bool,
+    /// 工具延迟加载：工具 schema 不进请求上下文，改为经 toolSearch 按需搜索注入。
+    pub defer_loading: bool,
     pub enabled: bool,
     pub timeout_ms: Option<i32>,
     pub sort_order: i32,
@@ -566,6 +570,8 @@ pub struct ProjectMcpServerConfigRecord {
     pub headers_json: String,
     /// HTTP 传输是否走 OAuth 浏览器授权（非 HTTP 传输忽略该标记）。
     pub oauth: bool,
+    /// 工具延迟加载：工具 schema 不进请求上下文，改为经 toolSearch 按需搜索注入。
+    pub defer_loading: bool,
     pub enabled: bool,
     pub timeout_ms: Option<i32>,
     pub sort_order: i32,

@@ -2002,7 +2002,8 @@ export const en = {
   "toolCall.toolSearch.status.found": "Matched tools found",
   "toolCall.toolSearch.status.partial_failure":
     "Some plugins could not be searched",
-  "toolCall.toolSearch.status.no_active_plugins": "No plugins are enabled",
+  "toolCall.toolSearch.status.no_active_plugins": "No searchable tool sources",
+  "toolCall.toolSearch.status.no_active_servers": "No searchable tool sources",
   "toolCall.toolSearch.status.discovery_failed": "Plugin tool discovery failed",
   "toolCall.toolSearch.status.no_available_tools":
     "No plugin tools are available",
@@ -3442,7 +3443,7 @@ export const en = {
   "settings.mcpBuiltinRefresh": "Refresh built-in MCP",
   "settings.mcpBuiltinProjectOptIn": "Must also be enabled per project",
   "settings.mcpImagegenNotConfigured": "No image generation channel configured",
-  "settings.mcpToolSearchNoPlugins": "No tool plugins enabled in this scope",
+  "settings.mcpToolSearchNoPlugins": "No tool plugins or deferred servers enabled in this scope",
   "settings.mcpGlobalListTitle": "Global MCP servers",
   "settings.mcpProjectListTitle": "Project MCP servers",
   "settings.mcpGlobalTabInfo":
@@ -3579,6 +3580,10 @@ export const en = {
   "settings.mcpOAuthEnabled": "Require OAuth sign-in",
   "settings.mcpOAuthEnabledHint":
     "When enabled, the OAuth login state is stored for this server. Save the server, then run OAuth sign-in from the server row to finish the browser login.",
+  "settings.mcpDeferLoading": "Defer tool loading (tool search)",
+  "settings.mcpDeferLoadingHint":
+    "When enabled, this server's tool schemas stay out of the request context and the agent loads them on demand through toolSearch-discover; per-tool disabling still applies.",
+  "settings.mcpDeferLoadingShort": "Deferred",
   "settings.mcpErrorMissingCommand":
     "This MCP server has no command configured.",
   "settings.mcpErrorMissingUrl": "This MCP server has no URL configured.",
@@ -5439,6 +5444,9 @@ export const en = {
   "projectMcp.modeBadgeCodebase": "Index not enabled",
   "projectMcp.modeBadgeCodebaseNoIndex": "No index data",
   "projectMcp.toolGlobalDisabled": "Disabled globally",
+  "projectMcp.deferLoading": "Deferred",
+  "projectMcp.deferLoadingHint":
+    "Deferred loading: tool schemas stay out of every request; the agent loads them on demand through tool search.",
   "mcpBuiltinServer.desc.filesystem": "Read, create, and edit local files",
   "mcpBuiltinServer.desc.bash": "Run one-shot shell commands",
   "mcpBuiltinServer.desc.todo": "Manage the session TODO list",

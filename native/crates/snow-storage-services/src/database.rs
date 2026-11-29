@@ -508,6 +508,7 @@ CREATE TABLE IF NOT EXISTS collection_members (
             env_json TEXT NOT NULL DEFAULT '{}',
             headers_json TEXT NOT NULL DEFAULT '{}',
             oauth INTEGER NOT NULL DEFAULT 0,
+            defer_loading INTEGER NOT NULL DEFAULT 0,
             enabled INTEGER NOT NULL DEFAULT 1,
            timeout_ms INTEGER,
            sort_order INTEGER NOT NULL DEFAULT 0,

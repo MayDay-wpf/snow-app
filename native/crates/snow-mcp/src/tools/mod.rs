@@ -56,7 +56,8 @@ pub use call::call_mcp_tool;
 pub use call::begin_external_tool_execution;
 pub use collect::{
     ensure_project_tool_enabled,
-    builtin_scope_server_id, builtin_server_name, load_global_scope, load_project_scope,
+    builtin_scope_server_id, builtin_server_name, collect_deferred_builtin_tools,
+    load_global_scope, load_project_scope,
     server_id_from_tool_name, with_database_path,
 };
 pub use collect::{
@@ -154,9 +155,10 @@ async fn collect_server_statuses(
     })
     .await?;
 
-    let tool_search_available = !super::external::available_plugin_servers(
+    let tool_search_available = !super::external::available_search_servers(
         project_id.as_deref(), scope.as_ref(),
-    ).await?.is_empty();
+    ).await?.is_empty()
+        || collect::has_deferred_builtin_servers(scope.as_ref());
     let is_global_catalog = project_id.is_none();
     let mut servers = get_builtin_servers_with_tools()
         .into_iter()
@@ -211,6 +213,10 @@ async fn collect_server_statuses(
                 global_enabled,
                 enabled,
                 tools: tool_statuses,
+                deferred: server_id != "toolSearch"
+                    && scope
+                        .as_ref()
+                        .is_some_and(|scope| scope.is_server_deferred(&builtin_scope_server_id(&server_id))),
                 // 内置服务器工具来自进程内注册表，无需发现。
                 tools_pending: false,
                 error,
@@ -234,6 +240,7 @@ async fn collect_server_statuses(
                 let scope_server_id =
                     super::external::project_scope_server_id(&external_server.config_server_id);
                 let project_owned = external_server.source == "project";
+                let deferred = external_server.defer_loading;
                 let enabled = external_server.enabled
                     && (project_owned
                         || scope
@@ -291,6 +298,7 @@ async fn collect_server_statuses(
                         global_enabled,
                         enabled,
                         tools,
+                        deferred,
                         tools_pending,
                         error,
                     }
@@ -334,12 +342,13 @@ pub async fn list_mcp_project_server_tools(
             })?;
         let mut statuses = to_project_tool_statuses(&tools, &scope, global_scope.as_ref());
         if builtin_server_id == "toolSearch" {
-            let available = !super::external::available_plugin_servers(
+            let available = !super::external::available_search_servers(
                 Some(&project_id),
                 Some(&scope),
             )
             .await?
-            .is_empty();
+            .is_empty()
+                || collect::has_deferred_builtin_servers(Some(&scope));
             for tool in &mut statuses {
                 tool.enabled = available;
                 tool.global_enabled = available;
@@ -457,6 +466,142 @@ pub async fn set_mcp_project_server_enabled(
         )
     })
     .await
+}
+
+fn config_input_from_project_record(
+    record: &crate::storage::ProjectMcpServerConfigRecord,
+    defer_loading: bool,
+) -> crate::storage::McpServerConfigInput {
+    crate::storage::McpServerConfigInput {
+        server_id: record.server_id.clone(),
+        name: record.name.clone(),
+        transport_type: record.transport_type.clone(),
+        url: record.url.clone(),
+        command: record.command.clone(),
+        args_json: record.args_json.clone(),
+        env_json: record.env_json.clone(),
+        headers_json: record.headers_json.clone(),
+        oauth: record.oauth,
+        defer_loading,
+        enabled: record.enabled,
+        timeout_ms: record.timeout_ms,
+        sort_order: record.sort_order,
+        source: record.source.clone(),
+    }
+}
+
+fn config_input_from_global_record(
+    record: &crate::storage::McpServerConfigRecord,
+    defer_loading: bool,
+) -> crate::storage::McpServerConfigInput {
+    crate::storage::McpServerConfigInput {
+        server_id: record.server_id.clone(),
+        name: record.name.clone(),
+        transport_type: record.transport_type.clone(),
+        url: record.url.clone(),
+        command: record.command.clone(),
+        args_json: record.args_json.clone(),
+        env_json: record.env_json.clone(),
+        headers_json: record.headers_json.clone(),
+        oauth: record.oauth,
+        defer_loading,
+        enabled: record.enabled,
+        timeout_ms: record.timeout_ms,
+        sort_order: record.sort_order,
+        source: record.source.clone(),
+    }
+}
+
+/// 设置项目视角下某台服务器的延迟加载。内置服务器写项目 scope 集合；
+/// 外部服务器更新配置字段（项目自有服务器写项目配置，全局服务器写全局
+/// 配置，与其他配置写入路径一致）。工具搜索索引按需失效，下一轮请求生效。
+pub async fn set_mcp_project_server_deferred_loading(
+    project_id: String,
+    server_id: String,
+    deferred: bool,
+) -> napi::Result<()> {
+    let project_id = required_value(project_id, "Project id")?;
+    let server_id = required_value(server_id, "MCP server id")?;
+    if server_id == "builtin:toolSearch" {
+        return Err(Error::from_reason(
+            "The tool search server itself cannot be deferred",
+        ));
+    }
+
+    if let Some(builtin_server_id) = server_id.strip_prefix("builtin:") {
+        let known = get_builtin_servers_with_tools()
+            .iter()
+            .any(|(known_server_id, _)| known_server_id == builtin_server_id);
+        if !known {
+            return Err(Error::new(
+                Status::InvalidArg,
+                format!("Unknown MCP project server: {server_id}"),
+            ));
+        }
+        let scope_server_id = server_id.clone();
+        let project_id_for_write = project_id.clone();
+        with_database_path(move |database_path| {
+            crate::storage::services::system_settings::set_mcp_project_server_deferred(
+                &database_path,
+                &project_id_for_write,
+                &scope_server_id,
+                deferred,
+            )
+        })
+        .await?;
+        super::servers::tool_search::invalidate(Some(&project_id))?;
+        return Ok(());
+    }
+
+    let external_server_id = server_id.strip_prefix("external:").ok_or_else(|| {
+        Error::new(
+            Status::InvalidArg,
+            format!("Unknown MCP project server: {server_id}"),
+        )
+    })?;
+    let config_server_id = external_server_id.to_string();
+    let project_id_for_write = project_id.clone();
+    let updated = with_database_path(move |database_path| {
+        let project_servers =
+            crate::storage::services::project_mcp_server_configs::list_project_mcp_server_configs(
+                &database_path,
+                &project_id_for_write,
+            )?;
+        if let Some(record) = project_servers
+            .iter()
+            .find(|item| item.server_id == config_server_id)
+        {
+            crate::storage::services::project_mcp_server_configs::upsert_project_mcp_server_config(
+                &database_path,
+                &project_id_for_write,
+                &config_input_from_project_record(record, deferred),
+            )?;
+            return Ok(true);
+        }
+        let global_servers =
+            crate::storage::services::mcp_server_configs::list_mcp_server_configs(&database_path)?;
+        let Some(record) = global_servers
+            .iter()
+            .find(|item| item.server_id == config_server_id)
+        else {
+            return Ok(false);
+        };
+        crate::storage::services::mcp_server_configs::upsert_mcp_server_config(
+            &database_path,
+            &config_input_from_global_record(record, deferred),
+        )?;
+        Ok(true)
+    })
+    .await?;
+    if !updated {
+        return Err(Error::new(
+            Status::InvalidArg,
+            format!("Unknown MCP project server: {server_id}"),
+        ));
+    }
+    super::external::invalidate_server_discovery_cache(external_server_id);
+    super::servers::tool_search::invalidate(Some(&project_id))?;
+    Ok(())
 }
 
 pub async fn set_mcp_project_tool_enabled(

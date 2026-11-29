@@ -71,6 +71,8 @@ export type McpServerDraft = {
   api: McpApiSpecDraft;
   /** HTTP 传输是否走 OAuth 浏览器授权（其他传输恒为 false）。 */
   oauth: boolean;
+  /** 工具延迟加载：工具 schema 不进请求上下文，改为经 toolSearch 按需搜索注入。 */
+  deferLoading: boolean;
   enabled: boolean;
   timeoutMs: string;
   sortOrder: number;

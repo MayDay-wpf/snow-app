@@ -37308,6 +37308,18 @@ body.is-right-pane-resizing-y * {
   gap: 7px;
 }
 
+.mcp-defer-switch {
+  flex-shrink: 0;
+  gap: 6px;
+  margin-right: 4px;
+  font-size: 11px;
+}
+
+.mcp-defer-switch > span:last-child {
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
 .mcp-tools-count-button {
   display: inline-flex;
   min-width: 42px;
@@ -41925,6 +41937,21 @@ body.is-git-pane-resizing :is(.git-panel-changes, .git-panel-graph) {
   color: var(--text-muted);
   font-size: 10.5px;
   font-weight: 500;
+}
+
+.project-mcp-enable-switch,
+.project-mcp-defer-switch {
+  flex-shrink: 0;
+}
+
+.project-mcp-defer-switch {
+  gap: 6px;
+  font-size: 11px;
+}
+
+.project-mcp-defer-switch > span:last-child {
+  color: var(--text-muted);
+  white-space: nowrap;
 }
 
 .project-mcp-global-note {

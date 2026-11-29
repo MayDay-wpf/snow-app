@@ -904,6 +904,18 @@ export const systemApi = {
       serverId,
       enabled,
     ),
+  /** 一键设置延迟加载：工具 schema 不进上下文，由 toolSearch 按需注入。 */
+  setMcpProjectServerDeferredLoading: (
+    projectId: string,
+    serverId: string,
+    deferred: boolean,
+  ): Promise<void> =>
+    ipcRenderer.invoke(
+      "mcp:set-project-server-deferred",
+      projectId,
+      serverId,
+      deferred,
+    ),
   setMcpProjectToolEnabled: (
     projectId: string,
     toolName: string,

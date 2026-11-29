@@ -1426,7 +1426,7 @@ impl ConfigService {
         };
 
         let mut next_ids = std::collections::HashSet::new();
-        // 同步前读取旧配置：Snow CLI 文件不含 OAuth 标记，沿用同 serverId 的旧开关。
+        // 同步前读取旧配置：Snow CLI 文件不含 OAuth / 延迟加载标记，沿用同 serverId 的旧开关。
         let existing = mcp_store::list_mcp_server_configs(db_path).map_err(|error| {
             Error::new(
                 Status::GenericFailure,
@@ -1448,6 +1448,16 @@ impl ConfigService {
                         .iter()
                         .find(|item| item.server_id == server_id)
                         .map(|item| item.oauth)
+                })
+                .unwrap_or(false);
+            let defer_loading = server
+                .get("deferLoading")
+                .and_then(Value::as_bool)
+                .or_else(|| {
+                    existing
+                        .iter()
+                        .find(|item| item.server_id == server_id)
+                        .map(|item| item.defer_loading)
                 })
                 .unwrap_or(false);
 
@@ -1476,6 +1486,7 @@ impl ConfigService {
                 headers_json: serde_json::to_string(server.get("headers").unwrap_or(&json!({})))
                     .unwrap_or_else(|_| "{}".to_string()),
                 oauth,
+                defer_loading,
                 enabled: server
                     .get("enabled")
                     .and_then(Value::as_bool)
@@ -2270,6 +2281,7 @@ impl ConfigService {
                     "env": Self::masked_json_pairs(&server.env_json),
                     "headers": Self::masked_json_pairs(&server.headers_json),
                     "oauth": server.oauth,
+                    "deferLoading": server.defer_loading,
                     "enabled": server.enabled,
                     "timeoutMs": server.timeout_ms,
                     "serverId": server.server_id,
@@ -2332,7 +2344,7 @@ impl ConfigService {
                         server.get("headers").unwrap_or(&json!({})),
                     )
                     .unwrap_or_else(|_| "{}".to_string()),
-                    // Snow CLI 配置不含 OAuth 标记：沿用同名旧配置，避免同步清掉用户开关。
+                    // Snow CLI 配置不含 OAuth / 延迟加载标记：沿用同名旧配置，避免同步清掉用户开关。
                     oauth: server
                         .get("oauth")
                         .and_then(Value::as_bool)
@@ -2341,6 +2353,16 @@ impl ConfigService {
                                 .iter()
                                 .find(|item| item.name == *name)
                                 .map(|item| item.oauth)
+                        })
+                        .unwrap_or(false),
+                    defer_loading: server
+                        .get("deferLoading")
+                        .and_then(Value::as_bool)
+                        .or_else(|| {
+                            existing
+                                .iter()
+                                .find(|item| item.name == *name)
+                                .map(|item| item.defer_loading)
                         })
                         .unwrap_or(false),
                     enabled: server
@@ -4266,7 +4288,7 @@ SCOPE REFERENCE:
 18. apiProfiles (app DB): key=profileName; value={displayName?, baseUrl?, baseUrlMode?, apiKey?, requestMethod?, advancedModel?, basicModel?, supportsVision?, visionBaseUrl?, visionApiKey?, visionRequestMethod?, visionModel?, maxContextTokens?, maxTokens?, isActive?, customHeaderSchemeId?, ...}. An empty or omitted apiKey/visionApiKey ALWAYS keeps the existing key (create keyless profiles first, fill the key later); isActive:true switches the active profile immediately; omitted fields keep current values; configJson is generated automatically; delete removes a profile (requires confirmed; if none is active afterwards one remaining profile is activated).
 19. userscripts (app DB + ~/.snowapp/browser-script/): key=scriptId ("new" creates one). RECOMMENDED install flow: write the full source with the filesystem server first, then set value={sourcePath: "/abs/path/script.user.js"} — the backend reads the file, avoiding huge tool args; small scripts may use {raw: "..."}; {enabled: bool} toggles; {values: {...}} writes GM_* persisted values and {deleteValues: [...]} removes them; get returns metadata + full source + GM values; delete uninstalls (DB row + file, requires confirmed).
 20. customHeaderSchemes (app DB, live): key=schemeId ("new" generates an id); value={name?, headers?, isActive?, sortOrder?}; headers is {headerName: value} MERGED into the existing headers (null removes a header); name is required for a new scheme; isActive:true activates it exclusively, and an API profile with an empty customHeaderSchemeId then uses the active scheme; header values are masked on read and support the {{session_id}} placeholder; delete reports affectedProfiles (requires confirmed).
-21. mcpServers (app DB, live, project-level supported): key=server name ("new" creates one from value.name; renaming is unsupported); value={name?, type?("stdio"|"sse"|"http"), url?, command?, args?, env?, headers?, enabled?, timeoutMs?} MERGED into the record (stdio needs command, http/sse need url; servers written here use source=manual so the Snow CLI sync never deletes them); value.tools={toolName:bool} or value.disabledTools=[...] flips tool-level switches; env/headers values are masked on read; delete removes one server (requires confirmed). Changes apply at the next tool discovery; a live MCP session may need an app restart or reconnect.
+21. mcpServers (app DB, live, project-level supported): key=server name ("new" creates one from value.name; renaming is unsupported); value={name?, type?("stdio"|"sse"|"http"), url?, command?, args?, env?, headers?, enabled?, timeoutMs?, deferLoading?} MERGED into the record (stdio needs command, http/sse need url; servers written here use source=manual so the Snow CLI sync never deletes them); deferLoading=true keeps the server's tool schemas out of the request context and makes them searchable via toolSearch-discover; value.tools={toolName:bool} or value.disabledTools=[...] flips tool-level switches; env/headers values are masked on read; delete removes one server (requires confirmed). Changes apply at the next tool discovery; a live MCP session may need an app restart or reconnect.
 22. requestLogging (app DB): key=settings; value={enabled: bool, expiresInMinutes?: number} or {enabled: true, expiresAt: <epoch ms>} — enabling always requires an expiry (default 5 minutes, maximum 30 minutes) because the backend auto-resets the switch; enabled=false clears it. No delete; read the logs with action=logs.
 23. scheduledTasks (app DB): list returns a compact view plus createGuidance and accepts directoryId filtering; get key=<taskId> returns the full record with the last 20 runs; set key="new" creates a task (value={name, prompt, schedule, preScript?, apiProfile?, model?, ...}, or value={name, schedule, workflow:{contextMode?, nodes, edges?}} for a workflow task); set key=<taskId> updates one (omitted fields are kept, null clears run overrides) or runs {action: "runNow"|"cancelRun"}; delete key=<taskId> with confirmed: true also deletes its run history.
 24. toolApproval: key=tools; the project-level list lives in system_settings (projectId is auto-injected by project sessions); value = an array of tool names (full replace), {tools: [...]} or {add: [...], remove: [...]}; delete clears the project list (requires confirmed); the GLOBAL list is read-only here and must be written with scope=permissions key=alwaysApprovedTools.

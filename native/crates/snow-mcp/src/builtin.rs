@@ -54,8 +54,9 @@ fn builtin_services_in_order() -> Vec<Arc<dyn McpService>> {
         Arc::new(ComputerUseService::new()),
         Arc::new(HtmlRenderService::new()),
         Arc::new(DecisionService::new()),
-        // 工具搜索：插件工具默认不进请求，由它按需返完整定义（追加在末尾以
-        // 保持既有工具顺序稳定，prompt cache 不受影响）。
+        // 工具搜索：插件与延迟加载服务器（deferLoading）的工具默认不进请求，
+        // 由它按需返完整定义（追加在末尾以保持既有工具顺序稳定，prompt cache
+        // 不受影响）。
         Arc::new(ToolSearchService::new()),
         // 上下文回溯：分层增量压缩开启时才进入请求（collect.rs 按开关过滤），
         // 读回被折叠的原始消息。

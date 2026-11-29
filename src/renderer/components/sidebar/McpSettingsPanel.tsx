@@ -925,6 +925,8 @@ export function McpSettingsPanel({
     detail: `${server.transportType} · ${getMcpServerEndpoint(server) || "-"}`,
     canManage: true,
     authSupported: server.transportType === "http" && server.oauth,
+    deferSupported: true,
+    deferred: server.deferLoading,
   }));
   const projectListItems: McpSettingsListItem[] = projectServers.map(
     (server) => {
@@ -947,6 +949,7 @@ export function McpSettingsPanel({
               "This server requires OAuth authorization. Use the OAuth sign-in action to finish the browser login.",
           })
         : undefined;
+      const automatic = server.id === "builtin:toolSearch";
       // 继承的全局服务器也要按全局配置判断是否 HTTP 传输与 OAuth 开关。
       const globalConfig = servers.find(
         (item) => item.serverId === configServerId,
@@ -981,7 +984,9 @@ export function McpSettingsPanel({
           .filter(Boolean)
           .join(" · "),
         canManage: server.source === "project",
-        automatic: server.id === "builtin:toolSearch",
+        automatic,
+        deferSupported: !automatic,
+        deferred: server.deferred,
         unavailableReason,
         authSupported: transportType === "http" && oauthEnabled,
       };
@@ -1164,6 +1169,7 @@ export function McpSettingsPanel({
           envJson: projectConfig.envJson,
           headersJson: projectConfig.headersJson,
           oauth: projectConfig.oauth,
+          deferLoading: projectConfig.deferLoading,
           enabled: !projectConfig.enabled,
           ...(projectConfig.timeoutMs
             ? { timeoutMs: projectConfig.timeoutMs }
@@ -1276,6 +1282,27 @@ export function McpSettingsPanel({
       ? server.serverId.slice(GLOBAL_BUILTIN_KEY_PREFIX.length)
       : `external:${server.serverId}`;
 
+  /** 全局服务器配置写入：只覆盖本次要改的开关，其余字段原样带回。 */
+  const toGlobalServerInput = (
+    server: McpServerConfig,
+    patch: { enabled?: boolean; deferLoading?: boolean },
+  ) => ({
+    serverId: server.serverId,
+    name: server.name,
+    transportType: server.transportType,
+    url: server.url,
+    command: server.command,
+    argsJson: server.argsJson,
+    envJson: server.envJson,
+    headersJson: server.headersJson,
+    oauth: server.oauth,
+    deferLoading: patch.deferLoading ?? server.deferLoading,
+    enabled: patch.enabled ?? server.enabled,
+    ...(server.timeoutMs ? { timeoutMs: server.timeoutMs } : {}),
+    sortOrder: server.sortOrder,
+    source: server.source,
+  });
+
   /**
    * 全局启停入口：停用前提醒各项目会一并停用；启用时若当前项目尚未启用，
    * 弹窗询问是否同时为当前项目启用。
@@ -1326,23 +1353,9 @@ export function McpSettingsPanel({
         if (!globalServer) {
           return;
         }
-        const items = await window.snow.upsertMcpServerConfig({
-          serverId: globalServer.serverId,
-          name: globalServer.name,
-          transportType: globalServer.transportType,
-          url: globalServer.url,
-          command: globalServer.command,
-          argsJson: globalServer.argsJson,
-          envJson: globalServer.envJson,
-          headersJson: globalServer.headersJson,
-          oauth: globalServer.oauth,
-          enabled: nextEnabled,
-          ...(globalServer.timeoutMs
-            ? { timeoutMs: globalServer.timeoutMs }
-            : {}),
-          sortOrder: globalServer.sortOrder,
-          source: globalServer.source,
-        });
+        const items = await window.snow.upsertMcpServerConfig(
+          toGlobalServerInput(globalServer, { enabled: nextEnabled }),
+        );
         setServers(items);
       }
       if (alsoProject && projectId) {
@@ -1371,6 +1384,52 @@ export function McpSettingsPanel({
       setError(formatMcpSaveError(updateError, t));
     } finally {
       setIsSaving(false);
+    }
+  };
+
+  /** 列表行内快速切换延迟加载：全局外部服务器改配置，项目内服务器写项目作用域。 */
+  const handleToggleDeferred = async (
+    server: McpSettingsListItem,
+    deferred: boolean,
+  ): Promise<void> => {
+    if (isBusy || !server.deferSupported) {
+      return;
+    }
+    const generation = loadGenerationRef.current;
+    setIsSaving(true);
+    setError("");
+    setStatus("");
+    try {
+      if (isGlobalScope) {
+        const globalServer = findGlobalServer(server.serverId);
+        if (!globalServer) {
+          return;
+        }
+        const items = await window.snow.upsertMcpServerConfig(
+          toGlobalServerInput(globalServer, { deferLoading: deferred }),
+        );
+        setServers(items);
+        // 可搜索服务器集合变化会影响内置 toolSearch 的可用状态。
+        await refreshGlobalBuiltinServers();
+      } else {
+        const projectId = activeDirectory?.directoryId;
+        if (!projectId) {
+          return;
+        }
+        await window.snow.setMcpProjectServerDeferredLoading(
+          projectId,
+          server.serverId,
+          deferred,
+        );
+        await refreshProjectServers(projectId, generation);
+      }
+      notifyMcpServerStateChanged();
+    } catch (updateError) {
+      setError(formatMcpSaveError(updateError, t));
+    } finally {
+      if (isGlobalScope || loadGenerationRef.current === generation) {
+        setIsSaving(false);
+      }
     }
   };
 
@@ -1812,6 +1871,9 @@ export function McpSettingsPanel({
             toolsByServerId={toolsByServerId}
             fetchingToolServerIds={fetchingToolServerIds}
             onToggleEnabled={handleListToggle}
+            onToggleDeferred={(server, deferred) =>
+              void handleToggleDeferred(server, deferred)
+            }
             onFetchTools={handleListFetchTools}
             onAuthorize={(server) => void handleAuthorize(server)}
             onToggleTool={handleListToggleTool}

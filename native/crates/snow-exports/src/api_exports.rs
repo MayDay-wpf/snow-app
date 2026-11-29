@@ -44,6 +44,7 @@ use crate::mcp::tools::{
     list_mcp_project_servers_cached as list_cached_project_servers,
     list_mcp_server_tools as list_server_tools, list_mcp_tools as list_all_mcp_tools,
     set_mcp_project_server_enabled as set_project_server_enabled,
+    set_mcp_project_server_deferred_loading as set_project_server_deferred_loading,
     set_mcp_project_tool_enabled as set_project_tool_enabled,
     set_mcp_project_tools_enabled as set_project_tools_enabled,
     set_mcp_tool_enabled as set_tool_enabled,
@@ -566,6 +567,17 @@ pub async fn set_mcp_project_server_enabled(
     enabled: bool,
 ) -> napi::Result<()> {
     set_project_server_enabled(project_id, server_id, enabled).await
+}
+
+/// 设置项目视角下某台服务器的延迟加载（内置服务器写项目 scope，外部服务器
+/// 更新配置字段）。
+#[napi]
+pub async fn set_mcp_project_server_deferred_loading(
+    project_id: String,
+    server_id: String,
+    deferred: bool,
+) -> napi::Result<()> {
+    set_project_server_deferred_loading(project_id, server_id, deferred).await
 }
 
 #[napi]

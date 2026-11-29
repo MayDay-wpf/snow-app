@@ -156,6 +156,10 @@ pub struct McpProjectScopeSettings {
     pub enabled_server_ids: BTreeSet<String>,
     /// 默认关闭工具的启用白名单（配合 `DEFAULT_DISABLED_BUILTIN_TOOLS`）。
     pub enabled_tool_names: BTreeSet<String>,
+    /// 延迟加载的内置服务器 scope id（`builtin:<server>`）：工具 schema 不直接
+    /// 进入请求上下文，由 `toolSearch-discover` 按需注入。外部服务器的延迟加载
+    /// 由各自的 `deferLoading` 配置字段管理。
+    pub deferred_server_ids: BTreeSet<String>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
@@ -221,6 +225,19 @@ impl McpProjectScopeSettings {
         true
     }
 
+    /// 该内置服务器是否开启了延迟加载（scope id 形如 `builtin:bash`）。
+    pub fn is_server_deferred(&self, scope_server_id: &str) -> bool {
+        self.deferred_server_ids.contains(scope_server_id)
+    }
+
+    fn set_server_deferred(&mut self, scope_server_id: &str, deferred: bool) {
+        if deferred {
+            self.deferred_server_ids.insert(scope_server_id.to_string());
+        } else {
+            self.deferred_server_ids.remove(scope_server_id);
+        }
+    }
+
     fn set_server_enabled(&mut self, server_id: &str, enabled: bool) {
         if DEFAULT_DISABLED_BUILTIN_SERVERS
             .iter()
@@ -258,6 +275,7 @@ impl McpProjectScopeSettings {
         self.disabled_tool_names = normalized_set(&self.disabled_tool_names);
         self.enabled_server_ids = normalized_set(&self.enabled_server_ids);
         self.enabled_tool_names = normalized_set(&self.enabled_tool_names);
+        self.deferred_server_ids = normalized_set(&self.deferred_server_ids);
     }
 }
 

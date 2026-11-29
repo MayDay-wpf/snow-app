@@ -66,6 +66,10 @@ pub struct McpProjectServerStatus {
     pub global_enabled: bool,
     pub enabled: bool,
     pub tools: Vec<McpProjectToolStatus>,
+    /// 该服务器当前是否延迟加载：工具 schema 不进请求上下文，经
+    /// `toolSearch-discover` 按需注入。内置服务器按项目 scope 记录，外部
+    /// 服务器按其 `deferLoading` 配置。
+    pub deferred: bool,
     /// 工具尚未从进程内缓存获得（需要后台发现）。保存/启停/删除配置后的
     /// 快速列表用它标记待发现的服务器，由前端后台补发现，避免阻塞保存；
     /// 全量发现模式（`list_mcp_project_servers`）下恒为 false。

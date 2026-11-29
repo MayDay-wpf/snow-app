@@ -88,6 +88,11 @@ export type McpProjectServerStatus = {
   enabled: boolean;
   tools: McpProjectToolStatus[];
   /**
+   * 是否延迟加载：工具 schema 不进请求上下文，由 `toolSearch-discover`
+   * 按需注入。内置服务器按项目 scope 记录，外部服务器按其 `deferLoading` 配置。
+   */
+  deferred: boolean;
+  /**
    * 工具尚未从 Rust 端进程内缓存获得（需要后台发现）。快速列表
    * （`listMcpProjectServersCached`）会把它置为 true；全量列表恒为 false。
    */
@@ -156,6 +161,8 @@ export type McpServerConfigInput = {
   headersJson: string;
   /** HTTP 传输是否走 OAuth 浏览器授权（非 HTTP 传输忽略该标记）。 */
   oauth: boolean;
+  /** 工具延迟加载：工具 schema 不进请求上下文，改为经 toolSearch 按需搜索注入。 */
+  deferLoading: boolean;
   enabled: boolean;
   timeoutMs?: number;
   sortOrder: number;

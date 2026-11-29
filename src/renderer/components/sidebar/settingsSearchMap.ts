@@ -1280,6 +1280,14 @@ const RAW_GROUPS: RawGroup[] = [
         ["enable", "启用"],
       ],
       [
+        "mcp.field.deferLoading",
+        "field",
+        "settings.mcpDeferLoading",
+        "Defer tool loading (tool search)",
+        ["mcp.tab.editorForm"],
+        ["defer", "延迟", "延迟加载"],
+      ],
+      [
         "mcp.section.args",
         "section",
         "settings.mcpArgs",

@@ -1130,6 +1130,26 @@ export const registerNativeHandlers = (native: NativeBridge): void => {
     },
   );
   ipcMain.handle(
+    "mcp:set-project-server-deferred",
+    (_event, projectId: unknown, serverId: unknown, deferred: unknown) => {
+      if (typeof projectId !== "string" || !projectId.trim()) {
+        throw new Error("Project id is required");
+      }
+      if (typeof serverId !== "string" || !serverId.trim()) {
+        throw new Error("MCP server id is required");
+      }
+      if (typeof deferred !== "boolean") {
+        throw new Error("MCP server deferred state must be a boolean");
+      }
+
+      return native.setMcpProjectServerDeferredLoading(
+        projectId.trim(),
+        serverId.trim(),
+        deferred,
+      );
+    },
+  );
+  ipcMain.handle(
     "mcp:set-global-server-enabled",
     (_event, serverId: unknown, enabled: unknown) => {
       if (typeof serverId !== "string" || !serverId.trim()) {

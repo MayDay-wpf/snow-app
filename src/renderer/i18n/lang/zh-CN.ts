@@ -1883,7 +1883,8 @@ export const zhCN = {
   "toolCall.toolSearch.failures": "{{count}} 个插件检索失败",
   "toolCall.toolSearch.status.found": "已找到匹配工具",
   "toolCall.toolSearch.status.partial_failure": "部分插件检索失败",
-  "toolCall.toolSearch.status.no_active_plugins": "没有已启用的插件",
+  "toolCall.toolSearch.status.no_active_plugins": "没有可搜索的工具源",
+  "toolCall.toolSearch.status.no_active_servers": "没有可搜索的工具源",
   "toolCall.toolSearch.status.discovery_failed": "插件工具检索失败",
   "toolCall.toolSearch.status.no_available_tools": "没有可搜索的插件工具",
   "toolCall.toolSearch.status.no_match": "没有找到匹配工具",
@@ -3272,7 +3273,7 @@ export const zhCN = {
   "settings.mcpBuiltinRefresh": "刷新内置 MCP",
   "settings.mcpBuiltinProjectOptIn": "还需在项目内单独启用",
   "settings.mcpImagegenNotConfigured": "未配置生图渠道",
-  "settings.mcpToolSearchNoPlugins": "当前范围未启用工具插件",
+  "settings.mcpToolSearchNoPlugins": "当前范围未启用工具插件或延迟加载服务器",
   "settings.mcpGlobalListTitle": "全局 MCP 服务",
   "settings.mcpProjectListTitle": "项目 MCP 服务",
   "settings.mcpGlobalTabInfo": "管理所有项目共享的外部 MCP 服务。",
@@ -3400,6 +3401,10 @@ export const zhCN = {
   "settings.mcpOAuthEnabled": "需要 OAuth 授权",
   "settings.mcpOAuthEnabledHint":
     "开启后会为该服务器保存 OAuth 登录态；保存配置后在列表点「OAuth 授权」完成浏览器登录。",
+  "settings.mcpDeferLoading": "延迟加载工具（工具搜索）",
+  "settings.mcpDeferLoadingHint":
+    "开启后该服务器的工具定义不进入请求上下文，由 Agent 通过 toolSearch-discover 按需搜索加载；逐工具禁用仍然生效。",
+  "settings.mcpDeferLoadingShort": "延迟",
   "settings.mcpErrorMissingCommand": "此 MCP 服务器未配置启动命令。",
   "settings.mcpErrorMissingUrl": "此 MCP 服务器未配置 URL。",
   "settings.mcpErrorNotConfigured":
@@ -5092,6 +5097,9 @@ export const zhCN = {
   "projectMcp.modeBadgeCodebase": "索引未启用",
   "projectMcp.modeBadgeCodebaseNoIndex": "无索引数据",
   "projectMcp.toolGlobalDisabled": "全局已禁用",
+  "projectMcp.deferLoading": "延迟",
+  "projectMcp.deferLoadingHint":
+    "延迟加载：工具定义不进入每轮请求，由 Agent 通过工具搜索按需注入。",
   "mcpBuiltinServer.desc.filesystem": "读取、创建与编辑本地文件",
   "mcpBuiltinServer.desc.bash": "执行一次性 shell 命令",
   "mcpBuiltinServer.desc.todo": "管理当前会话的待办事项",

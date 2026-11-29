@@ -298,35 +298,40 @@ pub async fn call_mcp_tool(
         }
     }
 
-    let plugin_identity = if is_builtin_mcp_tool(&tool_full_name) {
-        None
+    let searchable_identity = if is_builtin_mcp_tool(&tool_full_name) {
+        super::collect::deferred_builtin_identity(project_id.as_deref(), &tool_full_name).await?
     } else {
-        super::super::external::plugin_tool_identity(project_id.as_deref(), &tool_full_name).await?
+        super::super::external::searchable_tool_identity(project_id.as_deref(), &tool_full_name).await?
     };
     let is_search = tool_full_name.starts_with("toolSearch-");
-    if tool_full_name == "toolSearch-discover" || plugin_identity.is_some() {
+    if tool_full_name == "toolSearch-discover" || searchable_identity.is_some() {
         super::super::servers::tool_search::validate_session(
             project_id.as_deref(), conversation_id.as_deref(), true,
         ).await?;
         let scope = super::collect::load_project_scope(project_id.as_deref()).await?;
-        let servers = super::super::external::available_plugin_servers(project_id.as_deref(), scope.as_ref()).await?;
-        if servers.is_empty() {
+        let servers = super::super::external::available_search_servers(project_id.as_deref(), scope.as_ref()).await?;
+        if servers.is_empty() && !super::collect::has_deferred_builtin_servers(scope.as_ref()) {
             return Err(Error::from_reason(super::super::servers::tool_search::NO_ENABLED_PLUGINS));
         }
-        if let Some(identity) = plugin_identity.as_deref() {
+        if let Some(identity) = searchable_identity.as_deref() {
             let global = super::collect::load_global_scope().await?;
-            if !servers.values().any(|(server_id, _)| server_id == identity)
+            let identity_available = if identity.starts_with("builtin:") {
+                scope.as_ref().is_some_and(|scope| scope.is_server_deferred(identity))
+            } else {
+                servers.values().any(|(server_id, _)| server_id == identity)
+            };
+            if !identity_available
                 || scope.as_ref().is_some_and(|scope| !scope.is_tool_enabled(&tool_full_name))
                 || global.as_ref().is_some_and(|global| global.is_tool_disabled(&tool_full_name))
             {
-                return Err(Error::from_reason(format!("PERMISSION_DENIED: plugin tool is disabled: {tool_full_name}")));
+                return Err(Error::from_reason(format!("PERMISSION_DENIED: searchable tool is disabled: {tool_full_name}")));
             }
             super::super::servers::tool_search::ensure_matched(
                 project_id.as_deref(), conversation_id.as_deref(), model_request_id.as_deref(), &tool_full_name, Some(identity),
             )?;
         }
     }
-    let project_override = !is_search && plugin_identity.is_none() && sub_agent_allowed_tools
+    let project_override = !is_search && searchable_identity.is_none() && sub_agent_allowed_tools
         .as_ref()
         .is_some_and(|tools| tools.iter().any(|name| name == &tool_full_name));
     if !is_search {

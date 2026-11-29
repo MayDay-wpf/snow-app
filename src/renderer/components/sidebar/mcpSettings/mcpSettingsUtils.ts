@@ -39,6 +39,7 @@ export const EMPTY_MCP_SERVER_DRAFT: McpServerDraft = {
   headers: [],
   api: createEmptyApiSpec(),
   oauth: false,
+  deferLoading: false,
   enabled: true,
   timeoutMs: "",
   sortOrder: 0,
@@ -122,6 +123,7 @@ export const toDraft = (server: McpServerConfigLike): McpServerDraft => ({
       ? apiSpecFromJson(server.argsJson)
       : createEmptyApiSpec(),
   oauth: server.oauth,
+  deferLoading: server.deferLoading,
   enabled: server.enabled,
   timeoutMs: server.timeoutMs ? String(server.timeoutMs) : "",
   sortOrder: server.sortOrder,
@@ -148,6 +150,7 @@ const toScopedInput = (
   headersJson: pairsToJson(draft.headers),
   // OAuth 只对远程 HTTP 传输有意义；切换传输类型后自动落回 false。
   oauth: draft.transportType === "http" && draft.oauth,
+  deferLoading: draft.deferLoading,
   enabled: draft.enabled,
   ...(draft.timeoutMs.trim() ? { timeoutMs: Number(draft.timeoutMs) } : {}),
   sortOrder: draft.serverId ? draft.sortOrder : fallbackSortOrder,
@@ -241,6 +244,11 @@ export const draftToJson = (draft: McpServerDraft): string => {
 
   if (!draft.enabled) {
     server.enabled = false;
+  }
+
+  // 只在开启时输出：无该键表示全量加载（默认行为）。
+  if (draft.deferLoading) {
+    server.deferLoading = true;
   }
 
   if (draft.timeoutMs.trim()) {
@@ -507,6 +515,7 @@ const SERVER_CONFIG_KEYS = new Set([
   "name",
   "endpoints",
   "cookies",
+  "deferLoading",
 ]);
 
 /**
@@ -640,6 +649,7 @@ export const parseDraftJson = (
       transportType === "api" ? apiSpecFromValue(source) : createEmptyApiSpec(),
     // `oauth: true` 只对 HTTP 传输生效；其他传输即使写了也忽略。
     oauth: transportType === "http" && source.oauth === true,
+    deferLoading: source.deferLoading === true,
     enabled: source.enabled !== false,
     timeoutMs: timeoutValue,
   };

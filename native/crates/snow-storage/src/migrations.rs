@@ -114,6 +114,7 @@ pub fn run_post_schema_migrations(connection: &Connection) -> rusqlite::Result<(
     migrate_app_logs_conversation_id(connection)?;
     migrate_file_review_annotations(connection)?;
     migrate_mcp_server_oauth(connection)?;
+    migrate_mcp_server_defer_loading(connection)?;
     migrate_team_join_approval(connection)?;
     migrate_team_host_member(connection)?;
     // 模型注册表：旧 system_settings JSON / 自检快照与代码库内联字段迁入模型表
@@ -248,6 +249,17 @@ fn migrate_mcp_server_oauth(connection: &Connection) -> rusqlite::Result<()> {
         connection,
         "mcp_server_configs",
         "oauth",
+        "INTEGER NOT NULL DEFAULT 0",
+    )
+}
+
+/// MCP 服务器配置新增延迟加载标记（工具 schema 经 toolSearch 按需注入）。
+/// 旧配置默认全量加载，保持既有上下文行为不变。
+fn migrate_mcp_server_defer_loading(connection: &Connection) -> rusqlite::Result<()> {
+    add_column_if_missing(
+        connection,
+        "mcp_server_configs",
+        "defer_loading",
         "INTEGER NOT NULL DEFAULT 0",
     )
 }

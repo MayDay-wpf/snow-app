@@ -31,7 +31,7 @@ pub async fn collect_all_mcp_tools_for_workspace(
     analysis_root: Option<&Path>,
     include_workflow_tool: bool,
     active_plugin_ids: Option<&std::collections::HashSet<String>>,
-    defer_plugin_tools: bool,
+    defer_searchable_tools: bool,
     conversation_id: Option<&str>,
 ) -> Result<Vec<McpTool>> {
     let (mut tools, _) = collect_mcp_tools(
@@ -42,7 +42,7 @@ pub async fn collect_all_mcp_tools_for_workspace(
         false,
         false,
         active_plugin_ids,
-        defer_plugin_tools,
+        defer_searchable_tools,
         conversation_id,
         false,
     )
@@ -66,7 +66,7 @@ async fn collect_mcp_tools(
     project_override: bool,
     explicit_child_comms: bool,
     active_plugin_ids: Option<&std::collections::HashSet<String>>,
-    defer_plugin_tools: bool,
+    defer_searchable_tools: bool,
     conversation_id: Option<&str>,
     cache_only: bool,
 ) -> Result<(Vec<McpTool>, std::collections::HashSet<String>)> {
@@ -127,14 +127,42 @@ async fn collect_mcp_tools(
     .await?;
 
     let builtin_tools = get_builtin_tools();
+    let known_builtin_server_ids = builtin_tools
+        .iter()
+        .map(|tool| tool.server_id.clone())
+        .collect::<std::collections::HashSet<_>>();
 
-    // Read effective plugin configuration without connecting to plugin servers.
-    let mut plugin_servers = super::super::external::available_plugin_servers(
+    // Read effective searchable source configuration without connecting to servers.
+    let mut search_servers = super::super::external::available_search_servers(
         project_id, scope.as_ref(),
     ).await?;
-    if defer_plugin_tools {
+    // 延迟加载的内置服务器也参与工具搜索：身份键为内置公开服务器名
+    // （内置名不会与外部公开名冲突），用于 prepare_session 的注入校验。
+    let deferred_builtin_scope_ids = scope
+        .as_ref()
+        .map(|scope| {
+            scope
+                .deferred_server_ids
+                .iter()
+                .filter(|scope_server_id| {
+                    scope_server_id.strip_prefix("builtin:").is_some_and(|server_id| {
+                        server_id != "toolSearch" && known_builtin_server_ids.contains(server_id)
+                    })
+                })
+                .cloned()
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    for scope_server_id in &deferred_builtin_scope_ids {
+        if let Some(server_id) = scope_server_id.strip_prefix("builtin:") {
+            search_servers
+                .entry(server_id.to_string())
+                .or_insert((scope_server_id.clone(), String::new()));
+        }
+    }
+    if defer_searchable_tools {
         if let Some(names) = allowed_names {
-            plugin_servers.retain(|server, _| {
+            search_servers.retain(|server, _| {
                 let prefix = format!("{server}-");
                 names.iter().any(|name| {
                     name.starts_with(&prefix)
@@ -144,61 +172,36 @@ async fn collect_mcp_tools(
             });
         }
     }
-    let tool_search_available = !plugin_servers.is_empty();
+    let tool_search_available = !search_servers.is_empty();
 
+    let visibility = BuiltinVisibility {
+        allowed_names,
+        project_override,
+        include_workflow_tool,
+        explicit_child_comms,
+        lite_mode,
+        codebase_available,
+        imagegen_configured,
+        context_fold,
+        lsp_available_tools: &lsp_available_tools,
+    };
     let mut tools = builtin_tools
         .into_iter()
         .filter(|tool| {
-            if allowed_names.is_some_and(|names| !names.contains(&tool.full_name())) {
-                return false;
-            }
-            // The WorkFlow graph tool is request-scoped: it only exists while
-            // the current request is in WorkFlow Mode.
-            if tool.server_id == "workflow" {
-                return include_workflow_tool;
-            }
-            // 精简模式：LITE_MODE_DISABLED_SERVER_IDS 中的服务器整体禁用。
-            if lite_mode && LITE_MODE_DISABLED_SERVER_IDS.contains(&tool.server_id.as_str()) {
-                return false;
-            }
-            // Communication requires an explicit runtime token, even for '*'.
-            // Configuration permission alone never grants per-run collaboration.
-            if SUB_AGENT_COMMS_TOOL_FULL_NAMES.contains(&tool.full_name().as_str())
-                && !explicit_child_comms
-            {
-                return false;
-            }
-            // Exclude codebase search tool unless the project has codebase
-            // enabled and an existing index.
-            if tool.server_id == "codebase" && !codebase_available {
-                return false;
-            }
-            // Exclude image generation when no channel is configured.
-            if tool.server_id == "imagegen" && !imagegen_configured {
-                return false;
-            }
-            if tool.server_id == "context" && !context_fold {
-                return false;
-            }
-            // LSP tools are off by default (§8.0): excluded unless at least
-            // one enabled language server is configured, and further filtered
-            // by the union of enabled servers' capabilities (§8.7). The
-            // default-disabled server gate (project opt-in) is applied by
-            // tool_is_enabled below.
-            if tool.server_id == "lsp" && !lsp_available_tools.contains(&tool.full_name()) {
-                return false;
-            }
             if tool.server_id == "toolSearch" {
-                // 搜索能力只由有效启用的工具插件派生；忽略遗留的人工启停记录。
+                // 搜索能力只由有效启用的工具插件与延迟加载服务器派生；忽略遗留的人工启停记录。
                 return tool_search_available
-                    && (!defer_plugin_tools || conversation_id.is_some());
+                    && (!defer_searchable_tools || conversation_id.is_some());
             }
-            tool_visible(
-                tool,
-                global_scope.as_ref(),
-                scope.as_ref(),
-                project_override,
-            )
+            if defer_searchable_tools
+                && scope.as_ref().is_some_and(|scope| {
+                    scope.is_server_deferred(&builtin_scope_server_id(&tool.server_id))
+                })
+            {
+                // 延迟加载：工具 schema 不进请求上下文，由 toolSearch 按需注入。
+                return false;
+            }
+            builtin_tool_visible(tool, &visibility, global_scope.as_ref(), scope.as_ref())
         })
         .collect::<Vec<_>>();
 
@@ -240,15 +243,15 @@ async fn collect_mcp_tools(
         }
     }
 
-    if defer_plugin_tools {
+    if defer_searchable_tools {
         if let Some(search_tool) = tools.iter_mut().find(|tool| {
             tool.server_id == "toolSearch" && tool.name == "discover"
         }) {
             super::super::servers::tool_search::validate_session(project_id, conversation_id, false).await?;
-            let summary = super::super::servers::tool_search::plugin_summary(project_id, &plugin_servers).await?;
-            search_tool.description.push_str(&format!("\n\nEnabled tool plugins (name and description):\n{summary}"));
+            let summary = super::super::servers::tool_search::searchable_summary(project_id, &search_servers).await?;
+            search_tool.description.push_str(&format!("\n\nSearchable tool sources (name and description):\n{summary}"));
             let matched = super::super::servers::tool_search::prepare_session(
-                project_id, conversation_id, &plugin_servers, allowed_names,
+                project_id, conversation_id, &search_servers, allowed_names,
                 scope.as_ref(), global_scope.as_ref(), search_generation,
             )?;
             tools.extend(matched);
@@ -257,7 +260,7 @@ async fn collect_mcp_tools(
 
     let pending = match super::super::external::discover_tools(
         project_id, scope.as_ref(), allowed_names, project_override,
-        active_plugin_ids, defer_plugin_tools, false, cache_only,
+        active_plugin_ids, defer_searchable_tools, false, cache_only,
     ).await {
         Ok((external_tools, _, _, _, pending)) => {
             tools.extend(external_tools.into_iter()
@@ -268,12 +271,170 @@ async fn collect_mcp_tools(
         }
         Err(error) => {
             super::super::external::log_discovery_failure(project_id, "external", &error.to_string());
-            if defer_plugin_tools { return Err(error); }
+            if defer_searchable_tools { return Err(error); }
             eprintln!("Failed to discover external MCP tools: {error}");
             std::collections::HashSet::new()
         }
     };
     Ok((tools, pending))
+}
+
+/// 内置工具的可见性条件：请求收集与 toolSearch 索引共用。延迟工具也只在
+/// 满足这些条件时才进入搜索范围，避免搜索命中不可用工具。
+struct BuiltinVisibility<'a> {
+    allowed_names: Option<&'a std::collections::HashSet<String>>,
+    project_override: bool,
+    include_workflow_tool: bool,
+    explicit_child_comms: bool,
+    lite_mode: bool,
+    codebase_available: bool,
+    imagegen_configured: bool,
+    context_fold: bool,
+    lsp_available_tools: &'a [String],
+}
+
+fn builtin_tool_visible(
+    tool: &McpTool,
+    visibility: &BuiltinVisibility,
+    global_scope: Option<&McpGlobalScopeSettings>,
+    scope: Option<&McpProjectScopeSettings>,
+) -> bool {
+    if visibility.allowed_names.is_some_and(|names| !names.contains(&tool.full_name())) {
+        return false;
+    }
+    // The WorkFlow graph tool is request-scoped: it only exists while the
+    // current request is in WorkFlow Mode.
+    if tool.server_id == "workflow" {
+        return visibility.include_workflow_tool;
+    }
+    // 精简模式：LITE_MODE_DISABLED_SERVER_IDS 中的服务器整体禁用。
+    if visibility.lite_mode && LITE_MODE_DISABLED_SERVER_IDS.contains(&tool.server_id.as_str()) {
+        return false;
+    }
+    // Communication requires an explicit runtime token, even for '*'.
+    // Configuration permission alone never grants per-run collaboration.
+    if SUB_AGENT_COMMS_TOOL_FULL_NAMES.contains(&tool.full_name().as_str())
+        && !visibility.explicit_child_comms
+    {
+        return false;
+    }
+    // Exclude codebase search tool unless the project has codebase enabled and
+    // an existing index.
+    if tool.server_id == "codebase" && !visibility.codebase_available {
+        return false;
+    }
+    // Exclude image generation when no channel is configured.
+    if tool.server_id == "imagegen" && !visibility.imagegen_configured {
+        return false;
+    }
+    if tool.server_id == "context" && !visibility.context_fold {
+        return false;
+    }
+    // LSP tools are off by default: excluded unless at least one enabled
+    // language server supports the operation.
+    if tool.server_id == "lsp"
+        && !visibility.lsp_available_tools.contains(&tool.full_name())
+    {
+        return false;
+    }
+    tool_visible(tool, global_scope, scope, visibility.project_override)
+}
+
+/// 项目 scope 中是否配置了延迟加载的内置服务器（toolSearch 自身除外）。
+pub(crate) fn has_deferred_builtin_servers(scope: Option<&McpProjectScopeSettings>) -> bool {
+    scope.is_some_and(|scope| {
+        scope.deferred_server_ids.iter().any(|scope_server_id| {
+            scope_server_id
+                .strip_prefix("builtin:")
+                .is_some_and(|server_id| server_id != "toolSearch")
+        })
+    })
+}
+
+/// 延迟加载内置服务器的可搜索工具：与请求收集共用同一套可见性规则，
+/// 供 toolSearch 建立索引。项目未配置延迟内置服务器时直接返回空。
+pub async fn collect_deferred_builtin_tools(
+    project_id: Option<&str>,
+) -> Result<Vec<McpTool>> {
+    let scope = load_project_scope(project_id).await?;
+    let Some(scope) = scope else {
+        return Ok(Vec::new());
+    };
+    if !has_deferred_builtin_servers(Some(&scope)) {
+        return Ok(Vec::new());
+    }
+    let global_scope = load_global_scope().await?;
+    let lite_mode = with_database_path(|database_path| {
+        crate::storage::services::system_settings::get_lite_mode(&database_path)
+    })
+    .await?;
+    let context_fold = with_database_path(|database_path| {
+        crate::storage::services::system_settings::get_context_fold(&database_path)
+    })
+    .await?;
+    let codebase_available = is_codebase_available(project_id).await?;
+    let imagegen_configured =
+        tokio::task::spawn_blocking(|| crate::mcp::servers::imagegen::default_channel_context())
+            .await
+            .map_err(|error| {
+                Error::new(
+                    Status::GenericFailure,
+                    format!("Failed to check image generation configuration: {error}"),
+                )
+            })??.is_some();
+    let lsp_available_tools =
+        super::super::servers::lsp::prompt_context::tool_exposure_for_workspace(project_id, None)
+            .await
+            .unwrap_or_else(|error| {
+                eprintln!("LSP discovery unavailable; retaining static fallbacks: {error}");
+                Default::default()
+            })
+            .tools;
+    let visibility = BuiltinVisibility {
+        allowed_names: None,
+        project_override: false,
+        include_workflow_tool: false,
+        explicit_child_comms: false,
+        lite_mode,
+        codebase_available,
+        imagegen_configured,
+        context_fold,
+        lsp_available_tools: &lsp_available_tools,
+    };
+    Ok(get_builtin_tools()
+        .into_iter()
+        .filter(|tool| {
+            tool.server_id != "toolSearch"
+                && scope.is_server_deferred(&builtin_scope_server_id(&tool.server_id))
+                && builtin_tool_visible(tool, &visibility, global_scope.as_ref(), Some(&scope))
+        })
+        .collect())
+}
+
+/// 延迟内置工具的来源身份（scope id，如 `builtin:bash`）；非延迟工具返回 None。
+/// 调用链用它要求「本轮请求注入过」才允许执行。
+pub(crate) async fn deferred_builtin_identity(
+    project_id: Option<&str>,
+    tool_full_name: &str,
+) -> Result<Option<String>> {
+    let scope = load_project_scope(project_id).await?;
+    let Some(scope) = scope else {
+        return Ok(None);
+    };
+    let Some((server_id, _)) = split_tool_full_name(tool_full_name) else {
+        return Ok(None);
+    };
+    if server_id == "toolSearch" {
+        return Ok(None);
+    }
+    let is_known_tool = get_builtin_tools()
+        .iter()
+        .any(|tool| tool.server_id == server_id && tool.full_name() == tool_full_name);
+    if !is_known_tool {
+        return Ok(None);
+    }
+    let scope_server_id = builtin_scope_server_id(server_id);
+    Ok(scope.is_server_deferred(&scope_server_id).then_some(scope_server_id))
 }
 
 /// Check whether the codebase search tool should be available for the
@@ -410,11 +571,11 @@ pub(crate) async fn collect_allowed_mcp_tools_with_report(
     let discover_name = format!("{}-{}", search_server, super::super::servers::tool_search::TOOL_DISCOVER);
     let list_name = format!("{}-{}", search_server, super::super::servers::tool_search::TOOL_SEARCH);
     if configured_names.contains(&discover_name) || (diagnostic_only && configured_names.contains(&list_name)) {
-        // A configured plugin tool may be absent only because discovery is deferred.
+        // A configured searchable tool may be absent only because discovery is deferred.
         // Check ownership and switches without connecting or claiming that it exists.
         let scope = load_project_scope(project_id).await?;
         let global = load_global_scope().await?;
-        let servers = super::super::external::available_plugin_servers(project_id, scope.as_ref()).await?;
+        let servers = super::super::external::available_search_servers(project_id, scope.as_ref()).await?;
         let pending = unavailable_names.iter().filter(|name| {
             split_tool_full_name(name).is_some_and(|(server, _)| servers.contains_key(server))
                 && !global.as_ref().is_some_and(|global| global.is_tool_disabled(name))

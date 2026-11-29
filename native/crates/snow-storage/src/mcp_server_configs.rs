@@ -46,6 +46,7 @@ pub(crate) fn query_mcp_server_configs(
                 env_json,
                 headers_json,
                 oauth,
+                defer_loading,
                 enabled,
                 timeout_ms,
                 sort_order,
@@ -57,7 +58,8 @@ pub(crate) fn query_mcp_server_configs(
 
     let rows = statement.query_map([], |row| {
         let oauth: i64 = row.get(9)?;
-        let enabled: i64 = row.get(10)?;
+        let defer_loading: i64 = row.get(10)?;
+        let enabled: i64 = row.get(11)?;
 
         Ok(McpServerConfigRecord {
             id: row.get(0)?,
@@ -70,11 +72,12 @@ pub(crate) fn query_mcp_server_configs(
             env_json: row.get(7)?,
             headers_json: row.get(8)?,
             oauth: oauth != 0,
+            defer_loading: defer_loading != 0,
             enabled: enabled != 0,
-            timeout_ms: row.get(11)?,
-            sort_order: row.get(12)?,
-            source: row.get(13)?,
-            updated_at: row.get(14)?,
+            timeout_ms: row.get(12)?,
+            sort_order: row.get(13)?,
+            source: row.get(14)?,
+            updated_at: row.get(15)?,
         })
     })?;
 
@@ -97,6 +100,7 @@ pub(crate) fn upsert_mcp_server_config_with_connection(
            env_json,
            headers_json,
            oauth,
+           defer_loading,
            enabled,
            timeout_ms,
            sort_order,
@@ -104,7 +108,7 @@ pub(crate) fn upsert_mcp_server_config_with_connection(
            created_at,
            updated_at
          ) VALUES (
-           ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, datetime('now', 'localtime'), datetime('now', 'localtime')
+           ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, datetime('now', 'localtime'), datetime('now', 'localtime')
          )
          ON CONFLICT(server_id) DO UPDATE SET
            name = excluded.name,
@@ -115,6 +119,7 @@ pub(crate) fn upsert_mcp_server_config_with_connection(
            env_json = excluded.env_json,
            headers_json = excluded.headers_json,
            oauth = excluded.oauth,
+           defer_loading = excluded.defer_loading,
            enabled = excluded.enabled,
            timeout_ms = excluded.timeout_ms,
            sort_order = excluded.sort_order,
@@ -131,6 +136,7 @@ pub(crate) fn upsert_mcp_server_config_with_connection(
             item.env_json,
             item.headers_json,
             item.oauth as i32,
+            item.defer_loading as i32,
             item.enabled as i32,
             item.timeout_ms,
             item.sort_order,

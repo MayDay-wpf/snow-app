@@ -24,8 +24,11 @@ Global servers are visible to every project. Project servers are **added to**, n
 | `headers`   | Ignored                                  | Optional string object    | HTTP headers, including authorization when required                                         |
 | `enabled`   | Optional                                 | Optional                  | Defaults to `true`                                                                          |
 | `timeoutMs` | Optional positive integer                | Optional positive integer | Per-server budget for connection and discovery, and for each tool call; default `120000` ms |
+| `deferLoading` | Optional boolean                      | Optional boolean          | Deferred loading: tool schemas stay out of the request context and are loaded via `toolSearch-discover` on demand; defaults to `false` |
 
 `timeoutMs` applies to two operations: **tool discovery** (connecting and `tools/list` share one deadline) and **each `tools/call`** (connecting, resolving the tool list, and the call share one deadline). When the deadline passes, that operation returns an error and closes its connection instead of hanging. For a call that may legitimately run longer, raise this server's `timeoutMs` or have the server split the work. Clicking stop aborts an in-flight external tool call by closing its connection and terminating the local child process; whether the server undoes work it already started depends on the server implementation.
+
+`deferLoading` is for setups with several servers whose tool schemas consume a large part of the context window. When enabled, this server's tools are not registered in every request directly; they join tool-plugin tools in the `toolSearch` search scope, `toolSearch-discover` appears in requests, and the agent searches by keyword so matched tools are injected into the next request. The server is connected only on the first search (stdio servers cold-start), matching plugin behavior and using the server's own `timeoutMs` budget. Server-level and tool-level disable blacklists still apply to deferred tools; a sub-agent `toolsJson` that references a deferred tool before it is injected is handled by the existing skip-and-log rule. Turning `deferLoading` off restores the default full loading, so existing configurations are unaffected. Built-in (system) servers have no config field; their deferred state is stored per project and toggled directly on each server row in the **Project MCP** popup.
 
 Requests over the `http` transport follow the proxy configured in Settings -> Proxy and Browser: tool discovery (`server/discover` / `initialize` / `tools/list`) and `tools/call` all go through the proxy, while `localhost` and intranet addresses connect directly; after the proxy is toggled or changed, newly opened or reconnected connections pick it up immediately. A `stdio` server does its own networking in the child process and is not affected by this proxy.
 
@@ -67,7 +70,7 @@ Use trusted HTTPS endpoints only. An HTTP server can see tool arguments sent to 
 1. Open **Settings → MCP Settings**;
 2. Select Global or Project scope;
 3. Click **Add Service** and choose `stdio` or `http`;
-4. Fill the transport-specific required fields, `enabled`, and optional `timeoutMs`;
+4. Fill the transport-specific required fields, `enabled`, optional `timeoutMs`, and `deferLoading`;
 5. Save: this only persists the config and returns immediately. The list is rendered from the in-process cache first, then tools are discovered in the background per server (the row shows a spinner), so slow servers never block saving;
 6. Click the tool-count button on a row to fetch that server's tools again;
 7. Disable unneeded servers or individual tools in the project tool list;
@@ -173,6 +176,7 @@ Up to four servers are discovered concurrently. One server's failure is logged a
 For the main conversation and the built-in `agent_general` using `["*"]`, an effective tool must satisfy all of these conditions:
 
 - The server configuration is not `enabled: false`;
+- The server does not enable `deferLoading` (when it does, its tools are not registered directly and are injected through `toolSearch-discover` on demand);
 - For a global external server, the current project has not disabled that server;
 - The global scope has not disabled that tool (global tool toggle, effective for all projects);
 - The current project has not disabled that exact full public tool name;

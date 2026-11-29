@@ -194,6 +194,8 @@ pub struct ExternalMcpProjectServer {
     pub source: String,
     pub global_enabled: bool,
     pub enabled: bool,
+    /// 工具延迟加载（配置字段 `deferLoading`）。
+    pub defer_loading: bool,
 }
 
 pub struct ExternalMcpProjectToolServer {
@@ -214,16 +216,17 @@ fn server_is_enabled(config: &McpServerConfigRecord, project_override: bool) -> 
 /// `allowed_names` 为请求白名单时只发现白名单涉及的服务器；`project_override`
 /// （子代理显式白名单）跳过项目级服务器/工具开关（含项目自有服务器的 enabled）。
 /// `active_plugin_ids` 为会话级插件门控（`@@plugin` 激活集合），`None` 表示不按会话过滤。
-/// `defer_plugin_tools` 为 true 时把插件来源的工具单独返回（不进请求 tools，
-/// 由 tool_search 按需检索）；另返回插件服务器的发现失败和工具来源身份。
+/// `defer_searchable_tools` 为 true 时，插件服务器与开启 deferLoading 的普通服务器
+/// 的工具单独返回（不进请求 tools，由 tool_search 按需检索）；`searchable_only`
+/// 为 true 时只发现可搜索服务器。另返回插件服务器的发现失败和可搜索工具来源身份。
 pub async fn discover_tools(
     project_id: Option<&str>,
     scope: Option<&McpProjectScopeSettings>,
     allowed_names: Option<&HashSet<String>>,
     project_override: bool,
     active_plugin_ids: Option<&HashSet<String>>,
-    defer_plugin_tools: bool,
-    plugins_only: bool,
+    defer_searchable_tools: bool,
+    searchable_only: bool,
     cache_only: bool,
 ) -> Result<(Vec<McpTool>, Vec<McpTool>, Vec<PluginDiscoveryFailure>, HashMap<String, String>, HashSet<String>)> {
     let configs = load_configs_with_plugins(project_id).await?;
@@ -246,7 +249,10 @@ pub async fn discover_tools(
                     .cloned()
                     .unwrap_or_else(|| sanitize_name(&config.name, SERVER_NAME_MAX_LEN, "external"));
                 let is_plugin = config.source.starts_with("plugin:");
-                if (plugins_only && !is_plugin) || (defer_plugin_tools && !plugins_only && is_plugin) {
+                let searchable = is_plugin || config.defer_loading;
+                if (searchable_only && !searchable)
+                    || (defer_searchable_tools && !searchable_only && searchable)
+                {
                     return None;
                 }
                 let enabled = server_is_enabled(&config, project_override)
@@ -257,9 +263,9 @@ pub async fn discover_tools(
                 let prefix = format!("{server_name}-");
                 let requested = allowed_names
                     .is_none_or(|names| names.iter().any(|name| name.starts_with(&prefix)));
-                (enabled && requested).then_some((config, server_name))
+                (enabled && requested).then_some((config, server_name, searchable))
             })
-            .map(|(config, server_name)| {
+            .map(|(config, server_name, searchable)| {
                 let project_id = project_id.clone();
                 let source = config.source.clone();
                 let identity = config.server_id.clone();
@@ -273,7 +279,7 @@ pub async fn discover_tools(
                     } else {
                         Some(discover_config_tools(project_id.as_deref(), config, server_name.clone(), false).await)
                     };
-                    (source, server_name, identity, discovered)
+                    (source, server_name, identity, searchable, discovered)
                 }
             }),
     )
@@ -284,10 +290,10 @@ pub async fn discover_tools(
     let mut tools = Vec::new();
     let mut deferred_tools = Vec::new();
     let mut plugin_failures = Vec::new();
-    let mut plugin_tool_identities = HashMap::new();
+    let mut searchable_tool_identities = HashMap::new();
     let mut names = HashSet::new();
     let mut pending_names = HashSet::new();
-    for (source, server_name, identity, discovered) in discoveries {
+    for (source, server_name, identity, searchable, discovered) in discoveries {
         let Some(discovered) = discovered else {
             if let Some(allowed_names) = allowed_names {
                 let prefix = format!("{server_name}-");
@@ -305,9 +311,9 @@ pub async fn discover_tools(
                     if disabled_tool_names.contains(&full_name) || !names.insert(full_name.clone()) {
                         continue;
                     }
-                    if source.starts_with("plugin:") {
-                        plugin_tool_identities.insert(full_name, identity.clone());
-                        if defer_plugin_tools {
+                    if searchable {
+                        searchable_tool_identities.insert(full_name, identity.clone());
+                        if defer_searchable_tools {
                             deferred_tools.push(tool);
                             continue;
                         }
@@ -329,7 +335,7 @@ pub async fn discover_tools(
         }
     }
 
-    Ok((tools, deferred_tools, plugin_failures, plugin_tool_identities, pending_names))
+    Ok((tools, deferred_tools, plugin_failures, searchable_tool_identities, pending_names))
 }
 
 /// Effective plugin server identities, obtained from configuration without connecting.
@@ -356,8 +362,40 @@ pub async fn available_plugin_servers(
         .collect())
 }
 
-/// Resolve plugin ownership before any connection or process launch.
-pub async fn plugin_tool_identity(
+/// 工具搜索可覆盖的服务器（不连接服务器）：插件服务器 + 开启 deferLoading 的普通服务器。
+/// 值为 (配置服务器 id, 插件 id)；普通延迟服务器没有插件 id，用空串表示。
+pub async fn available_search_servers(
+    project_id: Option<&str>,
+    scope: Option<&McpProjectScopeSettings>,
+) -> Result<HashMap<String, (String, String)>> {
+    let configs = load_configs_with_plugins(project_id).await?;
+    let names = public_server_names(&configs);
+    Ok(configs
+        .into_iter()
+        .filter_map(|config| {
+            let plugin_id = config.source.strip_prefix("plugin:");
+            if plugin_id.is_none() && !config.defer_loading {
+                return None;
+            }
+            if !config.enabled
+                || (config.source != "project"
+                    && scope.is_some_and(|scope| {
+                        !scope.is_server_enabled(&project_scope_server_id(&config.server_id))
+                    }))
+            {
+                return None;
+            }
+            let public_name = names.get(&config.server_id)?.clone();
+            Some((
+                public_name,
+                (config.server_id.clone(), plugin_id.unwrap_or_default().to_string()),
+            ))
+        })
+        .collect())
+}
+
+/// Resolve plugin or deferred-server ownership before any connection or process launch.
+pub async fn searchable_tool_identity(
     project_id: Option<&str>,
     tool_full_name: &str,
 ) -> Result<Option<String>> {
@@ -367,8 +405,8 @@ pub async fn plugin_tool_identity(
     let configs = load_configs_with_plugins(project_id).await?;
     let names = public_server_names(&configs);
     Ok(configs.into_iter().find_map(|config| {
-        (config.source.starts_with("plugin:")
-            && names.get(&config.server_id).map(String::as_str) == Some(server_name))
+        let searchable = config.source.starts_with("plugin:") || config.defer_loading;
+        (searchable && names.get(&config.server_id).map(String::as_str) == Some(server_name))
             .then_some(config.server_id)
     }))
 }
@@ -460,6 +498,7 @@ pub async fn discover_project_servers(project_id: Option<&str>) -> Result<Vec<Ex
                 },
                 global_enabled: is_project_server || config.enabled,
                 enabled: config.enabled,
+                defer_loading: config.defer_loading,
             }
         })
         .collect())

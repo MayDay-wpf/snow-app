@@ -210,6 +210,7 @@ const toNativeInput = (
   server: SnowCliMcpServer,
   sortOrder: number,
   oauth: boolean,
+  deferLoading: boolean,
 ): McpServerConfigInput => ({
   serverId: toServerId(scope, server.name),
   name: server.name,
@@ -220,6 +221,7 @@ const toNativeInput = (
   envJson: JSON.stringify(server.env),
   headersJson: JSON.stringify(server.headers),
   oauth,
+  deferLoading,
   enabled: server.enabled,
   ...(server.timeoutMs ? { timeoutMs: server.timeoutMs } : {}),
   sortOrder,
@@ -231,10 +233,13 @@ const persistMcpConfigs = async (
   configs: SnowCliMcpConfig[],
 ): Promise<void> => {
   const nextIds = new Set<string>();
-  // Snow CLI 配置不含 OAuth 标记：同步时沿用同名旧配置，避免清掉用户开关。
+  // Snow CLI 配置不含 OAuth / 延迟加载标记：同步时沿用同名旧配置，避免清掉用户开关。
   const existing = await native.listMcpServerConfigs();
   const oauthByServerId = new Map(
     existing.map((item) => [item.serverId, item.oauth]),
+  );
+  const deferLoadingByServerId = new Map(
+    existing.map((item) => [item.serverId, item.deferLoading]),
   );
 
   for (const config of configs) {
@@ -245,6 +250,7 @@ const persistMcpConfigs = async (
         server,
         index,
         oauthByServerId.get(serverId) ?? false,
+        deferLoadingByServerId.get(serverId) ?? false,
       );
       nextIds.add(input.serverId);
       await native.upsertMcpServerConfig(input);
@@ -269,10 +275,13 @@ const persistProjectMcpConfigs = async (
 
     const projectId = config.projectId;
     const nextIds = new Set<string>();
-    // 旧项目配置里同名的 OAuth 开关需要保留（Snow CLI 文件没有该字段）。
+    // 旧项目配置里同名的 OAuth / 延迟加载开关需要保留（Snow CLI 文件没有这些字段）。
     const existing = await native.listProjectMcpServerConfigs(projectId);
     const oauthByServerId = new Map(
       existing.map((item) => [item.serverId, item.oauth]),
+    );
+    const deferLoadingByServerId = new Map(
+      existing.map((item) => [item.serverId, item.deferLoading]),
     );
 
     for (const [index, server] of config.servers.entries()) {
@@ -287,6 +296,7 @@ const persistProjectMcpConfigs = async (
         envJson: JSON.stringify(server.env),
         headersJson: JSON.stringify(server.headers),
         oauth: oauthByServerId.get(serverId) ?? false,
+        deferLoading: deferLoadingByServerId.get(serverId) ?? false,
         enabled: server.enabled,
         ...(server.timeoutMs ? { timeoutMs: server.timeoutMs } : {}),
         sortOrder: index,
@@ -428,6 +438,7 @@ export const normalizeMcpServerConfig = (
     headersJson,
     // OAuth 只对远程 HTTP 传输有意义；其他传输一律关闭。
     oauth: transportType === "http" && toBoolean(source.oauth, false),
+    deferLoading: toBoolean(source.deferLoading, false),
     enabled: source.enabled !== false,
     ...(timeoutMs && timeoutMs > 0 ? { timeoutMs } : {}),
     sortOrder: Number.isInteger(rawSortOrder) ? rawSortOrder : 0,

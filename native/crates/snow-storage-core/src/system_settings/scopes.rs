@@ -65,6 +65,19 @@ pub fn set_mcp_project_server_enabled(
     write_mcp_project_scope_settings(database_path, &settings)
 }
 
+/// 设置内置服务器的延迟加载（scope id 形如 `builtin:bash`）。
+pub fn set_mcp_project_server_deferred(
+    database_path: &Path,
+    project_id: &str,
+    server_id: &str,
+    deferred: bool,
+) -> Result<()> {
+    let normalized_server_id = normalize_required_value(server_id, "MCP server id")?;
+    let mut settings = get_mcp_project_scope_settings(database_path, project_id)?;
+    settings.set_server_deferred(&normalized_server_id, deferred);
+    write_mcp_project_scope_settings(database_path, &settings)
+}
+
 pub fn set_mcp_project_tool_enabled(
     database_path: &Path,
     project_id: &str,

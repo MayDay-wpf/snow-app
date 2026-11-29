@@ -1884,7 +1884,8 @@ export const zhTW = {
   "toolCall.toolSearch.failures": "{{count}} 個外掛檢索失敗",
   "toolCall.toolSearch.status.found": "已找到符合條件的工具",
   "toolCall.toolSearch.status.partial_failure": "部分外掛檢索失敗",
-  "toolCall.toolSearch.status.no_active_plugins": "沒有已啟用的外掛",
+  "toolCall.toolSearch.status.no_active_plugins": "沒有可搜尋的工具來源",
+  "toolCall.toolSearch.status.no_active_servers": "沒有可搜尋的工具來源",
   "toolCall.toolSearch.status.discovery_failed": "外掛工具檢索失敗",
   "toolCall.toolSearch.status.no_available_tools": "沒有可搜尋的外掛工具",
   "toolCall.toolSearch.status.no_match": "找不到符合條件的工具",
@@ -3274,7 +3275,7 @@ export const zhTW = {
   "settings.mcpBuiltinRefresh": "重新整理內建 MCP",
   "settings.mcpBuiltinProjectOptIn": "仍需在專案內個別啟用",
   "settings.mcpImagegenNotConfigured": "尚未設定生圖管道",
-  "settings.mcpToolSearchNoPlugins": "目前範圍未啟用工具外掛",
+  "settings.mcpToolSearchNoPlugins": "目前範圍未啟用工具外掛或延遲載入伺服器",
   "settings.mcpGlobalListTitle": "全域 MCP 服務",
   "settings.mcpProjectListTitle": "專案 MCP 服務",
   "settings.mcpGlobalTabInfo": "管理所有專案共用的外部 MCP 服務。",
@@ -3401,6 +3402,10 @@ export const zhTW = {
   "settings.mcpOAuthEnabled": "需要 OAuth 授權",
   "settings.mcpOAuthEnabledHint":
     "開啟後會為此伺服器儲存 OAuth 登入狀態；儲存設定後在清單點「OAuth 授權」完成瀏覽器登入。",
+  "settings.mcpDeferLoading": "延遲載入工具（工具搜尋）",
+  "settings.mcpDeferLoadingHint":
+    "開啟後此伺服器的工具定義不進入請求上下文，由 Agent 透過 toolSearch-discover 按需搜尋載入；逐工具停用仍然生效。",
+  "settings.mcpDeferLoadingShort": "延遲",
   "settings.mcpErrorMissingCommand": "此 MCP 伺服器未設定啟動命令。",
   "settings.mcpErrorMissingUrl": "此 MCP 伺服器未設定 URL。",
   "settings.mcpErrorNotConfigured":
@@ -5034,6 +5039,9 @@ export const zhTW = {
   "projectMcp.modeBadgeCodebase": "索引未啟用",
   "projectMcp.modeBadgeCodebaseNoIndex": "無索引資料",
   "projectMcp.toolGlobalDisabled": "全域已停用",
+  "projectMcp.deferLoading": "延遲",
+  "projectMcp.deferLoadingHint":
+    "延遲載入：工具定義不進入每輪請求，由 Agent 透過工具搜尋按需注入。",
   "mcpBuiltinServer.desc.filesystem": "讀取、建立與編輯本機檔案",
   "mcpBuiltinServer.desc.bash": "執行一次性 shell 指令",
   "mcpBuiltinServer.desc.todo": "管理工作階段的待辦事項",

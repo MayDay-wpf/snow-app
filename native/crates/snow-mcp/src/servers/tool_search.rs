@@ -1,4 +1,4 @@
-//! 工具搜索：按项目与会话保存当前请求的插件工具快照，搜索命中后供下一轮注入。
+//! 工具搜索：按项目与会话保存当前请求的插件与延迟服务器工具快照，搜索命中后供下一轮注入。
 
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -17,7 +17,7 @@ pub(crate) const TOOL_SEARCH: &str = "tool-search";
 pub(crate) const TOOL_DISCOVER: &str = "discover";
 pub(crate) const NO_ENABLED_PLUGINS: &str = "toolSearch:no_enabled_plugins";
 pub(crate) const AUTOMATIC_ONLY: &str =
-    "Tool search availability follows enabled tool plugins and cannot be changed manually";
+    "Tool search availability follows enabled tool plugins and deferred MCP servers and cannot be changed manually";
 const DEFAULT_LIMIT: usize = 5;
 const MAX_LIMIT: usize = 8;
 /// 仅用于回收长时间未使用的会话快照，不作为工具授权判断。
@@ -33,7 +33,7 @@ pub use snow_tools::contract::PluginDiscoveryFailure;
 struct Texts {
     query_required: &'static str,
     invalid_action: &'static str,
-    no_active_plugins: &'static str,
+    no_active_servers: &'static str,
     discovery_failed: &'static str,
     no_available_tools: &'static str,
     no_match: &'static str,
@@ -46,32 +46,32 @@ fn texts(locale: Locale) -> Texts {
         Locale::ZhCn => Texts {
             query_required: "搜索时必须提供 query。",
             invalid_action: "action 只能是 list。",
-            no_active_plugins: "当前没有启用的工具插件。",
-            discovery_failed: "插件工具发现失败，详情见 failures。",
-            no_available_tools: "当前没有可用的插件工具。",
+            no_active_servers: "当前没有启用的工具插件或延迟加载的 MCP 服务器。",
+            discovery_failed: "工具发现失败，详情见 failures。",
+            no_available_tools: "当前没有可搜索的工具。",
             no_match: "没有匹配的工具；server 必须使用返回的精确公开服务器名。",
             found: "命中工具将在下一轮请求中可用。",
-            found_with_failures: "命中工具将在下一轮请求中可用，但部分插件工具发现失败，详情见 failures。",
+            found_with_failures: "命中工具将在下一轮请求中可用，但部分工具发现失败，详情见 failures。",
         },
         Locale::ZhTw => Texts {
             query_required: "搜尋時必須提供 query。",
             invalid_action: "action 只能是 list。",
-            no_active_plugins: "目前沒有啟用的工具外掛。",
-            discovery_failed: "外掛工具探索失敗，詳情見 failures。",
-            no_available_tools: "目前沒有可用的外掛工具。",
+            no_active_servers: "目前沒有啟用的工具外掛或延遲載入的 MCP 伺服器。",
+            discovery_failed: "工具探索失敗，詳情見 failures。",
+            no_available_tools: "目前沒有可搜尋的工具。",
             no_match: "沒有符合的工具；server 必須使用回傳的精確公開伺服器名稱。",
             found: "符合的工具將在下一輪請求中可用。",
-            found_with_failures: "符合的工具將在下一輪請求中可用，但部分外掛工具探索失敗，詳情見 failures。",
+            found_with_failures: "符合的工具將在下一輪請求中可用，但部分工具探索失敗，詳情見 failures。",
         },
         Locale::En => Texts {
             query_required: "query is required for search.",
             invalid_action: "action must be list.",
-            no_active_plugins: "No tool plugins are enabled.",
-            discovery_failed: "Plugin tool discovery failed; see failures.",
-            no_available_tools: "No plugin tools are currently available.",
+            no_active_servers: "No tool plugins or deferred MCP servers are enabled.",
+            discovery_failed: "Tool discovery failed; see failures.",
+            no_available_tools: "No searchable tools are currently available.",
             no_match: "No matching tool; server must be an exact public server name returned by search.",
             found: "Matched tools will be available in the next request.",
-            found_with_failures: "Matched tools will be available in the next request, but some plugin discoveries failed; see failures.",
+            found_with_failures: "Matched tools will be available in the next request, but some discoveries failed; see failures.",
         },
     }
 }
@@ -84,19 +84,19 @@ struct IndexedTool {
     server_identity: String,
     name: String,
     description: String,
-    plugin_metadata: String,
+    source_metadata: String,
     input_schema: Value,
 }
 
 impl IndexedTool {
-    fn from_tool(tool: &McpTool, server_identity: &str, plugin_metadata: String) -> Self {
+    fn from_tool(tool: &McpTool, server_identity: &str, source_metadata: String) -> Self {
         IndexedTool {
             full_name: tool.full_name(),
             server_id: tool.server_id.clone(),
             server_identity: server_identity.to_string(),
             name: tool.name.clone(),
             description: tool.description.clone(),
-            plugin_metadata,
+            source_metadata,
             input_schema: tool.input_schema.clone(),
         }
     }
@@ -106,7 +106,7 @@ struct SessionIndex {
     tools: Vec<IndexedTool>,
     matched: HashMap<String, String>,
     failures: Vec<PluginDiscoveryFailure>,
-    no_active_plugins: bool,
+    no_active_servers: bool,
     last_seen: Instant,
 }
 
@@ -207,7 +207,7 @@ pub(crate) fn prepare_session(
         tools: Vec::new(),
         matched: HashMap::new(),
         failures: Vec::new(),
-        no_active_plugins: false,
+        no_active_servers: false,
         last_seen: Instant::now(),
     });
     snapshot.last_seen = Instant::now();
@@ -364,8 +364,8 @@ fn score(entry: &IndexedTool, tokens: &[String], query: &str) -> i32 {
     let full_name = entry.full_name.to_lowercase();
     let name = entry.name.to_lowercase();
     let description = entry.description.to_lowercase();
-    let plugin_metadata = entry.plugin_metadata.to_lowercase();
-    if !query.is_empty() && (full_name.contains(query) || description.contains(query) || plugin_metadata.contains(query)) {
+    let source_metadata = entry.source_metadata.to_lowercase();
+    if !query.is_empty() && (full_name.contains(query) || description.contains(query) || source_metadata.contains(query)) {
         score += 2;
     }
     for token in tokens {
@@ -373,7 +373,7 @@ fn score(entry: &IndexedTool, tokens: &[String], query: &str) -> i32 {
             score += 4;
         } else if name.contains(token) {
             score += 3;
-        } else if description.contains(token) || plugin_metadata.contains(token) {
+        } else if description.contains(token) || source_metadata.contains(token) {
             score += 1;
         }
     }
@@ -481,39 +481,66 @@ async fn list_plugins(project_id: Option<&str>) -> napi::Result<Value> {
     .await
 }
 
-/// Read only names and descriptions of plugins represented by effective servers.
-async fn plugin_metadata(
+/// Read only names and descriptions of the searchable sources represented by effective servers.
+async fn searchable_metadata(
     project_id: Option<&str>,
     servers: &HashMap<String, (String, String)>,
-) -> napi::Result<Vec<(String, String, String)>> {
-    let ids = servers.values().map(|(_, plugin_id)| plugin_id.as_str()).collect::<HashSet<_>>();
-    let directory = list_plugins(project_id).await?;
-    let plugins = directory.get("plugins").and_then(Value::as_array).ok_or_else(|| {
-        Error::from_reason("Invalid plugin directory result")
-    })?;
-    let mut metadata = Vec::new();
-    for plugin in plugins {
-        let id = plugin.get("pluginId").and_then(Value::as_str).ok_or_else(|| {
-            Error::from_reason("Plugin directory entry is missing its identity")
+) -> napi::Result<HashMap<String, String>> {
+    let plugin_ids = servers
+        .values()
+        .filter(|(_, plugin_id)| !plugin_id.is_empty())
+        .map(|(_, plugin_id)| plugin_id.as_str())
+        .collect::<HashSet<_>>();
+    let mut metadata = HashMap::new();
+    if !plugin_ids.is_empty() {
+        let directory = list_plugins(project_id).await?;
+        let plugins = directory.get("plugins").and_then(Value::as_array).ok_or_else(|| {
+            Error::from_reason("Invalid plugin directory result")
         })?;
-        if ids.contains(id) {
+        for plugin in plugins {
+            let id = plugin.get("pluginId").and_then(Value::as_str).ok_or_else(|| {
+                Error::from_reason("Plugin directory entry is missing its identity")
+            })?;
+            if !plugin_ids.contains(id) {
+                continue;
+            }
             let name = plugin.get("name").and_then(|value| value.get("default")).and_then(Value::as_str)
                 .ok_or_else(|| Error::from_reason("Plugin default name is missing"))?;
             let description = plugin.get("description").and_then(|value| value.get("default")).and_then(Value::as_str)
                 .ok_or_else(|| Error::from_reason("Plugin default description is missing"))?;
-            metadata.push((id.to_string(), name.to_string(), description.to_string()));
+            metadata.insert(id.to_string(), format!("{name} {description}"));
+        }
+    }
+    for (public_name, (server_id, plugin_id)) in servers {
+        if plugin_id.is_empty() {
+            metadata.insert(
+                server_id.clone(),
+                format!("{public_name} MCP server"),
+            );
         }
     }
     Ok(metadata)
 }
 
-pub(crate) async fn plugin_summary(
+pub(crate) async fn searchable_summary(
     project_id: Option<&str>,
     servers: &HashMap<String, (String, String)>,
 ) -> napi::Result<String> {
-    Ok(plugin_metadata(project_id, servers).await?.into_iter()
-        .map(|(_, name, description)| json!({ "name": name, "description": description }).to_string())
-        .collect::<Vec<_>>().join("\n"))
+    let metadata = searchable_metadata(project_id, servers).await?;
+    // 固定按公开名排序：摘要进入工具描述，顺序必须稳定以保持 prompt cache 命中。
+    let mut entries = servers.iter().collect::<Vec<_>>();
+    entries.sort_by(|left, right| left.0.cmp(right.0));
+    Ok(entries
+        .into_iter()
+        .map(|(public_name, (server_id, _))| {
+            json!({
+                "name": public_name,
+                "description": metadata.get(server_id).cloned().unwrap_or_default(),
+            })
+            .to_string()
+        })
+        .collect::<Vec<_>>()
+        .join("\n"))
 }
 
 /// 工具搜索服务。
@@ -579,13 +606,13 @@ impl ToolSearchService {
         };
         let scope = super::super::tools::load_project_scope(project_id).await?;
         let global = super::super::tools::load_global_scope().await?;
-        let servers = super::super::external::available_plugin_servers(project_id, scope.as_ref()).await?;
-        if servers.is_empty() {
+        let servers = super::super::external::available_search_servers(project_id, scope.as_ref()).await?;
+        let deferred_builtin_tools =
+            super::super::tools::collect_deferred_builtin_tools(project_id).await?;
+        if servers.is_empty() && deferred_builtin_tools.is_empty() {
             return Err(Error::from_reason(NO_ENABLED_PLUGINS));
         }
-        let metadata = plugin_metadata(project_id, &servers).await?.into_iter()
-            .map(|(id, name, description)| (id, format!("{name} {description}")))
-            .collect::<HashMap<_, _>>();
+        let metadata = searchable_metadata(project_id, &servers).await?;
         let discover_names = allowed_names.as_ref().map(|names| {
             names.iter().filter(|name| {
                 !global.as_ref().is_some_and(|global| global.is_tool_disabled(name))
@@ -595,7 +622,7 @@ impl ToolSearchService {
         let (_, discovered, failures, identities, _) = super::super::external::discover_tools(
             project_id, scope.as_ref(), discover_names.as_ref(), false, None, true, true, false,
         ).await?;
-        let indexed = discovered.into_iter()
+        let mut indexed = discovered.into_iter()
             .filter(|tool| {
                 let name = tool.full_name();
                 allowed_names.as_ref().is_none_or(|names| names.contains(&name))
@@ -605,23 +632,39 @@ impl ToolSearchService {
             .map(|tool| {
                 let name = tool.full_name();
                 let identity = identities.get(&name).ok_or_else(|| {
-                    Error::from_reason(format!("Missing server identity for plugin tool {name}"))
+                    Error::from_reason(format!("Missing server identity for searchable tool {name}"))
                 })?;
-                let (configured_identity, plugin_id) = servers.get(&tool.server_id).ok_or_else(|| {
-                    Error::from_reason(format!("Plugin server changed during discovery: {name}"))
+                let (configured_identity, _) = servers.get(&tool.server_id).ok_or_else(|| {
+                    Error::from_reason(format!("Searchable server changed during discovery: {name}"))
                 })?;
                 if configured_identity != identity {
-                    return Err(Error::from_reason(format!("Plugin server identity changed during discovery: {name}")));
+                    return Err(Error::from_reason(format!("Searchable server identity changed during discovery: {name}")));
                 }
-                let plugin_text = metadata.get(plugin_id).ok_or_else(|| {
-                    Error::from_reason(format!("Missing metadata for plugin {plugin_id}"))
+                let source_text = metadata.get(configured_identity).ok_or_else(|| {
+                    Error::from_reason(format!("Missing metadata for tool server {configured_identity}"))
                 })?;
-                Ok(IndexedTool::from_tool(&tool, identity, plugin_text.clone()))
+                Ok(IndexedTool::from_tool(&tool, identity, source_text.clone()))
             })
             .collect::<napi::Result<Vec<_>>>()?;
+        // 延迟加载的内置服务器：与外部工具一起参与同一轮关键词搜索。
+        indexed.extend(deferred_builtin_tools.into_iter()
+            .filter(|tool| {
+                let name = tool.full_name();
+                allowed_names.as_ref().is_none_or(|names| names.contains(&name))
+                    && !global.as_ref().is_some_and(|global| global.is_tool_disabled(&name))
+                    && scope.as_ref().is_none_or(|scope| scope.is_tool_enabled(&name))
+            })
+            .map(|tool| {
+                let identity = super::super::tools::builtin_scope_server_id(&tool.server_id);
+                let source_text = format!(
+                    "{} built-in MCP server",
+                    super::super::tools::builtin_server_name(&tool.server_id)
+                );
+                IndexedTool::from_tool(&tool, &identity, source_text)
+            }));
         let mut guard = lock_index()?;
         if search_generation != generation() {
-            return Err(Error::from_reason("Plugin configuration changed during tool discovery"));
+            return Err(Error::from_reason("Tool search configuration changed during tool discovery"));
         }
         let request = request_id.and_then(|id| guard.requests.get(id)).ok_or_else(|| {
             Error::from_reason("PERMISSION_DENIED: tool discovery request is no longer available")
@@ -633,7 +676,7 @@ impl ToolSearchService {
             tools: indexed,
             matched: HashMap::new(),
             failures,
-            no_active_plugins: false,
+            no_active_servers: false,
             last_seen: Instant::now(),
         };
         let matches = search(&mut discovery, query, server, limit);
@@ -641,7 +684,7 @@ impl ToolSearchService {
             tools: Vec::new(),
             matched: HashMap::new(),
             failures: Vec::new(),
-            no_active_plugins: false,
+            no_active_servers: false,
             last_seen: Instant::now(),
         });
         for tool in &matches {
@@ -657,8 +700,8 @@ impl ToolSearchService {
             } else {
                 ("partial_failure", text.found_with_failures)
             }
-        } else if snapshot.no_active_plugins {
-            ("no_active_plugins", text.no_active_plugins)
+        } else if snapshot.no_active_servers {
+            ("no_active_servers", text.no_active_servers)
         } else if !snapshot.failures.is_empty() {
             ("discovery_failed", text.discovery_failed)
         } else if snapshot.tools.is_empty() {
@@ -718,7 +761,7 @@ impl McpService for ToolSearchService {
         }, McpTool {
             server_id: SERVER_ID.to_string(),
             name: TOOL_DISCOVER.to_string(),
-            description: "Search enabled tool plugins. This may start plugin servers and requires approval. Matched tools become available in the next request. Check failures for discovery errors.".to_string(),
+            description: "Search deferred tools from enabled tool plugins and deferred MCP servers. This may start servers and requires approval. Matched tools become available in the next request. Check failures for discovery errors.".to_string(),
             input_schema: json!({
                 "type": "object",
                 "properties": {

@@ -81,12 +81,16 @@ export const ProjectMcpPanel = ({
   const [loadingToolServerIds, setLoadingToolServerIds] = useState<Set<string>>(
     () => new Set(),
   );
+  const [deferringServerIds, setDeferringServerIds] = useState<Set<string>>(
+    () => new Set(),
+  );
   const [toolErrorsByServerId, setToolErrorsByServerId] =
     useState<ToolErrorsByServerId>({});
   const [isLoading, setIsLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const pendingServerIdsRef = useRef<Set<string>>(new Set());
+  const pendingDeferServerIdsRef = useRef<Set<string>>(new Set());
   const pendingToolNamesRef = useRef<Set<string>>(new Set());
   const catalogGenerationRef = useRef(0);
   const loadingToolServerIdsRef = useRef<Set<string>>(new Set());
@@ -98,10 +102,12 @@ export const ProjectMcpPanel = ({
     loadingToolServerIdsRef.current.clear();
     requestedToolServerIdsRef.current.clear();
     pendingServerIdsRef.current.clear();
+    pendingDeferServerIdsRef.current.clear();
     pendingToolNamesRef.current.clear();
     setServers([]);
     setExpandedServerIds(new Set());
     setLoadingToolServerIds(new Set());
+    setDeferringServerIds(new Set());
     setToolErrorsByServerId({});
     setLoadError(null);
 
@@ -321,6 +327,76 @@ export const ProjectMcpPanel = ({
     }
   };
 
+  const updateServerDeferred = async (
+    server: McpProjectServerStatus,
+    deferred: boolean,
+  ): Promise<void> => {
+    if (
+      !projectId ||
+      pendingDeferServerIdsRef.current.has(server.id) ||
+      !server.globalEnabled ||
+      !server.enabled
+    ) {
+      return;
+    }
+
+    const generation = catalogGenerationRef.current;
+    pendingDeferServerIdsRef.current.add(server.id);
+    setDeferringServerIds((current) => new Set(current).add(server.id));
+    setLoadError(null);
+    setServers((current) =>
+      current.map((item) =>
+        item.id === server.id ? { ...item, deferred } : item,
+      ),
+    );
+
+    try {
+      await window.snow.setMcpProjectServerDeferredLoading(
+        projectId,
+        server.id,
+        deferred,
+      );
+      notifyMcpServerStateChanged();
+      // toolSearch 行的可用性由延迟加载服务器与工具插件派生，切换后同步真实状态。
+      const nextServers =
+        await window.snow.listMcpProjectServersCached(projectId);
+      if (catalogGenerationRef.current === generation) {
+        const nextToolSearch = nextServers.find(
+          (item) => item.id === "builtin:toolSearch",
+        );
+        if (nextToolSearch) {
+          setServers((current) =>
+            current.map((item) =>
+              item.id === "builtin:toolSearch"
+                ? { ...item, ...nextToolSearch }
+                : item,
+            ),
+          );
+        }
+      }
+    } catch (error) {
+      if (catalogGenerationRef.current === generation) {
+        setServers((current) =>
+          current.map((item) =>
+            item.id === server.id
+              ? { ...item, deferred: server.deferred }
+              : item,
+          ),
+        );
+        setLoadError(error instanceof Error ? error.message : String(error));
+      }
+    } finally {
+      pendingDeferServerIdsRef.current.delete(server.id);
+      if (catalogGenerationRef.current === generation) {
+        setDeferringServerIds((current) => {
+          const next = new Set(current);
+          next.delete(server.id);
+          return next;
+        });
+      }
+    }
+  };
+
   const setToolEnabled = (
     serverId: string,
     toolName: string,
@@ -436,6 +512,7 @@ export const ProjectMcpPanel = ({
             ? server.tools.filter(toolMatches)
             : server.tools;
           const toolsRetrying = loadingToolServerIds.has(server.id);
+          const deferring = deferringServerIds.has(server.id);
           const toolError = toolErrorsByServerId[server.id];
           const toolsLoading =
             toolsRetrying || (server.toolsPending && !toolError);
@@ -479,6 +556,24 @@ export const ProjectMcpPanel = ({
           return (
             <article className={serverClassName} key={server.id}>
               <div className="project-mcp-server-row">
+                {!automatic ? (
+                  <label
+                    className="toggle-switch project-mcp-enable-switch"
+                    title={t("settings.mcpServerEnabled")}
+                  >
+                    <input
+                      aria-label={t("settings.mcpServerEnabled")}
+                      checked={effectiveEnabled}
+                      disabled={serverDisabled}
+                      hidden
+                      onChange={(event) =>
+                        void updateServer(server, event.target.checked)
+                      }
+                      type="checkbox"
+                    />
+                    <span className="toggle-slider" />
+                  </label>
+                ) : null}
                 <button
                   aria-expanded={expanded}
                   className="project-mcp-expand-btn"
@@ -521,17 +616,21 @@ export const ProjectMcpPanel = ({
                   </span>
                 </button>
                 {!automatic ? (
-                  <label className="toggle-switch">
+                  <label
+                    className="toggle-switch project-mcp-defer-switch"
+                    title={t("projectMcp.deferLoadingHint")}
+                  >
                     <input
-                      checked={effectiveEnabled}
-                      disabled={serverDisabled}
+                      checked={server.deferred}
+                      disabled={!effectiveEnabled || deferring}
                       hidden
                       onChange={(event) =>
-                        void updateServer(server, event.target.checked)
+                        void updateServerDeferred(server, event.target.checked)
                       }
                       type="checkbox"
                     />
                     <span className="toggle-slider" />
+                    <span>{t("projectMcp.deferLoading")}</span>
                   </label>
                 ) : null}
               </div>

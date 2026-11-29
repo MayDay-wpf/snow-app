@@ -33,6 +33,8 @@ struct ProjectMcpServerConfig {
     headers_json: String,
     /// HTTP 传输是否走 OAuth 浏览器授权（旧配置缺省为 false）。
     oauth: bool,
+    /// 工具延迟加载（旧配置缺省为 false，保持全量加载）。
+    defer_loading: bool,
     enabled: bool,
     timeout_ms: Option<i32>,
     sort_order: i32,
@@ -172,6 +174,7 @@ pub(crate) fn upsert_project_mcp_server_config_with_connection(
         server.env_json = item.env_json.clone();
         server.headers_json = item.headers_json.clone();
         server.oauth = item.oauth;
+        server.defer_loading = item.defer_loading;
         server.enabled = item.enabled;
         server.timeout_ms = item.timeout_ms;
         server.sort_order = item.sort_order;
@@ -187,6 +190,7 @@ pub(crate) fn upsert_project_mcp_server_config_with_connection(
             env_json: item.env_json.clone(),
             headers_json: item.headers_json.clone(),
             oauth: item.oauth,
+            defer_loading: item.defer_loading,
             enabled: item.enabled,
             timeout_ms: item.timeout_ms,
             sort_order: item.sort_order,
@@ -363,6 +367,7 @@ fn to_project_record(server: &ProjectMcpServerConfig) -> ProjectMcpServerConfigR
         env_json: server.env_json.clone(),
         headers_json: server.headers_json.clone(),
         oauth: server.oauth,
+        defer_loading: server.defer_loading,
         enabled: server.enabled,
         timeout_ms: server.timeout_ms,
         sort_order: server.sort_order,
@@ -383,6 +388,7 @@ fn to_effective_record(server: &ProjectMcpServerConfig) -> McpServerConfigRecord
         env_json: server.env_json.clone(),
         headers_json: server.headers_json.clone(),
         oauth: server.oauth,
+        defer_loading: server.defer_loading,
         enabled: server.enabled,
         timeout_ms: server.timeout_ms,
         sort_order: server.sort_order,

@@ -333,7 +333,7 @@ pub(crate) async fn build_builtin_system_prompt(
     } else {
         format!("{system_prompt}\n\n{lsp_section}")
     };
-    // Only describe plugin discovery when this exact request can use it.
+    // Only describe deferred tool discovery when this exact request can use it.
     let system_prompt = if tool_snapshot.has("toolSearch-discover") {
         let skill_guidance = if tool_snapshot.has("skills-skill-execute") {
             " When a relevant plugin skill is available, load it for its workflow guidance."
@@ -341,7 +341,7 @@ pub(crate) async fn build_builtin_system_prompt(
             ""
         };
         format!(
-            "{system_prompt}\n\n## Tool Plugins\nUse `toolSearch-discover` when an enabled plugin is relevant. Matched tools are available in the next request; call only the returned tool names and respect authorization.{skill_guidance}"
+            "{system_prompt}\n\n## Tool Search\nUse `toolSearch-discover` when a deferred tool or an enabled tool plugin is relevant. Deferred MCP server tools and plugin tools are not listed up front; matched tools become available in the next request. Call only the returned tool names and respect authorization.{skill_guidance}"
         )
     } else {
         system_prompt
