@@ -1,5 +1,19 @@
 # Release Notes
 
+## v0.5.29
+
+### New Features
+
+- **Office Document Editing**: `.xlsx`, `.docx` and `.pptx` files open in the built-in editor and save back atomically; legacy formats and PDFs stay read-only. A spreadsheet selection becomes a chip that can be sent to chat.
+- **Checkpoint Timeline**: the top bar timeline lists checkpointed turns with their file changes (added, modified, deleted, pending), read from manifest JSON without scanning the worktree; each file opens an original-to-expected diff in the right panel and a turn can be rolled back from there.
+- **Delete All Archived Chats**: the archived list gains a "Delete all" action that permanently deletes exactly the conversations matching the current project and search keyword, with real progress (prepare, delete, cleanup, compact) shown in the confirm dialog.
+
+### Improvements
+
+- Input popovers render inline, so they no longer cover the text.
+- Tool call groups get tree indentation and category icons; browser, web search and LSP tools show the correct icons, and usage charts wrap instead of overflowing.
+- The boot splash fades out after the first React frame is painted instead of being hard-replaced.
+
 ## v0.5.28
 
 ### New Features
