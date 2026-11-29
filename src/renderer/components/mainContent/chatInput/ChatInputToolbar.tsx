@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import type { ComponentProps, RefObject } from "react";
 import { useI18n } from "../../../i18n";
+import { resolveModelParams } from "../../../../shared/modelParamOverrides";
 import { Tooltip } from "../../common/Tooltip";
 import { ChatInputPluginButtons } from "./ChatInputPluginButtons";
 import { splitDraftText } from "./fileTagUtils";
@@ -132,6 +133,11 @@ export const ChatInputToolbar = ({
   } = modelSelectorProps;
 
   const isSessionRunning = isStreaming || isAborting || isCompacting;
+  // Token 用量环按当前所选模型的生效窗口计算：档案内的模型覆盖优先。
+  const effectiveMaxContextTokens = runtimeApiConfig
+    ? resolveModelParams(runtimeApiConfig, modelSelectorProps.selectedModel)
+        .maxContextTokens
+    : null;
 
   return (
     <div className="input-toolbar">
@@ -281,7 +287,7 @@ export const ChatInputToolbar = ({
         <ModelSelector {...modelSelectorProps} />
         <TokenUsageRing
           tokenUsage={tokenUsage}
-          maxContextTokens={runtimeApiConfig?.maxContextTokens ?? null}
+          maxContextTokens={effectiveMaxContextTokens}
           isLoading={isLoadingApiConfig}
         />
         <ChatInputActionButtons

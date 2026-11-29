@@ -10,9 +10,9 @@ use reqwest::{
 use serde_json::Value;
 
 use crate::config::{
-    get_active_api_request_context, get_api_config_custom_headers, normalize_base_url,
-    resolve_models_endpoint, DEFAULT_ANTHROPIC_BASE_URL, DEFAULT_GEMINI_BASE_URL,
-    DEFAULT_OPENAI_BASE_URL,
+    get_active_api_request_context, get_api_config_custom_headers, has_model_param_override,
+    normalize_base_url, resolve_models_endpoint, DEFAULT_ANTHROPIC_BASE_URL,
+    DEFAULT_GEMINI_BASE_URL, DEFAULT_OPENAI_BASE_URL,
 };
 use crate::oauth::anthropic as anthropic_oauth;
 use crate::oauth::antigravity as antigravity_oauth;
@@ -815,6 +815,12 @@ pub async fn sync_profile_model_limits(
     let Some(record) = profile else {
         return load_api_profiles().await;
     };
+
+    // 该模型已有显式参数覆盖：覆盖值随模型生效，不再改写档案全局值，
+    // 否则切换模型会把其他模型的基准窗口一起改掉。
+    if has_model_param_override(&record, &model_id) {
+        return load_api_profiles().await;
+    }
 
     let scheme_id = record.custom_header_scheme_id.clone();
     let custom_headers = tokio::task::spawn_blocking(move || -> Result<HashMap<String, String>> {

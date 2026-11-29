@@ -1,4 +1,5 @@
 import type { ApiConfigRecord } from "../../../../../preload";
+import { resolveModelParams } from "../../../../../shared/modelParamOverrides";
 import { tokenUsageFromMessageRecords } from "./conversationHelpers";
 import {
   CHAT_MESSAGE_PAGE_SIZE,
@@ -268,14 +269,25 @@ export const runAutoCompactionGate = async (
   // 旧配置可能低于 30% 下限，这里兜底。
   const storedThreshold = apiConfig.autoCompressThreshold;
   if (storedThreshold == null || storedThreshold <= 0) return null;
-  const maxContextTokens = apiConfig.maxContextTokens ?? 0;
+  const baseContextTokens = apiConfig.maxContextTokens ?? 0;
+  // 当前模型的生效窗口（档案内模型覆盖优先）：阈值按同一比例随窗口缩放，
+  // 否则切到更大窗口的模型后压缩会过早触发，切到更小窗口则可能撞上游上限。
+  const maxContextTokens =
+    resolveModelParams(apiConfig, params.model).maxContextTokens ?? 0;
+  const scaledThreshold =
+    baseContextTokens > 0 && maxContextTokens > 0
+      ? Math.max(
+          1,
+          Math.round((storedThreshold / baseContextTokens) * maxContextTokens),
+        )
+      : storedThreshold;
   const thresholdTokens =
     maxContextTokens > 0
       ? Math.max(
-          storedThreshold,
+          scaledThreshold,
           Math.ceil(maxContextTokens * AUTO_COMPRESS_MIN_RATIO),
         )
-      : storedThreshold;
+      : scaledThreshold;
 
   const usage =
     params.tokenUsage ??

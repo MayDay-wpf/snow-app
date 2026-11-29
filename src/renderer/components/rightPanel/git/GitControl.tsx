@@ -38,7 +38,7 @@ type GitControlProps = {
   directoryId?: string;
   repos?: GitRepoInfo[];
   onRepoSelect?: (path: string) => void;
-  /** 单击变更区/暂存区文件：回调携带来源，供上层打开对应差异 tab。 */
+  /** 双击变更区/暂存区文件：回调携带来源，供上层打开对应差异 tab。 */
   onFileSelect: (
     file: GitFileStatus | null,
     section?: "staged" | "unstaged",
@@ -568,13 +568,16 @@ export const GitControl = ({
         lastClickedSectionRef.current = section;
         return next;
       });
-
-      // 普通单击打开差异；Ctrl/Cmd/Shift 点击仅用于多选。
-      if (!isMulti && !isRange) {
-        onFileSelect(file, section);
-      }
     },
-    [status, onFileSelect],
+    [status],
+  );
+
+  // 差异面板只在双击时打开：单击留给选中，保证 Ctrl/Shift 多选可用。
+  const handleFileDiffOpen = useCallback(
+    (file: GitFileStatus, section: "staged" | "unstaged") => {
+      onFileSelect(file, section);
+    },
+    [onFileSelect],
   );
 
   const handleOpenFile = useCallback(
@@ -1476,6 +1479,7 @@ export const GitControl = ({
           actionInProgress={actionInProgress}
           viewMode={fileViewMode}
           onFileSelect={handleFileSelect}
+          onFileOpenDiff={handleFileDiffOpen}
           onStageToggle={handleStageToggle}
           onUnstageAll={handleUnstageAll}
           onOpenFile={handleOpenFile}
@@ -1490,6 +1494,7 @@ export const GitControl = ({
           actionInProgress={actionInProgress}
           viewMode={fileViewMode}
           onFileSelect={handleFileSelect}
+          onFileOpenDiff={handleFileDiffOpen}
           onStageToggle={handleStageToggle}
           onStageAll={handleStageAll}
           onDiscardAll={handleDiscardAllRequest}

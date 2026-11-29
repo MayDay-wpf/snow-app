@@ -8,6 +8,7 @@ import {
 import { ChevronDown, Eye, EyeOff } from "lucide-react";
 import { useI18n } from "../../../i18n";
 import { ApiModelCombobox } from "./ApiModelCombobox";
+import { ModelParamOverridesField } from "./ModelParamOverridesField";
 import { ApiSettingsFieldLabel } from "./ApiSettingsFieldLabel";
 import { CustomSelect } from "../../common/CustomSelect";
 import { RangeSlider } from "../../common/RangeSlider";
@@ -75,7 +76,10 @@ const OUTPUT_TOKEN_PRESETS: TokenPreset[] = [
 
 type ApiSettingsFormFieldsProps = {
   data: ApiConfigFormData;
-  onChange: (field: keyof ApiConfigFormData, value: string | boolean) => void;
+  onChange: (
+    field: keyof ApiConfigFormData,
+    value: string | boolean | ApiConfigFormData["modelOverrides"],
+  ) => void;
   disabled: boolean;
   /** 已保存的配置（编辑时传入），仅 OAuth 档案展示配额。 */
   savedConfig?: ApiConfigRecord | null;
@@ -925,6 +929,28 @@ export function ApiSettingsFormFields({
           </label>
         </div>
       </div>
+
+      <ModelParamOverridesField
+        rows={data.modelOverrides}
+        onChange={(rows) => onChange("modelOverrides", rows)}
+        disabled={disabled}
+        config={{
+          baseUrl: data.baseUrl,
+          baseUrlMode: data.baseUrlMode,
+          apiKey: data.apiKey,
+          requestMethod: data.requestMethod,
+          customHeaderSchemeId: data.customHeaderSchemeId,
+          configJson: data.configJson.trim() || undefined,
+          profileName: savedProfileName,
+        }}
+        models={modelOptions}
+        isLoadingModels={loadingModelFields.includes("advancedModel")}
+        modelOptionsError={modelOptionsError}
+        hasLoadedModels={Boolean(loadedModelOptionsKey)}
+        preferredModel={data.advancedModel}
+        onRequestModels={() => void loadModelOptions("advancedModel")}
+        onRetryModels={() => void loadModelOptions("advancedModel", true)}
+      />
 
       <div className="api-settings-form-section">
         <div className="api-settings-form-section-header">

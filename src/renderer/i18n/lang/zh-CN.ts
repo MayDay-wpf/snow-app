@@ -2658,6 +2658,21 @@ export const zhCN = {
     "可选择常见 token 规格，也可直接填写自定义值；填写具体数字后不再跟随模型。",
   "settings.apiMaxTokens": "最大输出 tokens",
   "settings.apiMaxTokensHint": "留空则请求时不传该参数。",
+  "settings.formModelOverrides": "模型参数覆盖",
+  "settings.apiModelOverridesHint":
+    "按模型 id 单独覆盖上下文窗口与输出上限；留空的字段沿用档案值。",
+  "settings.apiModelOverridesEmpty":
+    "暂无覆盖。所有模型都使用档案的上下文与输出上限。",
+  "settings.apiModelOverridesModel": "模型 id",
+  "settings.apiModelOverridesModelPlaceholder": "选择模型",
+  "settings.apiModelOverridesContext": "上下文窗口",
+  "settings.apiModelOverridesMaxTokens": "最大输出",
+  "settings.apiModelOverridesInherit": "沿用档案",
+  "settings.apiModelOverridesAdd": "添加模型",
+  "settings.apiModelOverridesRemove": "删除覆盖",
+  "settings.apiModelOverridesFetch": "从模型库填充",
+  "settings.apiModelOverridesFetched": "已从模型库填充。",
+  "settings.apiModelOverridesFetchFailed": "未查询到该模型的参数。",
   "settings.apiToolResultTokenLimit": "工具返回结果限制",
   "settings.apiToolResultTokenLimitHint":
     "限制每个文本工具结果最多占模型上下文的此百分比。图片返回和图片读取不受限制。",

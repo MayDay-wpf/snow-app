@@ -48,7 +48,7 @@ pub(crate) async fn run_chat_round(
     // 与主流程（api/chat/payload.rs）保持一致：
     // max_tokens 遵循用户配置、思考模型的 reasoning_effort 跟随
     // chatThinking 配置，避免 agent 请求与正常聊天行为产生差异。
-    if let Some(max_tokens) = api_config.max_tokens {
+    if let Some(max_tokens) = effective_max_tokens(api_config, model) {
         if max_tokens > 0 {
             payload["max_tokens"] = json!(max_tokens);
         }
@@ -303,7 +303,7 @@ pub(crate) async fn run_responses_round(
     // 行为产生差异。
     // 与主流程（api/responses/payload.rs）一致：多条系统提示词以空行合并进 instructions。
     payload["instructions"] = json!(system_prompts.join("\n\n"));
-    if let Some(max_tokens) = api_config.max_tokens {
+    if let Some(max_tokens) = effective_max_tokens(api_config, model) {
         if max_tokens > 0 {
             payload["max_output_tokens"] = json!(max_tokens);
         }
@@ -498,6 +498,7 @@ pub(crate) async fn run_anthropic_round(
     // 开启（与主流程一致，开关兜底模型名标记）。
     let enable_one_m_context = has_one_m_context_marker(model)
         || config_json_enables_one_m_context(&api_config.config_json);
+    let override_model = model;
     let model = strip_one_m_context_marker(model);
 
     let mut payload = json!({
@@ -508,7 +509,7 @@ pub(crate) async fn run_anthropic_round(
     });
 
     // 与主流程（api/anthropic/payload.rs）保持一致：max_tokens 留空时不传该参数。
-    if let Some(max_tokens) = api_config.max_tokens {
+    if let Some(max_tokens) = effective_max_tokens(api_config, override_model) {
         if max_tokens > 0 {
             payload["max_tokens"] = json!(max_tokens);
         }
@@ -759,7 +760,7 @@ pub(crate) async fn run_gemini_round(
     // maxOutputTokens 遵循用户配置、thinkingConfig 跟随 geminiThinking
     // 配置，避免 agent 请求与正常聊天行为产生差异。
     let mut generation_config = json!({});
-    if let Some(max_tokens) = api_config.max_tokens {
+    if let Some(max_tokens) = effective_max_tokens(api_config, model) {
         if max_tokens > 0 {
             generation_config["maxOutputTokens"] = json!(max_tokens);
         }

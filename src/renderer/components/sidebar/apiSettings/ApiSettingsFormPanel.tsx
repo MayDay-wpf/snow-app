@@ -7,7 +7,10 @@ import type { ApiConfigFormData } from "./types";
 type ApiSettingsFormPanelProps = {
   data: ApiConfigFormData;
   isSaving: boolean;
-  onChange: (field: keyof ApiConfigFormData, value: string | boolean) => void;
+  onChange: (
+    field: keyof ApiConfigFormData,
+    value: string | boolean | ApiConfigFormData["modelOverrides"],
+  ) => void;
   onCancel: () => void;
   onSave: () => void;
   saveLabel: string;

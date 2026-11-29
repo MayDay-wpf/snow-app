@@ -32,6 +32,8 @@ type GitFileListProps = {
     e: React.MouseEvent,
     section: "staged" | "unstaged",
   ) => void;
+  /** 双击文件行打开差异面板。 */
+  onFileOpenDiff?: (file: GitFileStatus, section: "staged" | "unstaged") => void;
   onStageToggle: (
     files: GitFileStatus[],
     section: "staged" | "unstaged",
@@ -208,6 +210,7 @@ export const GitFileList = ({
   actionInProgress,
   viewMode = "list",
   onFileSelect,
+  onFileOpenDiff,
   onStageToggle,
   onStageAll,
   onUnstageAll,
@@ -483,6 +486,12 @@ export const GitFileList = ({
         tabIndex={-1}
         style={treeIndent(depth)}
         onClick={(e) => onFileSelect(file, e, section)}
+        onDoubleClick={(e) => {
+          if ((e.target as HTMLElement).closest("button")) {
+            return;
+          }
+          onFileOpenDiff?.(file, section);
+        }}
         onContextMenu={(e) => {
           e.preventDefault();
           setContextMenu({ x: e.clientX, y: e.clientY, file });

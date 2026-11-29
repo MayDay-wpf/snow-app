@@ -9,7 +9,7 @@ use std::sync::OnceLock;
 use uuid::Uuid;
 
 use crate::api::config::{
-    normalize_base_url, resolve_advanced_model, resolve_sdk_api_base_url,
+    effective_max_tokens, normalize_base_url, resolve_advanced_model, resolve_sdk_api_base_url,
     DEFAULT_ANTHROPIC_BASE_URL, DEFAULT_OPENAI_BASE_URL,
 };
 use crate::api::conversation::parse_chat_message_content;
@@ -170,11 +170,13 @@ pub(super) fn build_anthropic_payload(
     user_system_prompts: &[String],
     host_system_prompts: &[String],
 ) -> Result<Value> {
-    let model = resolve_advanced_model(request.model.as_deref(), &api_config.advanced_model)?;
+    let configured_model =
+        resolve_advanced_model(request.model.as_deref(), &api_config.advanced_model)?;
+    let max_tokens = effective_max_tokens(api_config, &configured_model);
     // `[1M]` 后缀是 Claude Code 生态的本地上下文能力声明（见
     // ANTHROPIC_ONE_M_CONTEXT_BETA），上游 API 不接受该标记，发送前剥离；
     // 对应的 context-1m beta 头由调用方（api/anthropic/mod.rs）注入。
-    let model = strip_one_m_context_marker(&model);
+    let model = strip_one_m_context_marker(&configured_model);
 
     let skip_image_parsing = request.skips_inline_image_parsing();
     let cache_ttl = config_json_cache_ttl(&api_config.config_json);
@@ -404,7 +406,7 @@ pub(super) fn build_anthropic_payload(
     });
 
     // max_tokens 为用户可选配置：留空（None）时不传该参数，由服务端决定默认值。
-    if let Some(max_tokens) = api_config.max_tokens {
+    if let Some(max_tokens) = max_tokens {
         if max_tokens > 0 {
             payload["max_tokens"] = json!(max_tokens);
         }

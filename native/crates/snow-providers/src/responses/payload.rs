@@ -8,7 +8,9 @@ use reqwest::header::{HeaderMap, HeaderValue, ACCEPT_ENCODING, AUTHORIZATION, CO
 use serde_json::{json, Value};
 
 use crate::api::common::inject_custom_headers;
-use crate::api::config::{normalize_base_url, resolve_advanced_model, resolve_sdk_api_base_url};
+use crate::api::config::{
+    effective_max_tokens, normalize_base_url, resolve_advanced_model, resolve_sdk_api_base_url,
+};
 use crate::api::conversation::parse_chat_message_content;
 use crate::api::responses::ResponsesApiRequest;
 use crate::storage::services::chat_conversations::ChatContextMessage;
@@ -354,7 +356,7 @@ pub(super) fn build_responses_payload(
         payload["instructions"] = json!(instructions);
     }
 
-    if let Some(max_tokens) = api_config.max_tokens {
+    if let Some(max_tokens) = effective_max_tokens(api_config, &model) {
         if max_tokens > 0 {
             payload["max_output_tokens"] = json!(max_tokens);
         }

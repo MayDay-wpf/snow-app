@@ -37,6 +37,48 @@ fn resolve_model(requested: Option<&str>, configured: &str, empty_error: &str) -
         .ok_or_else(|| Error::from_reason(empty_error))
 }
 
+/// snowcfg.modelOverrides 中单个模型的参数覆盖（只包含显式配置的字段）。
+fn model_override_entry(api_config: &ApiConfigRecord, model_id: &str) -> Option<Value> {
+    let target = model_id.trim();
+    if target.is_empty() {
+        return None;
+    }
+    let parsed = serde_json::from_str::<Value>(&api_config.config_json).ok()?;
+    let overrides = parsed.get("snowcfg")?.get("modelOverrides")?.as_object()?;
+    let entry = overrides.get(target).or_else(|| {
+        overrides
+            .iter()
+            .find(|(key, _)| key.trim().eq_ignore_ascii_case(target))
+            .map(|(_, value)| value)
+    })?;
+    if entry.is_null() {
+        return None;
+    }
+    Some(entry.clone())
+}
+
+fn positive_override_value(value: Option<&Value>) -> Option<i32> {
+    value
+        .and_then(Value::as_i64)
+        .and_then(|value| i32::try_from(value).ok())
+        .filter(|value| *value > 0)
+}
+
+/// 该模型是否配置了显式参数覆盖（上下文窗口或输出上限任一）。
+pub(crate) fn has_model_param_override(api_config: &ApiConfigRecord, model_id: &str) -> bool {
+    model_override_entry(api_config, model_id).is_some_and(|entry| {
+        positive_override_value(entry.get("maxContextTokens")).is_some()
+            || positive_override_value(entry.get("maxTokens")).is_some()
+    })
+}
+
+/// 按模型解析生效的输出上限：模型覆盖优先，未覆盖时回落到档案值。
+pub fn effective_max_tokens(api_config: &ApiConfigRecord, model_id: &str) -> Option<i32> {
+    model_override_entry(api_config, model_id)
+        .and_then(|entry| positive_override_value(entry.get("maxTokens")))
+        .or(api_config.max_tokens)
+}
+
 pub struct ActiveApiRequestContext {
     pub database_path: PathBuf,
     pub api_config: ApiConfigRecord,

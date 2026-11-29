@@ -8,6 +8,7 @@ import {
   useState,
 } from "react";
 import { useI18n } from "../../../i18n";
+import { resolveModelParams } from "../../../../shared/modelParamOverrides";
 import type {
   ChatInputViewProps,
   RollbackWorkflowComposerState,
@@ -571,6 +572,10 @@ export const ChatInputView = ({
   );
 
   // 向手机远控桥发布输入区的真实能力，不暴露 API 密钥或地址等配置内容。
+  // 上下文窗口按当前模型取档案覆盖后的生效值，与 Token 用量环同口径。
+  const effectiveMaxContextTokens = runtimeApiConfig
+    ? resolveModelParams(runtimeApiConfig, selectedModel).maxContextTokens
+    : null;
   useEffect(() => {
     const snapshot: SnowRemoteChatInputPublication = {
       conversationId: activeConversationId ?? null,
@@ -590,7 +595,7 @@ export const ChatInputView = ({
       })),
       responsesFastMode,
       responsesFastModeOverride,
-      maxContextTokens: runtimeApiConfig?.maxContextTokens ?? null,
+      maxContextTokens: effectiveMaxContextTokens,
       commands,
       actions: {
         handleSelectModel,
@@ -612,11 +617,16 @@ export const ChatInputView = ({
       chatInput: {
         conversationId: activeConversationId ?? null,
         inputText: value,
-        maxContextTokens: runtimeApiConfig?.maxContextTokens ?? null,
+        maxContextTokens: effectiveMaxContextTokens,
         isLoadingApiConfig,
       },
     });
-  }, [activeConversationId, value, runtimeApiConfig, isLoadingApiConfig]);
+  }, [
+    activeConversationId,
+    value,
+    effectiveMaxContextTokens,
+    isLoadingApiConfig,
+  ]);
 
   // ------------------------------------------------------------------
   // 终端监控模式：拖拽终端到输入框后，实时订阅该终端的日志流

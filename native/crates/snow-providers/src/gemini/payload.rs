@@ -7,7 +7,8 @@ use napi::bindgen_prelude::*;
 use serde_json::{json, Value};
 
 use crate::api::config::{
-    normalize_base_url, resolve_sdk_api_base_url, DEFAULT_GEMINI_BASE_URL, DEFAULT_OPENAI_BASE_URL,
+    effective_max_tokens, normalize_base_url, resolve_advanced_model, resolve_sdk_api_base_url,
+    DEFAULT_GEMINI_BASE_URL, DEFAULT_OPENAI_BASE_URL,
 };
 use crate::api::conversation::tool_messages::{
     extract_tool_call_entries, parse_tool_results_with_images, remove_invalid_snow_tool_calls,
@@ -195,6 +196,8 @@ pub(super) fn build_gemini_payload(
     // a self-reinforcing function-call retry loop.
     let mut messages = messages.to_vec();
     remove_invalid_snow_tool_calls(&mut messages);
+    let model = resolve_advanced_model(request.model.as_deref(), &api_config.advanced_model)?;
+    let max_tokens = effective_max_tokens(api_config, &model);
     let skip_image_parsing = request.skips_inline_image_parsing();
     let has_user_system_prompts = !user_system_prompts.is_empty();
     let mut builtin_system_parts = Vec::new();
@@ -430,7 +433,7 @@ pub(super) fn build_gemini_payload(
 
     let mut generation_config = json!({});
 
-    if let Some(max_tokens) = api_config.max_tokens {
+    if let Some(max_tokens) = max_tokens {
         if max_tokens > 0 {
             generation_config["maxOutputTokens"] = json!(max_tokens);
         }

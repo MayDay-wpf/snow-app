@@ -2659,6 +2659,21 @@ export const zhTW = {
     "可選擇常見 token 規格，也可直接填寫自訂值；填寫具體數字後不再跟隨模型。",
   "settings.apiMaxTokens": "最大輸出 tokens",
   "settings.apiMaxTokensHint": "留空則請求時不傳該參數。",
+  "settings.formModelOverrides": "模型參數覆蓋",
+  "settings.apiModelOverridesHint":
+    "按模型 id 單獨覆蓋上下文視窗與輸出上限；留空的欄位沿用設定的值。",
+  "settings.apiModelOverridesEmpty":
+    "尚無覆蓋。所有模型都使用設定的上下文與輸出上限。",
+  "settings.apiModelOverridesModel": "模型 id",
+  "settings.apiModelOverridesModelPlaceholder": "選擇模型",
+  "settings.apiModelOverridesContext": "上下文視窗",
+  "settings.apiModelOverridesMaxTokens": "最大輸出",
+  "settings.apiModelOverridesInherit": "沿用設定",
+  "settings.apiModelOverridesAdd": "新增模型",
+  "settings.apiModelOverridesRemove": "刪除覆蓋",
+  "settings.apiModelOverridesFetch": "從模型庫填入",
+  "settings.apiModelOverridesFetched": "已從模型庫填入。",
+  "settings.apiModelOverridesFetchFailed": "未查詢到該模型的參數。",
   "settings.apiToolResultTokenLimit": "工具回傳結果限制",
   "settings.apiToolResultTokenLimitHint":
     "限制每個文字工具結果最多佔模型上下文的此百分比。圖片回傳和圖片讀取不受限制。",

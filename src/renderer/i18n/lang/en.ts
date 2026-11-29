@@ -2807,6 +2807,21 @@ export const en = {
   "settings.apiMaxTokens": "Max tokens",
   "settings.apiMaxTokensHint":
     "Leave empty to omit this parameter from requests.",
+  "settings.formModelOverrides": "Model parameter overrides",
+  "settings.apiModelOverridesHint":
+    "Override the context window and max output for specific model IDs; empty fields fall back to the profile values.",
+  "settings.apiModelOverridesEmpty":
+    "No overrides. Every model uses the profile context and output limits.",
+  "settings.apiModelOverridesModel": "Model ID",
+  "settings.apiModelOverridesModelPlaceholder": "Select a model",
+  "settings.apiModelOverridesContext": "Context window",
+  "settings.apiModelOverridesMaxTokens": "Max output",
+  "settings.apiModelOverridesInherit": "Inherit",
+  "settings.apiModelOverridesAdd": "Add model",
+  "settings.apiModelOverridesRemove": "Remove override",
+  "settings.apiModelOverridesFetch": "Fill from model catalog",
+  "settings.apiModelOverridesFetched": "Filled from the model catalog.",
+  "settings.apiModelOverridesFetchFailed": "No parameters found for this model.",
   "settings.apiToolResultTokenLimit": "Tool result limit",
   "settings.apiToolResultTokenLimitHint":
     "Limits each text tool result to this percentage of the model context. Image results and image reads are not limited.",

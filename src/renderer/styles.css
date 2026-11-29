@@ -9476,6 +9476,91 @@ body.is-panel-resizing * {
   border-bottom: 1px solid var(--border-light);
 }
 
+/* 档案级模型参数覆盖：模型 id / 上下文窗口 / 输出上限 + 行操作 */
+.model-params-overrides {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.model-params-overrides-empty {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.model-params-override-row {
+  display: grid;
+  grid-template-columns:
+    minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 1fr)
+    auto;
+  align-items: end;
+  gap: 8px;
+}
+
+.model-params-override-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-bottom: 1px;
+}
+
+.model-params-override-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--bg-secondary);
+  color: var(--text-tertiary);
+  cursor: pointer;
+  transition:
+    background 0.12s,
+    border-color 0.12s,
+    color 0.12s;
+}
+
+.model-params-override-icon-btn:hover:not(:disabled) {
+  border-color: var(--border-color);
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.model-params-override-icon-btn:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.model-params-override-feedback {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 10.5px;
+  line-height: 1.4;
+}
+
+.model-params-override-feedback.is-error {
+  color: var(--danger, #ef4444);
+}
+
+.model-params-overrides-add {
+  align-self: flex-start;
+}
+
+@media (max-width: 680px) {
+  .model-params-override-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .model-params-override-actions {
+    justify-content: flex-end;
+  }
+}
+
 .toggle-switch {
   display: inline-flex;
   align-items: center;

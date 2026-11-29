@@ -508,7 +508,19 @@ pub fn upsert_api_config(database_path: &Path, config: &ApiConfigInput) -> Resul
             let effective_partial_retry_max_chars = config.partial_retry_max_chars.unwrap_or(1000);
 
             let mut canonical = parse_json_object(existing_config_json);
-            merge_json_values(&mut canonical, &parse_json_object(&config.config_json));
+            let incoming = parse_json_object(&config.config_json);
+            // modelOverrides 是整表维护的映射：以本次提交的整表为准替换，
+            // 深合并无法删除条目，删掉的模型覆盖必须靠整表替换才会真正消失。
+            let incoming_model_overrides = incoming
+                .get("snowcfg")
+                .and_then(Value::as_object)
+                .and_then(|snowcfg| snowcfg.get("modelOverrides"))
+                .cloned();
+            merge_json_values(&mut canonical, &incoming);
+            if let Some(model_overrides) = incoming_model_overrides {
+                ensure_snowcfg(&mut canonical)
+                    .insert("modelOverrides".to_string(), model_overrides);
+            }
             let snowcfg = ensure_snowcfg(&mut canonical);
             snowcfg.insert("baseUrl".to_string(), json!(config.base_url));
             snowcfg.insert("baseUrlMode".to_string(), json!(config.base_url_mode));

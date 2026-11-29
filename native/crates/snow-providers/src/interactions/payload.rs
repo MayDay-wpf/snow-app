@@ -6,7 +6,9 @@ use std::path::Path;
 use napi::bindgen_prelude::*;
 use serde_json::{json, Value};
 
-use crate::api::config::{normalize_base_url, resolve_sdk_api_base_url, DEFAULT_OPENAI_BASE_URL};
+use crate::api::config::{
+    effective_max_tokens, normalize_base_url, resolve_sdk_api_base_url, DEFAULT_OPENAI_BASE_URL,
+};
 use crate::api::conversation::parse_chat_message_content;
 use crate::api::conversation::tool_messages::{
     normalize_tool_calls, parse_tool_results_with_images,
@@ -245,7 +247,7 @@ pub(super) fn build_interactions_payload(
         generation_config["thinking_summaries"] = json!("auto");
         generation_config["thinking_config"] = thinking_config;
     }
-    if let Some(max_tokens) = api_config.max_tokens {
+    if let Some(max_tokens) = effective_max_tokens(api_config, clean_model) {
         if max_tokens > 0 {
             generation_config["max_output_tokens"] = json!(max_tokens);
         }

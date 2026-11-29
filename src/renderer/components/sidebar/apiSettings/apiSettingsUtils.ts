@@ -1,5 +1,9 @@
 import type { ApiConfigInput, ApiConfigRecord } from "../../../../preload";
 import {
+  buildModelParamOverrideMap,
+  modelParamOverrideRows,
+} from "../../../../shared/modelParamOverrides";
+import {
   DEFAULT_API_BASE_URL,
   DEFAULT_REQUEST_METHOD,
 } from "./apiSettingsConstants";
@@ -304,6 +308,7 @@ export function apiConfigToForm(config: ApiConfigRecord): ApiConfigFormData {
     maxContextTokens:
       config.maxContextTokens != null ? String(config.maxContextTokens) : "",
     maxTokens: config.maxTokens != null ? String(config.maxTokens) : "",
+    modelOverrides: modelParamOverrideRows(config.configJson),
     maxContextTokensFollowModel: extractMaxContextTokensFollowModel(
       config.configJson,
     ),
@@ -430,6 +435,7 @@ export const emptyApiConfigForm = (
   visionModel: "",
   maxContextTokens: "",
   maxTokens: "",
+  modelOverrides: [],
   maxContextTokensFollowModel: true,
   maxTokensFollowModel: true,
   streamIdleTimeoutSec: "",
@@ -506,6 +512,7 @@ export function toApiConfigPayload(
       maxContextTokens:
         parseOptionalInteger(data.maxContextTokens) ?? undefined,
       maxTokens: parseOptionalInteger(data.maxTokens) ?? undefined,
+      modelOverrides: buildModelParamOverrideMap(data.modelOverrides),
       maxContextTokensFollowModel: data.maxContextTokensFollowModel,
       maxTokensFollowModel: data.maxTokensFollowModel,
       streamIdleTimeoutSec:

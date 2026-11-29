@@ -57,7 +57,7 @@ export function ApiSettingsEditModal({
 
   const onFieldChange = (
     field: keyof ApiConfigFormData,
-    value: string | boolean,
+    value: string | boolean | ApiConfigFormData["modelOverrides"],
   ): void => {
     if (field === "isActive" && value === false) {
       const profileName = editForm?.profileName;

@@ -1,4 +1,5 @@
 import type { ApiConfigRecord } from "../../../../preload";
+import type { ModelParamOverrideRow } from "../../../../shared/modelParamOverrides";
 
 /** API 配置页标签页：LLM 对话模型 / 图像生成 / 决策模型 / 嵌入模型 / 重排模型 / 重试策略。 */
 export type ApiSettingsTab =
@@ -26,6 +27,8 @@ export type ApiConfigFormData = {
   visionModel: string;
   maxContextTokens: string;
   maxTokens: string;
+  /** 按模型 id 覆盖上下文窗口 / 输出上限（snowcfg.modelOverrides）。 */
+  modelOverrides: ModelParamOverrideRow[];
   /** 上下文上限是否跟随模型（snowcfg.maxContextTokensFollowModel）：
    *  true = 切换模型时自动采用模型规格；false = 固定当前数字，不随模型变化。 */
   maxContextTokensFollowModel: boolean;

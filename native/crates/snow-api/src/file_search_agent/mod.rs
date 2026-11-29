@@ -14,7 +14,7 @@ pub(crate) use crate::api::anthropic::payload::{
 };
 pub(crate) use crate::api::chat::payload::build_chat_reasoning_effort;
 pub(crate) use crate::api::config::{
-    get_active_api_request_context, normalize_base_url, resolve_basic_model,
+    effective_max_tokens, get_active_api_request_context, normalize_base_url, resolve_basic_model,
     resolve_sdk_api_base_url,
 };
 pub(crate) use crate::api::gemini::payload::{
