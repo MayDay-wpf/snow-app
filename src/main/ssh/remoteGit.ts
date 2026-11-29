@@ -18,6 +18,7 @@ import type {
   GitCommitResult,
   GitDiffResult,
   GitFileStatus,
+  GitHeadInfo,
   GitIdentity,
   GitLogEntry,
   GitPushPullResult,
@@ -355,6 +356,24 @@ export const remoteGetGitStatus = async (
     statusLimitHit: false,
   };
 };
+
+/** 轻量 HEAD 查询（与 Rust get_git_head 一致）：一次 SSH 往返，不扫描工作区。 */
+export const remoteGetGitHead = (workspacePath: string): Promise<GitHeadInfo> =>
+  withSshSession(workspacePath, async (sessionId, remotePath) => {
+    const git = "git -c core.quotepath=false -c safe.directory=*";
+    try {
+      const output = await executeSshCommand(
+        sessionId,
+        `cd -- ${shellQuote(remotePath)} && ${git} rev-parse --git-dir >/dev/null && (${git} symbolic-ref --short -q HEAD || echo HEAD)`,
+      );
+      return { isRepo: true, currentBranch: output.trim() || "HEAD" };
+    } catch (error) {
+      if (NOT_A_GIT_REPO_PATTERN.test(errorText(error))) {
+        return { isRepo: false, currentBranch: "" };
+      }
+      throw error;
+    }
+  });
 
 const parseTrackInfo = (
   track: string,

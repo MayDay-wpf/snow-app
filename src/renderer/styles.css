@@ -40499,6 +40499,7 @@ body.is-git-pane-resizing :is(.git-panel-changes, .git-panel-graph) {
 .git-file-list-items {
   display: flex;
   flex-direction: column;
+  box-sizing: border-box;
 }
 
 .git-tree-chevron {
@@ -40526,10 +40527,14 @@ body.is-git-pane-resizing :is(.git-panel-changes, .git-panel-graph) {
   opacity: 0.7;
 }
 
+/* 行高固定为 26px（GIT_FILE_ROW_HEIGHT）：变更列表按固定行高做虚拟滚动 */
 .git-file-item {
   display: flex;
   align-items: center;
   gap: 8px;
+  box-sizing: border-box;
+  height: 26px;
+  flex-shrink: 0;
   padding: 4px 12px;
   cursor: pointer;
   transition: background 0.1s;

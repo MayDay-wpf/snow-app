@@ -2,6 +2,7 @@ import { ipcMain } from "electron";
 import { manageGitBranch } from "./gitBranchManagement";
 import type {
   GitPushPullResult,
+  GitStatusResult,
   NativeBridge,
   ResponsesApiStreamChunk,
 } from "../../native/types";
@@ -17,6 +18,7 @@ import {
   remoteGetCommitFileDiff,
   remoteGetFileDiff,
   remoteGetGitBranches,
+  remoteGetGitHead,
   remoteGetGitIdentity,
   remoteGetGitLog,
   remoteGetGitStatus,
@@ -140,6 +142,39 @@ const readGitScanSettings = async (
 // runs git on the remote host.
 const isSshPath = (path: string): boolean => path.startsWith("ssh://");
 
+// 同一仓库的 git status 合并：扫描进行中到达的请求共享一次排在其后的扫描，
+// 既保证同一时刻每个仓库最多一个扫描进程，也保证调用方拿到的结果晚于其发起时刻。
+const runningStatus = new Map<string, Promise<GitStatusResult>>();
+const queuedStatus = new Map<string, Promise<GitStatusResult>>();
+
+const loadStatusCoalesced = (
+  key: string,
+  load: () => Promise<GitStatusResult>,
+): Promise<GitStatusResult> => {
+  const queued = queuedStatus.get(key);
+  if (queued) {
+    return queued;
+  }
+  const running = runningStatus.get(key);
+  if (running) {
+    const next = running
+      .catch(() => undefined)
+      .then(() => {
+        queuedStatus.delete(key);
+        return loadStatusCoalesced(key, load);
+      });
+    queuedStatus.set(key, next);
+    return next;
+  }
+  const started = load().finally(() => {
+    if (runningStatus.get(key) === started) {
+      runningStatus.delete(key);
+    }
+  });
+  runningStatus.set(key, started);
+  return started;
+};
+
 export const registerGitHandlers = (native: NativeBridge): void => {
   ipcMain.handle(
     "git:manage-branch",
@@ -216,16 +251,28 @@ export const registerGitHandlers = (native: NativeBridge): void => {
       throw new Error("Repository path is required");
     }
     const trimmed = repoPath.trim();
-    if (isSshPath(trimmed)) {
-      return remoteGetGitStatus(trimmed);
+    return loadStatusCoalesced(trimmed, async () => {
+      if (isSshPath(trimmed)) {
+        return remoteGetGitStatus(trimmed);
+      }
+      // 存储初始化期间不等待数据库：先用默认扫描参数返回状态，让 git 面板
+      // 与项目 / 会话列表各自加载；后续刷新（watcher / 轮询 / 手动）会读到
+      // 持久化设置。
+      const settings = isStorageReady()
+        ? await readGitScanSettings(native)
+        : DEFAULT_GIT_SCAN_SETTINGS;
+      return native.getGitStatus(trimmed, settings.statusLimit);
+    });
+  });
+
+  ipcMain.handle("git:head", async (_event, repoPath: unknown) => {
+    if (typeof repoPath !== "string" || !repoPath.trim()) {
+      throw new Error("Repository path is required");
     }
-    // 存储初始化期间不等待数据库：先用默认扫描参数返回状态，让 git 面板
-    // 与项目 / 会话列表各自加载；后续刷新（watcher / 轮询 / 手动）会读到
-    // 持久化设置。
-    const settings = isStorageReady()
-      ? await readGitScanSettings(native)
-      : DEFAULT_GIT_SCAN_SETTINGS;
-    return native.getGitStatus(trimmed, settings.statusLimit);
+    const trimmed = repoPath.trim();
+    return isSshPath(trimmed)
+      ? remoteGetGitHead(trimmed)
+      : native.getGitHead(trimmed);
   });
 
   ipcMain.handle("git:branches", async (_event, repoPath: unknown) => {

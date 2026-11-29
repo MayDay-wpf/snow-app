@@ -33,9 +33,17 @@ import { GitConfirmBubble, type GitConfirmAnchor } from "./GitConfirmBubble";
 import { GitFileList } from "./GitFileList";
 import { RepoSelector } from "./RepoSelector";
 
+/** 上层只关心的状态字段：避免为全量变更列表做序列化比较。 */
+export type GitStatusSummary = Pick<
+  GitStatusResult,
+  "currentBranch" | "statusLimitHit"
+>;
+
 type GitControlProps = {
   repoPath: string | undefined | null;
   directoryId?: string;
+  /** 所在面板是否可见；不可见时暂停状态加载与刷新，默认 true。 */
+  active?: boolean;
   repos?: GitRepoInfo[];
   onRepoSelect?: (path: string) => void;
   /** 双击变更区/暂存区文件：回调携带来源，供上层打开对应差异 tab。 */
@@ -43,7 +51,7 @@ type GitControlProps = {
     file: GitFileStatus | null,
     section?: "staged" | "unstaged",
   ) => void;
-  onStatusChange?: (status: GitStatusResult | null) => void;
+  onStatusSummaryChange?: (summary: GitStatusSummary | null) => void;
   onOpenFile?: (filePath: string, fileName: string) => void;
   /** 在文件所在目录打开终端。 */
   onOpenTerminal?: (cwd: string) => void;
@@ -108,17 +116,18 @@ const endCommitMsgGeneration = (repo: string): void => {
 
 export const GitControl = ({
   repoPath,
+  active = true,
   repos,
   onRepoSelect,
   onFileSelect,
-  onStatusChange,
+  onStatusSummaryChange,
   onOpenFile,
   onOpenTerminal,
   onHistoryRefresh,
   onRediscoverRepos,
 }: GitControlProps): React.JSX.Element => {
   const { t } = useI18n();
-  const { status, isLoading, error, refresh } = useGitStatus(repoPath);
+  const { status, isLoading, error, refresh } = useGitStatus(repoPath, active);
   // Keep ahead/behind counts fresh by periodically fetching from the
   // remote; a successful fetch refreshes the status so the pull button
   // badge reflects the latest remote state.
@@ -240,7 +249,6 @@ export const GitControl = ({
   } | null>(null);
   const lastClickedPathRef = useRef<string | null>(null);
   const lastClickedSectionRef = useRef<"staged" | "unstaged" | null>(null);
-  const prevStatusRef = useRef<string | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   // 提交信息输入框引用：生成提交信息时把最新流式分片滚入视野
   // （高度由 CSS field-sizing 随内容自适应，无需 JS 写尺寸）。
@@ -364,17 +372,17 @@ export const GitControl = ({
     };
   }, []);
 
-  // Propagate status changes upward via ref to avoid render-cycle side effects
+  // 只上报摘要字段：变更列表可能上万条，逐次序列化比较会拖慢每次刷新。
+  const hasStatus = status !== null;
+  const summaryBranch = status?.currentBranch ?? "";
+  const summaryLimitHit = status?.statusLimitHit ?? false;
   useEffect(() => {
-    if (!onStatusChange) {
-      return;
-    }
-    const serialized = status ? JSON.stringify(status) : null;
-    if (serialized !== prevStatusRef.current) {
-      prevStatusRef.current = serialized;
-      onStatusChange(status);
-    }
-  }, [status, onStatusChange]);
+    onStatusSummaryChange?.(
+      hasStatus
+        ? { currentBranch: summaryBranch, statusLimitHit: summaryLimitHit }
+        : null,
+    );
+  }, [hasStatus, summaryBranch, summaryLimitHit, onStatusSummaryChange]);
 
   // After a commit, the staged file list shrinks which can leave a large
   // empty gap if the user had scrolled down. When commitPendingRef is set,
@@ -1221,6 +1229,25 @@ export const GitControl = ({
     }
   }, []);
 
+  // 分区列表按 status 记忆：输入提交信息等无关重渲染不重建上万条的数组，
+  // 文件列表的树结构与虚拟行也因此保持稳定。
+  const { stagedFiles, unstagedFiles } = useMemo(() => {
+    const files = status?.files ?? [];
+    return {
+      stagedFiles: files.filter(
+        (f) =>
+          f.indexStatus !== " " &&
+          f.indexStatus !== "?" &&
+          f.indexStatus !== "",
+      ),
+      unstagedFiles: files.filter(
+        (f) =>
+          f.workdirStatus === "?" ||
+          (f.workdirStatus !== " " && f.workdirStatus !== ""),
+      ),
+    };
+  }, [status]);
+
   if (!repoPath) {
     return (
       <div className="git-control">
@@ -1252,16 +1279,6 @@ export const GitControl = ({
       </div>
     );
   }
-
-  const stagedFiles = status.files.filter(
-    (f) =>
-      f.indexStatus !== " " && f.indexStatus !== "?" && f.indexStatus !== "",
-  );
-  const unstagedFiles = status.files.filter(
-    (f) =>
-      f.workdirStatus === "?" ||
-      (f.workdirStatus !== " " && f.workdirStatus !== ""),
-  );
 
   const refreshLabel = t("git.refresh");
   const pullLabel =
@@ -1475,6 +1492,7 @@ export const GitControl = ({
           repoPath={repoPath}
           files={stagedFiles}
           section="staged"
+          scrollRef={scrollRef}
           selectedPaths={selectedPaths}
           actionInProgress={actionInProgress}
           viewMode={fileViewMode}
@@ -1490,6 +1508,7 @@ export const GitControl = ({
           repoPath={repoPath}
           files={unstagedFiles}
           section="unstaged"
+          scrollRef={scrollRef}
           selectedPaths={selectedPaths}
           actionInProgress={actionInProgress}
           viewMode={fileViewMode}

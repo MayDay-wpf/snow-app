@@ -62,6 +62,8 @@ const requiredExports = [
   // （历史会话引用已改为 @@conversation: 内联标签，不再需要附件表导出）
   "deleteWorkspaceEntries",
   "gitFileContent",
+  // 顶栏分支名的轻量 HEAD 查询（不扫描工作区）
+  "getGitHead",
   // 克隆 Git 仓库的中止入口（克隆进行中杀进程树 + 清理半成品目录）
   "cancelGitClone",
   "listScheduledTasks",

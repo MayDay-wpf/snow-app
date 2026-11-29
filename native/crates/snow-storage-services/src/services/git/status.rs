@@ -1,6 +1,6 @@
 use napi::bindgen_prelude::*;
 
-use super::{is_git_repo, run_git, GitFileStatus, GitStatusResult};
+use super::{is_git_repo, run_git, GitFileStatus, GitHeadInfo, GitStatusResult};
 
 fn parse_status_char(c: char) -> String {
     if c == ' ' {
@@ -93,6 +93,30 @@ pub(crate) fn parse_porcelain_z(output: &str) -> (Option<&str>, Vec<PorcelainEnt
 }
 
 // ===== Public API =====
+
+/// 只读取 HEAD 指向的分支：symbolic-ref 不触碰工作区，未跟踪文件再多也是常数开销。
+/// 分离 HEAD 时 `-q` 静默以非零退出，此时按 `git status -b` 的语义回报 "HEAD"。
+pub fn get_git_head(repo_path: &str) -> Result<GitHeadInfo> {
+    let not_repo = || GitHeadInfo {
+        is_repo: false,
+        current_branch: String::new(),
+    };
+    if !is_git_repo(repo_path) {
+        return Ok(not_repo());
+    }
+    match run_git(repo_path, &["symbolic-ref", "--short", "-q", "HEAD"]) {
+        Ok(out) => Ok(GitHeadInfo {
+            is_repo: true,
+            current_branch: out.trim().to_string(),
+        }),
+        Err(e) if e.reason.is_empty() => Ok(GitHeadInfo {
+            is_repo: true,
+            current_branch: "HEAD".to_string(),
+        }),
+        Err(e) if e.reason.contains("not a git repository") => Ok(not_repo()),
+        Err(e) => Err(e),
+    }
+}
 
 pub fn get_git_status(repo_path: &str, status_limit: i32) -> Result<GitStatusResult> {
     // Gracefully handle non-repo paths: return is_repo=false instead of

@@ -4,7 +4,8 @@ import { AlertTriangle, MoveVertical } from "lucide-react";
 import { useI18n } from "../../i18n";
 import { getSshConnectionStatusLabel } from "../../ssh/sshConnectionStatus";
 import { useSshWorkspaceGate } from "../../ssh/sshConnectionStore";
-import type { GitFileStatus, GitStatusResult } from "./git";
+import type { GitFileStatus } from "./git";
+import type { GitStatusSummary } from "./git/GitControl";
 import { GitControl, GitGraph, useGitRepos } from "./git";
 import { useConversationGitWorkspace } from "./git/useConversationGitWorkspace";
 import { openGitFileDiff } from "./git/openGitFileDiff";
@@ -46,16 +47,19 @@ const writeStoredSplitRatio = (ratio: number): void => {
 
 export function GitPanelContent({
   activeDirectory,
+  isActive,
   onOpenInTab,
   onOpenFile,
   onOpenTerminal,
 }: RightPanelContentProps & {
+  /** Git tab 当前是否可见（所在分组的激活 tab 且右面板未收起）。 */
+  isActive: boolean;
   onOpenInTab?: OpenDiffTabCallback;
   onOpenFile?: (filePath: string, fileName: string) => void;
   onOpenTerminal?: (cwd: string) => void;
 }): React.JSX.Element {
   const { t } = useI18n();
-  const [gitStatus, setGitStatus] = useState<GitStatusResult | null>(null);
+  const [gitStatus, setGitStatus] = useState<GitStatusSummary | null>(null);
   const [splitRatio, setSplitRatio] = useState(readStoredSplitRatio);
   // 拖拽过程中的最新比例：松手时据此写入 localStorage。
   const splitRatioRef = useRef(splitRatio);
@@ -117,6 +121,16 @@ export function GitPanelContent({
     setStatusIdentity(dataIdentity);
     setGitStatus(null);
   }
+
+  // 变更明细与提交图只在 Git tab 首次可见后挂载：工作区切换时若面板不可见，
+  // 新仓库的明细推迟到用户打开面板再加载；已挂载后隐藏只暂停刷新，保留状态。
+  const [mountedIdentity, setMountedIdentity] = useState<string | null>(
+    isActive ? dataIdentity : null,
+  );
+  if (isActive && mountedIdentity !== dataIdentity) {
+    setMountedIdentity(dataIdentity);
+  }
+  const detailsMounted = mountedIdentity === dataIdentity;
 
   /** 变更区/暂存区单击文件：在新的差异 tab 中打开（先加载态，再填充结果）。 */
   const handleFileSelect = useCallback(
@@ -226,6 +240,10 @@ export function GitPanelContent({
     [splitRatio, graphCollapsed],
   );
 
+  if (!detailsMounted) {
+    return <div className="git-panel-container" ref={containerRef} />;
+  }
+
   return (
     <div className="git-panel-container" ref={containerRef}>
       <div
@@ -325,10 +343,11 @@ export function GitPanelContent({
             key={dataIdentity}
             repoPath={repoPath}
             directoryId={activeDirectory?.directoryId}
+            active={isActive}
             repos={repos}
             onRepoSelect={setSelectedRepoPath}
             onFileSelect={handleFileSelect}
-            onStatusChange={setGitStatus}
+            onStatusSummaryChange={setGitStatus}
             onOpenFile={onOpenFile}
             onOpenTerminal={onOpenTerminal}
             onHistoryRefresh={handleHistoryRefresh}

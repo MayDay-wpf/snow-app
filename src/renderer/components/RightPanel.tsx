@@ -2273,6 +2273,7 @@ export const RightPanel = forwardRef<RightPanelRef, RightPanelProps>(
         return (
           <GitPanelContent
             activeDirectory={activeDirectory}
+            isActive={isTabActive && (!isCollapsed || isDetachedWindow)}
             onOpenInTab={handleOpenDiffTab}
             onOpenFile={handleOpenFileFromGit}
             onOpenTerminal={(cwd) => handleOpenTerminalTab(cwd)}

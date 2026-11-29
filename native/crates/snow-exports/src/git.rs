@@ -10,8 +10,8 @@ use crate::api::commit_message::generate_commit_message_stream;
 use crate::api::responses::{ResponsesApiResult, ResponsesApiStreamCallback};
 use crate::storage::services::git::{
     ConversationWorktreeInfo, GitBranch, GitCheckoutResult, GitCommitFile, GitCommitResult,
-    GitDiffResult, GitIdentity, GitLogEntry, GitPushPullResult, GitRemoteInfo, GitRepoInfo,
-    GitStageResult, GitStatusResult, GitWorktree, GitWorktreeInfo,
+    GitDiffResult, GitHeadInfo, GitIdentity, GitLogEntry, GitPushPullResult, GitRemoteInfo,
+    GitRepoInfo, GitStageResult, GitStatusResult, GitWorktree, GitWorktreeInfo,
 };
 use crate::storage::services::git_watcher::GitChangeCallback;
 use crate::utils::process::{kill_process_tree, poll_child_exit};
@@ -25,6 +25,15 @@ pub async fn get_git_status(repo_path: String, status_limit: i32) -> napi::Resul
     .map_err(|join_error| {
         napi::Error::from_reason(format!("Failed to get git status: {join_error}"))
     })?
+}
+
+#[napi]
+pub async fn get_git_head(repo_path: String) -> napi::Result<GitHeadInfo> {
+    tokio::task::spawn_blocking(move || crate::storage::services::git::get_git_head(&repo_path))
+        .await
+        .map_err(|join_error| {
+            napi::Error::from_reason(format!("Failed to get git head: {join_error}"))
+        })?
 }
 
 #[napi]

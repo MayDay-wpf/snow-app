@@ -44,6 +44,12 @@ export type GitStatusResult = {
   statusLimitHit: boolean;
 };
 
+/** 仓库 HEAD 的轻量信息（不扫描工作区）。 */
+export type GitHeadInfo = {
+  isRepo: boolean;
+  currentBranch: string;
+};
+
 export type GitBranch = {
   name: string;
   isCurrent: boolean;

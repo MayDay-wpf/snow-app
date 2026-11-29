@@ -144,6 +144,13 @@ pub struct GitStatusResult {
     pub status_limit_hit: bool,
 }
 
+/// 仓库 HEAD 的轻量信息：不扫描工作区，供顶栏等只需分支名的入口使用。
+#[napi(object)]
+pub struct GitHeadInfo {
+    pub is_repo: bool,
+    pub current_branch: String,
+}
+
 #[napi(object)]
 pub struct GitBranch {
     pub name: String,

@@ -12,17 +12,23 @@ import {
   Terminal as TerminalIcon,
   Undo2,
 } from "lucide-react";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import type { GitFileStatus } from "../../../../preload";
 import { useI18n } from "../../../i18n";
 import { getFileTypeIcon } from "../../../utils/fileIcons";
 import { ContextMenu, type ContextMenuItem } from "../../common/ContextMenu";
 import type { GitConfirmAnchor } from "./GitConfirmBubble";
+import {
+  GIT_FILE_ROW_HEIGHT,
+  useGitFileListViewport,
+} from "./useGitFileListViewport";
 
 type GitFileListProps = {
   repoPath: string;
   files: GitFileStatus[];
   section: "staged" | "unstaged";
+  /** 承载本列表的滚动容器：只渲染落在其可视区域内的行。 */
+  scrollRef: React.RefObject<HTMLDivElement | null>;
   selectedPaths: Set<string>;
   actionInProgress: string | null;
   /** 文件展示方式：平铺列表或按目录分组的树。 */
@@ -128,21 +134,27 @@ type GitTreeFolder = {
   path: string;
   children: GitTreeFolder[];
   file?: GitFileStatus;
+  /** 子树内的文件数，构建时累加，避免渲染时递归统计。 */
+  fileCount: number;
 };
 
 const buildFileTree = (files: GitFileStatus[]): GitTreeFolder[] => {
-  const root: GitTreeFolder = { name: "", path: "", children: [] };
+  const root: GitTreeFolder = { name: "", path: "", children: [], fileCount: 0 };
+  // 按路径索引已建节点：上万文件同处一个目录时，逐个 find 子节点是平方级开销。
+  const nodesByPath = new Map<string, GitTreeFolder>();
   for (const file of files) {
     const segments = file.path.split(/[/\\]+/).filter(Boolean);
     let current = root;
     let acc = "";
     segments.forEach((segment, index) => {
       acc = acc ? `${acc}/${segment}` : segment;
-      let child = current.children.find((node) => node.name === segment);
+      let child = nodesByPath.get(acc);
       if (!child) {
-        child = { name: segment, path: acc, children: [] };
+        child = { name: segment, path: acc, children: [], fileCount: 0 };
+        nodesByPath.set(acc, child);
         current.children.push(child);
       }
+      child.fileCount += 1;
       if (index === segments.length - 1) {
         child.file = file;
       }
@@ -166,13 +178,6 @@ const buildFileTree = (files: GitFileStatus[]): GitTreeFolder[] => {
   return root.children;
 };
 
-const countTreeFiles = (node: GitTreeFolder): number => {
-  if (node.file) {
-    return 1;
-  }
-  return node.children.reduce((sum, child) => sum + countTreeFiles(child), 0);
-};
-
 type GitTreeRow =
   | { kind: "folder"; node: GitTreeFolder; depth: number; isExpanded: boolean }
   | { kind: "file"; file: GitFileStatus; depth: number };
@@ -181,8 +186,8 @@ const flattenTree = (
   nodes: GitTreeFolder[],
   collapsedDirs: Set<string>,
   depth = 0,
+  rows: GitTreeRow[] = [],
 ): GitTreeRow[] => {
-  const rows: GitTreeRow[] = [];
   for (const node of nodes) {
     if (node.file) {
       rows.push({ kind: "file", file: node.file, depth });
@@ -191,7 +196,7 @@ const flattenTree = (
     const isExpanded = !collapsedDirs.has(node.path);
     rows.push({ kind: "folder", node, depth, isExpanded });
     if (isExpanded) {
-      rows.push(...flattenTree(node.children, collapsedDirs, depth + 1));
+      flattenTree(node.children, collapsedDirs, depth + 1, rows);
     }
   }
   return rows;
@@ -206,6 +211,7 @@ export const GitFileList = ({
   repoPath,
   files,
   section,
+  scrollRef,
   selectedPaths,
   actionInProgress,
   viewMode = "list",
@@ -223,12 +229,19 @@ export const GitFileList = ({
   const isStaged = section === "staged";
   const headerLabel = isStaged ? t("git.stagedChanges") : t("git.changes");
   const headerCount = files.length;
-  const fileTree = useMemo(() => buildFileTree(files), [files]);
+  const fileTree = useMemo(
+    () => (viewMode === "tree" ? buildFileTree(files) : []),
+    [files, viewMode],
+  );
   const [collapsedDirs, setCollapsedDirs] = useState<Set<string>>(new Set());
   const treeRows = useMemo(
     () => flattenTree(fileTree, collapsedDirs),
     [fileTree, collapsedDirs],
   );
+  // 只渲染可视区域内的行；暂存 / 批量操作仍基于完整的 files。
+  const itemsRef = useRef<HTMLDivElement>(null);
+  const rowCount = viewMode === "tree" ? treeRows.length : files.length;
+  const visibleRange = useGitFileListViewport(itemsRef, scrollRef, rowCount);
 
   const toggleDir = useCallback((path: string) => {
     setCollapsedDirs((prev) => {
@@ -603,7 +616,7 @@ export const GitFileList = ({
         <span className="git-file-name">
           <span className="git-file-name-text">{node.name}</span>
         </span>
-        <span className="git-tree-folder-count">{countTreeFiles(node)}</span>
+        <span className="git-tree-folder-count">{node.fileCount}</span>
       </div>
     );
   };
@@ -699,10 +712,21 @@ export const GitFileList = ({
               {isStaged ? t("git.noStagedChanges") : t("git.noChanges")}
             </div>
           ) : (
-            <div className="git-file-list-items">
+            <div
+              ref={itemsRef}
+              className="git-file-list-items"
+              style={{
+                height: rowCount * GIT_FILE_ROW_HEIGHT,
+                paddingTop: visibleRange.start * GIT_FILE_ROW_HEIGHT,
+              }}
+            >
               {viewMode === "tree"
-                ? treeRows.map((row) => renderTreeRow(row))
-                : files.map((file) => renderFileItem(file, 0))}
+                ? treeRows
+                    .slice(visibleRange.start, visibleRange.end)
+                    .map((row) => renderTreeRow(row))
+                : files
+                    .slice(visibleRange.start, visibleRange.end)
+                    .map((file) => renderFileItem(file, 0))}
             </div>
           )}
         </div>

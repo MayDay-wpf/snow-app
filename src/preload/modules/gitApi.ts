@@ -8,6 +8,7 @@ import type {
   GitCommitResult,
   GitDiffResult,
   GitFileContentResult,
+  GitHeadInfo,
   GitIdentity,
   GitLogEntry,
   GitPushPullResult,
@@ -101,6 +102,8 @@ export const gitApi = {
     ),
   gitStatus: (repoPath: string): Promise<GitStatusResult> =>
     ipcRenderer.invoke("git:status", repoPath),
+  gitHead: (repoPath: string): Promise<GitHeadInfo> =>
+    ipcRenderer.invoke("git:head", repoPath),
   startGitWatch: (repoPath: string): Promise<void> =>
     ipcRenderer.invoke("git:start-watch", repoPath),
   stopGitWatch: (repoPath: string): Promise<void> =>

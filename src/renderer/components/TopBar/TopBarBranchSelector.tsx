@@ -1,7 +1,7 @@
 import { GitBranch } from "lucide-react";
 import { BranchSelector } from "../rightPanel/git/BranchSelector";
 import { useConversationGitWorkspace } from "../rightPanel/git/useConversationGitWorkspace";
-import { useGitStatus } from "../rightPanel/git/useGitStatus";
+import { useGitChangeCount, useGitHead } from "../rightPanel/git/useGitStatus";
 
 type TopBarBranchSelectorProps = {
   /** 当前工作区目录路径；为 git 仓库时展示分支切换下拉。 */
@@ -24,17 +24,19 @@ export const TopBarBranchSelector = ({
   showChangesTab,
 }: TopBarBranchSelectorProps): React.JSX.Element | null => {
   const workspace = useConversationGitWorkspace(repoPath, directoryId);
-  const { status, refresh } = useGitStatus(workspace.workspacePath);
+  // 工作区切换只读取 HEAD；完整变更明细由 Git 面板在可见时自行加载。
+  const { head, refresh } = useGitHead(workspace.workspacePath);
+  const changesCount = useGitChangeCount(workspace.workspacePath);
 
-  if (workspace.workspacePath && status?.isRepo) {
+  if (workspace.workspacePath && head?.isRepo) {
     return (
       <BranchSelector
         repoPath={workspace.workspacePath}
-        currentBranch={status.currentBranch}
+        currentBranch={head.currentBranch}
         directoryId={workspace.directoryId}
         onOpenTerminal={onOpenTerminal}
         showChangesTab={showChangesTab}
-        changesCount={status.files.length}
+        changesCount={changesCount}
         onBranchChanged={() => {
           void refresh();
         }}

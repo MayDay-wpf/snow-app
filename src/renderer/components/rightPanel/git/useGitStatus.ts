@@ -1,5 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import type { GitStatusResult } from "../../../../preload";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import type { GitHeadInfo, GitStatusResult } from "../../../../preload";
 import { acquireGitWatch, releaseGitWatch } from "./gitWatchRegistry";
 
 // Fallbacks used until the persisted settings load (a few ms).
@@ -16,6 +22,13 @@ type GitScanSettings = {
   confirmPullPush: boolean;
 };
 
+type GitRepoQuery<T> = {
+  data: T | null;
+  isLoading: boolean;
+  error: string | null;
+  refresh: () => Promise<void>;
+};
+
 type UseGitStatusResult = {
   status: GitStatusResult | null;
   isLoading: boolean;
@@ -23,14 +36,61 @@ type UseGitStatusResult = {
   refresh: () => Promise<void>;
 };
 
-export const useGitStatus = (
+// 最近一次完整状态的变更数：只由完整状态查询写入，顶栏等轻量入口读取它
+// 展示数量，自身不触发工作区扫描。
+const changeCounts = new Map<string, number>();
+const changeCountListeners = new Set<() => void>();
+
+const publishChangeCount = (repoPath: string, count: number): void => {
+  if (changeCounts.get(repoPath) === count) {
+    return;
+  }
+  changeCounts.set(repoPath, count);
+  for (const listener of changeCountListeners) {
+    listener();
+  }
+};
+
+const subscribeChangeCounts = (listener: () => void): (() => void) => {
+  changeCountListeners.add(listener);
+  return () => {
+    changeCountListeners.delete(listener);
+  };
+};
+
+export const useGitChangeCount = (
   repoPath: string | undefined | null,
-): UseGitStatusResult => {
-  const [status, setStatus] = useState<GitStatusResult | null>(null);
+): number =>
+  useSyncExternalStore(subscribeChangeCounts, () =>
+    repoPath ? (changeCounts.get(repoPath) ?? 0) : 0,
+  );
+
+const isSshPath = (path: string): boolean => path.startsWith("ssh://");
+
+const loadGitStatus = (path: string): Promise<GitStatusResult> =>
+  window.snow.gitStatus(path);
+
+const loadGitHead = (path: string): Promise<GitHeadInfo> =>
+  window.snow.gitHead(path);
+
+/**
+ * 按仓库拉取数据并随文件变化自动刷新。enabled 为 false 时完全暂停：不拉取、
+ * 不监视、不轮询，重新启用时补拉一次。结果与发起时的仓库绑定，切换仓库后
+ * 迟到的旧仓库结果不会显示到新仓库上。
+ */
+const useGitRepoQuery = <T>(
+  repoPath: string | undefined | null,
+  enabled: boolean,
+  load: (path: string) => Promise<T>,
+): GitRepoQuery<T> => {
+  const [snapshot, setSnapshot] = useState<{ path: string; data: T } | null>(
+    null,
+  );
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const cancelledRef = useRef(false);
   const repoPathRef = useRef<string | null>(null);
+  const enabledRef = useRef(enabled);
   const requestIdRef = useRef(0);
   const watcherDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Timestamp of the last explicit refresh(). Watcher events arriving
@@ -41,43 +101,49 @@ export const useGitStatus = (
   // Git scan settings, loaded once from the backend.
   const settingsRef = useRef<GitScanSettings | null>(null);
 
-  const isSshPath = (path: string): boolean => path.startsWith("ssh://");
-
-  const fetchStatus = useCallback(async () => {
+  const fetchData = useCallback(async () => {
     const path = repoPathRef.current;
+    // Increment request ID so stale responses can be discarded
+    const myId = ++requestIdRef.current;
     if (!path) {
-      setStatus(null);
+      setSnapshot(null);
       setError(null);
+      setIsLoading(false);
       return;
     }
 
-    // Increment request ID so stale responses can be discarded
-    const myId = ++requestIdRef.current;
+    const isCurrent = (): boolean =>
+      !cancelledRef.current &&
+      myId === requestIdRef.current &&
+      path === repoPathRef.current;
     setIsLoading(true);
     setError(null);
 
     try {
-      const result = await window.snow.gitStatus(path);
-      // Only apply if this is still the latest request
-      if (!cancelledRef.current && myId === requestIdRef.current) {
-        setStatus(result);
+      const result = await load(path);
+      if (isCurrent()) {
+        setSnapshot({ path, data: result });
       }
     } catch (err) {
-      if (!cancelledRef.current && myId === requestIdRef.current) {
+      if (isCurrent()) {
         setError(err instanceof Error ? err.message : "git.getStatusError");
       }
     } finally {
-      if (!cancelledRef.current && myId === requestIdRef.current) {
+      if (isCurrent()) {
         setIsLoading(false);
       }
     }
-  }, []);
+  }, [load]);
 
   useEffect(() => {
     cancelledRef.current = false;
     repoPathRef.current = repoPath ?? null;
+    enabledRef.current = enabled;
+    if (!enabled) {
+      return;
+    }
 
-    void fetchStatus();
+    void fetchData();
 
     // Load git scan settings (debounce / poll interval / auto-refresh).
     void window.snow
@@ -95,7 +161,7 @@ export const useGitStatus = (
     const pollTimer = isRemote
       ? setInterval(() => {
           if (!document.hidden) {
-            void fetchStatus();
+            void fetchData();
           }
         }, settingsRef.current?.remotePollIntervalMs ?? DEFAULT_REMOTE_POLL_INTERVAL_MS)
       : null;
@@ -136,7 +202,7 @@ export const useGitStatus = (
         }
         watcherDebounceRef.current = setTimeout(() => {
           watcherDebounceRef.current = null;
-          void fetchStatus();
+          void fetchData();
         }, debounceMs);
       }
     });
@@ -156,9 +222,13 @@ export const useGitStatus = (
         releaseGitWatch(watchedPath);
       }
     };
-  }, [repoPath, fetchStatus]);
+  }, [repoPath, enabled, fetchData]);
 
   const refresh = useCallback((): Promise<void> => {
+    // 暂停期间的刷新请求直接忽略：重新启用时会补拉一次。
+    if (!enabledRef.current) {
+      return Promise.resolve();
+    }
     // Cancel any pending watcher-debounced refresh so the explicit
     // refresh (e.g. after stage/unstage/commit completes) takes precedence.
     if (watcherDebounceRef.current) {
@@ -169,8 +239,8 @@ export const useGitStatus = (
     // the cooldown window are suppressed (they are caused by our own
     // git operations and would produce stale/intermediate status).
     lastExplicitRefreshRef.current = Date.now();
-    return fetchStatus();
-  }, [fetchStatus]);
+    return fetchData();
+  }, [fetchData]);
 
   useEffect(() => {
     const changed = (event: Event): void => {
@@ -180,5 +250,35 @@ export const useGitStatus = (
     return () => window.removeEventListener("snow:branches-changed", changed);
   }, [repoPath, refresh]);
 
-  return { status, isLoading, error, refresh };
+  const data =
+    snapshot && snapshot.path === (repoPath ?? null) ? snapshot.data : null;
+  return { data, isLoading, error, refresh };
+};
+
+/** 完整变更明细（含未跟踪文件扫描）。仅在 Git 面板可见时启用。 */
+export const useGitStatus = (
+  repoPath: string | undefined | null,
+  enabled = true,
+): UseGitStatusResult => {
+  const { data, isLoading, error, refresh } = useGitRepoQuery(
+    repoPath,
+    enabled,
+    loadGitStatus,
+  );
+
+  useEffect(() => {
+    if (repoPath && data) {
+      publishChangeCount(repoPath, data.isRepo ? data.files.length : 0);
+    }
+  }, [repoPath, data]);
+
+  return { status: data, isLoading, error, refresh };
+};
+
+/** 只读取分支名等 HEAD 信息，不扫描工作区；工作区切换时使用。 */
+export const useGitHead = (
+  repoPath: string | undefined | null,
+): { head: GitHeadInfo | null; refresh: () => Promise<void> } => {
+  const { data, refresh } = useGitRepoQuery(repoPath, true, loadGitHead);
+  return { head: data, refresh };
 };

@@ -2380,6 +2380,11 @@ export type GitStatusResult = {
   statusLimitHit: boolean;
 };
 
+export type GitHeadInfo = {
+  isRepo: boolean;
+  currentBranch: string;
+};
+
 export type GitBranch = {
   name: string;
   isCurrent: boolean;
@@ -3685,6 +3690,7 @@ export type NativeBridge = ImageGenerationNativeApi & {
     repoPath: string,
     statusLimit: number,
   ) => Promise<GitStatusResult>;
+  getGitHead: (repoPath: string) => Promise<GitHeadInfo>;
   getGitBranches: (repoPath: string) => Promise<GitBranch[]>;
   getGitWorktrees?: (repoPath: string) => Promise<GitWorktree[]>;
   gitStageFiles: (
