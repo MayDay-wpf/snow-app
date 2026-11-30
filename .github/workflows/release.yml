@@ -34,6 +34,13 @@ jobs:
             arch: arm64
             rust_targets: aarch64-apple-darwin
             build_args: "--mac dmg zip --arm64"
+          # Intel Mac 用 GitHub 的 x64 runner（macos-13 已退役，现为 macos-15-intel）。
+          # 原生 x64 主机可避免 arm64 交叉编译时 C 依赖（ring 等）的目标三元组问题。
+          - os: macos-15-intel
+            platform: darwin
+            arch: x64
+            rust_targets: x86_64-apple-darwin
+            build_args: "--mac dmg zip --x64"
           # Linux 必须固定在 ubuntu-22.04（glibc 2.35）上构建：
           # Rust native bridge 动态链接宿主 glibc，若用更新的 runner
           # （如 ubuntu-latest 的 glibc 2.39），产出的 .deb 将无法在
@@ -107,6 +114,15 @@ jobs:
         env:
           SNOW_LINUX_GLIBC_MAX: "2.35"
         run: node scripts/verify-linux-native-glibc.cjs release
+
+      # 两个 macOS job 都会产出 latest-mac.yml，publish 合并 artifact 时同名文件
+      # 会互相覆盖（且内容只指向各自架构）。arm64 那份改名保留，x64 用标准名。
+      - name: Rename arm64 update yml to avoid collision
+        if: matrix.platform == 'darwin' && matrix.arch == 'arm64'
+        run: |
+          if [ -f release/latest-mac.yml ]; then
+            mv release/latest-mac.yml release/latest-mac-arm64.yml
+          fi
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
