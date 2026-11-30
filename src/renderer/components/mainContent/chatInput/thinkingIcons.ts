@@ -58,7 +58,7 @@ export const ThinkingMaxIcon = createLucideIcon("thinking-max", [
   ...RAY_SIDE,
 ]);
 
-// 与 CSS --thinking-grad 的色标一致
+// 与像素滑块尾迹的色标一致
 const TINT_STOPS: Array<[number, [number, number, number]]> = [
   [0, [56, 189, 248]],
   [0.42, [99, 102, 241]],
@@ -67,18 +67,26 @@ const TINT_STOPS: Array<[number, [number, number, number]]> = [
 ];
 
 function tintAt(p: number): string {
+  const [r, g, b] = thinkingTintRgb(p);
+  return `rgb(${r}, ${g}, ${b})`;
+}
+
+/** 渐变上 p 处的 RGB 分量（canvas 像素绘制用） */
+export function thinkingTintRgb(p: number): [number, number, number] {
   const clamped = Math.min(1, Math.max(0, p));
   for (let i = 1; i < TINT_STOPS.length; i++) {
     const [end, to] = TINT_STOPS[i];
     if (clamped <= end) {
       const [start, from] = TINT_STOPS[i - 1];
       const k = (clamped - start) / (end - start);
-      const [r, g, b] = from.map((c, j) => Math.round(c + (to[j] - c) * k));
-      return `rgb(${r}, ${g}, ${b})`;
+      return from.map((c, j) => Math.round(c + (to[j] - c) * k)) as [
+        number,
+        number,
+        number,
+      ];
     }
   }
-  const [r, g, b] = TINT_STOPS[TINT_STOPS.length - 1][1];
-  return `rgb(${r}, ${g}, ${b})`;
+  return [...TINT_STOPS[TINT_STOPS.length - 1][1]] as [number, number, number];
 }
 
 function thinkingProgress(

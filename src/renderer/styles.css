@@ -32881,15 +32881,19 @@ button.user-message-source:hover {
 
 .thinking-slider-panel {
   --thinking-knob: 18px;
-  --thinking-track-h: var(--thinking-knob);
-  --thinking-grad: linear-gradient(
-    90deg,
-    #38bdf8 0%,
-    #6366f1 42%,
-    #a855f7 74%,
-    #ec4899 100%
-  );
+  position: relative;
   padding: 4px 8px 2px;
+}
+
+/* 读取主题点阵底色的隐藏探针 */
+.thinking-slider-probe {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  color: var(--text-muted);
+  background-color: var(--bg-tertiary);
+  pointer-events: none;
 }
 
 .thinking-slider-summary {
@@ -32907,30 +32911,56 @@ button.user-message-source:hover {
   transition: color 0.2s ease;
 }
 
-.thinking-slider-summary-label {
+/* 档位名滚轮：上下渐隐，词条叠在同一格里做 3D 翻转 */
+.thinking-slider-wheel {
+  display: inline-grid;
+  justify-items: start;
+  min-width: 0;
+  max-width: 100%;
+  padding: 3px 0;
+  overflow: hidden;
+  perspective: 180px;
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    #000 3px,
+    #000 calc(100% - 3px),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    #000 3px,
+    #000 calc(100% - 3px),
+    transparent 100%
+  );
+}
+
+.thinking-wheel-word {
+  grid-area: 1 / 1;
+  max-width: 100%;
   overflow: hidden;
   font-size: 15px;
   font-weight: 600;
   letter-spacing: 0.01em;
+  line-height: 1.4;
   text-overflow: ellipsis;
   white-space: nowrap;
+  transform-origin: 50% 50% -11px;
+  backface-visibility: hidden;
+  will-change: transform, opacity;
 }
 
 .thinking-slider-summary.is-top .thinking-slider-summary-icon {
   color: #a855f7;
 }
 
-.thinking-slider-summary.is-top .thinking-slider-summary-label {
+.thinking-slider-summary.is-top .thinking-wheel-word {
   background-size: 200% 100%;
   animation: thinking-text-shimmer 2.4s linear infinite;
 }
 
 .thinking-slider {
-  /* 须定义在设置 --thinking-p 的同一元素上 */
-  --thinking-at: calc(
-    var(--thinking-knob) / 2 + (100% - var(--thinking-knob)) *
-      var(--thinking-p, 0)
-  );
   position: relative;
   height: var(--thinking-knob);
   cursor: pointer;
@@ -32939,62 +32969,30 @@ button.user-message-source:hover {
   outline: none;
 }
 
-.thinking-slider-track,
-.thinking-slider-fill {
-  position: absolute;
-  top: 50%;
-  left: 0;
-  right: 0;
-  height: var(--thinking-track-h);
-  border-radius: 999px;
-  transform: translateY(-50%);
-}
-
-.thinking-slider-track {
-  background: color-mix(in srgb, var(--text-primary) 10%, transparent);
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.12);
-}
-
-/* 渐变铺满整条轨道，用裁剪露出已选部分（含滑块下方），颜色随档位推进 */
-.thinking-slider-fill {
-  overflow: hidden;
-  background: var(--thinking-grad);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.45),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.12);
-  clip-path: inset(
-    0 calc(100% - var(--thinking-at) - var(--thinking-knob) / 2) 0 0 round 999px
-  );
-  transition:
-    clip-path 0.22s cubic-bezier(0.2, 0.8, 0.2, 1),
-    opacity 0.2s ease;
-}
-
-/* 外发光：父层模糊，避免被子层 clip-path 裁掉 */
-.thinking-slider-glow {
+/* 点阵轨道：canvas 自绘，胶囊底色提供轮廓 */
+.thinking-slider-dots {
   position: absolute;
   inset: 0;
-  opacity: calc(0.65 * var(--thinking-p, 0));
-  filter: blur(6px);
-  pointer-events: none;
-  transition: opacity 0.2s ease;
+  display: block;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text-primary) 8%, transparent);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.08);
 }
 
-/* 流光：只在已填充区间内扫过，强度越高越快 */
-.thinking-slider-shine {
+.thinking-slider-ticks {
   position: absolute;
-  top: 0;
-  bottom: 0;
-  left: -45%;
-  width: 45%;
-  background: linear-gradient(
-    90deg,
-    transparent,
-    rgba(255, 255, 255, 0.7),
-    transparent
-  );
-  animation: thinking-slider-shine calc(3.2s - 1.8s * var(--thinking-p, 0))
-    ease-in-out infinite;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* 特效画布：贴着轨道小范围外扩，火花只在这里飞 */
+.thinking-slider-fx {
+  position: absolute;
+  top: -16px;
+  left: -16px;
+  z-index: 1;
+  display: block;
+  pointer-events: none;
 }
 
 .thinking-slider-tick {
@@ -33004,25 +33002,39 @@ button.user-message-source:hover {
     var(--thinking-knob) / 2 + (100% - var(--thinking-knob)) *
       var(--thinking-tick, 0)
   );
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: color-mix(in srgb, var(--text-primary) 28%, transparent);
+  width: 1px;
+  height: 5px;
+  border-radius: 1px;
+  background: color-mix(in srgb, var(--text-primary) 24%, transparent);
   transform: translate(-50%, -50%);
-  pointer-events: none;
-  transition: background 0.2s ease;
+  transition:
+    background 0.2s ease,
+    opacity 0.2s ease;
 }
 
 .thinking-slider-tick.is-on {
-  background: rgba(255, 255, 255, 0.85);
+  background: rgba(255, 255, 255, 0.75);
+}
+
+/* 滑块与刻度共用同一条 calc，位置由 --thinking-pos 驱动，不可能错位 */
+.thinking-slider-thumb {
+  position: absolute;
+  top: 50%;
+  left: calc(
+    var(--thinking-knob) / 2 + (100% - var(--thinking-knob)) *
+      var(--thinking-pos, 0)
+  );
+  z-index: 2;
+  width: var(--thinking-knob);
+  height: var(--thinking-knob);
+  margin-top: calc(var(--thinking-knob) / -2);
+  margin-left: calc(var(--thinking-knob) / -2);
+  pointer-events: none;
 }
 
 .thinking-slider-knob {
   position: absolute;
-  top: 50%;
-  left: var(--thinking-at);
-  width: var(--thinking-knob);
-  height: var(--thinking-knob);
+  inset: 0;
   border-radius: 50%;
   background: #fff;
   box-shadow:
@@ -33030,17 +33042,17 @@ button.user-message-source:hover {
     0 0 0 1px rgba(0, 0, 0, 0.06),
     0 0 calc(4px + 10px * var(--thinking-p, 0))
       rgba(168, 85, 247, calc(0.2 + 0.45 * var(--thinking-p, 0)));
-  transform: translate(-50%, -50%);
-  pointer-events: none;
   transition:
-    left 0.22s cubic-bezier(0.2, 0.8, 0.2, 1),
-    transform 0.15s ease,
     box-shadow 0.2s ease,
     opacity 0.2s ease;
 }
 
 .thinking-slider.is-dragging .thinking-slider-knob {
-  transform: translate(-50%, -50%) scale(1.12);
+  box-shadow:
+    0 1px 3px rgba(0, 0, 0, 0.3),
+    0 0 0 1px rgba(0, 0, 0, 0.06),
+    0 0 calc(8px + 14px * var(--thinking-p, 0))
+      rgba(168, 85, 247, calc(0.3 + 0.5 * var(--thinking-p, 0)));
 }
 
 .thinking-slider:focus-visible .thinking-slider-knob {
@@ -33049,9 +33061,23 @@ button.user-message-source:hover {
     0 0 0 3px rgba(99, 102, 241, 0.4);
 }
 
-.thinking-slider:not(.has-value) .thinking-slider-fill,
-.thinking-slider:not(.has-value) .thinking-slider-glow {
+/* 落档闪光：一圈很薄的白色光晕，WAAPI 驱动，静态时不可见 */
+.thinking-slider-flash {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 34px;
+  height: 34px;
+  margin: -17px 0 0 -17px;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    rgba(255, 255, 255, 0.9) 0%,
+    rgba(168, 85, 247, 0.3) 34%,
+    transparent 66%
+  );
   opacity: 0;
+  pointer-events: none;
 }
 
 .thinking-slider:not(.has-value) .thinking-slider-knob {
@@ -33097,16 +33123,6 @@ button.user-message-source:hover {
   color: var(--text-primary);
 }
 
-@keyframes thinking-slider-shine {
-  0% {
-    left: -45%;
-  }
-  65%,
-  100% {
-    left: var(--thinking-at);
-  }
-}
-
 @keyframes thinking-text-shimmer {
   to {
     background-position: -200% 0;
@@ -33114,8 +33130,7 @@ button.user-message-source:hover {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .thinking-slider-shine,
-  .thinking-slider-summary.is-top .thinking-slider-summary-label {
+  .thinking-slider-summary.is-top .thinking-wheel-word {
     animation: none;
   }
 }
