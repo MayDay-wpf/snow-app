@@ -108,7 +108,7 @@ const rollOutKeyframes = (direction: number): Keyframe[] => [
  * - 运行配置：可传 inheritLabel 渲染"默认（继承 Profile）"项，"" 即继承语义。
  *
  * 滑块体验：点阵轨道随档位点亮尾迹，落档时弹簧吸附并在滑块处放出像素火花，
- * 火花数量与速度随档位递增；档位名像滚轮一样跟随切换。
+ * 火花数量与速度随档位递增；档位名像滚轮一样跟随切换，停手后点阵仍在缓缓流动。
  */
 export function ThinkingStrengthMenu({
   open,
@@ -268,15 +268,17 @@ export function ThinkingStrengthMenu({
         !motion.dragging &&
         motion.position === motion.target &&
         motion.velocity === 0;
-      return !settled || fxAlive || motion.sparks.length > 0;
+      // 轨道静止时点阵仍在呼吸，只有菜单收起、减少动效或滑块不在场才停机
+      const breathing = open && !reducedMotion && trackRef.current !== null;
+      return breathing || !settled || fxAlive || motion.sparks.length > 0;
     },
-    [fireBurst, reducedMotion],
+    [fireBurst, open, reducedMotion],
   );
 
   const stepRef = useRef(step);
   stepRef.current = step;
 
-  /** 启动动画循环（空闲时自行停机） */
+  /** 启动动画循环（只在菜单收起或滑块离场后停机） */
   const kick = useCallback((): void => {
     if (rafRef.current !== null) {
       return;
@@ -288,7 +290,18 @@ export function ThinkingStrengthMenu({
     if (track) {
       const width = track.clientWidth;
       if (width > 0) {
-        sizeRef.current = { width, height: track.clientHeight || 18 };
+        const height = track.clientHeight || 18;
+        sizeRef.current = { width, height };
+        // 自定义输入模式往返后 canvas 会重建，绘制上下文需要跟着重新绑定
+        if (dotsCtxRef.current?.canvas !== dotsRef.current) {
+          dotsCtxRef.current = sizeCanvas(dotsRef.current, width, height);
+          latticeRef.current = buildLattice(width, height);
+          fxCtxRef.current = sizeCanvas(
+            fxRef.current,
+            width + FX_PAD_X * 2,
+            height + FX_PAD_Y * 2,
+          );
+        }
       }
     }
     lastRef.current = performance.now();

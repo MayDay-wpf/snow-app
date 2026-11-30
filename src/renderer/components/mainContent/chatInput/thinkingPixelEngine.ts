@@ -207,18 +207,34 @@ export function drawTrack(
   context.roundRect(0, 0, width, height, height / 2);
   context.clip();
 
-  context.globalAlpha = 0.38;
   context.fillStyle = `rgb(${options.base[0]},${options.base[1]},${options.base[2]})`;
-  context.beginPath();
-  for (const dot of dots) {
-    context.rect(
-      dot.x - DOT_SIZE / 2,
-      dot.y - DOT_SIZE / 2,
-      DOT_SIZE,
-      DOT_SIZE,
-    );
+  if (options.reduced) {
+    context.globalAlpha = 0.38;
+    context.beginPath();
+    for (const dot of dots) {
+      context.rect(
+        dot.x - DOT_SIZE / 2,
+        dot.y - DOT_SIZE / 2,
+        DOT_SIZE,
+        DOT_SIZE,
+      );
+    }
+    context.fill();
+  } else {
+    // 暗点阵也在轻轻流动：两道错开的横波缓慢掠过，静止时轨道不是一幅死画
+    for (const dot of dots) {
+      const wave =
+        Math.sin(options.now * 1.6 + dot.x * 0.085 + dot.y * 0.21) * 0.62 +
+        Math.sin(options.now * 0.83 - dot.x * 0.043 + 1.7) * 0.38;
+      context.globalAlpha = 0.38 + 0.09 * wave;
+      context.fillRect(
+        dot.x - DOT_SIZE / 2,
+        dot.y - DOT_SIZE / 2,
+        DOT_SIZE,
+        DOT_SIZE,
+      );
+    }
   }
-  context.fill();
   context.globalAlpha = 1;
 
   const reach = Math.min(options.thumbX, width);
