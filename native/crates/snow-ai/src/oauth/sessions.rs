@@ -755,8 +755,14 @@ async fn perform_builtin_login(
         &basic_model,
         model_limits,
     );
+    let mut input = prepared.input;
     let database_path = ensure_database_file()?;
-    provider::persist_profile(database_path, provider, prepared.input).await?;
+    // 反重力：补入客户端同款身份提示词，并默认绑定精简版
+    if provider == OAuthProviderId::Antigravity {
+        antigravity::seed_system_prompts(&database_path)?;
+        input.system_prompt_ids_json = antigravity::default_system_prompt_ids(&database_path)?;
+    }
+    provider::persist_profile(database_path, provider, input).await?;
 
     Ok(OAuthLoginOutcome {
         provider: provider.as_str().to_string(),

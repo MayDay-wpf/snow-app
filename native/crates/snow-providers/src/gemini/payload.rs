@@ -44,10 +44,13 @@ pub fn resolve_gemini_endpoint(
     };
 
     if antigravity_profile_metadata(&api_config.config_json).is_some() {
+        // 旧档案存的是正式 cloudcode-pa，客户端一律走 AICode 端点，这里同步改写
         let base = if resolved_base.trim().is_empty() {
             antigravity_oauth::BACKEND_BASE_URL.to_string()
         } else {
-            resolved_base
+            antigravity_oauth::aicode_endpoint(&resolved_base)
+                .map(str::to_string)
+                .unwrap_or(resolved_base)
         };
         return format!("{base}/v1internal:streamGenerateContent?alt=sse");
     }

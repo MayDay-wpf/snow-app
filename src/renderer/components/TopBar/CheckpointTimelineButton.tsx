@@ -90,7 +90,10 @@ const buildPreviewSegments = (content: string): ContentSegment[] => {
 
 /** 格式化 checkpoint id（`cp-{secs}-{nanos}-{count}`）内嵌的创建时间。 */
 const formatCheckpointTime = (checkpointId: string): string => {
-  const seconds = Number.parseInt(checkpointId.slice(3).split("-")[0] ?? "", 10);
+  const seconds = Number.parseInt(
+    checkpointId.slice(3).split("-")[0] ?? "",
+    10,
+  );
   if (!Number.isFinite(seconds) || seconds <= 0) {
     return "";
   }
@@ -185,8 +188,10 @@ const TimelineFileRow = ({
     };
   }, [checkpointId, entry.path, conversationVersion, isInteractive]);
 
-  const canOpen = isInteractive && stats !== null && !stats.isBinary && !stats.tooLarge;
-  const hasLines = stats !== null && (stats.additions > 0 || stats.deletions > 0);
+  const canOpen =
+    isInteractive && stats !== null && !stats.isBinary && !stats.tooLarge;
+  const hasLines =
+    stats !== null && (stats.additions > 0 || stats.deletions > 0);
 
   return (
     <div className="top-bar-timeline-file">
@@ -553,7 +558,10 @@ export const CheckpointTimelineButton = ({
   );
 
   const rollbackDisabled =
-    isStreaming || isAborting || Boolean(rollbackPreview) || Boolean(rollbackPreparingMessageId);
+    isStreaming ||
+    isAborting ||
+    Boolean(rollbackPreview) ||
+    Boolean(rollbackPreparingMessageId);
 
   // 没有任何带检查点的消息时不渲染入口（新会话 / 检查点已关闭的会话）。
   if (nodes.length === 0) {
@@ -608,18 +616,29 @@ export const CheckpointTimelineButton = ({
                 }
               >
                 {timelineOrder === "newest" ? (
-                  <ArrowDownWideNarrow size={11} strokeWidth={2} aria-hidden="true" />
+                  <ArrowDownWideNarrow
+                    size={11}
+                    strokeWidth={2}
+                    aria-hidden="true"
+                  />
                 ) : (
-                  <ArrowUpNarrowWide size={11} strokeWidth={2} aria-hidden="true" />
+                  <ArrowUpNarrowWide
+                    size={11}
+                    strokeWidth={2}
+                    aria-hidden="true"
+                  />
                 )}
                 {timelineOrder === "newest"
                   ? t("chat.userMessageRail.orderNewest")
                   : t("chat.userMessageRail.orderOldest")}
               </button>
-              <span className="top-bar-timeline-dropdown-count">
-                {t("topBar.timeline.count", {
+              <span
+                className="top-bar-timeline-dropdown-count"
+                title={t("topBar.timeline.count", {
                   values: { count: nodes.length },
                 })}
+              >
+                {nodes.length}
               </span>
               <button
                 className={`top-bar-timeline-pin-btn${isPinned ? " active" : ""}`}
@@ -650,57 +669,40 @@ export const CheckpointTimelineButton = ({
                 : 0;
               return (
                 <li key={node.messageId} className="top-bar-timeline-item">
-                  <div className="top-bar-timeline-rail" aria-hidden="true">
-                    <span className="top-bar-timeline-dot" />
-                  </div>
-                  <div className="top-bar-timeline-body">
-                    <div className="top-bar-timeline-row">
-                      <button
-                        className="top-bar-timeline-expand"
-                        type="button"
-                        aria-expanded={isExpanded}
-                        aria-label={t("topBar.timeline.expand")}
-                        title={t("topBar.timeline.expand")}
-                        onClick={() => toggleExpanded(node.messageId)}
-                      >
-                        <ChevronRight
-                          size={13}
-                          strokeWidth={1.8}
-                          className={`top-bar-timeline-chevron${isExpanded ? " expanded" : ""}`}
-                        />
-                      </button>
-                      <span className="top-bar-timeline-time">
-                        {node.timeLabel}
+                  <div
+                    className={`top-bar-timeline-row${isExpanded ? " expanded" : ""}`}
+                    role="button"
+                    tabIndex={0}
+                    aria-expanded={isExpanded}
+                    title={t("topBar.timeline.expand")}
+                    onClick={() => toggleExpanded(node.messageId)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
+                        toggleExpanded(node.messageId);
+                      }
+                    }}
+                  >
+                    <span className="top-bar-timeline-dot" aria-hidden="true" />
+                    <ChevronRight
+                      size={13}
+                      strokeWidth={1.8}
+                      className={`top-bar-timeline-chevron${isExpanded ? " expanded" : ""}`}
+                      aria-hidden="true"
+                    />
+                    <span
+                      className="top-bar-timeline-preview"
+                      title={node.preview}
+                    >
+                      <ContentChips segments={node.segments} />
+                    </span>
+                    {node.isContextCompaction ? (
+                      <span className="top-bar-timeline-compaction">
+                        {t("rollbackPicker.compactionBadge")}
                       </span>
-                      <span className="top-bar-timeline-preview" title={node.preview}>
-                        <ContentChips segments={node.segments} />
-                      </span>
-                      {node.isContextCompaction ? (
-                        <span className="top-bar-timeline-compaction">
-                          {t("rollbackPicker.compactionBadge")}
-                        </span>
-                      ) : null}
-                      {isPreparing ? (
-                        <Loader2
-                          size={13}
-                          strokeWidth={1.8}
-                          className="top-bar-timeline-spinner"
-                          aria-hidden="true"
-                        />
-                      ) : rollbackDisabled ? null : (
-                        <button
-                          className="top-bar-timeline-rollback"
-                          type="button"
-                          aria-label={t("topBar.timeline.rollback")}
-                          title={t("topBar.timeline.rollback")}
-                          onClick={() => selectRollback(node.messageId)}
-                        >
-                          <Undo2 size={13} strokeWidth={1.8} />
-                        </button>
-                      )}
-                    </div>
+                    ) : null}
                     {node.counts && fileCount > 0 ? (
-                      <div className="top-bar-timeline-stats">
+                      <span className="top-bar-timeline-stats">
                         {node.counts.addedCount > 0 ? (
                           <span className="top-bar-timeline-stat is-added">
                             {t("topBar.timeline.statAdded", {
@@ -729,54 +731,78 @@ export const CheckpointTimelineButton = ({
                             })}
                           </span>
                         ) : null}
-                      </div>
+                      </span>
                     ) : null}
-                    {isExpanded ? (
-                      <div className="top-bar-timeline-files">
-                        {node.entries === null ? (
-                          <span className="top-bar-timeline-files-empty">
-                            {t("common.loading")}
-                          </span>
-                        ) : node.entries.length === 0 ? (
-                          <span className="top-bar-timeline-files-empty">
-                            {t("topBar.timeline.emptyFiles")}
-                          </span>
-                        ) : (
-                          <>
-                            {node.entries
-                              .slice(0, EXPANDED_FILE_LIMIT)
-                              .map((entry) => (
-                                <TimelineFileRow
-                                  key={`${node.checkpointId}:${entry.path}`}
-                                  checkpointId={node.checkpointId}
-                                  entry={entry}
-                                  conversationVersion={conversationVersion}
-                                  isInteractive={entry.changeType !== "pending"}
-                                  changeLabel={changeLabel}
-                                  onOpenDiff={() =>
-                                    openDiffInPanel(
-                                      node.checkpointId,
-                                      entry.path,
-                                      entry.changeType,
-                                    )
-                                  }
-                                />
-                              ))}
-                            {node.entries.length > EXPANDED_FILE_LIMIT ? (
-                              <span className="top-bar-timeline-files-more">
-                                {t("topBar.timeline.moreFiles", {
-                                  values: {
-                                    count:
-                                      node.entries.length - EXPANDED_FILE_LIMIT,
-                                  },
-                                })}
-                              </span>
-                            ) : null}
-                          </>
-                        )}
-                      </div>
-                    ) : null}
+                    <span className="top-bar-timeline-time">
+                      {node.timeLabel}
+                    </span>
+                    {isPreparing ? (
+                      <Loader2
+                        size={13}
+                        strokeWidth={1.8}
+                        className="top-bar-timeline-spinner"
+                        aria-hidden="true"
+                      />
+                    ) : rollbackDisabled ? null : (
+                      <button
+                        className="top-bar-timeline-rollback"
+                        type="button"
+                        aria-label={t("topBar.timeline.rollback")}
+                        title={t("topBar.timeline.rollback")}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          selectRollback(node.messageId);
+                        }}
+                      >
+                        <Undo2 size={13} strokeWidth={1.8} />
+                      </button>
+                    )}
                   </div>
+                  {isExpanded ? (
+                    <div className="top-bar-timeline-files">
+                      {node.entries === null ? (
+                        <span className="top-bar-timeline-files-empty">
+                          {t("common.loading")}
+                        </span>
+                      ) : node.entries.length === 0 ? (
+                        <span className="top-bar-timeline-files-empty">
+                          {t("topBar.timeline.emptyFiles")}
+                        </span>
+                      ) : (
+                        <>
+                          {node.entries
+                            .slice(0, EXPANDED_FILE_LIMIT)
+                            .map((entry) => (
+                              <TimelineFileRow
+                                key={`${node.checkpointId}:${entry.path}`}
+                                checkpointId={node.checkpointId}
+                                entry={entry}
+                                conversationVersion={conversationVersion}
+                                isInteractive={entry.changeType !== "pending"}
+                                changeLabel={changeLabel}
+                                onOpenDiff={() =>
+                                  openDiffInPanel(
+                                    node.checkpointId,
+                                    entry.path,
+                                    entry.changeType,
+                                  )
+                                }
+                              />
+                            ))}
+                          {node.entries.length > EXPANDED_FILE_LIMIT ? (
+                            <span className="top-bar-timeline-files-more">
+                              {t("topBar.timeline.moreFiles", {
+                                values: {
+                                  count:
+                                    node.entries.length - EXPANDED_FILE_LIMIT,
+                                },
+                              })}
+                            </span>
+                          ) : null}
+                        </>
+                      )}
+                    </div>
+                  ) : null}
                 </li>
               );
             })}

@@ -996,15 +996,16 @@ body.is-panel-resizing * {
   right: 0;
   z-index: 100;
   display: flex;
-  width: 420px;
-  max-width: min(420px, calc(100vw - 32px));
+  width: 430px;
+  max-width: min(430px, calc(100vw - 32px));
   max-height: 480px;
   flex-direction: column;
   padding: 0;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  background: var(--bg-primary);
-  box-shadow: var(--shadow-md);
+  border: 1px solid var(--border-subtle, var(--border-color));
+  border-radius: var(--radius-lg);
+  background: var(--surface-island-strong, var(--bg-primary));
+  box-shadow: var(--island-shadow, var(--shadow-md));
+  backdrop-filter: blur(18px) saturate(1.16);
   overflow: hidden;
   -webkit-app-region: no-drag;
   transform-origin: top right;
@@ -1027,8 +1028,19 @@ body.is-panel-resizing * {
 }
 
 .top-bar-timeline-dropdown-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 18px;
+  padding: 0 7px;
+  border-radius: 9px;
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
   font-size: 11px;
-  color: var(--text-muted);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
   flex-shrink: 0;
 }
 
@@ -1084,104 +1096,151 @@ body.is-panel-resizing * {
   min-height: 0;
   list-style: none;
   margin: 0;
-  padding: 6px 4px;
+  padding: 6px 8px 8px 10px;
   overflow-x: hidden;
   overflow-y: auto;
   scrollbar-width: thin;
 }
 
+/* 时间轴主体：每个 item 是相对定位容器，连接线用 ::before 画在圆点后方、
+   贯穿到下一个节点；行间距靠 item 的下 padding。
+   --timeline-rail-w 是圆点列的宽度，圆点与连接线都按它居中——改这一处变量，
+   两者永远同轴，不再手写像素偏移。 */
 .top-bar-timeline-item {
+  --timeline-rail-w: 20px;
+  position: relative;
   display: flex;
-  align-items: stretch;
-  gap: 2px;
-  position: relative;
+  flex-direction: column;
+  padding-bottom: 8px;
 }
 
-/* 时间轴竖线：从节点圆点下方延伸到下一个节点 */
-.top-bar-timeline-rail {
-  position: relative;
-  flex-shrink: 0;
-  width: 16px;
+.top-bar-timeline-item:last-child {
+  padding-bottom: 2px;
 }
 
-.top-bar-timeline-rail::before {
+/* 连接线：水平位置 = rail 槽宽的一半（与圆点槽同一宽度变量），线自身 translateX(-50%)
+   让线中心对准该轴。圆点槽宽 = --timeline-rail-w 且内部 flex 居中，两者的水平中心都是
+   rail-w/2——同轴由「共享同一个宽度变量」保证，改变量整体平移，不会错位。
+   垂直方向贯穿 item 首尾（圆点实底盖住中段），首/末节点裁半，只留向内的那一段。 */
+.top-bar-timeline-item::before {
   content: "";
   position: absolute;
-  left: 7px;
-  top: 18px;
-  bottom: -2px;
-  width: 1px;
-  background: var(--border-color);
+  top: 0;
+  bottom: 0;
+  left: calc(var(--timeline-rail-w) / 2);
+  width: 1.5px;
+  transform: translateX(-50%);
+  background: color-mix(in srgb, var(--border-color) 85%, transparent);
+  pointer-events: none;
 }
 
-.top-bar-timeline-item:last-child .top-bar-timeline-rail::before {
+.top-bar-timeline-item:first-child::before {
+  top: 12px;
+}
+
+.top-bar-timeline-item:last-child::before {
+  bottom: auto;
+  height: 12px;
+}
+
+.top-bar-timeline-item:only-child::before {
   display: none;
 }
 
+/* 整行可点：圆点作为 flex 第一个孩子，与 chevron/预览/时间在同一根中心线上，
+   由 align-items: center 自动对齐——不写死任何像素偏移，行高随内容自适应。 */
+.top-bar-timeline-row {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  padding: 3px 6px 3px 0;
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  transition: background 0.1s ease;
+}
+
+.top-bar-timeline-row:hover {
+  background: var(--bg-hover);
+}
+
+.top-bar-timeline-row.expanded {
+  background: var(--bg-hover);
+}
+
+.top-bar-timeline-row:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -1px;
+}
+
+/* 圆点：包在一个 rail 宽度的槽里，槽用 flex 水平居中它——与连接线共享同一
+   居中参照（--timeline-rail-w），两者天然同轴。槽只贡献宽度，垂直方向
+   align-self: center 跟随行内容中心，不撑开行高。 */
 .top-bar-timeline-dot {
-  position: absolute;
-  left: 3px;
-  top: 9px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--timeline-rail-w);
+  align-self: center;
+  background: none;
+  border: none;
+  padding: 0;
+  transition: none;
+}
+
+/* 圆点本体：外径固定 9px（box-sizing: border-box 让 border 计入内径），
+   1.5px 描边 + 实底盖住背后的连接线——细环更轻盈，不会比行内文字更抢眼。 */
+.top-bar-timeline-dot::before {
+  content: "";
+  box-sizing: border-box;
   width: 9px;
   height: 9px;
   border-radius: 50%;
   background: var(--bg-primary);
-  border: 2px solid var(--text-muted);
-}
-
-.top-bar-timeline-item:hover .top-bar-timeline-dot {
-  border-color: var(--text-secondary);
-}
-
-.top-bar-timeline-body {
-  flex: 1;
-  min-width: 0;
-  padding: 3px 4px 12px 2px;
-}
-
-.top-bar-timeline-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-
-.top-bar-timeline-expand {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  width: 18px;
-  height: 18px;
-  padding: 0;
-  border: none;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--text-muted);
-  cursor: pointer;
+  border: 1.5px solid
+    color-mix(in srgb, var(--accent-color) 55%, var(--text-muted));
   transition:
-    background 0.12s ease,
-    color 0.12s ease;
+    border-color 0.12s ease,
+    box-shadow 0.12s ease;
 }
 
-.top-bar-timeline-expand:hover {
-  background: var(--bg-hover);
-  color: var(--text-primary);
+.top-bar-timeline-item:hover .top-bar-timeline-dot::before {
+  border-color: var(--accent-color);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-color) 14%, transparent);
+}
+
+.top-bar-timeline-row.expanded .top-bar-timeline-dot::before {
+  border-color: var(--accent-color);
+  background: color-mix(in srgb, var(--accent-color) 22%, var(--bg-primary));
 }
 
 .top-bar-timeline-chevron {
-  transition: transform 0.12s ease;
+  flex-shrink: 0;
+  color: var(--text-muted);
+  transition:
+    transform 0.12s ease,
+    color 0.12s ease;
+}
+
+.top-bar-timeline-row:hover .top-bar-timeline-chevron {
+  color: var(--text-secondary);
 }
 
 .top-bar-timeline-chevron.expanded {
   transform: rotate(90deg);
+  color: var(--text-secondary);
 }
 
+/* 时间右移：弱化成次要信息，等宽数字对齐 */
 .top-bar-timeline-time {
   flex-shrink: 0;
-  font-size: 11px;
+  font-size: 10.5px;
   font-variant-numeric: tabular-nums;
-  color: var(--text-muted);
+  color: var(--text-tertiary);
+  letter-spacing: 0.01em;
 }
 
 .top-bar-timeline-preview {
@@ -1191,16 +1250,22 @@ body.is-panel-resizing * {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 12px;
+  line-height: 18px;
   color: var(--text-secondary);
+}
+
+.top-bar-timeline-row:hover .top-bar-timeline-preview {
+  color: var(--text-primary);
 }
 
 .top-bar-timeline-compaction {
   flex-shrink: 0;
-  padding: 0 4px;
+  padding: 1px 5px;
   border-radius: var(--radius-sm);
-  background: var(--bg-hover);
+  background: var(--bg-tertiary);
   font-size: 10px;
-  color: var(--text-muted);
+  line-height: 1.5;
+  color: var(--text-tertiary);
 }
 
 .top-bar-timeline-rollback {
@@ -1223,8 +1288,9 @@ body.is-panel-resizing * {
     color 0.12s ease;
 }
 
-.top-bar-timeline-item:hover .top-bar-timeline-rollback {
-  opacity: 0.85;
+.top-bar-timeline-row:hover .top-bar-timeline-rollback,
+.top-bar-timeline-rollback:focus-visible {
+  opacity: 0.9;
 }
 
 .top-bar-timeline-rollback:hover:not(:disabled) {
@@ -1250,16 +1316,19 @@ body.is-panel-resizing * {
   animation: codebase-sync-spin 1.2s linear infinite;
 }
 
+/* 统计内联在行内：时间之前，用半透明点号分隔，不再独占一行 */
 .top-bar-timeline-stats {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 8px;
-  margin: 3px 0 0 24px;
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 5px;
   font-size: 10px;
+  font-variant-numeric: tabular-nums;
 }
 
 .top-bar-timeline-stat {
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .top-bar-timeline-stat.is-added {
@@ -1279,12 +1348,14 @@ body.is-panel-resizing * {
 }
 
 .top-bar-timeline-files {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-direction: column;
   gap: 1px;
-  margin: 4px 0 2px 24px;
-  padding: 4px 6px;
-  border-radius: var(--radius-sm);
+  margin: 2px 2px 4px 42px;
+  padding: 3px 4px;
+  border-radius: var(--radius-md);
   background: var(--bg-secondary);
   max-height: 220px;
   overflow-y: auto;
@@ -1300,18 +1371,18 @@ body.is-panel-resizing * {
 
 .top-bar-timeline-file {
   min-width: 0;
-  padding: 1px 0;
+  padding: 0;
 }
 
 .top-bar-timeline-file-row {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 6px;
   width: 100%;
   min-width: 0;
-  padding: 0;
+  padding: 2px 4px;
   border: none;
-  border-radius: 3px;
+  border-radius: var(--radius-sm);
   background: transparent;
   text-align: left;
   cursor: pointer;
@@ -1347,10 +1418,15 @@ body.is-panel-resizing * {
   color: var(--accent-red-text);
 }
 
-/* 预览行的 chip 紧凑化：单行截断，chip 名过长时折叠中间 */
+/* 预览行内的 chip：竖直方向参与 flex 居中的就是它，压缩到不超过行高，
+   否则行被撑高后圆点（在行首）与视觉中心错位。 */
 .top-bar-timeline-preview .user-message-file-chip {
   max-width: 100%;
-  vertical-align: baseline;
+  max-height: 18px;
+  padding: 0 5px;
+  font-size: 11px;
+  line-height: 16px;
+  vertical-align: middle;
 }
 
 .top-bar-timeline-preview .user-message-file-chip-name {
@@ -1361,10 +1437,12 @@ body.is-panel-resizing * {
 
 .top-bar-timeline-file-badge {
   flex-shrink: 0;
-  width: 28px;
+  min-width: 28px;
+  padding: 1px 3px;
   font-size: 10px;
+  line-height: 1.4;
   text-align: center;
-  border-radius: 3px;
+  border-radius: 4px;
 }
 
 .top-bar-timeline-file-badge.is-added {
@@ -1406,7 +1484,7 @@ body.is-panel-resizing * {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 1px 2px;
+  padding: 2px 5px;
   border: none;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -1414,9 +1492,13 @@ body.is-panel-resizing * {
   font-size: 11px;
   line-height: inherit;
   cursor: pointer;
+  transition:
+    background 0.12s ease,
+    color 0.12s ease;
 }
 
 .top-bar-timeline-order-toggle:hover {
+  background: var(--bg-hover);
   color: var(--text-primary);
 }
 
@@ -1428,7 +1510,6 @@ body.is-panel-resizing * {
 .top-bar-timeline-order-toggle svg {
   opacity: 0.75;
 }
-
 
 /* 浮层宽度贴合面板，避免固定的 260px 超出窄面板；展开/收起沿用下拉动画 */
 .top-bar-todo-menu.is-inline .top-bar-todo-dropdown {

@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::path::Path;
 use std::time::Duration;
 
 use napi::bindgen_prelude::*;
@@ -9,10 +10,13 @@ use super::header_schemes::{
 };
 use super::provider::{now_epoch_secs, OAuthClaims, OAuthTokenSet};
 use snow_net::http_client::{build_proxied_client_with_timeout, load_proxy_config_sync};
+use snow_storage::system_prompts as system_prompts_service;
+use snow_storage_core::models::SystemPromptItemInput;
 
 pub const CLIENT_ID: &str = "1071006060591-tmhssin2h21lcre235vtolojh4g403ep.apps.googleusercontent.com";
 pub const DEFAULT_MODEL: &str = "gemini-3.1-pro-high";
-pub const BACKEND_BASE_URL: &str = "https://cloudcode-pa.googleapis.com";
+/// 与桌面端一致（LS_CLOUD_CODE_ENDPOINT）：推理走 AICode 通道，正式 cloudcode-pa 只提供元数据。
+pub const BACKEND_BASE_URL: &str = "https://daily-cloudcode-pa.googleapis.com";
 pub const BACKEND_BASE_URL_MARKER: &str = "cloudcode-pa.googleapis.com";
 pub const CALLBACK_PATH: &str = "/oauth-callback";
 pub const CALLBACK_PORTS: &[u16] = &[51121];
@@ -32,37 +36,81 @@ const HTTP_TIMEOUT_SECS: u64 = 30;
 const MODELS_TIMEOUT_SECS: u64 = 15;
 
 const CODE_ASSIST_HOSTS: &[&str] = &[
+    BACKEND_BASE_URL,
     "https://cloudcode-pa.googleapis.com",
-    "https://daily-cloudcode-pa.googleapis.com",
     "https://daily-cloudcode-pa.sandbox.googleapis.com",
 ];
 
-const PREFERRED_MODELS: &[&str] = &[
-    "gemini-4-neon-high",
-    "gemini-4-neon",
-    "gemini-4-neon-tiered",
-    "gemini-4-carbon-high",
-    "gemini-4-carbon",
-    "gemini-4-carbon-tiered",
-    "gemini-4-hydrogen-high",
-    "gemini-4-hydrogen",
-    "gemini-4-hydrogen-tiered",
-    "gemini-4-argon-high",
-    "gemini-4-argon",
-    "gemini-4-argon-tiered",
-    "gemini-3.8-flash-high",
-    "gemini-3.8-flash",
-    "gemini-3.8-flash-tiered",
-    "gemini-3.1-pro-high",
-    "gemini-3-pro-high",
-    "gemini-3-pro-low",
-    "gemini-3.1-pro-low",
-    "gemini-3-flash",
-    "gemini-2.5-flash",
-    "gemini-2.5-flash-thinking",
-    "claude-sonnet-4-6",
-    "claude-opus-4-6-thinking",
-];
+/// 客户端会把 CCPA 地址映射到对应的 AICode 地址；旧档案里的正式地址据此改写。
+pub fn aicode_endpoint(base: &str) -> Option<&'static str> {
+    match base.trim().trim_end_matches('/') {
+        "https://cloudcode-pa.googleapis.com" => Some(BACKEND_BASE_URL),
+        "https://cloudcode-pa.sandbox.googleapis.com" => {
+            Some("https://autopush-cloudcode-pa.sandbox.googleapis.com")
+        }
+        _ => None,
+    }
+}
+
+/// 登录时写入「自定义系统提示词」的预设：默认绑定精简身份，完整版留给用户自选。
+pub const IDENTITY_PROMPT_ID: &str = "antigravity:identity";
+pub const IDENTITY_FULL_PROMPT_ID: &str = "antigravity:identity-full";
+
+const IDENTITY_PROMPT: &str =
+    "You are Antigravity, a powerful agentic AI assistant designed by the Google Deepmind team.";
+
+const IDENTITY_PROMPT_FULL: &str = "You are Antigravity, a powerful agentic AI coding assistant designed by the Google Deepmind team working on Advanced Agentic Coding.\nYou are pair programming with a USER to solve their coding task. The task may require creating a new codebase, modifying or debugging an existing codebase, or simply answering a question.\nThe USER will send you requests, which you must always prioritize addressing. User requests are enclosed within <USER_REQUEST> tags.";
+
+/// 预设提示词：(prompt_id, 名称, 内容, 排序)。桌面端同款 identity 模板，展开后的静态文本。
+fn preset_system_prompts() -> Vec<(&'static str, &'static str, &'static str, i32)> {
+    vec![
+        (IDENTITY_PROMPT_ID, "Antigravity Identity", IDENTITY_PROMPT, 100),
+        (
+            IDENTITY_FULL_PROMPT_ID,
+            "Antigravity Identity (Full)",
+            IDENTITY_PROMPT_FULL,
+            101,
+        ),
+    ]
+}
+
+/// 补入预设提示词；已存在的条目保持原样，避免覆盖用户改动。
+pub fn seed_system_prompts(database_path: &Path) -> Result<()> {
+    let existing = system_prompts_service::list_system_prompts(database_path)?;
+    for (prompt_id, name, content, sort_order) in preset_system_prompts() {
+        if existing.iter().any(|item| item.prompt_id == prompt_id) {
+            continue;
+        }
+        system_prompts_service::upsert_system_prompt(
+            database_path,
+            &SystemPromptItemInput {
+                prompt_id: prompt_id.to_string(),
+                name: name.to_string(),
+                content: content.to_string(),
+                is_active: false,
+                sort_order,
+                scope: Some("global".to_string()),
+                project_id: None,
+            },
+        )?;
+    }
+    Ok(())
+}
+
+/// 新档案默认绑定：精简身份打头，再接当前已启用的全局提示词，用户原有配置不丢。
+pub fn default_system_prompt_ids(database_path: &Path) -> Result<String> {
+    let mut ids = vec![IDENTITY_PROMPT_ID.to_string()];
+    for item in system_prompts_service::list_system_prompts(database_path)? {
+        if !item.is_active || item.scope != "global" {
+            continue;
+        }
+        if item.prompt_id == IDENTITY_PROMPT_ID || item.prompt_id == IDENTITY_FULL_PROMPT_ID {
+            continue;
+        }
+        ids.push(item.prompt_id);
+    }
+    Ok(json!(ids).to_string())
+}
 
 pub fn user_agent() -> String {
     user_agent_for(CLI_VERSION)
@@ -272,6 +320,34 @@ fn parse_code_assist_status(payload: &Value) -> (String, String) {
     (project, plan)
 }
 
+/// 单网关请求：需要逐主机取结果的调用方（模型清单）自行合并。
+async fn post_code_assist_json(
+    client: &reqwest::Client,
+    host: &str,
+    method: &str,
+    access_token: &str,
+    body: &Value,
+    custom_headers: &HashMap<String, String>,
+) -> std::result::Result<Value, String> {
+    let headers = code_assist_headers(access_token, custom_headers);
+    let header_map = to_header_map(&headers).map_err(|error| error.reason.clone())?;
+    let url = format!("{host}/v1internal:{method}");
+    let response = client
+        .post(&url)
+        .headers(header_map)
+        .json(body)
+        .send()
+        .await
+        .map_err(|error| error.to_string())?;
+    let status = response.status();
+    let text = response.text().await.unwrap_or_default();
+    if !status.is_success() {
+        return Err(format!("{status} {text}"));
+    }
+    serde_json::from_str::<Value>(&text)
+        .map_err(|error| format!("Invalid Code Assist response: {error}"))
+}
+
 pub async fn post_code_assist(
     client: &reqwest::Client,
     method: &str,
@@ -279,29 +355,11 @@ pub async fn post_code_assist(
     body: &Value,
     custom_headers: &HashMap<String, String>,
 ) -> Result<Value> {
-    let headers = code_assist_headers(access_token, custom_headers);
     let mut last_error = String::new();
     for host in CODE_ASSIST_HOSTS {
-        let url = format!("{host}/v1internal:{method}");
-        let response = client
-            .post(&url)
-            .headers(to_header_map(&headers)?)
-            .json(body)
-            .send()
-            .await;
-
-        match response {
-            Ok(response) => {
-                let status = response.status();
-                let body = response.text().await.unwrap_or_default();
-                if status.is_success() {
-                    return serde_json::from_str::<Value>(&body).map_err(|error| {
-                        Error::from_reason(format!("Invalid Code Assist response: {error}"))
-                    });
-                }
-                last_error = format!("{status} {body}");
-            }
-            Err(error) => last_error = error.to_string(),
+        match post_code_assist_json(client, host, method, access_token, body, custom_headers).await {
+            Ok(payload) => return Ok(payload),
+            Err(error) => last_error = error,
         }
     }
 
@@ -393,13 +451,6 @@ pub fn parse_claims(tokens: &OAuthTokenSet) -> OAuthClaims {
     }
 }
 
-fn model_rank(id: &str) -> usize {
-    PREFERRED_MODELS
-        .iter()
-        .position(|preferred| *preferred == id)
-        .unwrap_or(PREFERRED_MODELS.len())
-}
-
 fn push_model(models: &mut Vec<String>, id: &str) {
     let id = id.trim();
     // 当前套餐不可用的占位模型（如 gemini-4-argon-disabled），请求必然失败
@@ -411,8 +462,47 @@ fn push_model(models: &mut Vec<String>, id: &str) {
     }
 }
 
+/// 服务端单独列出的补全/音频模型无法用于对话，列表里不展示。
+fn auxiliary_model_ids(parsed: &Value) -> Vec<String> {
+    ["tabModelIds", "audioTranscriptionModelIds"]
+        .iter()
+        .filter_map(|key| parsed.get(*key).and_then(Value::as_array))
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
 fn parse_models_value(parsed: &Value) -> Vec<String> {
     let mut models: Vec<String> = Vec::new();
+
+    // 排序交给服务端：默认模型在前，其余按 agentModelSorts 的分组顺序展开
+    if let Some(default) = parsed.get("defaultAgentModelId").and_then(Value::as_str) {
+        push_model(&mut models, default);
+    }
+    if let Some(sorts) = parsed.get("agentModelSorts").and_then(Value::as_array) {
+        for sort in sorts {
+            for group in sort
+                .get("groups")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+            {
+                for id in group
+                    .get("modelIds")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                {
+                    if let Some(id) = id.as_str() {
+                        push_model(&mut models, id);
+                    }
+                }
+            }
+        }
+    }
 
     match parsed.get("models") {
         Some(Value::Object(entries)) => {
@@ -452,14 +542,28 @@ fn parse_models_value(parsed: &Value) -> Vec<String> {
         }
     }
 
-    models.sort_by_key(|id| model_rank(id));
+    let auxiliary = auxiliary_model_ids(parsed);
+    models.retain(|id| !auxiliary.iter().any(|entry| entry == id));
     models
 }
 
-fn parse_models_payload(body: &str) -> Result<Vec<String>> {
-    let parsed: Value = serde_json::from_str(body)
-        .map_err(|error| Error::from_reason(format!("Invalid model list: {error}")))?;
-    Ok(parse_models_value(&parsed))
+/// 各网关清单取并集：日常通道下发的模型比正式通道新，只取第一个成功的响应会漏模型。
+fn merge_catalogs(catalogs: Vec<Value>) -> Vec<String> {
+    let parsed: Vec<Vec<String>> = catalogs.iter().map(parse_models_value).collect();
+    let reference = parsed
+        .iter()
+        .max_by_key(|ids| ids.len())
+        .cloned()
+        .unwrap_or_default();
+    let mut merged = reference;
+    for ids in &parsed {
+        for id in ids {
+            if !merged.contains(id) {
+                merged.push(id.clone());
+            }
+        }
+    }
+    merged
 }
 
 fn models_body(project_id: &str) -> Value {
@@ -471,21 +575,113 @@ fn models_body(project_id: &str) -> Value {
     }
 }
 
+/// 模型清单要跨所有网关查询，档案地址优先，其余按固定顺序补上。
+fn model_hosts(base_url: &str) -> Vec<String> {
+    let normalized = base_url.trim().trim_end_matches('/');
+    let mut hosts: Vec<String> = Vec::new();
+    if !normalized.is_empty() {
+        hosts.push(normalized.to_string());
+    }
+    for host in CODE_ASSIST_HOSTS {
+        if !hosts.iter().any(|existing| existing.as_str() == *host) {
+            hosts.push((*host).to_string());
+        }
+    }
+    hosts
+}
+
+/// 档案里没有项目号时先取一次，否则模型清单接口直接 400。
+async fn resolve_project_id(
+    client: &reqwest::Client,
+    access_token: &str,
+    project_id: &str,
+    custom_headers: &HashMap<String, String>,
+) -> String {
+    let project_id = project_id.trim();
+    if !project_id.is_empty() {
+        return project_id.to_string();
+    }
+    let body = json!({ "metadata": { "ideType": "ANTIGRAVITY" } });
+    match post_code_assist(client, "loadCodeAssist", access_token, &body, custom_headers).await {
+        Ok(payload) => parse_code_assist_status(&payload).0,
+        Err(_) => String::new(),
+    }
+}
+
+fn resolve_project_id_blocking(
+    client: &reqwest::blocking::Client,
+    access_token: &str,
+    project_id: &str,
+    custom_headers: &HashMap<String, String>,
+    hosts: &[String],
+) -> String {
+    let project_id = project_id.trim();
+    if !project_id.is_empty() {
+        return project_id.to_string();
+    }
+    let Ok(header_map) = to_header_map(&code_assist_headers(access_token, custom_headers)) else {
+        return String::new();
+    };
+    let body = json!({ "metadata": { "ideType": "ANTIGRAVITY" } });
+    for host in hosts {
+        let url = format!("{host}/v1internal:loadCodeAssist");
+        let Ok(response) = client
+            .post(&url)
+            .headers(header_map.clone())
+            .json(&body)
+            .send()
+        else {
+            continue;
+        };
+        if !response.status().is_success() {
+            continue;
+        }
+        let text = response.text().unwrap_or_default();
+        let Ok(payload) = serde_json::from_str::<Value>(&text) else {
+            continue;
+        };
+        let (project_id, _) = parse_code_assist_status(&payload);
+        if !project_id.is_empty() {
+            return project_id;
+        }
+    }
+    String::new()
+}
+
 pub async fn fetch_models(
     access_token: &str,
     project_id: &str,
     custom_headers: &HashMap<String, String>,
 ) -> Result<Vec<String>> {
     let client = build_proxied_client_with_timeout(Duration::from_secs(HTTP_TIMEOUT_SECS)).await?;
-    let payload = post_code_assist(
-        &client,
-        "fetchAvailableModels",
-        access_token,
-        &models_body(project_id),
-        custom_headers,
-    )
-    .await?;
-    Ok(parse_models_value(&payload))
+    let project_id = resolve_project_id(&client, access_token, project_id, custom_headers).await;
+    let body = models_body(&project_id);
+    let requests = CODE_ASSIST_HOSTS.iter().map(|host| {
+        post_code_assist_json(
+            &client,
+            host,
+            "fetchAvailableModels",
+            access_token,
+            &body,
+            custom_headers,
+        )
+    });
+    // 各网关并行查询，避免逐个超时把模型菜单拖住
+    let results = futures::future::join_all(requests).await;
+    let mut catalogs: Vec<Value> = Vec::new();
+    let mut last_error = String::new();
+    for result in results {
+        match result {
+            Ok(payload) => catalogs.push(payload),
+            Err(error) => last_error = error,
+        }
+    }
+    if catalogs.is_empty() {
+        return Err(Error::from_reason(format!(
+            "Model list request failed: {last_error}"
+        )));
+    }
+    Ok(merge_catalogs(catalogs))
 }
 
 pub fn fetch_models_blocking(
@@ -503,44 +699,66 @@ pub fn fetch_models_blocking(
         .build()
         .map_err(|error| Error::from_reason(format!("Failed to create HTTP client: {error}")))?;
 
-    let normalized = base_url.trim().trim_end_matches('/');
-    let mut hosts: Vec<String> = Vec::new();
-    if !normalized.is_empty() {
-        hosts.push(normalized.to_string());
-    }
-    for host in CODE_ASSIST_HOSTS {
-        if !hosts.iter().any(|existing| existing.as_str() == *host) {
-            hosts.push((*host).to_string());
-        }
-    }
-
-    let body = models_body(project_id);
+    let hosts = model_hosts(base_url);
+    let project_id = resolve_project_id_blocking(
+        &client,
+        access_token,
+        project_id,
+        custom_headers,
+        &hosts,
+    );
+    let body = models_body(&project_id);
     let headers = code_assist_headers(access_token, custom_headers);
     let header_map = to_header_map(&headers)?;
+    // 各网关并行查询，避免逐个超时把模型菜单拖住
+    let results: Vec<std::result::Result<Value, String>> = std::thread::scope(|scope| {
+        let handles: Vec<_> = hosts
+            .iter()
+            .map(|host| {
+                let client = &client;
+                let header_map = &header_map;
+                let body = &body;
+                scope.spawn(move || {
+                    let url = format!("{host}/v1internal:fetchAvailableModels");
+                    let response = client
+                        .post(&url)
+                        .headers(header_map.clone())
+                        .json(body)
+                        .send()
+                        .map_err(|error| error.to_string())?;
+                    let status = response.status();
+                    let text = response.text().unwrap_or_default();
+                    if !status.is_success() {
+                        return Err(format!("{status} {text}"));
+                    }
+                    serde_json::from_str::<Value>(&text)
+                        .map_err(|error| format!("Invalid model list: {error}"))
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|handle| {
+                handle
+                    .join()
+                    .unwrap_or_else(|_| Err("Model list request aborted".to_string()))
+            })
+            .collect()
+    });
+    let mut catalogs: Vec<Value> = Vec::new();
     let mut last_error = String::new();
-    for host in hosts {
-        let url = format!("{host}/v1internal:fetchAvailableModels");
-        let response = client
-            .post(&url)
-            .headers(header_map.clone())
-            .json(&body)
-            .send();
-        match response {
-            Ok(response) => {
-                let status = response.status();
-                let text = response.text().unwrap_or_default();
-                if status.is_success() {
-                    return parse_models_payload(&text);
-                }
-                last_error = format!("{status} {text}");
-            }
-            Err(error) => last_error = error.to_string(),
+    for result in results {
+        match result {
+            Ok(payload) => catalogs.push(payload),
+            Err(error) => last_error = error,
         }
     }
-
-    Err(Error::from_reason(format!(
-        "Model list request failed: {last_error}"
-    )))
+    if catalogs.is_empty() {
+        return Err(Error::from_reason(format!(
+            "Model list request failed: {last_error}"
+        )));
+    }
+    Ok(merge_catalogs(catalogs))
 }
 
 /// Code Assist 网关要求的客户端身份头，作为默认值写入「Antigravity」自定义请求头方案。
