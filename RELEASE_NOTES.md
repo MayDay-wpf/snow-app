@@ -1,5 +1,21 @@
 # Release Notes
 
+## v0.5.30
+
+### New Features
+
+- **Per-Model Token Overrides**: set context and max output limits per model, falling back to the profile value when a model has no override; the settings editor adds and removes rows and auto-fills from the model catalog, and switching models no longer rewrites the shared global limits.
+- **Deferred MCP Tool Loading**: servers can enable `deferLoading` so their tool schemas stay out of the request context and are injected on demand through tool search; the setting persists in global and project configs, with existing entries migrated to full loading.
+- **Thinking Strength Slider Rebuilt**: a pixel-lattice track lights its trail per level, springs into place with pixel sparks on release, and rolls the level name as it changes.
+
+### Improvements
+
+- Antigravity inference and model listing now go through the AICode gateways, rewriting legacy `cloudcode-pa` base URLs; every gateway is queried in parallel and the catalogs are merged in server order, and preset identity prompts are seeded on login.
+- The Git panel gains a lightweight HEAD lookup so switching workspaces no longer triggers a full status scan; concurrent status requests are coalesced, status loading pauses while the tab is hidden, the staged/changes lists are virtualized, and double-clicking a file opens its diff.
+- Checkpoint timeline rows are fully clickable with realigned rail styles.
+- Thinking menu track dots keep animating while idle.
+- CI adds a native build for Intel Mac.
+
 ## v0.5.29
 
 ### New Features
