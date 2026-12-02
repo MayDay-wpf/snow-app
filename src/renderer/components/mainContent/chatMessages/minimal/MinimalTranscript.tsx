@@ -241,9 +241,12 @@ export const MinimalTranscript = ({
         const visible =
           row.kind === "divider" || virtualization.isVisible(row.key);
         // IM 风格：用户行带用户头像；每条 AI 回复的第一行（正文，或无正文
-        // 时的工具集合标题）带 AI 头像，其余行与正文列对齐。
+        // 时的工具集合标题）带 AI 头像，其余行与正文列对齐。压缩摘要不是
+        // 真正的用户发言，不挂用户头像。
         const imRole =
-          !chatStyle.imMode || row.kind === "divider"
+          !chatStyle.imMode ||
+          row.kind === "divider" ||
+          (row.kind === "user" && row.message.isContextCompaction)
             ? null
             : row.kind === "user"
               ? "user"

@@ -120,6 +120,30 @@ export const nextOlderCursorOf = (
   return fallback;
 };
 
+/** 把新落库的记录按 id 合并进窗口记录：去重并保持升序。 */
+export const mergeMessageRecordRefs = (
+  existing: MessageRecordRef[],
+  incoming: MessageRecordRef[],
+): MessageRecordRef[] => {
+  if (incoming.length === 0) {
+    return existing;
+  }
+  const known = new Set(existing.map((record) => record.id));
+  const merged = [...existing];
+  let appended = false;
+  for (const record of incoming) {
+    if (known.has(record.id)) continue;
+    known.add(record.id);
+    merged.push(record);
+    appended = true;
+  }
+  if (!appended) {
+    return existing;
+  }
+  merged.sort((left, right) => compareRecordIds(left.id, right.id));
+  return merged;
+};
+
 /** 仍在接收运行时更新的消息不可卸载（流式、执行中的工具、待答提问等）。 */
 const isMessageSettled = (message: ChatConversationMessage): boolean =>
   message.status !== "sending" &&
