@@ -66,9 +66,6 @@ export function GitPanelContent({
   // 提交图区域是否收起：点击分隔条切换，收起时上方变更区占满，分隔条保留
   // 在原位供再次点击展开（展开后恢复收起前的高度比例）。
   const [graphCollapsed, setGraphCollapsed] = useState(false);
-  // 提交图刷新键：手动刷新、提交 / 推送 / 拉取成功后自增，触发 GitGraph
-  // 增量合并（历史被改写时它自行退回整体重载）。
-  const [graphRefreshKey, setGraphRefreshKey] = useState(0);
   const containerRef = useRef<HTMLDivElement>(null);
   const changesRef = useRef<HTMLDivElement>(null);
   const graphRef = useRef<HTMLDivElement>(null);
@@ -145,11 +142,6 @@ export function GitPanelContent({
     },
     [repoPath, onOpenInTab],
   );
-
-  /** 历史可能已变化（手动刷新 / 提交 / 推送 / 拉取成功）：触发提交图刷新。 */
-  const handleHistoryRefresh = useCallback(() => {
-    setGraphRefreshKey((key) => key + 1);
-  }, []);
 
   // 点击切换折叠；拖动以当前容器坐标计算位置，窗口尺寸变化时仍跟随指针。
   const startSplitResize = useCallback(
@@ -350,7 +342,6 @@ export function GitPanelContent({
             onStatusSummaryChange={setGitStatus}
             onOpenFile={onOpenFile}
             onOpenTerminal={onOpenTerminal}
-            onHistoryRefresh={handleHistoryRefresh}
             onRediscoverRepos={refreshRepos}
           />
         )}
@@ -402,7 +393,6 @@ export function GitPanelContent({
             repoPath={repoPath}
             directoryId={activeDirectory?.directoryId}
             branch={gitStatus?.currentBranch ?? null}
-            refreshKey={graphRefreshKey}
             onOpenInTab={onOpenInTab}
           />
         ) : (

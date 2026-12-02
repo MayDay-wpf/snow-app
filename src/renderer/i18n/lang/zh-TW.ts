@@ -784,7 +784,7 @@ export const zhTW = {
   "sidebar.chatDeleteProgressImages": "正在刪除圖片 {{percent}}%",
   "sidebar.chatDeleteProgressData": "正在刪除對話資料 {{percent}}%",
   "sidebar.chatDeleteProgressCleanup": "正在清理附件 {{percent}}%",
-  "sidebar.chatDeleteProgressCompact": "正在回收歸檔庫空間...",
+  "sidebar.chatDeleteProgressCompact": "正在回收歸檔庫空間 {{percent}}%",
   "sidebar.chatMultiSelectExit": "退出",
   "sidebar.chatMultiSelectGroupSelect": "全選該分組",
   "sidebar.chatMultiSelectGroupDeselect": "取消全選該分組",

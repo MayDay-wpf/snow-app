@@ -453,10 +453,15 @@ fn validate_restored_sub_agent_parents(
 /// 创建归档库表结构（幂等）。与运行库会话相关表结构一致，
 /// chat_conversations 额外带 archived_at 归档时间列。
 ///
+/// 空库在建表前开启 auto_vacuum=INCREMENTAL：此后删除会话只需增量回收
+/// freelist 页，不必每次 VACUUM 重写整个冷库（旧库此语句是 no-op，
+/// 由删除路径的迁移逻辑切换）。
+///
 /// 供数据库修复流程复用：归档库损坏恢复时用它重建表结构。
 pub(crate) fn create_archive_schema(connection: &Connection) -> rusqlite::Result<()> {
     connection.execute_batch(
-        "CREATE TABLE IF NOT EXISTS chat_conversations (
+        "PRAGMA auto_vacuum = INCREMENTAL;
+         CREATE TABLE IF NOT EXISTS chat_conversations (
            id TEXT PRIMARY KEY NOT NULL,
            conversation_id TEXT NOT NULL UNIQUE,
            title TEXT NOT NULL DEFAULT '',
@@ -1901,19 +1906,77 @@ pub fn delete_archived_conversations(
     cleanup_orphan_checkpoint_files_with(&checkpoint_ids, || progress.advance(1));
 
     // ---- 收缩归档库文件（与归档运行库对称）----
-    // 永久删除从归档库删除了数据，归档库同样不会自动回收空闲页（auto_vacuum=NONE），
-    // 需 VACUUM 重建文件才能立即回收。删除事务已提交，VACUUM 仅是空间优化，
-    // 失败记录日志后忽略；仅当确实删除了行时才执行。
+    // 删除事务已提交，空间回收只是优化：失败记录日志后忽略，
+    // 不影响已完成的删除。
     if deleted_rows > 0 {
-        progress.switch("compact");
-        if let Err(error) = connection.execute_batch("VACUUM") {
+        if let Err(error) = reclaim_archive_space(&connection, &mut progress) {
             eprintln!(
-                "Snow App delete archived VACUUM failed (conversations already deleted): {}",
+                "Snow App delete archived reclaim space failed (conversations already deleted): {}",
                 error
             );
         }
     }
 
     progress.finish();
+    Ok(())
+}
+
+/// 归档库空闲页回收的触发阈值：低于该页数（约 128KB）时跳过，
+/// 避免为少量删除反复改动文件。
+const ARCHIVE_RECLAIM_MIN_PAGES: i64 = 32;
+
+/// 单次 incremental_vacuum 回收的页数：分步回收既能上报真实进度，
+/// 也把单次 journal 写入控制在数 MB 内。
+const ARCHIVE_RECLAIM_STEP_PAGES: i64 = 512;
+
+/// 回收归档库空闲空间。
+///
+/// 新建归档库是 auto_vacuum=INCREMENTAL，删除后按 freelist 页增量回收，
+/// IO 与本次释放的数据量成正比；旧归档库仍是 auto_vacuum=NONE，首次
+/// 回收时一次性迁移到增量模式。全量 VACUUM 会重写整个冷库（数百 MB
+/// 也要完整读写一遍），因此不再每次删除都执行。
+fn reclaim_archive_space(
+    connection: &Connection,
+    progress: &mut DeleteProgress<'_>,
+) -> rusqlite::Result<()> {
+    let freelist_pages: i64 =
+        connection.query_row("PRAGMA freelist_count", [], |row| row.get(0))?;
+    if freelist_pages < ARCHIVE_RECLAIM_MIN_PAGES {
+        return Ok(());
+    }
+
+    progress.restart("compact", freelist_pages as usize);
+    let auto_vacuum: i64 = connection.query_row("PRAGMA auto_vacuum", [], |row| row.get(0))?;
+    // 回收阶段都是小事务：TRUNCATE journal 复用同一个文件，
+    // 避免每步创建/删除 journal；仍是 rollback journal，语义不变。
+    let _ = connection.pragma_update(None, "journal_mode", "TRUNCATE");
+    if auto_vacuum != 2 {
+        // 旧库迁移：auto_vacuum 只能在空库上直接切换，非空库必须 VACUUM 重建。
+        // 放大页缓存减少重复读，迁移完成后该连接即释放。
+        connection.pragma_update(None, "auto_vacuum", "INCREMENTAL")?;
+        connection.pragma_update(None, "cache_size", -131072_i64)?;
+        connection.execute_batch("VACUUM")?;
+        progress.advance(freelist_pages as usize);
+        let _ = connection.pragma_update(None, "journal_mode", "DELETE");
+        return Ok(());
+    }
+
+    let mut remaining = freelist_pages;
+    // 并发归档可能新增页，限制轮次避免极端情况下长时间占用连接。
+    for _ in 0..100_000 {
+        if remaining <= 0 {
+            break;
+        }
+        let step = remaining.min(ARCHIVE_RECLAIM_STEP_PAGES);
+        connection.execute_batch(&format!("PRAGMA incremental_vacuum({step})"))?;
+        let after: i64 = connection.query_row("PRAGMA freelist_count", [], |row| row.get(0))?;
+        let reclaimed = remaining - after;
+        if reclaimed <= 0 {
+            break;
+        }
+        progress.advance(reclaimed as usize);
+        remaining = after;
+    }
+    let _ = connection.pragma_update(None, "journal_mode", "DELETE");
     Ok(())
 }

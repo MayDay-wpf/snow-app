@@ -52,8 +52,6 @@ type GitGraphProps = {
   branch?: string | null;
   /** Worktrees whose branches/HEADs should be identified in the graph. */
   worktrees?: GitWorktreeInfo[];
-  /** Bump to force a full reload of the history from the first page. */
-  refreshKey?: number;
   /** Opens a commit file's diff in a new right-panel tab. */
   onOpenInTab?: OpenDiffTabCallback;
 };
@@ -63,12 +61,11 @@ export const GitGraph = ({
   directoryId,
   branch,
   worktrees = [],
-  refreshKey,
   onOpenInTab,
 }: GitGraphProps): React.JSX.Element => {
   const { t } = useI18n();
   const management = useBranchManagement(repoPath, () => {});
-  const history = useCommitHistory(repoPath, branch, refreshKey);
+  const history = useCommitHistory(repoPath, branch);
   const {
     commits,
     isLoading,
@@ -82,7 +79,6 @@ export const GitGraph = ({
     containerRef,
     sentinelRef,
     handleRowClick,
-    reload,
   } = history;
   const {
     hoveredCommit,
@@ -207,11 +203,12 @@ export const GitGraph = ({
     [showActionNotice],
   );
 
+  // 分支操作成功后只刷新分支映射表（徽章/右键菜单数据）；提交历史由
+  // status 刷新统一广播的仓库更新事件驱动。
   useEffect(() => {
     setBranchContextMenu(null);
     const changed = (event: Event): void => {
       if ((event as CustomEvent<string>).detail === repoPath) {
-        void reload(() => cancelled);
         window.snow
           .gitBranches(repoPath)
           .then((items) => {
@@ -229,7 +226,7 @@ export const GitGraph = ({
       cancelled = true;
       window.removeEventListener(BRANCHES_CHANGED, changed);
     };
-  }, [repoPath, reload, showActionError]);
+  }, [repoPath, showActionError]);
 
   useEffect(() => {
     let cancelled = false;
@@ -247,7 +244,7 @@ export const GitGraph = ({
     return () => {
       cancelled = true;
     };
-  }, [repoPath, refreshKey]);
+  }, [repoPath, branch]);
 
   const worktreeEdgeColors = useMemo(
     () => getWorktreeEdgeColors(commits, worktrees),

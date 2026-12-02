@@ -64,7 +64,8 @@ export function ChatDeleteConfirmDialog({
             })
           : progress.phase === "compact"
             ? t("sidebar.chatDeleteProgressCompact", {
-                defaultValue: "Reclaiming archive storage...",
+                defaultValue: "Reclaiming archive storage {{percent}}%",
+                values: { percent: progressPercent },
               })
             : t("sidebar.chatDeleteProgressPrepare", {
                 defaultValue: "Preparing deletion...",

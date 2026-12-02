@@ -72,11 +72,16 @@ export const resolveBatchDeleteProgress = (
       ),
     };
   }
-  if (
-    progress.phase === "delete" ||
-    progress.phase === "cleanup" ||
-    progress.phase === "compact"
-  ) {
+  // 空间回收是独立阶段：它有自己的工作量计数，进度条重新计满 100%。
+  if (progress.phase === "compact") {
+    return {
+      phase: "compact",
+      done: progress.done,
+      total: progress.total,
+      percent: scalePercent(progress.done, progress.total, 0, 100),
+    };
+  }
+  if (progress.phase === "delete" || progress.phase === "cleanup") {
     return {
       phase: progress.phase,
       done: progress.done,
@@ -114,11 +119,18 @@ export function useBatchDeleteProgress() {
       return;
     }
     lastProgressRef.current = { phase: next.phase, percent: next.percent };
-    setProgress((prev) => ({
-      ...next,
-      // total 在阶段内可能扩大（例如附件清理），进度条不应回退。
-      percent: prev ? Math.max(prev.percent, next.percent) : next.percent,
-    }));
+    setProgress((prev) => {
+      // 进入独立的空间回收阶段时进度条从头开始；其余阶段保持不回退。
+      const restarted = next.phase === "compact" && prev?.phase !== "compact";
+      return {
+        ...next,
+        // total 在阶段内可能扩大（例如附件清理），进度条不应回退。
+        percent:
+          !prev || restarted
+            ? next.percent
+            : Math.max(prev.percent, next.percent),
+      };
+    });
   }, []);
 
   const startProgress = useCallback((): void => {

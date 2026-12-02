@@ -308,7 +308,10 @@ export function useArchivedConversations({
     if (archivedSelectedIds.size === 0) {
       return;
     }
-    setArchivedDeleteTarget({ mode: "selected", ids: [...archivedSelectedIds] });
+    setArchivedDeleteTarget({
+      mode: "selected",
+      ids: [...archivedSelectedIds],
+    });
   };
 
   /** 一键永久删除当前列表范围内的全部归档会话（弹出确认框） */
@@ -357,7 +360,7 @@ export function useArchivedConversations({
     } catch {
       // Silent fail
     } finally {
-      // 删除完成（含 VACUUM 收缩文件）后才关闭确认弹窗，期间显示进度
+      // 删除完成（含归档库空间回收）后才关闭确认弹窗，期间显示进度
       stopArchivedDeleteProgress();
       setDeletingArchivedIds(new Set());
       setArchivedDeleteTarget(null);

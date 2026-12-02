@@ -6,17 +6,14 @@ import {
   useState,
 } from "react";
 import type { GitCommitFile, GitLogEntry } from "../../../../preload";
+import { subscribeGitRepoUpdated } from "./gitRepoEvents";
 import { ROW_HEIGHT } from "./gitGraphLayout";
 
 const PAGE_SIZE = 50;
 /** 增量刷新最多向前扫描的提交数；超过（新提交过多）则退回整体重载。 */
 const INCREMENTAL_MAX_COMMITS = 200;
 
-export function useCommitHistory(
-  repoPath: string,
-  branch?: string | null,
-  refreshKey?: number,
-) {
+export function useCommitHistory(repoPath: string, branch?: string | null) {
   const [commits, setCommits] = useState<GitLogEntry[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [hasMore, setHasMore] = useState(true);
@@ -178,6 +175,10 @@ export function useCommitHistory(
    */
   const refreshIncrementally = useCallback(
     async (isCancelled: () => boolean): Promise<void> => {
+      // 首屏整体重载仍在进行：重载本身会取到最新数据，无需再排一次。
+      if (loadedCountRef.current === 0 && loadingRef.current) {
+        return;
+      }
       const generation = generationRef.current;
       const loaded = commitsRef.current;
       const anchorHash = loaded[0]?.hash;
@@ -275,20 +276,18 @@ export function useCommitHistory(
     commitsRef.current = commits;
   }, [commits]);
 
-  // 外部刷新（提交 / 推送 / 拉取 / 手动刷新）：增量合并，保住滚动位置与展开
-  // 的提交详情；只有历史被改写时才整体重载。
-  const handledRefreshKeyRef = useRef(0);
+  // 与 status 刷新共用触发点（操作成功 / 文件 watcher / 远程轮询 / 手动刷新）：
+  // 仓库数据一变就增量合并，保住滚动位置与展开的提交详情。
   useEffect(() => {
-    if (!refreshKey || handledRefreshKeyRef.current === refreshKey) {
-      return;
-    }
-    handledRefreshKeyRef.current = refreshKey;
     let cancelled = false;
-    void refreshIncrementally(() => cancelled);
+    const unsubscribe = subscribeGitRepoUpdated(repoPath, () => {
+      void refreshIncrementally(() => cancelled);
+    });
     return () => {
       cancelled = true;
+      unsubscribe();
     };
-  }, [refreshKey, refreshIncrementally]);
+  }, [repoPath, refreshIncrementally]);
 
   // 前插补偿：用户已向下滚动时按内容高度差推回滚动位置（视口内容保持不动）；
   // 停留在顶部附近时不做补偿，让新提交直接出现在视野里。
@@ -404,6 +403,5 @@ export function useCommitHistory(
     containerRef,
     sentinelRef,
     handleRowClick,
-    reload: reloadFromStart,
   };
 }

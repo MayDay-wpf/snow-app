@@ -783,7 +783,7 @@ export const zhCN = {
   "sidebar.chatDeleteProgressImages": "正在删除图片 {{percent}}%",
   "sidebar.chatDeleteProgressData": "正在删除会话数据 {{percent}}%",
   "sidebar.chatDeleteProgressCleanup": "正在清理附件 {{percent}}%",
-  "sidebar.chatDeleteProgressCompact": "正在回收归档库空间...",
+  "sidebar.chatDeleteProgressCompact": "正在回收归档库空间 {{percent}}%",
   "sidebar.chatMultiSelectExit": "退出",
   "sidebar.chatMultiSelectGroupSelect": "全选该分组",
   "sidebar.chatMultiSelectGroupDeselect": "取消全选该分组",

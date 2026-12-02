@@ -83,6 +83,14 @@ impl<'a> DeleteProgress<'a> {
         self.emit(true);
     }
 
+    /// 进入独立阶段并重置已完成计数（该阶段有自己的总量，例如空间回收页数）。
+    pub fn restart(&mut self, phase: &'static str, total: usize) {
+        self.phase = phase;
+        self.done = 0;
+        self.total = total;
+        self.emit(true);
+    }
+
     pub fn advance(&mut self, units: usize) {
         if units == 0 {
             return;

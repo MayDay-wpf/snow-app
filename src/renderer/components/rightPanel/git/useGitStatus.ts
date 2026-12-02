@@ -6,6 +6,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import type { GitHeadInfo, GitStatusResult } from "../../../../preload";
+import { notifyGitRepoUpdated } from "./gitRepoEvents";
 import { acquireGitWatch, releaseGitWatch } from "./gitWatchRegistry";
 
 // Fallbacks used until the persisted settings load (a few ms).
@@ -67,8 +68,12 @@ export const useGitChangeCount = (
 
 const isSshPath = (path: string): boolean => path.startsWith("ssh://");
 
-const loadGitStatus = (path: string): Promise<GitStatusResult> =>
-  window.snow.gitStatus(path);
+// status 取回成功即广播"仓库已更新"：提交图与状态共用同一刷新触发点。
+const loadGitStatus = async (path: string): Promise<GitStatusResult> => {
+  const status = await window.snow.gitStatus(path);
+  notifyGitRepoUpdated(path);
+  return status;
+};
 
 const loadGitHead = (path: string): Promise<GitHeadInfo> =>
   window.snow.gitHead(path);

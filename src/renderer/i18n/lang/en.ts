@@ -832,7 +832,8 @@ export const en = {
   "sidebar.chatDeleteProgressImages": "Deleting images {{percent}}%",
   "sidebar.chatDeleteProgressData": "Deleting conversation data {{percent}}%",
   "sidebar.chatDeleteProgressCleanup": "Cleaning attachments {{percent}}%",
-  "sidebar.chatDeleteProgressCompact": "Reclaiming archive storage...",
+  "sidebar.chatDeleteProgressCompact":
+    "Reclaiming archive storage {{percent}}%",
   "sidebar.chatMultiSelectExit": "Exit",
   "sidebar.chatMultiSelectGroupSelect": "Select this group",
   "sidebar.chatMultiSelectGroupDeselect": "Deselect this group",
