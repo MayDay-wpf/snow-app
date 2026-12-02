@@ -17,6 +17,7 @@ import {
   Repeat,
   RotateCw,
   SkipForward,
+  Sparkles,
   Square,
   Trash2,
   Workflow,
@@ -82,6 +83,7 @@ type TaskFilter = "all" | "project" | "global";
 type TaskPanelMode = "details" | "create" | "edit";
 type TaskStatusKey = "pending" | "running" | "completed" | "error" | "paused";
 type RunMode = "prompt" | "workflow";
+type ScheduledTasksTab = "ai" | "manage";
 
 const createEmptyWorkflow = (): ScheduledTaskWorkflow => ({
   contextMode: "handoff",
@@ -110,6 +112,8 @@ type ScheduledTasksPanelProps = {
 };
 
 const PREVIEW_MAX_LEN = 160;
+/** AI 生成页提交后到会话接管的过渡时长（毫秒）。 */
+const AI_TRANSITION_MS = 620;
 
 const previewPrompt = (prompt: string): string => {
   const plain = prompt.replace(/\s+/g, " ").trim();
@@ -305,8 +309,16 @@ export function ScheduledTasksPanel({
     cancelWorkflowRun,
     isExecutorReady,
   } = useScheduledTasks(directoryId, directoryPath);
-  const { handleSelectConversation } = useChatConversationContext();
+  const { handleSelectConversation, buildFromContent } =
+    useChatConversationContext();
 
+  const [activeTab, setActiveTab] = useState<ScheduledTasksTab>("ai");
+  const [aiRequest, setAiRequest] = useState("");
+  const [isAiTransitioning, setIsAiTransitioning] = useState(false);
+  const [isAiMentionOpen, setIsAiMentionOpen] = useState(false);
+  const [aiMentionQuery, setAiMentionQuery] = useState("");
+  const [aiMentionPopupStyle, setAiMentionPopupStyle] =
+    useState<React.CSSProperties>({});
   const [filter, setFilter] = useState<TaskFilter>("all");
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [panelMode, setPanelMode] = useState<TaskPanelMode>("details");
@@ -374,6 +386,10 @@ export function ScheduledTasksPanel({
   const mentionStartOffsetRef = useRef<number>(-1);
   const promptDraggingRef = useRef(false);
   const thinkingMenuRef = useRef<HTMLDivElement | null>(null);
+  const aiRequestRef = useRef<HTMLDivElement | null>(null);
+  const aiMentionPopupRef = useRef<FileMentionPopupHandle>(null);
+  const aiMentionStartOffsetRef = useRef<number>(-1);
+  const aiTransitionTimerRef = useRef<number | null>(null);
 
   const globalTasks = useMemo(
     () => tasks.filter((task) => task.directoryId === ""),
@@ -559,6 +575,227 @@ export function ScheduledTasksPanel({
     setPanelMode("details");
   }, [resetFormDraft]);
 
+  const handleAiCloseMention = useCallback((): void => {
+    setIsAiMentionOpen(false);
+    setAiMentionQuery("");
+    aiMentionStartOffsetRef.current = -1;
+  }, []);
+
+  /** AI 生成页提交：先播放过渡动画，再把描述交给新会话，由内置工具创建任务。 */
+  const submitAiRequest = useCallback((): void => {
+    const requirement = aiRequest.trim();
+    if (!requirement || isAiTransitioning) return;
+    handleAiCloseMention();
+    setIsAiTransitioning(true);
+    // 尊重系统“减少动态效果”：保留极短占位，避免动画拖慢操作
+    const reducedMotion = window.matchMedia(
+      "(prefers-reduced-motion: reduce)",
+    ).matches;
+    aiTransitionTimerRef.current = window.setTimeout(
+      () => {
+        aiTransitionTimerRef.current = null;
+        setAiRequest("");
+        setIsAiTransitioning(false);
+        onClose();
+        buildFromContent(
+          t("scheduledTask.ai.prompt", {
+            values: { request: requirement },
+            defaultValue:
+              'Create a scheduled task for me.\n\nMy description:\n{{request}}\n\nFill in the task name, the prompt to run, and the schedule, then create it with the config-manage tool (action=set, scope=scheduledTasks, key="new"). Ask me first if anything is unclear.',
+          }),
+        );
+      },
+      reducedMotion ? 80 : AI_TRANSITION_MS,
+    );
+  }, [
+    aiRequest,
+    buildFromContent,
+    handleAiCloseMention,
+    isAiTransitioning,
+    onClose,
+    t,
+  ]);
+
+  const syncAiRequestContent = useCallback((): void => {
+    const editor = aiRequestRef.current;
+    if (!editor) {
+      return;
+    }
+    const content = readEditableContent(editor);
+    setAiRequest(content);
+    editor.dataset.empty = isEditableContentEmpty(content) ? "true" : "false";
+  }, []);
+
+  const deleteAiMentionQuery = useCallback((): void => {
+    const editor = aiRequestRef.current;
+    if (!editor || aiMentionStartOffsetRef.current < 0) {
+      return;
+    }
+    const selection = window.getSelection();
+    if (!selection || selection.rangeCount === 0) {
+      return;
+    }
+    const range = selection.getRangeAt(0);
+    if (range.startContainer.nodeType !== Node.TEXT_NODE) {
+      return;
+    }
+    const textNode = range.startContainer as Text;
+    const currentOffset = range.startOffset;
+    const start = aiMentionStartOffsetRef.current - 1;
+    if (start < 0 || currentOffset <= start) {
+      return;
+    }
+    range.setStart(textNode, start);
+    range.setEnd(textNode, currentOffset);
+    range.deleteContents();
+    selection.removeAllRanges();
+    selection.addRange(range);
+    aiMentionStartOffsetRef.current = -1;
+  }, []);
+
+  const checkAiInputTriggers = useCallback((): void => {
+    const selection = window.getSelection();
+    if (!selection || selection.rangeCount === 0) {
+      handleAiCloseMention();
+      return;
+    }
+    const range = selection.getRangeAt(0);
+    const node = range.startContainer;
+    if (node.nodeType !== Node.TEXT_NODE) {
+      handleAiCloseMention();
+      return;
+    }
+    const offset = range.startOffset;
+    const textBefore = (node.textContent ?? "").slice(0, offset);
+    const mentionMatch = textBefore.match(/(?:^|\s)@([^\s]*)$/);
+    if (!mentionMatch) {
+      handleAiCloseMention();
+      return;
+    }
+    const queryText = mentionMatch[1];
+    const atOffset = offset - queryText.length - 1;
+    setIsAiMentionOpen(true);
+    setAiMentionQuery(queryText);
+    aiMentionStartOffsetRef.current = atOffset + 1;
+  }, [handleAiCloseMention]);
+
+  const insertAiFileTag = useCallback(
+    (tag: MentionTag): void => {
+      aiRequestRef.current?.focus();
+      insertHtmlAtSelection(createMentionChipHtml(tag));
+      syncAiRequestContent();
+    },
+    [syncAiRequestContent],
+  );
+
+  const handleAiMentionSelect = useCallback(
+    (tag: MentionTag): void => {
+      deleteAiMentionQuery();
+      insertAiFileTag(tag);
+    },
+    [deleteAiMentionQuery, insertAiFileTag],
+  );
+
+  const handleAiMentionSelectBatch = useCallback(
+    (tags: MentionTag[]): void => {
+      deleteAiMentionQuery();
+      tags.forEach(insertAiFileTag);
+    },
+    [deleteAiMentionQuery, insertAiFileTag],
+  );
+
+  const replaceAiMentionQuery = useCallback(
+    (relativePath: string): void => {
+      const editor = aiRequestRef.current;
+      if (!editor || aiMentionStartOffsetRef.current < 0) {
+        return;
+      }
+      const selection = window.getSelection();
+      if (!selection || selection.rangeCount === 0) {
+        return;
+      }
+      const range = selection.getRangeAt(0);
+      if (range.startContainer.nodeType !== Node.TEXT_NODE) {
+        return;
+      }
+      const textNode = range.startContainer as Text;
+      const currentOffset = range.startOffset;
+      const start = aiMentionStartOffsetRef.current;
+      if (currentOffset < start) {
+        return;
+      }
+      range.setStart(textNode, start);
+      range.setEnd(textNode, currentOffset);
+      range.deleteContents();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      if (relativePath) {
+        document.execCommand("insertText", false, `${relativePath}/`);
+      }
+      checkAiInputTriggers();
+    },
+    [checkAiInputTriggers],
+  );
+
+  const handleAiInput = useCallback((): void => {
+    syncAiRequestContent();
+    checkAiInputTriggers();
+  }, [checkAiInputTriggers, syncAiRequestContent]);
+
+  const handleAiPaste = useCallback(
+    (event: React.ClipboardEvent<HTMLDivElement>): void => {
+      event.preventDefault();
+      const rawText = event.clipboardData.getData("text/plain");
+      // @ 面板打开时粘贴的是查询词：去掉首尾空白/换行，避免光标被换行移出文本节点
+      const text = isAiMentionOpen ? rawText.trim() : rawText;
+      if (!text) {
+        return;
+      }
+      document.execCommand("insertText", false, text);
+      syncAiRequestContent();
+      checkAiInputTriggers();
+    },
+    [checkAiInputTriggers, isAiMentionOpen, syncAiRequestContent],
+  );
+
+  const handleAiRequestClick = useCallback(
+    (event: React.MouseEvent<HTMLDivElement>): void => {
+      const target = event.target;
+      if (!(target instanceof Element)) {
+        return;
+      }
+      if (!target.closest<HTMLElement>("[data-chip-remove='true']")) {
+        return;
+      }
+      target.parentElement?.remove();
+      syncAiRequestContent();
+    },
+    [syncAiRequestContent],
+  );
+
+  const handleAiRequestKeyDown = useCallback(
+    (event: React.KeyboardEvent<HTMLDivElement>): void => {
+      // @ 面板打开时优先由面板处理；Enter 不提交，避免把未选完的引用发出去
+      if (isAiMentionOpen) {
+        aiMentionPopupRef.current?.handleKeyDown(event);
+        return;
+      }
+      if (event.key !== "Enter" || event.shiftKey) {
+        return;
+      }
+      const nativeEvent = event.nativeEvent as unknown as {
+        isComposing?: boolean;
+        keyCode?: number;
+      };
+      if (nativeEvent.isComposing || nativeEvent.keyCode === 229) {
+        return;
+      }
+      event.preventDefault();
+      submitAiRequest();
+    },
+    [isAiMentionOpen, submitAiRequest],
+  );
+
   // 被编辑的任务被删除/清除时自动退出编辑模式
   useEffect(() => {
     if (
@@ -644,25 +881,49 @@ export function ScheduledTasksPanel({
   }, [panelMode, selectedTaskId, tasks.length, visibleTasks]);
 
   useEffect(() => {
-    if (panelMode === "details") return;
+    if (activeTab !== "manage" || panelMode === "details") return;
     const frame = window.requestAnimationFrame(() => {
       nameInputRef.current?.focus();
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [panelMode]);
+  }, [activeTab, panelMode]);
+
+  // 切回 AI 页时按草稿还原编辑器内容（含文件 chip），输入过程不覆盖
+  useEffect(() => {
+    if (activeTab !== "ai") return;
+    const editor = aiRequestRef.current;
+    if (!editor) return;
+    editor.innerHTML = buildSegmentsHtml(parseContentSegments(aiRequest));
+    renumberImageChips(editor);
+    editor.dataset.empty = isEditableContentEmpty(aiRequest) ? "true" : "false";
+    // 仅在切换 Tab 时还原，避免每次输入重置光标
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab]);
 
   useEffect(() => {
-    if (!isMentionOpen) {
+    if (activeTab !== "ai") return;
+    const frame = window.requestAnimationFrame(() => {
+      aiRequestRef.current?.focus();
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [activeTab]);
+
+  // @ 提及弹层跟随当前编辑器定位（任务表单提示词 / AI 描述共用一套弹层）
+  useEffect(() => {
+    const useAiEditor = isAiMentionOpen;
+    if (!isMentionOpen && !isAiMentionOpen) {
       return;
     }
 
     const updateMentionPopupPosition = (): void => {
-      const editor = promptInputRef.current;
+      const editor = useAiEditor
+        ? aiRequestRef.current
+        : promptInputRef.current;
       if (!editor) {
         return;
       }
       const rect = editor.getBoundingClientRect();
-      setMentionPopupStyle({
+      const nextStyle: React.CSSProperties = {
         position: "fixed",
         left: rect.left,
         right: "auto",
@@ -670,14 +931,19 @@ export function ScheduledTasksPanel({
         width: rect.width,
         marginBottom: 0,
         zIndex: 10000,
-      });
+      };
+      if (useAiEditor) {
+        setAiMentionPopupStyle(nextStyle);
+      } else {
+        setMentionPopupStyle(nextStyle);
+      }
     };
 
     updateMentionPopupPosition();
     window.addEventListener("resize", updateMentionPopupPosition);
-    const scrollContainer = promptInputRef.current?.closest(
-      ".scheduled-tasks-form-scroll",
-    );
+    const scrollContainer = (
+      useAiEditor ? aiRequestRef.current : promptInputRef.current
+    )?.closest(".scheduled-tasks-form-scroll, .scheduled-tasks-ai");
     scrollContainer?.addEventListener(
       "scroll",
       updateMentionPopupPosition,
@@ -691,7 +957,7 @@ export function ScheduledTasksPanel({
         true,
       );
     };
-  }, [isMentionOpen]);
+  }, [isAiMentionOpen, isMentionOpen]);
 
   useEffect(() => {
     let cancelled = false;
@@ -712,6 +978,9 @@ export function ScheduledTasksPanel({
     () => () => {
       if (copyPromptTimerRef.current !== null) {
         window.clearTimeout(copyPromptTimerRef.current);
+      }
+      if (aiTransitionTimerRef.current !== null) {
+        window.clearTimeout(aiTransitionTimerRef.current);
       }
       modelRequestIdRef.current += 1;
     },
@@ -1396,6 +1665,9 @@ export function ScheduledTasksPanel({
   }, [selectedTaskId, visibleTasks]);
 
   useEscapeClose(() => {
+    if (isAiTransitioning) {
+      return;
+    }
     if (workflowCanvasRef.current?.closeOverlay()) {
       return;
     }
@@ -1413,6 +1685,10 @@ export function ScheduledTasksPanel({
     }
     if (isThinkingMenuOpen) {
       setIsThinkingMenuOpen(false);
+      return;
+    }
+    if (activeTab === "ai") {
+      onClose();
       return;
     }
     if (panelMode === "edit") {
@@ -2823,6 +3099,74 @@ export function ScheduledTasksPanel({
     );
   };
 
+  /** AI 生成页：只有一个描述输入框，提交后交给带定时任务工具的新会话。 */
+  const renderAiCreate = (): React.JSX.Element => (
+    <section
+      aria-label={t("scheduledTask.tabAi", { defaultValue: "AI create" })}
+      className={`scheduled-tasks-ai${isAiTransitioning ? " is-leaving" : ""}`}
+    >
+      <div className="scheduled-tasks-ai-inner">
+        <h2>
+          {t("scheduledTask.ai.title", {
+            defaultValue: "Describe the scheduled task you want",
+          })}
+        </h2>
+        <div className="scheduled-tasks-ai-composer">
+          <FileMentionPopup
+            onClose={handleAiCloseMention}
+            onNavigateTo={replaceAiMentionQuery}
+            onSelect={handleAiMentionSelect}
+            onSelectBatch={handleAiMentionSelectBatch}
+            portal
+            projectId={directoryId || undefined}
+            query={aiMentionQuery}
+            ref={aiMentionPopupRef}
+            style={aiMentionPopupStyle}
+            textareaRef={aiRequestRef}
+            visible={isAiMentionOpen}
+          />
+          <div
+            aria-label={t("scheduledTask.ai.title", {
+              defaultValue: "Describe the scheduled task you want",
+            })}
+            aria-multiline="true"
+            className="scheduled-tasks-ai-input input-field-editable"
+            contentEditable={!isAiTransitioning}
+            data-empty="true"
+            data-placeholder={t("scheduledTask.ai.placeholder", {
+              defaultValue:
+                "e.g. Every weekday at 9am, summarize yesterday's git commits and send them to me",
+            })}
+            onClick={handleAiRequestClick}
+            onInput={handleAiInput}
+            onKeyDown={handleAiRequestKeyDown}
+            onPaste={handleAiPaste}
+            ref={aiRequestRef}
+            role="textbox"
+            suppressContentEditableWarning
+          />
+          <div className="scheduled-tasks-ai-actions">
+            <span className="scheduled-tasks-ai-shortcut">
+              {t("scheduledTask.ai.shortcutHint", {
+                defaultValue: "Enter to create · Shift + Enter for a new line",
+              })}
+            </span>
+            <button
+              className="scheduled-tasks-create-btn scheduled-tasks-ai-submit"
+              disabled={isAiTransitioning || aiRequest.trim().length === 0}
+              onClick={submitAiRequest}
+              type="button"
+            >
+              {t("scheduledTask.ai.submit", {
+                defaultValue: "Create with AI",
+              })}
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+
   const filterOptions: Array<{
     key: TaskFilter;
     label: string;
@@ -2851,16 +3195,67 @@ export function ScheduledTasksPanel({
 
   return (
     <div className="feature-page">
-      <div
-        className="scheduled-tasks-panel-layout"
-        ref={layoutRef}
-        style={
-          {
-            "--scheduled-tasks-split-width": `${sidebarWidth}px`,
-          } as React.CSSProperties
-        }
-      >
-        <aside className="scheduled-tasks-sidebar">
+      <div className="scheduled-tasks-page">
+        <div
+          aria-label={t("scheduledTask.title", {
+            defaultValue: "Scheduled tasks",
+          })}
+          className="segmented-tabs"
+          role="tablist"
+        >
+          <button
+            aria-selected={activeTab === "ai"}
+            className={`segmented-tab${activeTab === "ai" ? " active" : ""}`}
+            onClick={() => {
+              handleCloseMention();
+              setActiveTab("ai");
+            }}
+            role="tab"
+            type="button"
+          >
+            <Sparkles size={14} strokeWidth={1.8} />
+            <span>
+              {t("scheduledTask.tabAi", { defaultValue: "AI create" })}
+            </span>
+          </button>
+          <button
+            aria-selected={activeTab === "manage"}
+            className={`segmented-tab${
+              activeTab === "manage" ? " active" : ""
+            }`}
+            onClick={() => {
+              handleAiCloseMention();
+              setActiveTab("manage");
+            }}
+            role="tab"
+            type="button"
+          >
+            <Pencil size={14} strokeWidth={1.8} />
+            <span>
+              {t("scheduledTask.tabCustom", {
+                defaultValue: "Custom create",
+              })}
+            </span>
+            <small>{tasks.length}</small>
+          </button>
+        </div>
+
+        <div
+          className={`scheduled-tasks-panel-layout${
+            activeTab === "ai" ? " is-ai" : ""
+          }`}
+          ref={layoutRef}
+          style={
+            {
+              "--scheduled-tasks-split-width": `${sidebarWidth}px`,
+            } as React.CSSProperties
+          }
+        >
+          {activeTab === "ai" ? (
+            renderAiCreate()
+          ) : (
+            <>
+              <aside className="scheduled-tasks-sidebar">
           <div className="scheduled-tasks-sidebar-header">
             <div
               aria-label={t("scheduledTask.taskListLabel", {
@@ -2988,6 +3383,24 @@ export function ScheduledTasksPanel({
         <main className="scheduled-tasks-content">
           {panelMode === "details" ? renderDetails() : renderCreateForm()}
         </main>
+            </>
+          )}
+        </div>
+
+        {isAiTransitioning && (
+          <div
+            aria-live="polite"
+            className="scheduled-tasks-ai-transition"
+            role="status"
+          >
+            <Loader2 className="spin" size={18} strokeWidth={2.2} />
+            <span className="scheduled-tasks-ai-transition-title">
+              {t("scheduledTask.ai.transitionTitle", {
+                defaultValue: "Opening the AI chat",
+              })}
+            </span>
+          </div>
+        )}
       </div>
 
       <ConfirmDialog

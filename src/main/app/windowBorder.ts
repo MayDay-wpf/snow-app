@@ -34,14 +34,21 @@ export const bindWindowBorderColor = (win: BrowserWindow): void => {
     if (win.isDestroyed()) {
       return;
     }
-    native
-      .setWindowBorderColor(readNativeHandle(win), BORDER_COLOR)
-      .catch(() => {
-        // 原生模块不可用（开发环境未构建）或系统不支持该属性时忽略。
-      });
+    // 异步应用：native 模块首次加载是同步 require，不能在窗口显示路径上阻塞。
+    setTimeout(() => {
+      if (win.isDestroyed()) {
+        return;
+      }
+      native
+        .setWindowBorderColor(readNativeHandle(win), BORDER_COLOR)
+        .catch(() => {
+          // 原生模块不可用（开发环境未构建）或系统不支持该属性时忽略。
+        });
+    }, 0);
   };
 
-  apply();
+  // 首次应用等窗口首帧绘制完成，避免原生模块加载拖慢窗口出现。
+  win.once("ready-to-show", apply);
   win.on("focus", apply);
   win.on("blur", apply);
   win.on("maximize", apply);

@@ -8,7 +8,17 @@ import {
 } from "electron";
 import { APP_ICON_PATH, APP_USER_MODEL_ID, isMacOS } from "./constants";
 import { initializeApplicationServices } from "./applicationServices";
-import { createWindow, getMainWindow, markCloseConfirmed } from "./mainWindow";
+import {
+  createWindow,
+  getMainWindow,
+  getWindowBackgroundColor,
+  markCloseConfirmed,
+  revealMainWindow,
+} from "./mainWindow";
+import {
+  createStartupSplashWindow,
+  destroyStartupSplashWindow,
+} from "./startupSplashWindow";
 import { markDetachedPanelsQuitting } from "./detachedPanelWindow";
 import { initDetachedPanelWindowState } from "./detachedPanelWindowState";
 import { lockAppOnStartup } from "./appLock";
@@ -223,12 +233,6 @@ export const bootstrapApplication = (): void => {
     // 注册 plugin-media:// 协议处理器：工具卡产物（视频/音频/图片）内嵌预览，
     // 只读媒体扩展名文件，支持 Range 拖动进度条。
     registerPluginMediaProtocol();
-    // 对话请求代理层：注册 Rust 回调并确保用户脚本模板存在（模板默认不改变任何请求）。
-    registerRequestProxy(native);
-    // OAuth 登录插件：注册 Rust 回调并同步已启用插件声明的 provider。
-    registerOAuthPlugins(native);
-    // 插件常驻后台模块：注册 Rust 长连接事件回调并同步已启用插件。
-    registerPluginBackgrounds(native);
     // 预加载独立窗口记忆的尺寸（异步读取，创建窗口时无需同步读盘）。
     void initDetachedPanelWindowState();
 
@@ -240,17 +244,10 @@ export const bootstrapApplication = (): void => {
     // 原生模块加载后再对齐本机真实浏览器版本（见 did-finish-load）。
     initBrowserUserAgent();
 
-    // ─── Cookie 自动备份与丢失自愈 ──────────────────────────────────────
-    // Keychain "Chromium Safe Storage" 密钥漂移会让 Chromium 启动时静默清空
-    // 整库 Cookie，此处启动检测骤减并自动恢复，周期加密快照兜底。
-    initCookieAutoBackup();
-
     // ─── 极速出窗口 ─────────────────────────────────────────────────────
-    // 第一优先级：创建窗口并加载 boot-loader HTML。
-    // 窗口使用 show:false + ready-to-show，确保用户看到的第一帧就是
-    // 完整的 loading 动画，而非空白/黑屏过渡。
-    // 应用锁先落库：启用时本次启动必须重新验证身份，重启不可绕过。
-    void lockAppOnStartup();
+    // 第一优先级：先立一个只执行内联启动画面的 splash 窗口（首帧后即显示），
+    // 主窗口在后台加载应用、首屏挂载后再接管。会首次加载 Rust 原生模块的
+    // 初始化全部推迟到首帧之后，避免同步 require 拖慢窗口出现。
     // 系统调度唤醒 / 队长常驻服务：后台启动，仅保留托盘（macOS 同时隐藏 Dock 图标）
     const wakeLaunch = isScheduledWakeLaunch();
     const teamHostLaunch = isTeamHostLaunch();
@@ -258,7 +255,15 @@ export const bootstrapApplication = (): void => {
     if (backgroundLaunch && isMacOS) {
       app.dock?.hide();
     }
-    const mainWindow = createWindow({ show: !backgroundLaunch });
+    if (!backgroundLaunch) {
+      // 先立起启动 splash 窗口：只加载内联启动画面，首帧绘制完成后再显示，
+      // 窗口一出现就是完整 loading，不会露出透明空窗。
+      createStartupSplashWindow(getWindowBackgroundColor());
+    }
+    const mainWindow = createWindow({
+      show: !backgroundLaunch,
+      deferShow: !backgroundLaunch,
+    });
     if (backgroundLaunch) {
       snowLog.info({
         module: "app/bootstrap",
@@ -270,6 +275,17 @@ export const bootstrapApplication = (): void => {
 
     const stopScheduledTaskWakeup = startScheduledTaskWakeup(mainWindow);
 
+    // IPC 注册可能由 ready-to-show 或渲染层 ready 信号触发：两者都保证在
+    // React 首次 invoke 之前完成，且只执行一次。
+    let ipcHandlersRegistered = false;
+    const ensureIpcHandlers = (): void => {
+      if (ipcHandlersRegistered) {
+        return;
+      }
+      ipcHandlersRegistered = true;
+      registerIpcHandlers(native);
+    };
+
     // 宠物窗口生命周期绑定主窗口：主窗口关闭后一并销毁宠物，
     // 避免 Windows 下悬浮宠物窗口残留导致进程无法退出。
     mainWindow.on("closed", () => {
@@ -277,20 +293,40 @@ export const bootstrapApplication = (): void => {
       disposePetWindow();
     });
 
-    // 初始化系统托盘（黑白脱色图标 + 悬停快速信息 + 右键菜单）。
-    initTray(native);
-    // Windows 资源管理器文件夹右键菜单「在 Snow App 中打开」。
-    initExplorerContextMenu(native);
-
-    // 注册全局生效的快捷键（foregroundOnly=false 的动作，默认含 toggleWindow）。
-    // native 代理已做 storageReady 门控，会等待 storage 就绪后读取设置再注册。
-    void registerGlobalShortcuts(native);
-
-    // 安装/同步内置 skills 与内置文档（供 snow-app-docs 技能阅读）：
-    // 首次安装、应用升级或开发模式下自动推送官方版本；内置 skill 的
-    // 用户启用/禁用开关会在同步时保留。
-    ensureBuiltinSkills();
-    ensureBuiltinDocs();
+    if (!backgroundLaunch) {
+      let splashFallbackTimer: NodeJS.Timeout | null = null;
+      // 渲染进程首屏挂载后接管：关闭启动 splash 窗口并显示主窗口。
+      const revealFromSplash = (event: Electron.IpcMainEvent): void => {
+        if (event.sender !== mainWindow.webContents) {
+          return;
+        }
+        ipcMain.removeListener("window:renderer-ready", revealFromSplash);
+        if (splashFallbackTimer) {
+          clearTimeout(splashFallbackTimer);
+          splashFallbackTimer = null;
+        }
+        ensureIpcHandlers();
+        revealMainWindow();
+        destroyStartupSplashWindow();
+      };
+      ipcMain.on("window:renderer-ready", revealFromSplash);
+      // 兜底：渲染进程异常时不能让启动 splash 永久停留在前台。
+      splashFallbackTimer = setTimeout(() => {
+        splashFallbackTimer = null;
+        ipcMain.removeListener("window:renderer-ready", revealFromSplash);
+        ensureIpcHandlers();
+        revealMainWindow();
+        destroyStartupSplashWindow();
+      }, 20_000);
+      mainWindow.once("closed", () => {
+        if (splashFallbackTimer) {
+          clearTimeout(splashFallbackTimer);
+          splashFallbackTimer = null;
+        }
+        ipcMain.removeListener("window:renderer-ready", revealFromSplash);
+        destroyStartupSplashWindow();
+      });
+    }
 
     snowLog.info({
       module: "app/bootstrap",
@@ -298,59 +334,106 @@ export const bootstrapApplication = (): void => {
       message: "Application ready, main window created",
     });
 
-    // IPC 注册放在窗口创建之后 — 渲染进程 boot-loader 阶段不需要 IPC，
-    // 等 React 挂载后才会发起 invoke 调用，此时注册早已完成。
-    registerIpcHandlers(native);
-    // 进程采样日志：全局开关，默认关闭；开启时按设置的间隔持续写入。
-    void initProcessSamplingLog(native).catch((error) => {
-      snowLog.warn({
-        module: "app/bootstrap",
-        func: "initProcessSamplingLog",
-        message: "Failed to start process sampling log",
-        error: error instanceof Error ? error.message : String(error),
-      });
-    });
-    // 手机遥控默认关闭；仅在用户于设置中开启过时恢复服务与公网隧道，
-    // 启动失败不会阻塞 Snow 主程序。
-    void initializeRemoteControl();
-    // 团队协作：队长恢复 WebSocket 服务，队员恢复与队长的长连接。
-    void native.teamResumeServices().catch((error) => {
-      snowLog.warn({
-        module: "app/bootstrap",
-        func: "teamResumeServices",
-        message: "Failed to resume team services",
-        error: error instanceof Error ? error.message : String(error),
-      });
-    });
-    powerMonitor.on("resume", () => {
-      // 重连失败不影响主应用；隧道状态在设置的远控面板中可见。
-      void remoteTunnelManager
-        .reconnectAfterSystemResume()
-        .catch(() => undefined);
-    });
-    // 用户脚本同步匹配缓存：必须在任何 webview 创建前注册 sendSync
-    // handler（webview preload 顶层同步调用，未注册会死锁渲染进程）。
-    initUserscriptSyncStore(native);
+    // ─── 首帧之后的初始化 ───────────────────────────────────────────────
+    // 以下模块首次访问 native 都要同步 require Rust .node 模块：放在窗口
+    // 出现之前会直接推迟窗口显示，因此统一等首帧绘制完成后再执行。
+    const initializeAfterFirstPaint = (): void => {
+      // 应用锁先落库：启用时本次启动必须重新验证身份，重启不可绕过。
+      void lockAppOnStartup();
 
-    // 浏览器调试数据收集：网络请求记录 + JavaScript 弹窗捕获（幂等）。
-    // 需在 app ready 且 defaultSession 可用后初始化。
-    initBrowserNetworkRecorder();
-    initBrowserWebviewRegistry();
-    // 浏览器弹出窗口：webview 内 window.open / target=_blank 创建真实窗体
-    // （Google 登录等 OAuth 弹窗依赖 window.opener 关系，不能转交系统浏览器）。
-    initBrowserPopupHandler();
-    // 浏览器显示尺寸设备模拟：guest webContents 的 DPR / 屏幕类型 / UA 覆盖。
-    initBrowserDeviceEmulation();
-    // 浏览器右键菜单：Electron webview 默认无右键菜单，需主进程手动弹出。
-    installWebviewContextMenu();
-    // webview 下载接管：无 will-download 监听器时 Electron 会静默取消下载，
-    // 使网页 a[download] / Blob 下载（含用户脚本 GM_download）全部失效。
-    installWebviewDownloadHandler();
+      // 对话请求代理层：注册 Rust 回调并确保用户脚本模板存在（模板默认不改变任何请求）。
+      registerRequestProxy(native);
+      // OAuth 登录插件：注册 Rust 回调并同步已启用插件声明的 provider。
+      registerOAuthPlugins(native);
+      // 插件常驻后台模块：注册 Rust 长连接事件回调并同步已启用插件。
+      registerPluginBackgrounds(native);
 
-    // 渲染进程保存代理设置后通知主进程重新应用会话代理。
-    ipcMain.handle("proxy-browser-settings:apply", () =>
-      applySessionProxy(native),
-    );
+      // ─── Cookie 自动备份与丢失自愈 ──────────────────────────────────────
+      // Keychain "Chromium Safe Storage" 密钥漂移会让 Chromium 启动时静默清空
+      // 整库 Cookie，此处启动检测骤减并自动恢复，周期加密快照兜底。
+      initCookieAutoBackup();
+
+      // 初始化系统托盘（黑白脱色图标 + 悬停快速信息 + 右键菜单）。
+      initTray(native);
+      // Windows 资源管理器文件夹右键菜单「在 Snow App 中打开」。
+      initExplorerContextMenu(native);
+
+      // 注册全局生效的快捷键（foregroundOnly=false 的动作，默认含 toggleWindow）。
+      // native 代理已做 storageReady 门控，会等待 storage 就绪后读取设置再注册。
+      void registerGlobalShortcuts(native);
+
+      // 安装/同步内置 skills 与内置文档（供 snow-app-docs 技能阅读）：
+      // 首次安装、应用升级或开发模式下自动推送官方版本；内置 skill 的
+      // 用户启用/禁用开关会在同步时保留。
+      ensureBuiltinSkills();
+      ensureBuiltinDocs();
+
+      // 进程采样日志：全局开关，默认关闭；开启时按设置的间隔持续写入。
+      void initProcessSamplingLog(native).catch((error) => {
+        snowLog.warn({
+          module: "app/bootstrap",
+          func: "initProcessSamplingLog",
+          message: "Failed to start process sampling log",
+          error: error instanceof Error ? error.message : String(error),
+        });
+      });
+      // 手机遥控默认关闭；仅在用户于设置中开启过时恢复服务与公网隧道，
+      // 启动失败不会阻塞 Snow 主程序。
+      void initializeRemoteControl();
+      // 团队协作：队长恢复 WebSocket 服务，队员恢复与队长的长连接。
+      void native.teamResumeServices().catch((error) => {
+        snowLog.warn({
+          module: "app/bootstrap",
+          func: "teamResumeServices",
+          message: "Failed to resume team services",
+          error: error instanceof Error ? error.message : String(error),
+        });
+      });
+      powerMonitor.on("resume", () => {
+        // 重连失败不影响主应用；隧道状态在设置的远控面板中可见。
+        void remoteTunnelManager
+          .reconnectAfterSystemResume()
+          .catch(() => undefined);
+      });
+      // 用户脚本同步匹配缓存：必须在任何 webview 创建前注册 sendSync
+      // handler（webview preload 顶层同步调用，未注册会死锁渲染进程）。
+      initUserscriptSyncStore(native);
+
+      // 浏览器调试数据收集：网络请求记录 + JavaScript 弹窗捕获（幂等）。
+      // 需在 app ready 且 defaultSession 可用后初始化。
+      initBrowserNetworkRecorder();
+      initBrowserWebviewRegistry();
+      // 浏览器弹出窗口：webview 内 window.open / target=_blank 创建真实窗体
+      // （Google 登录等 OAuth 弹窗依赖 window.opener 关系，不能转交系统浏览器）。
+      initBrowserPopupHandler();
+      // 浏览器显示尺寸设备模拟：guest webContents 的 DPR / 屏幕类型 / UA 覆盖。
+      initBrowserDeviceEmulation();
+      // 浏览器右键菜单：Electron webview 默认无右键菜单，需主进程手动弹出。
+      installWebviewContextMenu();
+      // webview 下载接管：无 will-download 监听器时 Electron 会静默取消下载，
+      // 使网页 a[download] / Blob 下载（含用户脚本 GM_download）全部失效。
+      installWebviewDownloadHandler();
+
+      // 渲染进程保存代理设置后通知主进程重新应用会话代理。
+      ipcMain.handle("proxy-browser-settings:apply", () =>
+        applySessionProxy(native),
+      );
+    };
+
+    let afterFirstPaintStarted = false;
+    const runAfterFirstPaint = (): void => {
+      if (afterFirstPaintStarted) {
+        return;
+      }
+      afterFirstPaintStarted = true;
+      // 首帧已绘制：补齐渲染进程 IPC（此时 React 尚未发起首次 invoke），
+      // 再让出事件循环，异步执行会同步加载原生模块的初始化。
+      ensureIpcHandlers();
+      setTimeout(initializeAfterFirstPaint, 0);
+    };
+    mainWindow.once("ready-to-show", runAfterFirstPaint);
+    // 兜底：极端场景下 ready-to-show 未触发时，did-finish-load 仍会执行初始化。
+    mainWindow.webContents.once("did-finish-load", runAfterFirstPaint);
 
     // ─── 重型原生模块延迟到页面首帧绘制完成后加载 ─────────────────────────
     // 40MB .node 文件的 require() 是同步阻塞操作。

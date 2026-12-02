@@ -476,6 +476,16 @@ export const zhCN = {
   "scheduledTask.sidebarEntry": "定时任务",
   "scheduledTask.title": "定时任务",
   "scheduledTask.createNew": "新建定时任务",
+  "scheduledTask.tabAi": "AI 生成",
+  "scheduledTask.tabCustom": "自定义创建",
+  "scheduledTask.ai.title": "用一句话描述你想要的定时任务",
+  "scheduledTask.ai.placeholder":
+    "例如：每个工作日早上 9 点，总结昨天的 git 提交并发给我",
+  "scheduledTask.ai.submit": "交给 AI 创建",
+  "scheduledTask.ai.shortcutHint": "Enter 创建 · Shift + Enter 换行",
+  "scheduledTask.ai.transitionTitle": "正在打开 AI 会话",
+  "scheduledTask.ai.prompt":
+    "帮我创建一个定时任务。\n\n我的描述：\n{{request}}\n\n请补全任务名称、执行提示词和调度时间，然后调用 config-manage 工具（action=set，scope=scheduledTasks，key=\"new\"）创建它。执行时间或任务内容不明确时，先向我确认。",
   "scheduledTask.create": "创建任务",
   "scheduledTask.name": "名称",
   "scheduledTask.namePlaceholder": "例如：每日代码审查提醒",

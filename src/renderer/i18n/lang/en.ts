@@ -508,6 +508,16 @@ export const en = {
   "scheduledTask.sidebarEntry": "Scheduled Tasks",
   "scheduledTask.title": "Scheduled Tasks",
   "scheduledTask.createNew": "New scheduled task",
+  "scheduledTask.tabAi": "AI create",
+  "scheduledTask.tabCustom": "Custom create",
+  "scheduledTask.ai.title": "Describe the scheduled task you want",
+  "scheduledTask.ai.placeholder":
+    "e.g. Every weekday at 9am, summarize yesterday's git commits and send them to me",
+  "scheduledTask.ai.submit": "Create with AI",
+  "scheduledTask.ai.shortcutHint": "Enter to create · Shift + Enter for a new line",
+  "scheduledTask.ai.transitionTitle": "Opening the AI chat",
+  "scheduledTask.ai.prompt":
+    "Create a scheduled task for me.\n\nMy description:\n{{request}}\n\nFill in the task name, the prompt to run, and the schedule, then create it with the config-manage tool (action=set, scope=scheduledTasks, key=\"new\"). Ask me first if anything is unclear.",
   "scheduledTask.create": "Create task",
   "scheduledTask.name": "Name",
   "scheduledTask.namePlaceholder": "e.g. Daily code review reminder",

@@ -112,6 +112,27 @@ const bindResizeEdgeDetection = (win: BrowserWindow): void => {
 export const getMainWindow = (): BrowserWindow | null =>
   mainWindowRef && !mainWindowRef.isDestroyed() ? mainWindowRef : null;
 
+// 启动 splash 过渡：主窗口先隐藏加载，renderer 首屏挂载后再显示。
+let deferredRevealMaximized = false;
+
+/** 启动 splash 过渡完成：显示主窗口（最大化状态直接以最大化尺寸出现）。 */
+export const revealMainWindow = (): void => {
+  const win = getMainWindow();
+  if (!win) {
+    return;
+  }
+  if (deferredRevealMaximized) {
+    deferredRevealMaximized = false;
+    win.maximize();
+    win.focus();
+    return;
+  }
+  if (!win.isVisible()) {
+    win.show();
+  }
+  win.focus();
+};
+
 // 缓存当前主题对应的主背景色，供窗口创建和 nativeTheme 变化时使用。
 // 由渲染进程保存主题设置后通过 IPC 同步，避免每次都异步读取 Rust 后端。
 let cachedThemeBgPrimary: string | null = null;
@@ -125,6 +146,8 @@ const resolveThemeBackgroundColor = (): string => {
 };
 
 const getWindowBackgroundColor = (): string => resolveThemeBackgroundColor();
+
+export { getWindowBackgroundColor };
 
 // 渲染进程保存主题后调用此 IPC，同步当前生效的 bgPrimary 到主进程，
 // 使窗口背景色与渲染层主题保持一致，消除启动/切换时的白闪。
@@ -195,11 +218,12 @@ const applyDevToolsSnowIcon = (contents: WebContents): void => {
 };
 
 export const createWindow = (
-  options: { show?: boolean } = {},
+  options: { show?: boolean; deferShow?: boolean } = {},
 ): BrowserWindow => {
   // macOS 关闭窗口后进程不退出，用户点击 dock 图标会重新 createWindow。
   // 此时需重置 closeConfirmed，使新窗口关闭时仍弹出二次确认。
   closeConfirmed = false;
+  deferredRevealMaximized = false;
 
   // 启动时同步读取上次保存的窗口尺寸/位置（~100B JSON，无阻塞风险）；
   // 读取失败时回退到默认尺寸。
@@ -217,8 +241,10 @@ export const createWindow = (
     minHeight: 600,
     title: "Snow App",
     icon: APP_ICON_PATH,
-    // 系统调度唤醒时后台启动，不显示窗口
-    show: options.show ?? true,
+    // 窗口创建即显示：把启动画面交给 renderer 的内联 loading 层，
+    // 避免 ready-to-show 等待过久（复杂页面会让人干等窗口出现）。
+    // deferShow 用于启动 splash 过渡：主窗口隐藏加载，首屏挂载后再显示。
+    show: options.deferShow ? false : (options.show ?? true),
     titleBarStyle: isMacOS ? "hidden" : "default",
     // macOS 保留原生红绿灯；Windows / Linux 无边框，标题栏、窗口控制按钮
     // 与 LOGO 全部由渲染层自绘（见 renderer/components/TopBar.tsx）。
@@ -245,7 +271,9 @@ export const createWindow = (
   mainWindow.setAutoHideMenuBar(true);
 
   // 恢复上次退出时的最大化状态（maximize 会顺带显示窗口，隐藏启动时推迟到首次显示）。
-  if (savedState?.isMaximized) {
+  if (options.deferShow) {
+    deferredRevealMaximized = savedState?.isMaximized === true;
+  } else if (savedState?.isMaximized) {
     if (options.show === false) {
       mainWindow.once("show", () => mainWindow.maximize());
     } else {

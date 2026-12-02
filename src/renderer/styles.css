@@ -10644,7 +10644,7 @@ body.is-panel-resizing * {
 }
 
 .feature-page > .memo-panel-layout,
-.feature-page > .scheduled-tasks-panel-layout,
+.feature-page > .scheduled-tasks-page,
 .feature-page > .plugins-panel-body {
   flex: 1;
   min-height: 0;
@@ -28834,6 +28834,162 @@ button.user-message-source:hover {
   border-radius: var(--radius-sm);
 }
 
+/* ===== 定时任务：AI 生成 / 任务管理双 Tab ===== */
+.scheduled-tasks-page {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  padding: 12px;
+  overflow: hidden;
+}
+
+.scheduled-tasks-page > .scheduled-tasks-panel-layout {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+}
+
+.scheduled-tasks-panel-layout.is-ai {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.scheduled-tasks-ai {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+  min-height: 0;
+  padding: 24px;
+  overflow-y: auto;
+  transition:
+    opacity 0.22s ease,
+    transform 0.22s ease;
+}
+
+.scheduled-tasks-ai.is-leaving {
+  opacity: 0;
+  transform: scale(0.99);
+}
+
+.scheduled-tasks-ai-inner {
+  display: flex;
+  width: min(560px, 100%);
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  margin: auto;
+  text-align: center;
+  animation: st-ai-enter 0.28s ease both;
+}
+
+.scheduled-tasks-ai-inner h2 {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: 17px;
+  font-weight: 650;
+  line-height: 1.4;
+}
+
+.scheduled-tasks-ai-composer {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+  background: var(--bg-secondary);
+  text-align: left;
+  transition:
+    border-color 0.12s,
+    box-shadow 0.12s;
+}
+
+.scheduled-tasks-ai-composer:focus-within {
+  border-color: var(--accent-color);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-color) 12%, transparent);
+}
+
+.scheduled-tasks-ai-input {
+  position: relative;
+  width: 100%;
+  min-height: 88px;
+  max-height: 220px;
+  padding: 0;
+  border: none !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-y: auto;
+  outline: none !important;
+}
+
+.scheduled-tasks-ai-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.scheduled-tasks-ai-shortcut {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.scheduled-tasks-ai-submit {
+  padding: 6px 11px;
+}
+
+/* 提交后到会话接管之间的过渡层：盖住整个定时任务页，只保留 loading 与状态文字 */
+.scheduled-tasks-ai-transition {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  background: color-mix(in srgb, var(--bg-primary) 72%, transparent);
+  backdrop-filter: blur(6px);
+  animation: st-ai-overlay-in 0.28s ease both;
+}
+
+.scheduled-tasks-ai-transition-title {
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+@keyframes st-ai-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes st-ai-overlay-in {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
 .scheduled-tasks-panel-layout {
   display: grid;
   /* 列宽：左栏（可拖拽）/ 中轴拖拽条 / 内容区 */
@@ -29992,6 +30148,24 @@ button.user-message-source:hover {
   .scheduled-tasks-create-btn {
     flex: 1;
   }
+
+  .scheduled-tasks-page {
+    padding: 8px;
+  }
+
+  .scheduled-tasks-ai {
+    padding: 16px 12px;
+  }
+
+  .scheduled-tasks-ai-actions {
+    flex-direction: column-reverse;
+    align-items: stretch;
+    gap: 6px;
+  }
+
+  .scheduled-tasks-ai-shortcut {
+    text-align: center;
+  }
 }
 
 @media (max-width: 820px) and (max-height: 620px) {
@@ -30004,6 +30178,13 @@ button.user-message-source:hover {
 @media (prefers-reduced-motion: reduce) {
   .scheduled-task-history-item.running .scheduled-task-history-dot {
     animation: none;
+  }
+
+  .scheduled-tasks-ai,
+  .scheduled-tasks-ai-inner,
+  .scheduled-tasks-ai-transition {
+    animation: none;
+    transition: none;
   }
 }
 
@@ -30293,7 +30474,6 @@ button.user-message-source:hover {
 }
 
 /* 悬浮弹层在这个上下文里退化为静态区块，高度由内容决定 */
-.input-popover-layer > .plus-menu-dropdown,
 .input-popover-layer > .file-mention-popup,
 .input-popover-layer > .chat-command-panel,
 .input-popover-layer > .rollback-picker-popup {
@@ -30325,10 +30505,9 @@ button.user-message-source:hover {
   }
 }
 
-/* 加号菜单分组多，单独放宽内边距与高度上限 */
-.input-popover-layer > .plus-menu-dropdown {
-  max-height: min(420px, 46vh);
-  padding: 4px 10px 8px;
+/* @ 提及弹窗直接出现，不做任何渐入 */
+.input-popover-layer > .file-mention-popup {
+  animation: none;
 }
 
 /* 斜杠指令面板按列布局，列表在限高内滚动 */
@@ -31005,13 +31184,27 @@ button.user-message-source:hover {
 }
 
 .plus-menu-dropdown {
+  position: absolute;
+  min-width: 200px;
+  max-width: 280px;
+  max-height: min(520px, 70vh);
   display: flex;
   flex-direction: column;
+  padding: 4px;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
   scrollbar-color: var(--scrollbar-thumb) transparent;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+  background: var(--bg-secondary);
+  box-shadow:
+    var(--island-shadow),
+    0 12px 32px rgba(0, 0, 0, 0.14),
+    0 2px 8px rgba(0, 0, 0, 0.1);
   z-index: 100;
+  transform-origin: top left;
+  animation: dropdown-pop-in 0.18s cubic-bezier(0.2, 0.9, 0.25, 1.15);
 }
 
 @keyframes dropdown-pop-in {
@@ -31036,10 +31229,17 @@ button.user-message-source:hover {
   }
 }
 
+.plus-menu-dropdown.is-closing,
 .model-dropdown.is-closing,
 .top-bar-todo-dropdown.is-closing {
   animation: dropdown-pop-out 0.12s ease-in forwards;
   pointer-events: none;
+}
+
+.plus-menu-dropdown.drop-up {
+  bottom: calc(100% + 6px);
+  left: 0;
+  transform-origin: bottom left;
 }
 
 .plus-menu-dropdown::-webkit-scrollbar {
@@ -31049,6 +31249,11 @@ button.user-message-source:hover {
 .plus-menu-dropdown::-webkit-scrollbar-thumb {
   background: var(--scrollbar-thumb);
   border-radius: 999px;
+}
+
+.plus-menu-dropdown.drop-down {
+  top: calc(100% + 6px);
+  left: 0;
 }
 
 .plus-menu-item {
@@ -31555,8 +31760,6 @@ button.user-message-source:hover {
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  transform-origin: center bottom;
-  animation: dropdown-pop-in 0.18s cubic-bezier(0.2, 0.9, 0.25, 1.15);
 }
 
 /* ===== Chat Command Panel ===== */
@@ -66491,8 +66694,28 @@ img.plugin-icon {
   transition: background 0.12s ease;
 }
 
-.tree-project-row-wrap:hover {
+/* 悬停底色单独成层：吸顶铺底（::before）是直角且压在行背景之上，
+   悬停色画在这层才能沿用行的主题圆角 */
+.tree-project-row-wrap::after {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+  background: transparent;
+  content: "";
+  pointer-events: none;
+  transition: background 0.12s ease;
+}
+
+.tree-project-row-wrap:hover::after {
   background: var(--bg-hover);
+}
+
+/* 行内容压在悬停底色之上 */
+.tree-project-row-wrap > .tooltip-wrapper,
+.tree-project-row-wrap > .tree-project-row,
+.tree-project-row-wrap > .tree-project-row-edit {
+  z-index: 1;
 }
 
 /* 树视图当前打开的项目：同样只靠多层立体图标 + 蓝字定位，不加底色/竖条 */

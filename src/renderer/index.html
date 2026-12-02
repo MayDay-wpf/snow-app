@@ -391,7 +391,8 @@
       }
     </style>
     <!-- 首帧字体走 bootFont 模块：页面 CSP 为 script-src 'self' blob:，内联脚本会被拒绝执行。 -->
+    <!-- 主应用由 boot-splash 在启动画面完成首次绘制后动态加载，避免大体积
+         CSS/JS 阻塞首帧，让窗口一出现就能看到 loading。 -->
     <script type="module" src="./boot-splash.ts"></script>
-    <script type="module" src="./main.tsx"></script>
   </body>
 </html>

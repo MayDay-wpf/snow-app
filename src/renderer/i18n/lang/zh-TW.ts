@@ -477,6 +477,16 @@ export const zhTW = {
   "scheduledTask.sidebarEntry": "定時任務",
   "scheduledTask.title": "定時任務",
   "scheduledTask.createNew": "新建定時任務",
+  "scheduledTask.tabAi": "AI 產生",
+  "scheduledTask.tabCustom": "自訂建立",
+  "scheduledTask.ai.title": "用一句話描述你想要的定時任務",
+  "scheduledTask.ai.placeholder":
+    "例如：每個工作日早上 9 點，總結昨天的 git 提交並發給我",
+  "scheduledTask.ai.submit": "交給 AI 建立",
+  "scheduledTask.ai.shortcutHint": "Enter 建立 · Shift + Enter 換行",
+  "scheduledTask.ai.transitionTitle": "正在開啟 AI 會話",
+  "scheduledTask.ai.prompt":
+    "幫我建立一個定時任務。\n\n我的描述：\n{{request}}\n\n請補全任務名稱、執行提示詞和排程時間，然後呼叫 config-manage 工具（action=set，scope=scheduledTasks，key=\"new\"）建立它。執行時間或任務內容不明確時，先向我確認。",
   "scheduledTask.create": "建立任務",
   "scheduledTask.name": "名稱",
   "scheduledTask.namePlaceholder": "例如：每日程式碼審查提醒",
