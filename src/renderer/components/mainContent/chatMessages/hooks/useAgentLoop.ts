@@ -81,6 +81,7 @@ import {
   runHook,
   toNonBlockingRecord,
 } from "./hookOutcome";
+import { runBeforeCompleteHookGate } from "./agentHookGates";
 import {
   accumulateConversationRunStats,
   accumulateRunTokenUsage,
@@ -908,6 +909,9 @@ export const useAgentLoop = (params: UseAgentLoopParams) => {
         ? buildWorkflowGenerateArgumentsJson(capturedOptions.workflowGraph)
         : undefined;
 
+      // beforeComplete 在同一用户回合里最多触发一次续写；新的发送重新计数。
+      let beforeCompleteContinuationUsed = false;
+
       const runAgentLoop = async (
         currentAssistantMessageId: string,
         requestMessages: {
@@ -1647,6 +1651,63 @@ export const useAgentLoop = (params: UseAgentLoopParams) => {
               setRunEndReason("budget_exhausted");
               return;
             }
+            // beforeComplete：正常收尾前的最后一道闸门。只在模型自然收尾、
+            // 未取消、未失败时运行；允许 Hook 要求本回合再走一步，且每回合
+            // 最多续写一次，避免 Hook 自身形成无限循环。
+            if (!beforeCompleteContinuationUsed) {
+              const completionGate = await runBeforeCompleteHookGate(
+                {
+                  ctx,
+                  sessionKey: effectiveKey,
+                  projectId: sessionDirId ?? undefined,
+                  cwd:
+                    effectiveExecutionWorkspaceRoot ?? ctx.directoryPath ?? "",
+                  awaitHookDecision,
+                },
+                {
+                  messageId: currentAssistantMessageId,
+                  content: response.content || "",
+                },
+              );
+              if (isRunCancelled(effectiveKey)) return;
+              if (completionGate.kind === "continue") {
+                beforeCompleteContinuationUsed = true;
+                const continuationText = `[Hook Continuation]\n${completionGate.message}`;
+                const continuationAssistantId = createMessageId("assistant");
+                ctx.updateSessionMessages(effectiveKey, (currentMessages) => [
+                  ...currentMessages,
+                  {
+                    id: createMessageId("user"),
+                    role: "user",
+                    origin: "internal",
+                    content: continuationText,
+                    timestamp: formatMessageTime(),
+                    status: "sent" as const,
+                  },
+                  {
+                    id: continuationAssistantId,
+                    role: "assistant",
+                    content: "",
+                    timestamp: formatMessageTime(),
+                    status: "sending" as const,
+                    model: capturedOptions.model,
+                  },
+                ]);
+                await runAgentLoop(
+                  continuationAssistantId,
+                  [
+                    {
+                      role: "user",
+                      origin: "internal",
+                      content: continuationText,
+                    },
+                  ],
+                  response.conversationId,
+                  checkpointId,
+                );
+                return;
+              }
+            }
             // 模型以完整回复收尾、且没有待处理的插话/续跑：本轮正常结束。
             markRunCompleted();
             return;
@@ -2031,7 +2092,7 @@ export const useAgentLoop = (params: UseAgentLoopParams) => {
         // Unified exit-code semantics:
         //   0 = pass (stdout injected as [Hook Context])
         //   1 = warn (warning text injected as [Hook Warning])
-        //   2+ = abort (AI loop interrupted, error shown to user)
+        //   2+ = abort (decision.action="deny" rejects only the current call)
         // Hooks may fail open as before, but a model/steering failure must never
         // be mistaken for a hook error and replay the original task a second time.
         let agentLoopStarted = false;
@@ -2076,10 +2137,13 @@ export const useAgentLoop = (params: UseAgentLoopParams) => {
 
           // Store non-decision outcomes immediately.
           // appended by awaitHookDecision together with their runtime resolver.
+          // onUserMessage 没有单次拒绝语义：deny 按阻断记录。
           const hookExecRecord = buildHookExecRecord(
             "onUserMessage",
             hookResult,
-            outcome,
+            outcome.kind === "deny"
+              ? { kind: "abort", message: outcome.message }
+              : outcome,
           );
           if (outcome.kind !== "needsDecision") {
             ctx.updateSessionMessages(finalSessionKey, (currentMessages) =>
@@ -2091,7 +2155,7 @@ export const useAgentLoop = (params: UseAgentLoopParams) => {
             );
           }
 
-          if (outcome.kind === "abort") {
+          if (outcome.kind === "abort" || outcome.kind === "deny") {
             setRunEndReason("hook_aborted");
             ctx.updateSessionMessages(finalSessionKey, (currentMessages) =>
               currentMessages.map((currentMessage) =>

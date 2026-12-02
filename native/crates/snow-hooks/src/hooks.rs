@@ -45,15 +45,26 @@ pub struct HookExecuteResult {
     /// When a command exits with code 1, the hook signals a soft warning
     /// and the output/error should replace or warn the caller.
     pub soft_signal: Option<bool>,
-    /// When a command exits with code >= 2, the hook blocks the action.
+    /// When a command exits with code 2+ or an invalid code, it blocks the
+    /// action (a bare exit 3 counts as a block; only `decision.action = "deny"`
+    /// downgrades to a single-call denial).
     pub blocked: Option<bool>,
     pub block_message: Option<String>,
+    /// When stdout contains `decision.action = "deny"` (any non-zero exit
+    /// code), only the current tool call is rejected. The AI loop keeps
+    /// running and receives the reason as the tool result.
+    pub denied: Option<bool>,
+    pub deny_message: Option<String>,
     /// When true, the soft-warning hook returned a decision JSON on stdout
     /// and the caller must prompt the user to approve or reject the action.
     pub requires_decision: Option<bool>,
     /// The human-readable message extracted from the decision JSON's
     /// `decision.message` field. Present only when `requires_decision` is true.
     pub decision_message: Option<String>,
+    /// Exit 1 with `decision.action = "continue"` asks the caller to keep the
+    /// same turn going (used by beforeComplete).
+    pub continue_signal: Option<bool>,
+    pub continue_message: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -135,8 +146,12 @@ pub async fn execute_hooks(
     let mut soft_signal = false;
     let mut blocked = false;
     let mut block_message: Option<String> = None;
+    let mut denied = false;
+    let mut deny_message: Option<String> = None;
     let mut requires_decision = false;
     let mut decision_message: Option<String> = None;
+    let mut continue_signal = false;
+    let mut continue_message: Option<String> = None;
 
     for rule in &rules {
         if !match_rule(rule, &context) {
@@ -153,11 +168,33 @@ pub async fn execute_hooks(
             let result = execute_action(action, &context).await?;
             executed += 1;
 
-            let is_soft = matches!(&result.action_type.as_str(), t if *t == "command")
+            let is_command = result.action_type == "command";
+            // decision.action 优先于退出码：deny 只拒绝当前动作，continue 请求续写。
+            let (decision_action, decision_text) = if is_command && !result.success {
+                result
+                    .output
+                    .as_deref()
+                    .and_then(parse_decision_json)
+                    .unwrap_or((None, None))
+            } else {
+                (None, None)
+            };
+            let decision_action = decision_action.as_deref();
+
+            let is_deny = is_command && !result.success && decision_action == Some("deny");
+            let continue_has_message = is_command
                 && !result.success
+                && decision_action == Some("continue")
+                && decision_text.is_some();
+            let is_soft = is_command
+                && !result.success
+                && !is_deny
+                && !continue_has_message
                 && result.exit_code == Some(1);
-            let is_hard = matches!(&result.action_type.as_str(), t if *t == "command")
+            let is_hard = is_command
                 && !result.success
+                && !is_deny
+                && !continue_has_message
                 && result
                     .exit_code
                     .map(|code| code >= 2 || code < 0)
@@ -165,19 +202,10 @@ pub async fn execute_hooks(
 
             if is_soft {
                 soft_signal = true;
-                // Check if the stdout contains a decision JSON.  When a hook
-                // command exits with code 1 and its stdout parses as JSON with
-                // a `decision` object containing a `message` field, the caller
-                // must prompt the user to approve or reject the action.
-                if let Some(ref output) = result.output {
-                    if let Ok(parsed) = serde_json::from_str::<Value>(output) {
-                        if let Some(decision) = parsed.get("decision") {
-                            if let Some(msg) = decision.get("message").and_then(Value::as_str) {
-                                requires_decision = true;
-                                decision_message = Some(msg.to_string());
-                            }
-                        }
-                    }
+                // exit 1 的普通文本仍是软警告；decision.message 触发用户决策 UI。
+                if let Some(message) = decision_text.clone() {
+                    requires_decision = true;
+                    decision_message = Some(message);
                 }
                 // Write a hook warning log for exit-code-1 commands.
                 // The warning does not block the action but is recorded for diagnostics.
@@ -194,6 +222,30 @@ pub async fn execute_hooks(
                 .await;
             }
 
+            if continue_has_message {
+                continue_signal = true;
+                continue_message = decision_text.clone();
+            }
+
+            if is_deny {
+                // Denials are security-relevant: record them like exit-1 warnings.
+                app_logs::log_hook_warning(
+                    database_path.to_path_buf(),
+                    hook_type.to_string(),
+                    result.command.clone().unwrap_or_default(),
+                    result.exit_code.unwrap_or(1),
+                    result.output.clone(),
+                    result.error.clone(),
+                    Some(input.context_json.clone()),
+                )
+                .await;
+                denied = true;
+                deny_message =
+                    Some(decision_text.unwrap_or_else(|| resolve_deny_message(&result)));
+                results.push(result);
+                break;
+            }
+
             if is_hard {
                 blocked = true;
                 block_message = result
@@ -208,21 +260,25 @@ pub async fn execute_hooks(
             results.push(result);
         }
 
-        if blocked {
+        if blocked || denied {
             break;
         }
     }
 
     Ok(HookExecuteResult {
-        success: !blocked,
+        success: !blocked && !denied,
         results,
         executed_actions: executed,
         skipped_actions: skipped,
         soft_signal: if soft_signal { Some(true) } else { None },
         blocked: if blocked { Some(true) } else { None },
         block_message,
+        denied: if denied { Some(true) } else { None },
+        deny_message,
         requires_decision: if requires_decision { Some(true) } else { None },
         decision_message,
+        continue_signal: if continue_signal { Some(true) } else { None },
+        continue_message,
     })
 }
 
@@ -536,6 +592,41 @@ fn execute_context_action(action: &HookActionDef) -> Result<HookActionResultReco
         error: None,
         additional_context,
     })
+}
+
+fn parse_decision_json(output: &str) -> Option<(Option<String>, Option<String>)> {
+    let parsed: Value = serde_json::from_str(output).ok()?;
+    let decision = parsed.get("decision")?;
+    Some((
+        decision
+            .get("action")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        decision
+            .get("message")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+    ))
+}
+
+fn resolve_deny_message(result: &HookActionResultRecord) -> String {
+    // Prefer decision.message from stdout; used when the deny JSON has no message.
+    if let Some(ref output) = result.output {
+        if let Ok(parsed) = serde_json::from_str::<Value>(output) {
+            if let Some(message) = parsed
+                .get("decision")
+                .and_then(|decision| decision.get("message"))
+                .and_then(Value::as_str)
+            {
+                return message.to_string();
+            }
+        }
+    }
+    result
+        .error
+        .clone()
+        .or_else(|| result.output.clone())
+        .unwrap_or_else(|| "Hook denied this tool call".to_string())
 }
 
 fn extract_additional_context(output: &str) -> Option<String> {

@@ -118,11 +118,13 @@ Important limitations:
 
 Hooks can run shell commands, inject context, and change the tool-call flow. Command exit codes are generally interpreted as follows:
 
-| Exit code | Outcome                                                           |
-| --------- | ----------------------------------------------------------------- |
-| `0`       | Pass; stdout may become injected context                          |
-| `1`       | Soft warning; structured decision JSON may open a confirmation UI |
-| `2+`      | Block the current flow when that lifecycle point is blockable     |
+| Exit code | Outcome                                                                                               |
+| --------- | ----------------------------------------------------------------------------------------------------- |
+| `0`       | Pass; stdout may become injected context                                                              |
+| `1`       | Soft warning; structured decision JSON may open a confirmation UI or request a same-turn continuation |
+| `2+`      | Block the current flow when that lifecycle point is blockable (a bare `exit 3` is included)           |
+
+With any non-zero exit code, stdout shaped as `decision.action="deny"` denies only the current action without blocking the flow.
 
 Fire-and-forget Hooks such as `onStop` and `onSessionStart` cannot truly block the originating flow; pending decisions are reduced to ordinary warnings. Treat every Hook script and dependency as a local automation program with its own supply-chain trust.
 

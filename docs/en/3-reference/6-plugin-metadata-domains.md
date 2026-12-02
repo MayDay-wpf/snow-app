@@ -348,10 +348,10 @@ Returns sub-agent entries: `{ agentId, name, description, systemPrompt, toolsJso
 
 No declaration · Not live · Parameters: `projectId`
 
-| Field     | Type             | Description                                                                                                                                                                                                                                                  |
-| --------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `global`  | object[] \| null | Global hooks: `{ hookType, scope, projectId, rulesJson, updatedAt }`; `hookType` is one of `onUserMessage`, `beforeToolCall`, `toolConfirmation`, `afterToolCall`, `onSubAgentComplete`, `beforeCompress`, `onSessionStart`, `onStop`, `beforeSubAgentStart` |
-| `project` | object[] \| null | Project-level hooks (`null` without a project)                                                                                                                                                                                                               |
+| Field     | Type             | Description                                                                                                                                                                                                                                                                    |
+| --------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `global`  | object[] \| null | Global hooks: `{ hookType, scope, projectId, rulesJson, updatedAt }`; `hookType` is one of `onUserMessage`, `beforeToolCall`, `toolConfirmation`, `afterToolCall`, `onSubAgentComplete`, `beforeCompress`, `onSessionStart`, `onStop`, `beforeComplete`, `beforeSubAgentStart` |
+| `project` | object[] \| null | Project-level hooks (`null` without a project)                                                                                                                                                                                                                                 |
 
 #### 4.2.9 `skills`
 

@@ -14,11 +14,17 @@ import type {
  *            if the command produced nothing, fall back to a built-in notice.
  * - exit 2+ → abort: the AI loop must be fully interrupted and cancelled,
  *            surfacing the hook's error message.
+ * - stdout decision.action="deny" (any non-zero exit code) → deny: only the
+ *            current tool call is rejected; the loop continues with the reason.
+ * - exit 1 decision.action=continue → continue: keep the same turn running
+ *            (beforeComplete only).
  */
 export type HookOutcome =
   | { kind: "pass"; context: string | null; output: string | null }
   | { kind: "warn"; message: string }
   | { kind: "abort"; message: string }
+  | { kind: "deny"; message: string }
+  | { kind: "continue"; message: string }
   | { kind: "needsDecision"; message: string };
 
 /**
@@ -33,6 +39,20 @@ export const resolveHookOutcome = (result: HookExecuteResult): HookOutcome => {
     return {
       kind: "abort",
       message: result.blockMessage || unknownBlock(),
+    };
+  }
+
+  if (result.denied) {
+    return {
+      kind: "deny",
+      message: result.denyMessage || unknownBlock(),
+    };
+  }
+
+  if (result.continueSignal && result.continueMessage) {
+    return {
+      kind: "continue",
+      message: result.continueMessage,
     };
   }
 
@@ -73,6 +93,14 @@ export const resolveHookOutcome = (result: HookExecuteResult): HookOutcome => {
   };
 };
 
+/** 构造工具调用被 Hook 拒绝时的稳定结果（按原 callId 回传模型）。 */
+export const buildHookDeniedResult = (message: string): string =>
+  JSON.stringify({
+    success: false,
+    error: "HOOK_CALL_DENIED",
+    message: `${message}\n\nThe hook denied this call. Do not repeat the same call unchanged; adjust your approach or explain the denial to the user.`,
+  });
+
 /**
  * Build a HookExecutionRecord from a raw HookExecuteResult and its resolved
  * outcome.  Used by every hook invocation site to keep the record structure
@@ -88,7 +116,8 @@ export const buildHookExecRecord = (
   executedActions: result.executedActions,
   skippedActions: result.skippedActions,
   results: result.results,
-  blockMessage: result.blockMessage ?? null,
+  blockMessage:
+    result.blockMessage ?? (outcome.kind === "deny" ? outcome.message : null),
   timestamp: Date.now(),
   pendingDecision: outcome.kind === "needsDecision",
   decisionMessage: outcome.kind === "needsDecision" ? outcome.message : null,

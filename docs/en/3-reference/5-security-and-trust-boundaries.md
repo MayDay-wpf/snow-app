@@ -119,7 +119,7 @@ Local-browser import reads source profiles. Chromium uses DPAPI + AES-256-GCM on
 | External MCP      | Local stdio process or HTTP service        | Arbitrary external side effects, retention, misleading tool declarations | Restrict tools, endpoints, and credentials; audit separately |
 | Sub-agent         | Independent agent loop plus tool allowlist | Context mistakes and side effects from allowed tools                     | Provide minimum context and clear file ownership             |
 
-Hook exit code 0 passes, 1 warns or requests an optional decision, and 2+ blocks at a blockable lifecycle point. Fire-and-forget points such as `onStop` and `onSessionStart` cannot truly block; a pending decision becomes a warning. Tool authorization controls the Snow entry point, not the internal safety of a Hook or MCP server.
+Hook exit code 0 passes, 1 warns or requests an optional decision, and 2+ blocks at a blockable lifecycle point (a bare `exit 3` is included); stdout `decision.action="deny"` denies only the current tool call. Fire-and-forget points such as `onStop` and `onSessionStart` cannot truly block; a pending decision becomes a warning. Tool authorization controls the Snow entry point, not the internal safety of a Hook or MCP server.
 
 See [Configure Hooks and Sub-agents](../2-guides/5-configure-hooks-and-subagents.md) and [Configure MCP Servers](../2-guides/1-configure-mcp.md).
 

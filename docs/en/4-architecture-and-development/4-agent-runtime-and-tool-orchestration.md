@@ -544,9 +544,11 @@ flowchart TD
 
 ## 8. Hooks
 
-Supported Hook types are `onUserMessage`, `beforeToolCall`, `toolConfirmation`, `afterToolCall`, `onSubAgentComplete`, `beforeSubAgentStart`, `beforeCompress`, `onSessionStart`, and `onStop`.
+Supported Hook types are `onUserMessage`, `beforeToolCall`, `toolConfirmation`, `afterToolCall`, `onSubAgentComplete`, `beforeSubAgentStart`, `beforeCompress`, `onSessionStart`, `onStop`, and `beforeComplete`.
 
-Command Hook exit code 0 passes and can inject stdout as Hook Context; 1 is a soft warning and specific decision JSON may open a user-decision UI; 2 or greater aborts. Blocking outcomes are normalized by `hookOutcome.ts`; fire-and-forget Hooks such as `onStop` never block final cleanup.
+Tool hooks and `toolConfirmation` receive `conversationId` and `toolCallId`, so parallel sessions calling the same tool with identical arguments can still be attributed per conversation and paired per call. `beforeToolCall` stdout with `decision.action="deny"` rejects only the current call and returns the reason as that call's tool result while the loop continues. `beforeComplete` runs before a natural turn end; `decision.action="continue"` with a reason appends one internal continuation message in the same turn. It runs at most once per turn and never after a user cancel or a failed request.
+
+Command Hook exit code 0 passes and can inject stdout as Hook Context; 1 is a soft warning and specific decision JSON may open a user-decision UI or request a same-turn continuation; 2+ aborts (a bare exit 3 is included); stdout `decision.action="deny"` denies only the current tool call. Blocking outcomes are normalized by `hookOutcome.ts`; fire-and-forget Hooks such as `onStop` never block final cleanup.
 
 The tool lifecycle is:
 

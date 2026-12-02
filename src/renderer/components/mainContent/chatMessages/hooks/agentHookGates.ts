@@ -1,12 +1,14 @@
 // 统一 Hook 闸门：主 loop 与 WorkFlow 节点共用同一套执行/解析/记录语义。
 // 节点执行在 workflowRunner 内自建 agent loop，必须显式经过这些闸门才能与主
-// loop 表现一致：exit 0 注入上下文、exit 1 警告、exit 2+ 中止、needsDecision
-// 等用户裁决，且执行记录挂到对应消息上。
+// loop 表现一致：exit 0 注入上下文、exit 1 警告、exit 2+ 中止
+// （decision.action="deny" 只拒绝本次调用）、needsDecision 等用户裁决，
+// 且执行记录挂到对应消息上。
 
 import type {
   ConversationContextValue,
   HookExecutionRecord,
 } from "../utils/conversationTypes";
+import { isPendingSessionKey } from "../utils/conversationTypes";
 import type { createAwaitHookDecision } from "./agentLoopHelpers";
 import {
   appendHookExecutionToMessage,
@@ -40,13 +42,20 @@ export type ToolHookGateOutcome =
   | { kind: "none" }
   | { kind: "pass"; context: string | null }
   | { kind: "warn"; message: string }
+  | { kind: "deny"; message: string }
   | { kind: "abort"; message: string };
 
 /** beforeToolCall / afterToolCall：执行前/后的阻塞式闸门。 */
 export const runToolHookGate = async (
   deps: HookGateDeps,
   hookType: "beforeToolCall" | "afterToolCall",
-  payload: { toolName: string; args: unknown; result?: unknown },
+  payload: {
+    toolName: string;
+    args: unknown;
+    result?: unknown;
+    conversationId?: string;
+    toolCallId?: string;
+  },
   messageId: string,
 ): Promise<ToolHookGateOutcome> => {
   let hookResult: Awaited<ReturnType<typeof runHook>>;
@@ -77,6 +86,15 @@ export const runToolHookGate = async (
   appendRecord(deps, hookResult.record, messageId);
   if (outcome.kind === "abort") {
     return { kind: "abort", message: outcome.message };
+  }
+  if (outcome.kind === "deny") {
+    // 只有 beforeToolCall 能拒绝本次调用；afterToolCall 已执行，降级为警告。
+    return hookType === "beforeToolCall"
+      ? { kind: "deny", message: outcome.message }
+      : { kind: "warn", message: outcome.message };
+  }
+  if (outcome.kind === "continue") {
+    return { kind: "warn", message: outcome.message };
   }
   if (outcome.kind === "warn") {
     return { kind: "warn", message: outcome.message };
@@ -128,6 +146,13 @@ export const runUserMessageHookGate = async (
   appendRecord(deps, hookResult.record, params.messageId);
   if (outcome.kind === "abort") {
     return { kind: "abort", message: outcome.message };
+  }
+  // onUserMessage 没有“单次拒绝”语义：deny 按阻断处理，continue 只记警告。
+  if (outcome.kind === "deny") {
+    return { kind: "abort", message: outcome.message };
+  }
+  if (outcome.kind === "continue") {
+    return { kind: "warn", message: outcome.message };
   }
   if (outcome.kind === "warn") {
     return { kind: "warn", message: outcome.message };
@@ -196,4 +221,53 @@ export const runStopHookGate = async (
   if (hookResult) {
     appendRecord(deps, toNonBlockingRecord(hookResult.record), anchorId);
   }
+};
+
+/** beforeComplete：正常回合结束前运行；可要求同回合再走一步。 */
+export type BeforeCompleteHookGateOutcome =
+  { kind: "pass" } | { kind: "continue"; message: string };
+
+export const runBeforeCompleteHookGate = async (
+  deps: HookGateDeps,
+  params: { messageId: string; content: string },
+): Promise<BeforeCompleteHookGateOutcome> => {
+  let hookResult: Awaited<ReturnType<typeof runHook>>;
+  try {
+    hookResult = await runHook(
+      "beforeComplete",
+      deps.projectId,
+      JSON.stringify({
+        conversationId: isPendingSessionKey(deps.sessionKey)
+          ? undefined
+          : deps.sessionKey,
+        assistantMessageId: params.messageId,
+        content: params.content,
+        cwd: deps.cwd,
+      }),
+    );
+  } catch {
+    // Hook 自身失败时放行，不阻断已经完成的回合。
+    return { kind: "pass" };
+  }
+  if (!hookResult) {
+    return { kind: "pass" };
+  }
+  // beforeComplete 不允许弹决策卡，也不中止收尾：只认 continue 信号。
+  let record = toNonBlockingRecord(hookResult.record);
+  if (
+    hookResult.outcome.kind === "abort" ||
+    hookResult.outcome.kind === "deny"
+  ) {
+    // 收尾无法被阻断；降级为警告，避免 UI 显示已阻止但流程继续。
+    record = {
+      ...record,
+      status: "warn",
+      blockMessage: hookResult.outcome.message,
+    };
+  }
+  appendRecord(deps, record, params.messageId);
+  if (hookResult.outcome.kind === "continue") {
+    return { kind: "continue", message: hookResult.outcome.message };
+  }
+  return { kind: "pass" };
 };

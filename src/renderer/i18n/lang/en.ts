@@ -2254,12 +2254,15 @@ export const en = {
   "hookTypes.beforeCompress": "Before context compression",
   "hookTypes.onSessionStart": "On session start",
   "hookTypes.onStop": "On run stop",
+  "hookTypes.beforeComplete": "Before the turn completes",
   "hookTypes.beforeSubAgentStart": "Before sub-agent start",
   "hookExecution.actionsExecuted": "{{count}} actions",
   "hookExecution.status.pass": "Passed",
   "hookExecution.status.warn": "Warning",
   "hookExecution.status.abort": "Blocked",
   "hookExecution.status.error": "Error",
+  "hookExecution.status.deny": "Call Denied",
+  "hookExecution.status.continue": "Continuation Requested",
   "hookExecution.status.needsDecision": "Needs Decision",
   "hookExecution.approve": "Approve",
   "hookExecution.reject": "Reject",
@@ -2822,7 +2825,8 @@ export const en = {
   "settings.apiModelOverridesRemove": "Remove override",
   "settings.apiModelOverridesFetch": "Fill from model catalog",
   "settings.apiModelOverridesFetched": "Filled from the model catalog.",
-  "settings.apiModelOverridesFetchFailed": "No parameters found for this model.",
+  "settings.apiModelOverridesFetchFailed":
+    "No parameters found for this model.",
   "settings.apiToolResultTokenLimit": "Tool result limit",
   "settings.apiToolResultTokenLimitHint":
     "Limits each text tool result to this percentage of the model context. Image results and image reads are not limited.",
@@ -3443,7 +3447,8 @@ export const en = {
   "settings.mcpBuiltinRefresh": "Refresh built-in MCP",
   "settings.mcpBuiltinProjectOptIn": "Must also be enabled per project",
   "settings.mcpImagegenNotConfigured": "No image generation channel configured",
-  "settings.mcpToolSearchNoPlugins": "No tool plugins or deferred servers enabled in this scope",
+  "settings.mcpToolSearchNoPlugins":
+    "No tool plugins or deferred servers enabled in this scope",
   "settings.mcpGlobalListTitle": "Global MCP servers",
   "settings.mcpProjectListTitle": "Project MCP servers",
   "settings.mcpGlobalTabInfo":

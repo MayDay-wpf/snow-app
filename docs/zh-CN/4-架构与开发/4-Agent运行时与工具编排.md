@@ -559,9 +559,11 @@ flowchart TD
 
 ## 8. Hooks
 
-支持的 Hook 类型为：`onUserMessage`、`beforeToolCall`、`toolConfirmation`、`afterToolCall`、`onSubAgentComplete`、`beforeSubAgentStart`、`beforeCompress`、`onSessionStart`、`onStop`。
+支持的 Hook 类型为：`onUserMessage`、`beforeToolCall`、`toolConfirmation`、`afterToolCall`、`onSubAgentComplete`、`beforeSubAgentStart`、`beforeCompress`、`onSessionStart`、`onStop`、`beforeComplete`。
 
-命令 Hook 退出码：0 表示通过，stdout 可作为 Hook Context；1 表示软警告，特定 decision JSON 可触发用户决策；2 及以上表示中止。阻塞型 Hook 的结果通过 `hookOutcome.ts` 统一解释；`onStop` 等 fire-and-forget Hook 不阻塞主清理。
+工具前后 Hook 与 `toolConfirmation` 的上下文都带 `conversationId` 与 `toolCallId`：并行会话在同目录、同参数调用同名工具时可按会话归属，同一次调用的前后事件也能对上号。`beforeToolCall` 的 stdout 返回 `decision.action="deny"` 时只拒绝本次调用，理由按原 callId 作为工具结果回传模型，本轮继续。`beforeComplete` 在模型自然收尾前运行，收到 `decision.action="continue"` 且带理由时向同一回合追加一条内部续写消息；同一回合最多一次，用户取消或请求失败不触发。
+
+命令 Hook 退出码：0 表示通过，stdout 可作为 Hook Context；1 表示软警告，特定 decision JSON 可触发用户决策或同回合续写；2+ 表示中止（裸 exit 3 与 2+ 相同）；stdout 的 `decision.action="deny"` 表示仅拒绝本次工具调用。阻塞型 Hook 的结果通过 `hookOutcome.ts` 统一解释；`onStop` 等 fire-and-forget Hook 不阻塞主清理。
 
 工具链顺序为：
 

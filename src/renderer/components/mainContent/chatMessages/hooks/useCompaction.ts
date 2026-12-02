@@ -238,14 +238,24 @@ export const useCompaction = (ctx: ConversationContextValue) => {
             beforeCompressContext,
           );
           if (compressHookResult) {
+            const compressOutcome = compressHookResult.outcome;
+            // deny 与 abort 一样中止压缩；记录改用 abort，避免显示成单次调用拒绝。
+            const compressRecord =
+              compressOutcome.kind === "deny"
+                ? {
+                    ...compressHookResult.record,
+                    status: "abort" as const,
+                    blockMessage: compressOutcome.message,
+                  }
+                : compressHookResult.record;
             ctx.updateSessionMessages(conversationId, (currentMessages) =>
-              appendHookExecutionToMessage(
-                currentMessages,
-                compressHookResult.record,
-              ),
+              appendHookExecutionToMessage(currentMessages, compressRecord),
             );
-            if (compressHookResult.outcome.kind === "abort") {
-              throw new Error(compressHookResult.outcome.message);
+            if (
+              compressOutcome.kind === "abort" ||
+              compressOutcome.kind === "deny"
+            ) {
+              throw new Error(compressOutcome.message);
             }
           }
         } catch (hookError) {

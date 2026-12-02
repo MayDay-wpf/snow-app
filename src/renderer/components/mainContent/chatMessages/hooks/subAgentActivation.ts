@@ -1799,9 +1799,18 @@ const executeSubAgentHook = async (
       });
     });
   }
+  // onSubAgentComplete 的 deny 只记录警告；beforeSubAgentStart 的 deny 表示拒绝启动。
+  const hookRecord =
+    hookType === "onSubAgentComplete" && result.outcome.kind === "deny"
+      ? {
+          ...result.record,
+          status: "warn" as const,
+          blockMessage: result.outcome.message,
+        }
+      : result.record;
   ctx.updateSessionMessages(prepared.scope.parentConversationId, (messages) =>
     appendHookExecutionToMessage(messages, {
-      ...result.record,
+      ...hookRecord,
       toolCallInteractionId: prepared.options.interactionId,
       _decisionId: decisionId,
       _resolveDecision: resolveDecision,
@@ -1851,6 +1860,12 @@ const executeSubAgentHook = async (
     return { kind: "success", message: result.outcome.context ?? undefined };
   if (result.outcome.kind === "abort")
     return { kind: "abort", message: result.outcome.message };
+  // beforeSubAgentStart 的 deny 拒绝本次启动；onSubAgentComplete 已结束，只能警告。
+  if (result.outcome.kind === "deny") {
+    return hookType === "beforeSubAgentStart"
+      ? { kind: "abort", message: result.outcome.message }
+      : { kind: "warn", message: result.outcome.message };
+  }
   return { kind: "warn", message: result.outcome.message };
 };
 

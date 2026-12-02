@@ -65,6 +65,7 @@ import {
   runUserMessageHookGate,
   type HookGateDeps,
 } from "../hooks/agentHookGates";
+import { buildHookDeniedResult } from "../hooks/hookOutcome";
 import { SUB_AGENT_MAIN_TOOL_NAMES } from "../hooks/subAgentActivation";
 import { appendToolCorrectionNote } from "../hooks/toolCorrection";
 import {
@@ -1961,7 +1962,7 @@ export function createWorkflowRunner(
       });
 
       // onUserMessage：exit 0 注入 [Hook Context]，exit 1 追加 [Hook Warning]，
-      // exit 2+ 或决策拒绝结束节点。
+      // exit 2+ 或决策拒绝结束节点（decision.action="deny" 只拒绝单次调用）。
       const promptGate = await runUserMessageHookGate(hookDeps, {
         messageId: promptMessageId,
         text: prompt,
@@ -2456,6 +2457,8 @@ export function createWorkflowRunner(
             // beforeToolCall：执行前闸门，与主 loop 一致（YOLO 自动放行也不跳过）。
             let parsedNodeToolArgs: unknown = undefined;
             let hasParsedNodeToolArgs = false;
+            let nodeHookDenied = false;
+            let nodeHookDenyResult: string | null = null;
             try {
               parsedNodeToolArgs = JSON.parse(toolArgs);
               hasParsedNodeToolArgs = true;
@@ -2466,7 +2469,12 @@ export function createWorkflowRunner(
               const beforeGate = await runToolHookGate(
                 hookDeps,
                 "beforeToolCall",
-                { toolName: toolCall.name, args: parsedNodeToolArgs },
+                {
+                  toolName: toolCall.name,
+                  args: parsedNodeToolArgs,
+                  conversationId,
+                  toolCallId: toolCall.callId || undefined,
+                },
                 assistantMessageId,
               );
               if (beforeGate.kind === "abort") {
@@ -2489,13 +2497,29 @@ export function createWorkflowRunner(
                 hookAbortMessage = beforeGate.message;
                 break;
               }
+              // 单次拒绝：只跳过本次调用，理由按原调用 id 回传模型，节点循环继续。
+              if (beforeGate.kind === "deny") {
+                nodeHookDenied = true;
+                const deniedResult = buildHookDeniedResult(beforeGate.message);
+                nodeHookDenyResult = deniedResult;
+                updateAssistantToolCalls(
+                  assistantMessageId,
+                  toolCall,
+                  ["pending", "running"],
+                  (currentToolCall) => ({
+                    ...currentToolCall,
+                    status: "error",
+                    result: deniedResult,
+                  }),
+                );
+              }
               if (beforeGate.kind === "warn") {
                 pendingHookWarnings.push(beforeGate.message);
               }
             }
 
-            let result: string;
-            let toolErrored = false;
+            let result: string = nodeHookDenyResult ?? "";
+            let toolErrored = nodeHookDenied;
             // flow checkpoint 存在时必须同步传工作目录：checkpoint 捕获按
             // (checkpointIds, workDir) 定位，缺 workDir 会让文件工具直接
             // 报错、bash 类工具降级为无快照并刷"缺少工作目录"日志。
@@ -2572,53 +2596,55 @@ export function createWorkflowRunner(
                 conversationId,
                 modelRequestId,
               );
-            try {
-              // 子代理工具必须走渲染进程异步运行时：Rust callMcpTool 端
-              // 会拒绝并报 "must be executed through the asynchronous
-              // Electron interaction bridge"。节点内允许激活子代理（在节点
-              // 会话下运行）与 getResult/continue/cancel 管理工具，侧边栏以
-              // 节点 → 子代理 树形展示。节点只允许同步子代理：未指定执行方式
-              // 时默认 sync，显式 async 由子代理运行时按父会话类型拒绝。
-              if (toolCall.name === "sub-agents-continue") {
-                const args = JSON.parse(toolArgs) as Record<string, unknown>;
-                if (args.requestId === undefined) {
-                  if (!toolCall.interactionId)
-                    throw new Error(
-                      "VALIDATION_ERROR: stable workflow tool identity is required",
-                    );
-                  args.requestId = `continue:${toolCall.interactionId}`;
-                  toolArgs = JSON.stringify(args);
+            if (!nodeHookDenied) {
+              try {
+                // 子代理工具必须走渲染进程异步运行时：Rust callMcpTool 端
+                // 会拒绝并报 "must be executed through the asynchronous
+                // Electron interaction bridge"。节点内允许激活子代理（在节点
+                // 会话下运行）与 getResult/continue/cancel 管理工具，侧边栏以
+                // 节点 → 子代理 树形展示。节点只允许同步子代理：未指定执行方式
+                // 时默认 sync，显式 async 由子代理运行时按父会话类型拒绝。
+                if (toolCall.name === "sub-agents-continue") {
+                  const args = JSON.parse(toolArgs) as Record<string, unknown>;
+                  if (args.requestId === undefined) {
+                    if (!toolCall.interactionId)
+                      throw new Error(
+                        "VALIDATION_ERROR: stable workflow tool identity is required",
+                      );
+                    args.requestId = `continue:${toolCall.interactionId}`;
+                    toolArgs = JSON.stringify(args);
+                  }
                 }
+                if (toolCall.name === "sub-agents-activate") {
+                  result = await executeSubAgentActivation(
+                    toolArgs,
+                    conversationId,
+                    dirId,
+                    toolCall.interactionId,
+                    toolCheckpointIds,
+                    "sync",
+                  );
+                } else if (SUB_AGENT_MAIN_TOOL_NAMES.has(toolCall.name)) {
+                  result = await executeSubAgentMainTool(
+                    toolCall.name,
+                    toolArgs,
+                    conversationId,
+                    toolCheckpointIds,
+                    "sync",
+                  );
+                } else {
+                  result = await runNodeTool(toolArgs);
+                }
+              } catch (error) {
+                // 失败结果照常回传模型，由节点 loop 下一轮自行修复。
+                toolErrored = true;
+                result = JSON.stringify({ error: getErrorMessage(error) });
               }
-              if (toolCall.name === "sub-agents-activate") {
-                result = await executeSubAgentActivation(
-                  toolArgs,
-                  conversationId,
-                  dirId,
-                  toolCall.interactionId,
-                  toolCheckpointIds,
-                  "sync",
-                );
-              } else if (SUB_AGENT_MAIN_TOOL_NAMES.has(toolCall.name)) {
-                result = await executeSubAgentMainTool(
-                  toolCall.name,
-                  toolArgs,
-                  conversationId,
-                  toolCheckpointIds,
-                  "sync",
-                );
-              } else {
-                result = await runNodeTool(toolArgs);
-              }
-            } catch (error) {
-              // 失败结果照常回传模型，由节点 loop 下一轮自行修复。
-              toolErrored = true;
-              result = JSON.stringify({ error: getErrorMessage(error) });
             }
 
             // afterToolCall：执行结束即触发（与主 loop 串行路径一致，纠错前），
             // exit 0 的上下文追加到工具结果，exit 1 进入警告，exit 2+ 结束回合。
-            if (hasParsedNodeToolArgs) {
+            if (!nodeHookDenied && hasParsedNodeToolArgs) {
               let parsedNodeToolResult: unknown = undefined;
               let hasParsedNodeToolResult = false;
               try {
@@ -2635,6 +2661,8 @@ export function createWorkflowRunner(
                     toolName: toolCall.name,
                     args: parsedNodeToolArgs,
                     result: parsedNodeToolResult,
+                    conversationId,
+                    toolCallId: toolCall.callId || undefined,
                   },
                   assistantMessageId,
                 );
@@ -2665,6 +2693,7 @@ export function createWorkflowRunner(
             // 3 次）。子代理管理工具不经 callMcpTool，不参与纠错。
             let correctionReasoning: string | undefined;
             if (
+              !nodeHookDenied &&
               toolCall.name !== "sub-agents-activate" &&
               !SUB_AGENT_MAIN_TOOL_NAMES.has(toolCall.name) &&
               !isNodeCancelled()

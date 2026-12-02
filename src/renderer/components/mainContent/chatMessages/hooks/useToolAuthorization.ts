@@ -1177,6 +1177,10 @@ export const useToolAuthorization = (ctx: ConversationContextValue) => {
                 toolName: toolCall.name,
                 args: JSON.parse(toolCall.arguments || "{}"),
                 cwd: directoryIdToPath(projectId) ?? ctx.directoryPath ?? "",
+                conversationId: isPendingSessionKey(conversationId)
+                  ? undefined
+                  : conversationId,
+                toolCallId: toolCall.callId || undefined,
               });
               const confirmResult = await runHook(
                 "toolConfirmation",
@@ -1190,7 +1194,10 @@ export const useToolAuthorization = (ctx: ConversationContextValue) => {
                     confirmResult.record,
                   ),
                 );
-                if (confirmResult.outcome.kind === "abort") {
+                if (
+                  confirmResult.outcome.kind === "abort" ||
+                  confirmResult.outcome.kind === "deny"
+                ) {
                   return {
                     status: "rejected" as const,
                     reason: confirmResult.outcome.message,
@@ -1342,6 +1349,10 @@ export const useToolAuthorization = (ctx: ConversationContextValue) => {
               toolName: toolCall.name,
               args: JSON.parse(toolCall.arguments || "{}"),
               cwd: directoryIdToPath(projectId) ?? ctx.directoryPath ?? "",
+              conversationId: isPendingSessionKey(conversationId)
+                ? undefined
+                : conversationId,
+              toolCallId: toolCall.callId || undefined,
             });
             const confirmResult = await runHook(
               "toolConfirmation",
@@ -1355,7 +1366,10 @@ export const useToolAuthorization = (ctx: ConversationContextValue) => {
                   confirmResult.record,
                 ),
               );
-              if (confirmResult.outcome.kind === "abort") {
+              if (
+                confirmResult.outcome.kind === "abort" ||
+                confirmResult.outcome.kind === "deny"
+              ) {
                 return {
                   status: "rejected" as const,
                   reason: confirmResult.outcome.message,

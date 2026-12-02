@@ -21,6 +21,7 @@ const SUPPORTED_HOOK_TYPES: &[&str] = &[
     "beforeCompress",
     "onSessionStart",
     "onStop",
+    "beforeComplete",
     "beforeSubAgentStart",
 ];
 

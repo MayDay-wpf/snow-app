@@ -9,7 +9,11 @@ import {
   updateFirstMatchingToolCall,
   validateToolCall,
 } from "../utils/conversationHelpers";
-import { appendHookExecutionToMessage, runHook } from "./hookOutcome";
+import {
+  appendHookExecutionToMessage,
+  buildHookDeniedResult,
+  runHook,
+} from "./hookOutcome";
 import {
   ToolWatchdogTimeoutError,
   resolveToolWatchdogMs,
@@ -773,7 +777,11 @@ export function createToolExecutor(
       // no-op when no rules are configured.
       const preStartedParallelTools = new Map<
         number,
-        { promise: Promise<string>; afterHookEligible: boolean }
+        {
+          promise: Promise<string>;
+          afterHookEligible: boolean;
+          callDenied?: boolean;
+        }
       >();
 
       // Limit in-flight renderer submissions, not real image generation. Async
@@ -847,6 +855,8 @@ export function createToolExecutor(
         );
 
         let afterHookEligible = false;
+        let hookDenied = false;
+        let hookDenyMessage = "";
         let interactiveHookAnswer: string | undefined;
         if (!isSubAgentActivation) {
           // Run the beforeToolCall hook for image generation before the
@@ -859,6 +869,10 @@ export function createToolExecutor(
               toolName: parallelToolCall.name,
               args: JSON.parse(parallelToolCall.arguments),
               cwd: sessionDirPath ?? "",
+              conversationId: isPendingSessionKey(effectiveKey)
+                ? undefined
+                : effectiveKey,
+              toolCallId: parallelToolCall.callId || undefined,
             });
             const beforeHookResult = await runHook(
               "beforeToolCall",
@@ -896,6 +910,11 @@ export function createToolExecutor(
               if (outcome.kind === "abort") {
                 hookAborted = true;
                 hookAbortMessage = outcome.message;
+              }
+
+              if (outcome.kind === "deny") {
+                hookDenied = true;
+                hookDenyMessage = outcome.message;
               }
 
               if (
@@ -950,6 +969,40 @@ export function createToolExecutor(
             releaseImageSlot();
             resolveImageStart(idx);
             return false;
+          }
+
+          // Per-call deny: the tool never runs, but the loop keeps going and
+          // the reason is returned to the model under the original call id.
+          if (hookDenied) {
+            const deniedResult = buildHookDeniedResult(hookDenyMessage);
+            ctx.updateSessionMessages(effectiveKey, (currentMessages) =>
+              currentMessages.map((currentMessage) =>
+                currentMessage.id === currentAssistantMessageId
+                  ? {
+                      ...currentMessage,
+                      toolCalls: updateFirstMatchingToolCall(
+                        currentMessage.toolCalls,
+                        parallelToolCall,
+                        ["pending", "running"],
+                        (currentToolCall) => ({
+                          ...currentToolCall,
+                          status: "error" as const,
+                          result: deniedResult,
+                        }),
+                      ),
+                    }
+                  : currentMessage,
+              ),
+            );
+            preStartedParallelTools.set(idx, {
+              promise: Promise.resolve(deniedResult),
+              afterHookEligible: false,
+              callDenied: true,
+            });
+            detachInteractiveTarget();
+            releaseImageSlot();
+            resolveImageStart(idx);
+            return true;
           }
 
           if (interactiveHookAnswer !== undefined) {
@@ -1290,7 +1343,7 @@ export function createToolExecutor(
         if (!hookAborted) await imageStartWaiters.get(toolIndex);
         if (isRunCancelled(effectiveKey)) return null;
         if (preStartedParallelTools.has(toolIndex)) {
-          const { promise, afterHookEligible } =
+          const { promise, afterHookEligible, callDenied } =
             preStartedParallelTools.get(toolIndex)!;
           let parallelResult = await promise;
           let parallelArguments = toolCall.arguments;
@@ -1299,17 +1352,20 @@ export function createToolExecutor(
 
           // Read-only tools are pre-started in parallel; their failures still
           // go through the correction agent before the afterToolCall hook.
-          const correctionOutcome = await runCorrectionForTool(
-            toolCall,
-            parallelResult,
-            sessionDirPath,
-            true,
-          );
-          if (correctionOutcome) {
-            parallelResult = correctionOutcome.result;
-            parallelArguments = correctionOutcome.arguments;
-            parallelCorrected = true;
-            parallelCorrectionReasoning = correctionOutcome.reasoning;
+          // A hook-denied call must never be repaired and re-executed.
+          if (!callDenied) {
+            const correctionOutcome = await runCorrectionForTool(
+              toolCall,
+              parallelResult,
+              sessionDirPath,
+              true,
+            );
+            if (correctionOutcome) {
+              parallelResult = correctionOutcome.result;
+              parallelArguments = correctionOutcome.arguments;
+              parallelCorrected = true;
+              parallelCorrectionReasoning = correctionOutcome.reasoning;
+            }
           }
 
           if (afterHookEligible && parallelResult !== undefined) {
@@ -1319,6 +1375,10 @@ export function createToolExecutor(
                 args: JSON.parse(parallelArguments),
                 result: JSON.parse(parallelResult),
                 cwd: sessionDirPath ?? "",
+                conversationId: isPendingSessionKey(effectiveKey)
+                  ? undefined
+                  : effectiveKey,
+                toolCallId: toolCall.callId || undefined,
               });
               const afterHookResult = await runHook(
                 "afterToolCall",
@@ -1360,6 +1420,9 @@ export function createToolExecutor(
 
                 if (outcome.kind === "warn") {
                   pendingHookWarnings.push(outcome.message);
+                } else if (outcome.kind === "deny") {
+                  // afterToolCall already ran the tool; a deny is informational.
+                  pendingHookWarnings.push(outcome.message);
                 } else if (outcome.kind === "pass" && outcome.context) {
                   parallelResult = `${parallelResult}\n\n[Hook Context]\n${outcome.context}`;
                 }
@@ -1393,6 +1456,8 @@ export function createToolExecutor(
         let fileTrackingRecorded = false;
         let correctedExecution = false;
         let correctedReasoning: string | undefined;
+        let hookDenied = false;
+        let hookDenyMessage = "";
         const recordFileTracking = (
           argsJson: string = toolCall.arguments,
           force = false,
@@ -1540,12 +1605,16 @@ export function createToolExecutor(
                 // Unified exit-code semantics:
                 //   0 = pass (stdout may auto-respond to interactive tools)
                 //   1 = warn or decision gate
-                //   2+ = abort (AI loop fully interrupted)
+                //   2+ = abort (decision.action="deny" rejects only this call)
                 try {
                   const beforeHookContext = JSON.stringify({
                     toolName: toolCall.name,
                     args: JSON.parse(toolArgs),
                     cwd: sessionDirPath ?? "",
+                    conversationId: isPendingSessionKey(effectiveKey)
+                      ? undefined
+                      : effectiveKey,
+                    toolCallId: toolCall.callId || undefined,
                   });
                   const beforeHookResult = await runHook(
                     "beforeToolCall",
@@ -1582,6 +1651,11 @@ export function createToolExecutor(
                     if (outcome.kind === "abort") {
                       hookAborted = true;
                       hookAbortMessage = outcome.message;
+                    }
+
+                    if (outcome.kind === "deny") {
+                      hookDenied = true;
+                      hookDenyMessage = outcome.message;
                     }
 
                     // Interactive tools (askUserQuestion) can be
@@ -1653,7 +1727,9 @@ export function createToolExecutor(
                   }),
                 );
 
-                if (
+                if (hookDenied) {
+                  result = buildHookDeniedResult(hookDenyMessage);
+                } else if (
                   toolCall.name === "sub-agents-activate" &&
                   !isPendingSessionKey(effectiveKey)
                 ) {
@@ -1732,17 +1808,17 @@ export function createToolExecutor(
                 )
                   runtime.watchReceipt(effectiveKey, toolCall, result);
                 // Capture the raw failure before hooks append context to the result.
-                if (forcedSkillLoad)
+                if (forcedSkillLoad && !hookDenied)
                   skillLoadFailure = detectToolFailure(result);
                 // Capture actual execution before hooks can append/replace output
                 // or abort the loop. The final settlement covers thrown errors.
-                recordFileTracking();
+                if (!hookDenied) recordFileTracking();
                 // Execute afterToolCall hooks (with matcher) after the tool call completes.
                 // Unified exit-code semantics:
                 //   0 = pass (stdout context appended to the tool result)
                 //   1 = warn or decision gate
-                //   2+ = abort (AI loop fully interrupted)
-                if (result !== undefined) {
+                //   2+ = abort (decision.action="deny" is an informational deny here)
+                if (!hookDenied && result !== undefined) {
                   try {
                     const afterHookContext = JSON.stringify({
                       toolName: toolCall.name,
@@ -1752,6 +1828,10 @@ export function createToolExecutor(
                           ? result
                           : JSON.parse(result),
                       cwd: sessionDirPath ?? "",
+                      conversationId: isPendingSessionKey(effectiveKey)
+                        ? undefined
+                        : effectiveKey,
+                      toolCallId: toolCall.callId || undefined,
                     });
                     const afterHookResult = await runHook(
                       "afterToolCall",
@@ -1801,6 +1881,9 @@ export function createToolExecutor(
 
                     if (outcome.kind === "warn") {
                       pendingHookWarnings.push(outcome.message);
+                    } else if (outcome.kind === "deny") {
+                      // afterToolCall already ran the tool; deny is informational.
+                      pendingHookWarnings.push(outcome.message);
                     } else if (outcome.kind === "pass" && outcome.context) {
                       result = `${result}\n\n[Hook Context]\n${outcome.context}`;
                     }
@@ -1847,7 +1930,7 @@ export function createToolExecutor(
           // agent repair the arguments and re-execute, up to 3 times. A
           // successful repair replaces both the call arguments and the result
           // before the card settles and the next model request is built.
-          if (!hookAborted && result !== undefined) {
+          if (!hookAborted && !hookDenied && result !== undefined) {
             const correctionOutcome = await runCorrectionForTool(
               toolCall,
               result,
@@ -1863,7 +1946,7 @@ export function createToolExecutor(
             }
           }
 
-          if (forcedSkillLoad) {
+          if (forcedSkillLoad && !hookDenied) {
             skillLoadFailure ??= detectToolFailure(result);
           }
           ctx.updateSessionMessages(effectiveKey, (currentMessages) =>
@@ -1885,7 +1968,7 @@ export function createToolExecutor(
                       : {
                           ...currentToolCall,
                           status:
-                            validationFailed || !!skillLoadFailure
+                            hookDenied || validationFailed || !!skillLoadFailure
                               ? ("error" as const)
                               : (toolCall.name === "sub-agents-activate" ||
                                     toolCall.name === "sub-agents-continue") &&
@@ -1909,7 +1992,7 @@ export function createToolExecutor(
         }
 
         // Cover rejections and thrown errors, without double-recording execution.
-        recordFileTracking();
+        if (!hookDenied) recordFileTracking();
         const baseModelToolResult = formatMcpToolResultForModel(result!);
         const modelToolResult = correctedExecution
           ? appendToolCorrectionNote(

@@ -13,16 +13,18 @@ Snow App 的 Hooks 和子代理配置存储在应用 SQLite 数据库中，与�
 
 ### 1.2 Hook 类型
 
-| `hookType`             | 触发时机                                                                                                  | 允许的 action        |
-| ---------------------- | --------------------------------------------------------------------------------------------------------- | -------------------- |
-| `onUserMessage`        | 用户消息进入 AI 前                                                                                        | `command`、`context` |
-| `beforeToolCall`       | 工具                                                                                                      | 参数与语义           |
-| ---                    | ---                                                                                                       |
-| sub-agents-activate    | 新委派；可选 collaborationGroup 表示本次明确协作意图，仍受角色配置工具权限约束。                          |
-| sub-agents-continue    | 向可接收的准确活动代际补充要求，或向终态子会话显式创建新 run；不改变旧 run 模式。收尾／取消中拒绝新消息。 |
-| sub-agents-cancel      | 按 runId 请求取消，区分 requested、confirmed、already_terminal、too_late，不撤销已有外部副作用。          |
-| sub-agents-getResult   | 按 runId/offset/limit 读取终态结果及分页；不得作为等待或进度轮询。完整持久摘要保留。                      |
-| sub-agents-sendMessage | 仅授权子代理向宿主提供的 recipientRunId 发消息；使用 requestId 去重，不能触发新 run 或跨任务改投。        |
+| `hookType`            | 触发时机                                       | 允许的 action        |
+| --------------------- | ---------------------------------------------- | -------------------- |
+| `onUserMessage`       | 用户消息进入 AI 前                             | `command`、`context` |
+| `beforeToolCall`      | 工具调用前                                     | `command`            |
+| `toolConfirmation`    | 工具进入确认流程时                             | `command`            |
+| `afterToolCall`       | 工具调用完成后                                 | `command`            |
+| `onSubAgentComplete`  | 子代理完成后                                   | `command`、`prompt`  |
+| `beforeSubAgentStart` | 子代理启动前                                   | `command`、`context` |
+| `beforeCompress`      | 上下文压缩前                                   | `command`            |
+| `onSessionStart`      | 打开既有会话时；fire-and-forget                | `command`、`context` |
+| `onStop`              | 会话停止或清理时；fire-and-forget              | `command`、`prompt`  |
+| `beforeComplete`      | 回合正常结束前；可要求同回合再走一步，最多一次 | `command`            |
 
 > `prompt` 是合法配置类型，但当前 native executor 不发起模型调用，而是返回“不支持”的失败记录。不要依赖 `prompt` action 实现生产自动化；优先使用可验证的 `command`，或在允许的触发点使用 `context`。`beforeSubAgentStart` 的 context 目前会被记录，但调用方不会把它追加到子代理 prompt。
 
@@ -57,11 +59,17 @@ Snow App 的 Hooks 和子代理配置存储在应用 SQLite 数据库中，与�
 
 command action 会把事件上下文 JSON 写入 stdin，并在上下文包含 `cwd` 时使用该目录。stdout/stderr 按退出码解释：
 
-| 退出码              | 结果                                                                                            |
-| ------------------- | ----------------------------------------------------------------------------------------------- |
-| `0`                 | 通过；非空 stdout 成为附加上下文。stdout 若为 JSON，可从 `additionalContext` 或 `prompt` 提取。 |
-| `1`                 | 软警告；记录日志。stdout 为 `{"decision":{"message":"..."}}` 时，请求交互式用户决策。           |
-| `2+` 或无有效退出码 | 阻断当前可阻断流程，优先展示 stderr，其次 stdout。                                              |
+| 退出码              | 结果                                                                                                                                                      |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0`                 | 通过；非空 stdout 成为附加上下文。stdout 若为 JSON，可从 `additionalContext` 或 `prompt` 提取。                                                           |
+| `1`                 | 软警告；记录日志。stdout 为 `{"decision":{"message":"..."}}` 时请求交互式用户决策；`decision.action="continue"` 请求同回合续写（用于 `beforeComplete`）。 |
+| `2+` 或无有效退出码 | 阻断当前可阻断流程（裸 `exit 3` 与其它非零码一致），优先展示 stderr，其次 stdout。                                                                        |
+
+任意非零退出码下，stdout 若为 `{"decision":{"action":"deny","message":"..."}}`，则只拒绝当前可拒绝的动作、不阻断流程；该行为优先于退出码。
+
+工具前后 Hook（`beforeToolCall`、`afterToolCall`）和 `toolConfirmation` 的上下文都带 `conversationId` 与 `toolCallId`：并行会话在同目录、同参数调用同名工具时，脚本可据此区分事件归属并对齐同一次调用的前后事件。尚未落库的新会话没有稳定 ID，此时省略 `conversationId`。
+
+`decision.action="deny"`（任意非零退出码，优先于退出码）的作用范围随 hook 类型变化：`beforeToolCall` 只拒绝本次调用；`onUserMessage`、`beforeCompress` 按阻断处理；`beforeSubAgentStart` 拒绝本次启动；`afterToolCall`、`onSubAgentComplete`、`onSessionStart`、`onStop` 只记录警告。裸 `exit 3` 与其它 `2+` 一样阻断。
 
 `onSessionStart` 与 `onStop` 是 fire-and-forget：调用方会把交互式决策降级为普通警告，不能依赖它们阻断流程。
 
@@ -84,6 +92,7 @@ flowchart TD
     L --> M{command 退出码}
     M -->|0| N[附加上下文并继续]
     M -->|1| O[警告或请求用户决策]
+    M -->|decision.action=deny| Q[仅拒绝本次调用并继续]
     M -->|2+| P[阻断可阻断流程]
 ```
 
@@ -289,7 +298,7 @@ sequenceDiagram
     end
 ```
 
-注意：`beforeSubAgentStart` 调用抛出异常时，受理失败，不会继续启动子代理，也不会返回 accepted。正常返回的 Hook 决策仍按现有退出码语义处理；安全阻断应明确返回 `2+`，不要依赖异常代替决策。
+注意：`beforeSubAgentStart` 调用抛出异常时，受理失败，不会继续启动子代理，也不会返回 accepted。正常返回的 Hook 决策仍按现有退出码语义处理；安全阻断应明确返回 `2+`（裸 `exit 3` 同样阻断），不要依赖异常代替决策。`beforeSubAgentStart` 的 `decision.action="deny"` 也会拒绝本次启动（`onSubAgentComplete` 的 deny 只记录警告，不替换摘要）。
 
 ### 2.6 子代理会话恢复与同会话通信
 

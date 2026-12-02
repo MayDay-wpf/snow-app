@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   ChevronRight,
   Copy,
+  CornerDownRight,
   ShieldQuestion,
   X,
   XCircle,
@@ -25,7 +26,6 @@ type HookExecutionUIProps = {
 };
 
 type HookActionResult = HookExecutionRecord["results"][number];
-
 
 const getHookCategory = (hookType: string): ToolCategory => {
   if (hookType.includes("Tool")) return "generic";
@@ -59,6 +59,15 @@ const StatusIcon = ({ status }: { status: HookExecutionStatus }) => {
   if (status === "needsDecision") {
     return (
       <ShieldQuestion
+        size={13}
+        className="hook-exec-status-icon hook-exec-status-decision"
+        aria-hidden="true"
+      />
+    );
+  }
+  if (status === "continue") {
+    return (
+      <CornerDownRight
         size={13}
         className="hook-exec-status-icon hook-exec-status-decision"
         aria-hidden="true"
@@ -128,7 +137,7 @@ const HookCopyButton = ({ value }: { value: string }): React.JSX.Element => {
         window.clearTimeout(resetTimerRef.current);
       }
     },
-    []
+    [],
   );
 
   const handleCopy = (): void => {
@@ -176,7 +185,9 @@ const HookOutputSection = ({
   meta?: string;
   tone?: "default" | "error" | "context";
 }): React.JSX.Element => (
-  <section className={`hook-exec-output-section hook-exec-output-section--${tone}`}>
+  <section
+    className={`hook-exec-output-section hook-exec-output-section--${tone}`}
+  >
     <div className="hook-exec-output-header">
       <span>{label}</span>
       {meta ? <span className="hook-exec-output-meta">{meta}</span> : null}
@@ -419,24 +430,28 @@ export const HookExecutionUI = ({
   // Records with no executed actions carry no useful outcome information and
   // would otherwise add empty "0/0 actions" rows to the conversation.
   const visibleExecutions = executions.filter(
-    (execution) => execution.executedActions > 0 || execution.pendingDecision
+    (execution) => execution.executedActions > 0 || execution.pendingDecision,
   );
 
   if (visibleExecutions.length === 0) return null;
 
   const hasFailure = visibleExecutions.some(
     (execution) =>
-      execution.status === "abort" || execution.status === "error"
+      execution.status === "abort" ||
+      execution.status === "error" ||
+      execution.status === "deny",
   );
   const hasWarning = visibleExecutions.some(
     (execution) =>
-      execution.status === "warn" || execution.status === "needsDecision"
+      execution.status === "warn" ||
+      execution.status === "needsDecision" ||
+      execution.status === "continue",
   );
   const toneClass = hasFailure
     ? "hook-exec-group--has-failure"
     : hasWarning
-    ? "hook-exec-group--has-warning"
-    : "";
+      ? "hook-exec-group--has-warning"
+      : "";
 
   return (
     <div className={`hook-exec-group ${toneClass}`}>

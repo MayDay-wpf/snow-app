@@ -60,6 +60,7 @@ export const SUPPORTED_HOOK_TYPES: HookType[] = [
   "beforeCompress",
   "onSessionStart",
   "onStop",
+  "beforeComplete",
   "beforeSubAgentStart",
 ];
 

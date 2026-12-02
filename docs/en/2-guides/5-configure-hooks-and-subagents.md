@@ -24,6 +24,7 @@ Snow App stores Hooks and sub-agent configuration in the app SQLite database, sh
 | `beforeCompress`      | Before context compaction                                   | `command`            |
 | `onSessionStart`      | When an existing conversation opens; fire-and-forget        | `command`, `context` |
 | `onStop`              | When a conversation stops or is cleaned up; fire-and-forget | `command`, `prompt`  |
+| `beforeComplete`      | Before a turn completes normally; may request one more step | `command`            |
 
 > `prompt` is a valid configuration type, but the current native executor does not make a model call; it returns an unsupported failure record. Do not depend on a `prompt` action for production automation. Prefer a verifiable `command`, or `context` where allowed. A `beforeSubAgentStart` context result is currently recorded but is not appended to the child agent prompt by the caller.
 
@@ -58,11 +59,17 @@ Snow App stores Hooks and sub-agent configuration in the app SQLite database, sh
 
 A command receives event context JSON on stdin and uses `cwd` from context when present. stdout/stderr are interpreted by exit code:
 
-| Exit code                  | Result                                                                                                                 |
-| -------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `0`                        | Pass; non-empty stdout becomes additional context. JSON stdout can supply `additionalContext` or `prompt`.             |
-| `1`                        | Soft warning and warning log. stdout shaped as `{"decision":{"message":"..."}}` requests an interactive user decision. |
-| `2+` or no valid exit code | Block the current blockable flow, preferring stderr and then stdout as the message.                                    |
+| Exit code                  | Result                                                                                                                                                                                 |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0`                        | Pass; non-empty stdout becomes additional context. JSON stdout can supply `additionalContext` or `prompt`.                                                                             |
+| `1`                        | Soft warning and warning log. `{"decision":{"message":"..."}}` requests an interactive user decision; `decision.action="continue"` requests a same-turn continuation (beforeComplete). |
+| `2+` or no valid exit code | Block the current blockable flow (a bare `exit 3` is included), preferring stderr and then stdout as the message.                                                                      |
+
+With any non-zero exit code, stdout shaped as `{"decision":{"action":"deny","message":"..."}}` rejects only the current rejectable action without blocking the flow; this takes precedence over the exit code.
+
+Tool hooks (`beforeToolCall`, `afterToolCall`) and `toolConfirmation` receive `conversationId` and `toolCallId`. Parallel sessions that call the same tool with identical arguments in the same directory can therefore attribute events and pair the before/after events of one call. Pending sessions that never persisted have no stable conversation ID, so `conversationId` is omitted.
+
+`decision.action="deny"` (any non-zero exit code, taking precedence over the exit code) depends on the hook type: `beforeToolCall` rejects only this call; `onUserMessage` and `beforeCompress` block the flow; `beforeSubAgentStart` rejects this activation; `afterToolCall`, `onSubAgentComplete`, `onSessionStart` and `onStop` record a warning only. A bare `exit 3` blocks like any other `2+`.
 
 `onSessionStart` and `onStop` are fire-and-forget. Their caller downgrades interactive decisions to ordinary warnings, so they cannot be relied on to block a flow.
 
@@ -85,6 +92,7 @@ flowchart TD
     L --> M{Command exit code}
     M -->|0| N[Add context and continue]
     M -->|1| O[Warn or request user decision]
+    M -->|decision.action=deny| Q[Deny this call and continue]
     M -->|2+| P[Block blockable flow]
 ```
 
@@ -290,7 +298,7 @@ sequenceDiagram
     end
 ```
 
-If the `beforeSubAgentStart` call throws, acceptance fails: the sub-agent is not started and no accepted receipt is returned. Normally returned Hook decisions retain the existing exit-code semantics; security gates should explicitly return `2+` to block rather than relying on an exception as a decision.
+If the `beforeSubAgentStart` call throws, acceptance fails: the sub-agent is not started and no accepted receipt is returned. Normally returned Hook decisions retain the existing exit-code semantics; security gates should explicitly return `2+` (a bare `exit 3` also blocks) rather than relying on an exception as a decision. On `beforeSubAgentStart`, `decision.action="deny"` also rejects this activation (on `onSubAgentComplete`, deny is recorded as a warning and does not replace the summary).
 
 ### 2.6 Sub-agent session resume and same-session communication
 

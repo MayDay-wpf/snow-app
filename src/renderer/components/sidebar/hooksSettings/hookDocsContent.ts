@@ -50,7 +50,7 @@ export type HookDecisionConfirmationDoc = {
 const enDecisionConfirmationDoc: HookDecisionConfirmationDoc = {
   title: "Exit 1 decision confirmation",
   description:
-    "All command actions use the same decision JSON convention. Exit 1 with plain-text stdout remains a soft warning; exit 1 with valid JSON containing decision.message triggers the decision UI.",
+    'All command actions use the same decision JSON convention. Exit 1 with plain-text stdout remains a soft warning; exit 1 with valid JSON containing decision.message triggers the decision UI. Any non-zero exit code with decision.action = "deny" rejects only the current tool call; decision.action = "continue" asks for a same-turn continuation (beforeComplete).',
   body: '# Output decision JSON (on exit 1, decision.message in stdout triggers the decision UI)\necho \'{"decision":{"message":"Continue with this operation?"}}\'\nexit 1',
   explanation:
     "The command's stdout must contain only valid JSON in this format. decision.message is shown to the user for approval or rejection before the current flow continues.",
@@ -121,10 +121,11 @@ const enDocs: Record<string, HookDocContent> = {
   beforeToolCall: {
     title: "beforeToolCall",
     description:
-      "Runs before a tool is executed. The context includes the tool name and parsed arguments. " +
+      "Runs before a tool is executed. The context includes the tool name, parsed arguments, conversation identity and call id. " +
       "Supports tool matchers — only runs when the matcher matches the tool name. " +
       "On exit 0, stdout can auto-answer interactive tools (askUserQuestion). " +
-      "On exit 2+, the AI loop is fully interrupted.",
+      'stdout with decision.action = "deny" rejects only this call and lets the loop continue. ' +
+      "On exit 2+, the AI loop is fully interrupted (a bare exit 3 is included).",
     contextFields: [
       {
         name: "toolName",
@@ -135,6 +136,16 @@ const enDocs: Record<string, HookDocContent> = {
         name: "args",
         description:
           'Parsed tool arguments as a JSON object (e.g. {"path": "/src/main.ts"}).',
+      },
+      {
+        name: "conversationId",
+        description:
+          "Stable conversation ID (omitted for pending sessions that never persisted).",
+      },
+      {
+        name: "toolCallId",
+        description:
+          "Stable tool call ID; the same call keeps it across before/after hooks.",
       },
       {
         name: "cwd",
@@ -151,11 +162,12 @@ const enDocs: Record<string, HookDocContent> = {
       {
         code: "1",
         meaning:
-          "Warn — warning collected and shown to user. Tool still executes.",
+          'Warn — warning collected and shown to user. Tool still executes. stdout with decision.action = "deny" rejects only this call.',
       },
       {
         code: "2+",
-        meaning: "Abort — AI loop fully interrupted. Tool does not execute.",
+        meaning:
+          'Abort — AI loop fully interrupted. Tool does not execute (a bare exit 3 is included; decision.action = "deny" downgrades to a single-call deny).',
       },
     ],
     examples: [
@@ -180,16 +192,26 @@ const enDocs: Record<string, HookDocContent> = {
   afterToolCall: {
     title: "afterToolCall",
     description:
-      "Runs after a tool call completes. The context includes the tool name, arguments, and the parsed result. " +
+      "Runs after a tool call completes. The context includes the tool name, arguments, parsed result, conversation identity and call id. " +
       "Supports tool matchers. " +
       "On exit 0, stdout is appended as [Hook Context] to the tool result sent to the AI. " +
-      "On exit 2+, the AI loop is fully interrupted.",
+      'On exit 2+, the AI loop is fully interrupted; decision.action = "deny" only records a warning.',
     contextFields: [
       { name: "toolName", description: "Name of the tool that was called." },
       { name: "args", description: "Parsed tool arguments as a JSON object." },
       {
         name: "result",
         description: "Parsed tool result as a JSON object (varies by tool).",
+      },
+      {
+        name: "conversationId",
+        description:
+          "Stable conversation ID (omitted for pending sessions that never persisted).",
+      },
+      {
+        name: "toolCallId",
+        description:
+          "Stable tool call ID; matches the beforeToolCall event for the same call.",
       },
       {
         name: "cwd",
@@ -206,7 +228,11 @@ const enDocs: Record<string, HookDocContent> = {
         code: "1",
         meaning: "Warn — warning collected, tool result unchanged.",
       },
-      { code: "2+", meaning: "Abort — AI loop fully interrupted." },
+      {
+        code: "2+",
+        meaning:
+          'Abort — AI loop fully interrupted (decision.action = "deny" only warns).',
+      },
     ],
     examples: [
       {
@@ -233,6 +259,7 @@ const enDocs: Record<string, HookDocContent> = {
       "Runs before the tool authorization dialog is shown to the user. " +
       "Supports tool matchers. " +
       "On exit 2+, the tool is auto-rejected without showing the dialog. " +
+      'decision.action = "deny" has the same effect and takes precedence over the exit code. ' +
       "This lets you enforce tool policies without user interaction.",
     contextFields: [
       {
@@ -240,6 +267,15 @@ const enDocs: Record<string, HookDocContent> = {
         description: "Name of the tool requesting authorization.",
       },
       { name: "args", description: "Parsed tool arguments as a JSON object." },
+      {
+        name: "conversationId",
+        description:
+          "Stable conversation ID (omitted for pending sessions that never persisted).",
+      },
+      {
+        name: "toolCallId",
+        description: "Stable tool call ID for this call.",
+      },
       {
         name: "cwd",
         description:
@@ -279,7 +315,7 @@ const enDocs: Record<string, HookDocContent> = {
     description:
       "Runs after a sub-agent finishes its task. The context includes the sub-agent's prompt and output summary. " +
       "On exit 0, stdout is appended as [Hook Context] to the summary returned to the parent AI. " +
-      "On exit 2+, the hook error message replaces the summary.",
+      'On exit 2+, the hook error message replaces the summary (decision.action = "deny" only warns).',
     contextFields: [
       { name: "agentId", description: "The sub-agent's identifier." },
       { name: "agentName", description: "The sub-agent's display name." },
@@ -310,7 +346,7 @@ const enDocs: Record<string, HookDocContent> = {
       {
         code: "2+",
         meaning:
-          "Abort — hook error message replaces the summary returned to the parent AI.",
+          'Abort — hook error message replaces the summary returned to the parent AI (decision.action = "deny" only warns).',
       },
     ],
     examples: [
@@ -454,6 +490,57 @@ const enDocs: Record<string, HookDocContent> = {
       },
     ],
   },
+  beforeComplete: {
+    title: "beforeComplete",
+    description:
+      "Runs when the model produced its final answer and the turn is about to complete. " +
+      "The context contains the assistant text, message id and conversation identity. " +
+      'stdout {"decision":{"action":"continue","message":"..."}} (any non-zero exit code) lets the model take one more step in the same turn. ' +
+      "Only one continuation is allowed per turn, and it never runs after a user cancel or a failed request. " +
+      "All other outcomes are recorded only and never block completion.",
+    contextFields: [
+      {
+        name: "conversationId",
+        description:
+          "Stable conversation ID (omitted for pending sessions that never persisted).",
+      },
+      {
+        name: "assistantMessageId",
+        description: "ID of the assistant message being completed.",
+      },
+      {
+        name: "content",
+        description: "Final assistant text for this turn; may be empty.",
+      },
+      {
+        name: "cwd",
+        description:
+          "Current working directory. Also used as the command's working directory.",
+      },
+    ],
+    exitCodes: [
+      { code: "0", meaning: "Pass — the turn completes normally." },
+      {
+        code: "1",
+        meaning:
+          'Warn — recorded only. stdout with decision.action = "continue" requests one more step in the same turn.',
+      },
+      {
+        code: "2+",
+        meaning:
+          "Recorded only; completion still proceeds (beforeComplete cannot abort).",
+      },
+    ],
+    examples: [
+      {
+        title: "Require a real verification step",
+        actionType: "command",
+        body: 'ctx=$(cat)\ncontent=$(echo "$ctx" | jq -r \'.content // empty\')\nif echo "$content" | grep -q \'tests passed\'; then\n  echo \'{"decision":{"action":"continue","message":"No test result is visible in this turn. Run the tests before claiming they passed."}}\'\n  exit 1\nfi',
+        explanation:
+          'When the final text claims tests passed, exit 1 with decision.action = "continue" asks the model to verify once in the same turn.',
+      },
+    ],
+  },
   beforeSubAgentStart: {
     title: "beforeSubAgentStart",
     description:
@@ -505,7 +592,7 @@ const enDocs: Record<string, HookDocContent> = {
 const zhCNDecisionConfirmationDoc: HookDecisionConfirmationDoc = {
   title: "退出码 1 二次确认",
   description:
-    "所有 command 动作统一使用此决策 JSON 约定。退出码 1 且 stdout 为普通文本时仍是软警告；退出码 1 且 stdout 为包含 decision.message 的有效 JSON 时会触发决策 UI。",
+    '所有 command 动作统一使用此决策 JSON 约定。退出码 1 且 stdout 为普通文本时仍是软警告；退出码 1 且 stdout 为包含 decision.message 的有效 JSON 时会触发决策 UI。任意非零退出码下，decision.action = "deny" 只拒绝当前工具调用；decision.action = "continue" 用于 beforeComplete 请求同回合续写。',
   body: '# 输出决策 JSON（exit 1 时，若 stdout 含 decision.message 则触发决策 UI）\necho \'{"decision":{"message":"是否继续执行当前操作？"}}\'\nexit 1',
   explanation:
     "命令的 stdout 必须只包含此格式的有效 JSON，不能混入其他非 JSON 文本。decision.message 会显示给用户，由用户批准或拒绝后再决定当前流程是否继续。",
@@ -563,10 +650,11 @@ const zhCNDocs: Record<string, HookDocContent> = {
   beforeToolCall: {
     title: "beforeToolCall",
     description:
-      "工具执行前触发。上下文包含工具名称和解析后的参数。" +
+      "工具执行前触发。上下文包含工具名称、解析后的参数、会话标识和调用 ID。" +
       "支持工具匹配器 — 仅在匹配器匹配工具名时运行。" +
       "退出码 0 时，stdout 可自动回答交互式工具（askUserQuestion）。" +
-      "退出码 2+ 时，AI 流程完全中断。",
+      'stdout 返回 decision.action = "deny" 时只拒绝本次调用，主循环继续。' +
+      "退出码 2+ 时，AI 流程完全中断（裸 exit 3 与 2+ 相同）。",
     contextFields: [
       {
         name: "toolName",
@@ -578,6 +666,14 @@ const zhCNDocs: Record<string, HookDocContent> = {
         description:
           '解析后的工具参数（JSON 对象，如 {"path": "/src/main.ts"}）。',
       },
+      {
+        name: "conversationId",
+        description: "稳定会话 ID（尚未落库的新会话省略）。",
+      },
+      {
+        name: "toolCallId",
+        description: "稳定工具调用 ID；同一次调用的前后 Hook 保持一致。",
+      },
       { name: "cwd", description: "当前工作目录。同时作为命令的工作目录。" },
     ],
     exitCodes: [
@@ -586,8 +682,16 @@ const zhCNDocs: Record<string, HookDocContent> = {
         meaning:
           "通过 — stdout 可自动回答交互式工具。对普通工具 stdout 被忽略。",
       },
-      { code: "1", meaning: "警告 — 收集警告并显示给用户，工具仍执行。" },
-      { code: "2+", meaning: "中止 — AI 流程完全中断，工具不执行。" },
+      {
+        code: "1",
+        meaning:
+          '警告 — 收集警告并显示给用户，工具仍执行。stdout 返回 decision.action = "deny" 时只拒绝本次调用。',
+      },
+      {
+        code: "2+",
+        meaning:
+          '中止 — AI 流程完全中断，工具不执行（裸 exit 3 与 2+ 相同；decision.action = "deny" 降级为单次拒绝）。',
+      },
     ],
     examples: [
       {
@@ -611,16 +715,24 @@ const zhCNDocs: Record<string, HookDocContent> = {
   afterToolCall: {
     title: "afterToolCall",
     description:
-      "工具调用完成后触发。上下文包含工具名称、参数和解析后的结果。" +
+      "工具调用完成后触发。上下文包含工具名称、参数、解析后的结果、会话标识和调用 ID。" +
       "支持工具匹配器。" +
       "退出码 0 时，stdout 作为 [Hook Context] 追加到发给 AI 的工具结果中。" +
-      "退出码 2+ 时，AI 流程完全中断。",
+      '退出码 2+ 时，AI 流程完全中断；decision.action = "deny" 只记录警告。',
     contextFields: [
       { name: "toolName", description: "已调用的工具名称。" },
       { name: "args", description: "解析后的工具参数（JSON 对象）。" },
       {
         name: "result",
         description: "解析后的工具结果（JSON 对象，内容因工具而异）。",
+      },
+      {
+        name: "conversationId",
+        description: "稳定会话 ID（尚未落库的新会话省略）。",
+      },
+      {
+        name: "toolCallId",
+        description: "稳定工具调用 ID；与同一次调用的 beforeToolCall 一致。",
       },
       { name: "cwd", description: "当前工作目录。同时作为命令的工作目录。" },
     ],
@@ -630,7 +742,11 @@ const zhCNDocs: Record<string, HookDocContent> = {
         meaning: "通过 — stdout 作为 [Hook Context] 追加到工具结果。",
       },
       { code: "1", meaning: "警告 — 收集警告，工具结果不变。" },
-      { code: "2+", meaning: "中止 — AI 流程完全中断。" },
+      {
+        code: "2+",
+        meaning:
+          '中止 — AI 流程完全中断（decision.action = "deny" 只记警告）。',
+      },
     ],
     examples: [
       {
@@ -657,10 +773,16 @@ const zhCNDocs: Record<string, HookDocContent> = {
       "工具授权对话框显示给用户之前触发。" +
       "支持工具匹配器。" +
       "退出码 2+ 时，工具被自动拒绝，不显示对话框。" +
+      'decision.action = "deny" 效果相同，并优先于退出码。' +
       "这让你可以在无需用户交互的情况下执行工具策略。",
     contextFields: [
       { name: "toolName", description: "请求授权的工具名称。" },
       { name: "args", description: "解析后的工具参数（JSON 对象）。" },
+      {
+        name: "conversationId",
+        description: "稳定会话 ID（尚未落库的新会话省略）。",
+      },
+      { name: "toolCallId", description: "本次调用的稳定工具调用 ID。" },
       { name: "cwd", description: "当前工作目录。同时作为命令的工作目录。" },
     ],
     exitCodes: [
@@ -690,7 +812,7 @@ const zhCNDocs: Record<string, HookDocContent> = {
     description:
       "子代理完成任务后触发。上下文包含子代理的提示词和输出摘要。" +
       "退出码 0 时，stdout 作为 [Hook Context] 追加到返回给父 AI 的摘要中。" +
-      "退出码 2+ 时，hook 错误消息替换摘要。",
+      '退出码 2+ 时，hook 错误消息替换摘要（decision.action = "deny" 只记录警告）。',
     contextFields: [
       { name: "agentId", description: "子代理标识符。" },
       { name: "agentName", description: "子代理显示名称。" },
@@ -702,7 +824,11 @@ const zhCNDocs: Record<string, HookDocContent> = {
     exitCodes: [
       { code: "0", meaning: "通过 — context 作为 [Hook Context] 追加到摘要。" },
       { code: "1", meaning: "警告 — 警告作为 [Hook Warning] 追加到摘要。" },
-      { code: "2+", meaning: "中止 — hook 错误消息替换返回给父 AI 的摘要。" },
+      {
+        code: "2+",
+        meaning:
+          '中止 — hook 错误消息替换返回给父 AI 的摘要（decision.action = "deny" 只记录警告）。',
+      },
     ],
     examples: [
       {
@@ -818,6 +944,50 @@ const zhCNDocs: Record<string, HookDocContent> = {
       },
     ],
   },
+  beforeComplete: {
+    title: "beforeComplete",
+    description:
+      "模型输出最终回复、回合即将正常结束时触发。上下文包含助手正文、消息 ID 和会话标识。" +
+      'stdout 为 {"decision":{"action":"continue","message":"..."}}（任意非零退出码）时，允许模型在同一回合再执行一步。' +
+      "同一回合最多续写一次；用户取消或请求失败时不会触发。" +
+      "其余结果只记录，不阻止回合结束。",
+    contextFields: [
+      {
+        name: "conversationId",
+        description: "稳定会话 ID（尚未落库的新会话省略）。",
+      },
+      {
+        name: "assistantMessageId",
+        description: "即将结束的助手消息 ID。",
+      },
+      {
+        name: "content",
+        description: "本回合助手最终正文，可能为空。",
+      },
+      { name: "cwd", description: "当前工作目录。同时作为命令的工作目录。" },
+    ],
+    exitCodes: [
+      { code: "0", meaning: "通过 — 回合正常结束。" },
+      {
+        code: "1",
+        meaning:
+          '警告 — 仅记录。stdout 返回 decision.action = "continue" 时要求同回合再走一步。',
+      },
+      {
+        code: "2+",
+        meaning: "仅记录，回合仍会正常结束（beforeComplete 不能中止收尾）。",
+      },
+    ],
+    examples: [
+      {
+        title: "要求先验证再结束",
+        actionType: "command",
+        body: 'ctx=$(cat)\ncontent=$(echo "$ctx" | jq -r \'.content // empty\')\nif echo "$content" | grep -q \'测试已通过\'; then\n  echo \'{"decision":{"action":"continue","message":"本回合没有可见的测试结果。请先运行测试，再声称测试通过。"}}\'\n  exit 1\nfi',
+        explanation:
+          '当最终正文声称测试已通过时，退出码 1 + decision.action = "continue" 让模型在同一回合补做一次验证。',
+      },
+    ],
+  },
   beforeSubAgentStart: {
     title: "beforeSubAgentStart",
     description:
@@ -854,7 +1024,7 @@ const zhCNDocs: Record<string, HookDocContent> = {
 const zhTWDecisionConfirmationDoc: HookDecisionConfirmationDoc = {
   title: "退出碼 1 二次確認",
   description:
-    "所有 command 動作統一使用此決策 JSON 約定。退出碼 1 且 stdout 為一般文字時仍是軟警告；退出碼 1 且 stdout 為包含 decision.message 的有效 JSON 時會觸發決策 UI。",
+    '所有 command 動作統一使用此決策 JSON 約定。退出碼 1 且 stdout 為一般文字時仍是軟警告；退出碼 1 且 stdout 為包含 decision.message 的有效 JSON 時會觸發決策 UI。任意非零退出碼下，decision.action = "deny" 只拒絕目前工具呼叫；decision.action = "continue" 用於 beforeComplete 請求同回合續寫。',
   body: '# 輸出決策 JSON（exit 1 時，若 stdout 含 decision.message 則觸發決策 UI）\necho \'{"decision":{"message":"是否繼續執行目前操作？"}}\'\nexit 1',
   explanation:
     "命令的 stdout 必須只包含此格式的有效 JSON，不能混入其他非 JSON 文字。decision.message 會顯示給使用者，由使用者批准或拒絕後再決定目前流程是否繼續。",
@@ -915,10 +1085,11 @@ const zhTWDocs: Record<string, HookDocContent> = {
   beforeToolCall: {
     title: "beforeToolCall",
     description:
-      "工具執行前觸發。上下文包含工具名稱和解析後的參數。" +
+      "工具執行前觸發。上下文包含工具名稱、解析後的參數、工作階段識別與呼叫 ID。" +
       "支援工具匹配器 — 僅在匹配器匹配工具名時執行。" +
       "退出碼 0 時，stdout 可自動回答互動式工具（askUserQuestion）。" +
-      "退出碼 2+ 時，AI 流程完全中斷。",
+      'stdout 回傳 decision.action = "deny" 時只拒絕本次呼叫，主流程繼續。' +
+      "退出碼 2+ 時，AI 流程完全中斷（裸 exit 3 與 2+ 相同）。",
     contextFields: [
       {
         name: "toolName",
@@ -930,6 +1101,14 @@ const zhTWDocs: Record<string, HookDocContent> = {
         description:
           '解析後的工具參數（JSON 物件，如 {"path": "/src/main.ts"}）。',
       },
+      {
+        name: "conversationId",
+        description: "穩定工作階段 ID（尚未落庫的新工作階段省略）。",
+      },
+      {
+        name: "toolCallId",
+        description: "穩定工具呼叫 ID；同一次呼叫的前後 Hook 保持一致。",
+      },
       { name: "cwd", description: "目前工作目錄。同時作為命令的工作目錄。" },
     ],
     exitCodes: [
@@ -938,8 +1117,16 @@ const zhTWDocs: Record<string, HookDocContent> = {
         meaning:
           "通過 — stdout 可自動回答互動式工具。對普通工具 stdout 被忽略。",
       },
-      { code: "1", meaning: "警告 — 收集警告並顯示給使用者，工具仍執行。" },
-      { code: "2+", meaning: "中止 — AI 流程完全中斷，工具不執行。" },
+      {
+        code: "1",
+        meaning:
+          '警告 — 收集警告並顯示給使用者，工具仍執行。stdout 回傳 decision.action = "deny" 時只拒絕本次呼叫。',
+      },
+      {
+        code: "2+",
+        meaning:
+          '中止 — AI 流程完全中斷，工具不執行（裸 exit 3 與 2+ 相同；decision.action = "deny" 降級為單次拒絕）。',
+      },
     ],
     examples: [
       {
@@ -963,16 +1150,24 @@ const zhTWDocs: Record<string, HookDocContent> = {
   afterToolCall: {
     title: "afterToolCall",
     description:
-      "工具呼叫完成後觸發。上下文包含工具名稱、參數和解析後的結果。" +
+      "工具呼叫完成後觸發。上下文包含工具名稱、參數、解析後的結果、工作階段識別與呼叫 ID。" +
       "支援工具匹配器。" +
       "退出碼 0 時，stdout 作為 [Hook Context] 附加到發給 AI 的工具結果中。" +
-      "退出碼 2+ 時，AI 流程完全中斷。",
+      '退出碼 2+ 時，AI 流程完全中斷；decision.action = "deny" 只記錄警告。',
     contextFields: [
       { name: "toolName", description: "已呼叫的工具名稱。" },
       { name: "args", description: "解析後的工具參數（JSON 物件）。" },
       {
         name: "result",
         description: "解析後的工具結果（JSON 物件，內容因工具而異）。",
+      },
+      {
+        name: "conversationId",
+        description: "穩定工作階段 ID（尚未落庫的新工作階段省略）。",
+      },
+      {
+        name: "toolCallId",
+        description: "穩定工具呼叫 ID；與同一次呼叫的 beforeToolCall 一致。",
       },
       { name: "cwd", description: "目前工作目錄。同時作為命令的工作目錄。" },
     ],
@@ -982,7 +1177,11 @@ const zhTWDocs: Record<string, HookDocContent> = {
         meaning: "通過 — stdout 作為 [Hook Context] 附加到工具結果。",
       },
       { code: "1", meaning: "警告 — 收集警告，工具結果不變。" },
-      { code: "2+", meaning: "中止 — AI 流程完全中斷。" },
+      {
+        code: "2+",
+        meaning:
+          '中止 — AI 流程完全中斷（decision.action = "deny" 只記警告）。',
+      },
     ],
     examples: [
       {
@@ -1009,10 +1208,16 @@ const zhTWDocs: Record<string, HookDocContent> = {
       "工具授權對話框顯示給使用者之前觸發。" +
       "支援工具匹配器。" +
       "退出碼 2+ 時，工具被自動拒絕，不顯示對話框。" +
+      'decision.action = "deny" 效果相同，並優先於退出碼。' +
       "這讓你可以在無需使用者互動的情況下執行工具策略。",
     contextFields: [
       { name: "toolName", description: "請求授權的工具名稱。" },
       { name: "args", description: "解析後的工具參數（JSON 物件）。" },
+      {
+        name: "conversationId",
+        description: "穩定工作階段 ID（尚未落庫的新工作階段省略）。",
+      },
+      { name: "toolCallId", description: "本次呼叫的穩定工具呼叫 ID。" },
       { name: "cwd", description: "目前工作目錄。同時作為命令的工作目錄。" },
     ],
     exitCodes: [
@@ -1042,7 +1247,7 @@ const zhTWDocs: Record<string, HookDocContent> = {
     description:
       "子代理完成任務後觸發。上下文包含子代理的提示詞和輸出摘要。" +
       "退出碼 0 時，stdout 作為 [Hook Context] 附加到返回給父 AI 的摘要中。" +
-      "退出碼 2+ 時，hook 錯誤訊息替換摘要。",
+      '退出碼 2+ 時，hook 錯誤訊息替換摘要（decision.action = "deny" 只記錄警告）。',
     contextFields: [
       { name: "agentId", description: "子代理識別符。" },
       { name: "agentName", description: "子代理顯示名稱。" },
@@ -1054,7 +1259,11 @@ const zhTWDocs: Record<string, HookDocContent> = {
     exitCodes: [
       { code: "0", meaning: "通過 — context 作為 [Hook Context] 附加到摘要。" },
       { code: "1", meaning: "警告 — 警告作為 [Hook Warning] 附加到摘要。" },
-      { code: "2+", meaning: "中止 — hook 錯誤訊息替換返回給父 AI 的摘要。" },
+      {
+        code: "2+",
+        meaning:
+          '中止 — hook 錯誤訊息替換返回給父 AI 的摘要（decision.action = "deny" 只記錄警告）。',
+      },
     ],
     examples: [
       {
@@ -1167,6 +1376,50 @@ const zhTWDocs: Record<string, HookDocContent> = {
         body: "if [ -f .snow/scripts/on-stop.sh ]; then\n  bash .snow/scripts/on-stop.sh\nfi",
         explanation:
           "AI 流程停止時執行專案特定的清理腳本。可用於清理暫存檔案、停止開發伺服器等。",
+      },
+    ],
+  },
+  beforeComplete: {
+    title: "beforeComplete",
+    description:
+      "模型輸出最終回覆、回合即將正常結束時觸發。上下文包含助理正文、訊息 ID 與工作階段識別。" +
+      'stdout 為 {"decision":{"action":"continue","message":"..."}}（任意非零退出碼）時，允許模型在同一回合再執行一步。' +
+      "同一回合最多續寫一次；使用者取消或請求失敗時不會觸發。" +
+      "其餘結果只記錄，不阻止回合結束。",
+    contextFields: [
+      {
+        name: "conversationId",
+        description: "穩定工作階段 ID（尚未落庫的新工作階段省略）。",
+      },
+      {
+        name: "assistantMessageId",
+        description: "即將結束的助理訊息 ID。",
+      },
+      {
+        name: "content",
+        description: "本回合助理最終正文，可能為空。",
+      },
+      { name: "cwd", description: "目前工作目錄。同時作為命令的工作目錄。" },
+    ],
+    exitCodes: [
+      { code: "0", meaning: "通過 — 回合正常結束。" },
+      {
+        code: "1",
+        meaning:
+          '警告 — 僅記錄。stdout 回傳 decision.action = "continue" 時要求同回合再走一步。',
+      },
+      {
+        code: "2+",
+        meaning: "僅記錄，回合仍會正常結束（beforeComplete 不能中止收尾）。",
+      },
+    ],
+    examples: [
+      {
+        title: "要求先驗證再結束",
+        actionType: "command",
+        body: 'ctx=$(cat)\ncontent=$(echo "$ctx" | jq -r \'.content // empty\')\nif echo "$content" | grep -q \'測試已通過\'; then\n  echo \'{"decision":{"action":"continue","message":"本回合沒有可見的測試結果。請先執行測試，再聲稱測試通過。"}}\'\n  exit 1\nfi',
+        explanation:
+          '當最終正文聲稱測試已通過時，退出碼 1 + decision.action = "continue" 讓模型在同一回合補做一次驗證。',
       },
     ],
   },

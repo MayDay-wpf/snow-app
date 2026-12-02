@@ -19862,11 +19862,13 @@ img.tool-call-plugin-origin-icon {
 }
 
 .hook-exec-item--abort .hook-exec-item-label,
+.hook-exec-item--deny .hook-exec-item-label,
 .hook-exec-item--error .hook-exec-item-label {
   color: var(--accent-red-text, #ef4444);
 }
 
 .hook-exec-item--warn .hook-exec-item-label,
+.hook-exec-item--continue .hook-exec-item-label,
 .hook-exec-item--needsDecision .hook-exec-item-label {
   color: var(--warning, #e0a800);
 }

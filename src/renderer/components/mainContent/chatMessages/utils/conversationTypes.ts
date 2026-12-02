@@ -41,7 +41,7 @@ export type UserQuestionState = {
 };
 
 export type HookExecutionStatus =
-  "pass" | "warn" | "abort" | "error" | "needsDecision";
+  "pass" | "warn" | "abort" | "error" | "deny" | "continue" | "needsDecision";
 
 export type HookExecutionRecord = {
   /** The hook type that was triggered (e.g. "onUserMessage", "beforeToolCall"). */

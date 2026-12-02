@@ -966,11 +966,7 @@ export type PreviewGrid = {
 };
 
 export type FilePreviewKind =
-  | "spreadsheet"
-  | "database"
-  | "xlsx"
-  | "docx"
-  | "pptx";
+  "spreadsheet" | "database" | "xlsx" | "docx" | "pptx";
 
 export type FilePreviewReason =
   | "not_found"
@@ -1144,6 +1140,12 @@ export type HookExecuteResult = {
   softSignal?: boolean | null;
   blocked?: boolean | null;
   blockMessage?: string | null;
+  denied?: boolean | null;
+  denyMessage?: string | null;
+  requiresDecision?: boolean | null;
+  decisionMessage?: string | null;
+  continueSignal?: boolean | null;
+  continueMessage?: string | null;
 };
 
 export type McpServerConfigRecord = Omit<McpServerConfigInput, "timeoutMs"> & {
