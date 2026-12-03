@@ -907,6 +907,16 @@ pub struct ChatMessagePage {
     pub checkpoint_ids: Vec<String>,
 }
 
+/// 最近一条携带上下文用量的消息（assistant 或上下文压缩边界）的 token
+/// 快照。回滚截断后只需这一行即可恢复上下文用量，避免把剩余历史整段读出。
+#[napi(object)]
+pub struct LastMessageUsage {
+    pub input_tokens: i64,
+    pub output_tokens: i64,
+    pub cache_creation_input_tokens: i64,
+    pub cache_read_input_tokens: i64,
+}
+
 #[napi(object)]
 pub struct MemoRecord {
     pub id: String,

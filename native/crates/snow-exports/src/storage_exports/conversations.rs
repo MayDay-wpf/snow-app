@@ -772,6 +772,17 @@ pub async fn list_chat_messages(conversation_id: String) -> napi::Result<Vec<Cha
         .map_err(map_spawn_error)?
 }
 
+/// 回滚截断后恢复上下文 token 快照：只读最近一条 assistant / 压缩边界行，
+/// 避免把剩余历史整段读回渲染进程（机械硬盘上代价明显）。
+#[napi]
+pub async fn last_message_usage(
+    conversation_id: String,
+) -> napi::Result<Option<LastMessageUsage>> {
+    tokio::task::spawn_blocking(move || crate::storage::last_message_usage(conversation_id))
+        .await
+        .map_err(map_spawn_error)?
+}
+
 /// Lightweight list of user messages for the chat UI's user-message rail.
 /// Runs on a blocking thread so the Node.js event loop is never blocked.
 #[napi]

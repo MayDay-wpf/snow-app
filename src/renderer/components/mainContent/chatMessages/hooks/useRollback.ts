@@ -13,6 +13,7 @@ import type {
   RollbackMemoryItem,
   RollbackTodoItem,
 } from "../utils/conversationTypes";
+import type { TokenUsage } from "../../../../../preload";
 import {
   PENDING_SESSION_KEY,
   isPendingSessionKey,
@@ -24,7 +25,6 @@ import {
   isWorktreeBindingError,
   killRunningToolExecutions,
   resolveConversationWorkspacePath,
-  tokenUsageFromMessageRecords,
 } from "../utils/conversationHelpers";
 import { abortBackgroundCompaction } from "../utils/autoCompaction";
 import {
@@ -58,6 +58,26 @@ export const useRollback = (ctx: ConversationContextValue) => {
   const clearRollbackWorkflowComposer = useCallback((): void => {
     ctx.setRollbackWorkflowComposer(null);
   }, [ctx.setRollbackWorkflowComposer]);
+  /** 截断后恢复上下文 token 快照：只查最近一条 assistant / 压缩边界行，
+   *  不再为一行统计把剩余历史整段读回渲染进程（机械硬盘上尤其慢）。 */
+  const restoreContextUsage = useCallback(
+    async (conversationId: string): Promise<TokenUsage | null> => {
+      const usage = await window.snow
+        .lastMessageUsage(conversationId)
+        .catch(() => null);
+      if (!usage) {
+        return null;
+      }
+      const restored: TokenUsage = {
+        inputTokens: usage.inputTokens,
+        outputTokens: usage.outputTokens,
+        cacheCreationInputTokens: usage.cacheCreationInputTokens,
+        cacheReadInputTokens: usage.cacheReadInputTokens,
+      };
+      return restored.inputTokens + restored.outputTokens > 0 ? restored : null;
+    },
+    [],
+  );
 
   /** 正在计算变更（弹窗弹出前）的消息 id：SSH 下 listCheckpointChanges
    *  经 SFTP 遍历可能较慢，入口按钮在此期间显示 loading。 */
@@ -774,10 +794,7 @@ export const useRollback = (ctx: ConversationContextValue) => {
             //（schema v46+ 每条 assistant 行都持久化了产生它的那次请求用量）；
             // 查不到（如旧数据全为 0）才退回 null。run 级累计统计仍清零——
             // 被截断轮次的贡献无法重算。
-            const restoredUsage = await window.snow
-              .listChatMessages(convId)
-              .then((records) => tokenUsageFromMessageRecords(records))
-              .catch(() => null);
+            const restoredUsage = await restoreContextUsage(convId);
             ctx.updateSessionField(key, "tokenUsage", restoredUsage);
             ctx.updateSessionField(key, "runTokenUsage", null);
             ctx.updateSessionField(key, "conversationTokenUsage", null);
@@ -791,10 +808,7 @@ export const useRollback = (ctx: ConversationContextValue) => {
             });
           } else if (convId && responseId) {
             await window.snow.truncateConversation(convId, responseId);
-            const restoredUsage = await window.snow
-              .listChatMessages(convId)
-              .then((records) => tokenUsageFromMessageRecords(records))
-              .catch(() => null);
+            const restoredUsage = await restoreContextUsage(convId);
             ctx.updateSessionField(key, "tokenUsage", restoredUsage);
             ctx.updateSessionField(key, "runTokenUsage", null);
             ctx.updateSessionField(key, "conversationTokenUsage", null);
@@ -985,6 +999,7 @@ export const useRollback = (ctx: ConversationContextValue) => {
       ctx.compactingConversationId,
       ctx.setCompactionError,
       ctx.setCompactingConversationId,
+      restoreContextUsage,
       t,
     ],
   );

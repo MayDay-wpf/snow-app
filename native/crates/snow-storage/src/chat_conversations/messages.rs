@@ -11,7 +11,7 @@ use rusqlite::{
 use serde_json::Value;
 
 use snow_storage_core::database;
-use snow_storage_core::models::{ChatMessagePage, ChatMessageRecord};
+use snow_storage_core::models::{ChatMessagePage, ChatMessageRecord, LastMessageUsage};
 use super::in_clause_placeholders;
 
 /// 单条用户消息的精简摘要（会话左侧导航栏使用）。
@@ -1027,6 +1027,41 @@ pub fn list_chat_messages(
             rows.collect()
         })
         .map_err(|error| database::database_error(database_path, "list chat messages", error))
+}
+
+/// 最近一条携带上下文用量的消息（assistant 或上下文压缩边界）的 token
+/// 快照。回滚截断后恢复上下文用量只需要这一行，无需把剩余历史整段读出
+///（机械硬盘上整段读取会让回滚明显变慢）。
+pub fn last_message_usage(
+    database_path: &Path,
+    conversation_id: &str,
+) -> Result<Option<LastMessageUsage>> {
+    database::open_connection(database_path)
+        .and_then(|connection| {
+            connection
+                .query_row(
+                    "SELECT input_tokens, output_tokens,
+                            cache_creation_input_tokens, cache_read_input_tokens
+                       FROM chat_messages
+                      WHERE conversation_id = ?1
+                        AND (role = 'assistant' OR status = 'context_compaction')
+                      ORDER BY id DESC
+                      LIMIT 1",
+                    params![conversation_id],
+                    |row| {
+                        Ok(LastMessageUsage {
+                            input_tokens: row.get(0)?,
+                            output_tokens: row.get(1)?,
+                            cache_creation_input_tokens: row.get(2)?,
+                            cache_read_input_tokens: row.get(3)?,
+                        })
+                    },
+                )
+                .optional()
+        })
+        .map_err(|error| {
+            database::database_error(database_path, "read last message usage", error)
+        })
 }
 
 /// Fetch user-role messages for a conversation, including context-compaction

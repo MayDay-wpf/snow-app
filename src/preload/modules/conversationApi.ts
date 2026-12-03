@@ -8,6 +8,7 @@ import type {
   ConversationImportProgress,
   ConversationImportSummary,
   ConversationSearchResult,
+  LastMessageUsage,
   ManualToolExchangeRequest,
   ResponsesApiResult,
   UserMessageSummary,
@@ -333,6 +334,10 @@ export const conversationApi = {
     ),
   listChatMessages: (conversationId: string): Promise<ChatMessageRecord[]> =>
     ipcRenderer.invoke("chat-conversations:list-messages", conversationId),
+  lastMessageUsage: (
+    conversationId: string,
+  ): Promise<LastMessageUsage | null> =>
+    ipcRenderer.invoke("chat-conversations:last-message-usage", conversationId),
   listUserMessages: (conversationId: string): Promise<UserMessageSummary[]> =>
     ipcRenderer.invoke("chat-conversations:list-user-messages", conversationId),
   listChatMessagesPaginated: (

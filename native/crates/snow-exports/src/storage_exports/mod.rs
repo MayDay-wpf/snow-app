@@ -26,7 +26,7 @@ pub(crate) use crate::storage::{
     CustomHeaderSchemeInput, CustomHeaderSchemeRecord,
     DatabaseOptimizeResult, DatabaseRepairResult,
     DiffReviewCommentRecord, FileReviewAnnotationRecord,
-    HookConfigInput, HookConfigRecord, LspServerConfigInput, LspServerConfigRecord,
+    HookConfigInput, HookConfigRecord, LastMessageUsage, LspServerConfigInput, LspServerConfigRecord,
     McpServerConfigInput, McpServerConfigRecord,
     MemoryOptimizeResult,
     MemoryPage, MemoryRecord, MemoryStats,

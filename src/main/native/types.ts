@@ -11,6 +11,7 @@ import type {
   ReplyPredictionResult,
   ToolCorrectionRequest,
   ToolCorrectionResponse,
+  LastMessageUsage,
 } from "../../preload/types/chat";
 
 export type NativePromptOptimizationRequest = Omit<
@@ -3421,6 +3422,9 @@ export type NativeBridge = ImageGenerationNativeApi & {
     correctionJson: string,
   ) => Promise<boolean>;
   listChatMessages: (conversationId: string) => Promise<ChatMessageRecord[]>;
+  lastMessageUsage: (
+    conversationId: string,
+  ) => Promise<LastMessageUsage | null>;
   listUserMessages: (conversationId: string) => Promise<UserMessageSummary[]>;
   listChatMessagesPaginated: (
     conversationId: string,

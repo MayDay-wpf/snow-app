@@ -517,6 +517,114 @@ fn boundary(db: &Connection, conversation: &str, kind: &str, target: &str) -> Re
         Ok(message)
     }
 }
+/// 纯消息回滚（无委派/WorkFlow 历史）的轻量计划：指纹只取截断区间的
+/// 消息数量与首尾 id。消息 id 单调递增且只追加，数量与边界不变即区间不变，
+/// 因此无需读取任何消息体——机械硬盘上整段会话的读取正是回滚卡住的主因。
+const MESSAGE_ONLY_FINGERPRINT: &str = "message-only/v1:";
+
+fn message_only_plan(db: &Connection, conversation: &str, from: &str) -> Result<RangePlan> {
+    let (count, first, last): (i64, Option<String>, Option<String>) = db
+        .query_row(
+            "SELECT COUNT(*), MIN(id), MAX(id) FROM chat_messages
+              WHERE conversation_id=?1 AND id>=?2",
+            params![conversation, from],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .map_err(persistence)?;
+    Ok(RangePlan {
+        fingerprint: format!(
+            "{MESSAGE_ONLY_FINGERPRINT}{count}:{}:{}",
+            first.unwrap_or_default(),
+            last.unwrap_or_default()
+        ),
+        removed_runs: Vec::new(),
+        requests: Vec::new(),
+        receipts: Vec::new(),
+        runs: Vec::new(),
+        workflow_nodes: Vec::new(),
+        peer_messages: Vec::new(),
+    })
+}
+
+/// 轻量指纹计划必须没有任何委派事实；否则一律走完整指纹（fail-closed）。
+fn message_only(plan: &RangePlan) -> bool {
+    plan.fingerprint.starts_with(MESSAGE_ONLY_FINGERPRINT)
+        && plan.removed_runs.is_empty()
+        && plan.requests.is_empty()
+        && plan.receipts.is_empty()
+        && plan.runs.is_empty()
+        && plan.workflow_nodes.is_empty()
+        && plan.peer_messages.is_empty()
+}
+
+/// 会话是否存在任何子代理/WorkFlow 持久化事实。存在的会话仍走完整计划。
+fn delegated_history(db: &Connection, conversation: &str) -> Result<bool> {
+    db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sub_agent_runs
+                        WHERE parent_conversation_id=?1 OR conversation_id=?1)
+             OR EXISTS(SELECT 1 FROM sub_agent_run_requests
+                        WHERE parent_conversation_id=?1)
+             OR EXISTS(SELECT 1 FROM sub_agent_parent_tasks
+                        WHERE parent_conversation_id=?1)
+             OR EXISTS(SELECT 1 FROM workflow_node_sessions
+                        WHERE parent_conversation_id=?1 OR conversation_id=?1)",
+        [conversation],
+        |row| row.get(0),
+    )
+    .map_err(persistence)
+}
+
+/// 截断区间内是否还有派发型工具调用（子代理 / WorkFlow 生成）。先用
+/// instr 只读 tool_calls_json 粗筛，再按真实工具名确认，避免把参数里
+/// 恰好含这些字样的普通调用误判成派发（也不会读 content/raw_json）。
+/// 粗筛命中却无法解析时必须 fail-closed：损坏的 JSON 可能掩盖派发。
+fn range_has_dispatch(db: &Connection, conversation: &str, from: &str) -> Result<bool> {
+    let mut statement = db
+        .prepare(
+            "SELECT tool_calls_json FROM chat_messages
+              WHERE conversation_id=?1 AND id>=?2 AND lower(role)='assistant'
+                AND (instr(tool_calls_json,'sub-agents-')>0
+                  OR instr(tool_calls_json,'workflow-generate')>0)",
+        )
+        .map_err(persistence)?;
+    let rows = statement
+        .query_map(params![conversation, from], |row| row.get::<_, String>(0))
+        .map_err(persistence)?;
+    for row in rows {
+        let calls_json = row.map_err(persistence)?;
+        let entries: Value = serde_json::from_str(&calls_json)
+            .map_err(|_| fault("ROLLBACK_UNRESOLVED", "persisted tool calls are not JSON"))?;
+        for entry in entries.as_array().into_iter().flatten() {
+            let function = ["function", "function_call", "functionCall"]
+                .iter()
+                .find_map(|key| entry.get(*key))
+                .unwrap_or(entry);
+            let name = string_field(function, &["name"]).unwrap_or("");
+            if matches!(
+                name,
+                "sub-agents-activate"
+                    | "sub-agents-continue"
+                    | "sub-agents-sendMessage"
+                    | "workflow-workflow-generate"
+            ) {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
+}
+
+fn plan_matches(db: &Connection, conversation: &str, from: &str, plan: &RangePlan) -> Result<bool> {
+    if message_only(plan) {
+        // 区间内一旦出现派发调用就必须回到完整校验，避免漏删委派事实。
+        if range_has_dispatch(db, conversation, from)? {
+            return Ok(false);
+        }
+        return Ok(message_only_plan(db, conversation, from)? == *plan);
+    }
+    Ok(build_plan(db, conversation, from)? == *plan)
+}
+
 fn build_plan(db: &Connection, conversation: &str, from: &str) -> Result<RangePlan> {
     let stored = messages(db, conversation)?;
     let dispatches = calls(&stored)?;
@@ -827,11 +935,26 @@ pub(super) fn command(db: &Connection, command: &Value, prepare: bool) -> Result
             }
         };
         let from = boundary(db, conversation, kind, target)?;
-        let plan = build_plan(db, conversation, &from)?;
         let previous: Option<(String,String,String,String,String,String)> = db.query_row(
             "SELECT rollback_id,project_id,parent_conversation_id,boundary_message_id,phase,plan_json FROM sub_agent_rollback_gates WHERE conversation_id=?1",
             [conversation], |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?,row.get(4)?,row.get(5)?)),
         ).optional().map_err(persistence)?;
+        // 纯消息会话用低成本区间指纹，避免为一次回滚把整段会话消息体
+        // （含工具结果与内联图片）反复读进内存；旧版本冻结的内容指纹
+        // 门控仍按原方案重建，避免升级后误判区间变化。
+        let full_plan = match &previous {
+            Some((_, _, _, _, _, raw)) => !message_only(&load_plan(raw.clone())?),
+            // 区间里残留派发调用（哪怕没有 durable run）仍走完整校验。
+            None => {
+                delegated_history(db, conversation)?
+                    || range_has_dispatch(db, conversation, &from)?
+            }
+        };
+        let plan = if full_plan {
+            build_plan(db, conversation, &from)?
+        } else {
+            message_only_plan(db, conversation, &from)?
+        };
         let rollback_id = match previous {
             Some((rollback, old_project, old_parent, old_boundary, phase, old_plan)) => {
                 if phase == "restoring" && load_plan(old_plan)? != plan {
@@ -889,7 +1012,7 @@ pub(super) fn command(db: &Connection, command: &Value, prepare: bool) -> Result
         (rollback_id.to_string(), kind, target, from, load_plan(raw)?)
     };
     if boundary(db, conversation, &kind, &target)? != from
-        || build_plan(db, conversation, &from)? != plan
+        || !plan_matches(db, conversation, &from, &plan)?
     {
         return Err(fault(
             "ROLLBACK_RANGE_CHANGED",
@@ -918,10 +1041,16 @@ pub(crate) fn guard_truncate(
         "SELECT boundary_kind,boundary_target,boundary_message_id,plan_json FROM sub_agent_rollback_gates WHERE conversation_id=?1",
         [conversation], |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?)),
     ).optional().map_err(persistence)?;
-    let range_messages: Vec<_> = messages(db, conversation)?
-        .into_iter()
-        .filter(|message| message.id.as_str() >= from)
-        .collect();
+    // 纯消息回滚不读取任何消息体：整段会话正文（工具结果、内联图片）在
+    // 机械硬盘上会被逐页拖回，正是「正在回滚」长时间卡住的主因。
+    let range_empty = !db
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM chat_messages WHERE conversation_id=?1 AND id>=?2)",
+            params![conversation, from],
+            |row| row.get::<_, bool>(0),
+        )
+        .map_err(persistence)?;
+    let has_dispatch = range_has_dispatch(db, conversation, from)?;
     // An existing prepared/restoring gate is authoritative even when the new
     // range contains no dispatch, receipt or durable child owner. Validate it
     // BEFORE the legacy no-delegation early return or whole-delete shortcut.
@@ -944,17 +1073,23 @@ pub(crate) fn guard_truncate(
             // frozen boundary. Any actual suffix deletion changes the plan's
             // history fingerprint (or removes the boundary), so fail closed.
             let plan = load_plan(raw.clone())?;
-            if !range_messages.is_empty()
+            if !range_empty
                 || from <= prepared_from.as_str()
-                || build_plan(db, conversation, prepared_from)? != plan
+                || !plan_matches(db, conversation, prepared_from, &plan)?
             {
                 return Err(fault("ROLLBACK_BOUNDARY_INVALID", "failed-model cleanup would alter a prepared/restoring rollback plan or boundary"));
             }
             return Ok(());
         }
     }
-    let has_dispatch = !calls(&range_messages)?.is_empty();
-    let has_receipt: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM sub_agent_event_receipts receipt JOIN chat_messages m
+    // 收据表为空时跳过昂贵的 OR 关联查询；纯消息会话在这里直接结束。
+    let any_receipt: bool = db
+        .query_row("SELECT EXISTS(SELECT 1 FROM sub_agent_event_receipts)", [], |row| {
+            row.get(0)
+        })
+        .map_err(persistence)?;
+    let has_receipt: bool = any_receipt
+        && db.query_row("SELECT EXISTS(SELECT 1 FROM sub_agent_event_receipts receipt JOIN chat_messages m
        ON m.id=receipt.assistant_message_id OR m.message_id=receipt.assistant_message_id OR m.id=receipt.tool_message_id OR m.message_id=receipt.tool_message_id
        WHERE m.conversation_id=?1 AND m.id>=?2)",params![conversation,from],|row| row.get(0)).map_err(persistence)?;
     let exact_gate = gate
@@ -1011,7 +1146,7 @@ pub(crate) fn guard_truncate(
         ));
     }
     let plan = load_plan(raw)?;
-    if build_plan(db, conversation, from)? != plan {
+    if !plan_matches(db, conversation, from, &plan)? {
         return Err(fault(
             "ROLLBACK_RANGE_CHANGED",
             "rollback cleanup range changed; prepare again",

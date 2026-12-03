@@ -529,6 +529,13 @@ pub fn list_chat_messages(conversation_id: String) -> Result<Vec<ChatMessageReco
     services::chat_conversations::list_chat_messages(&database_path, &conversation_id)
 }
 
+/// 回滚截断后恢复上下文用量：只读最近一条 assistant / 压缩边界行，
+/// 避免把剩余历史整段读回渲染进程。
+pub fn last_message_usage(conversation_id: String) -> Result<Option<LastMessageUsage>> {
+    let database_path = ensure_database_file()?;
+    services::chat_conversations::last_message_usage(&database_path, &conversation_id)
+}
+
 /// Lightweight summary of a single user message, used by the chat UI's
 /// user-message rail for quick navigation. Only carries the fields the rail
 /// needs (id for DOM lookup, content for preview, created_at for ordering,

@@ -108,6 +108,14 @@ export type ChatMessagePage = {
   checkpointIds: string[];
 };
 
+/** 最近一条携带上下文用量的消息（assistant / 压缩边界）的 token 快照。 */
+export type LastMessageUsage = {
+  inputTokens: number;
+  outputTokens: number;
+  cacheCreationInputTokens: number;
+  cacheReadInputTokens: number;
+};
+
 export type UserMessageSummary = {
   id: string;
   content: string;
