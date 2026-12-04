@@ -485,7 +485,7 @@ export const zhCN = {
   "scheduledTask.ai.shortcutHint": "Enter 创建 · Shift + Enter 换行",
   "scheduledTask.ai.transitionTitle": "正在打开 AI 会话",
   "scheduledTask.ai.prompt":
-    "帮我创建一个定时任务。\n\n我的描述：\n{{request}}\n\n请补全任务名称、执行提示词和调度时间，然后调用 config-manage 工具（action=set，scope=scheduledTasks，key=\"new\"）创建它。执行时间或任务内容不明确时，先向我确认。",
+    '帮我创建一个定时任务。\n\n我的描述：\n{{request}}\n\n请补全任务名称、执行提示词和调度时间，然后调用 config-manage 工具（action=set，scope=scheduledTasks，key="new"）创建它。执行时间或任务内容不明确时，先向我确认。',
   "scheduledTask.create": "创建任务",
   "scheduledTask.name": "名称",
   "scheduledTask.namePlaceholder": "例如：每日代码审查提醒",
@@ -4077,6 +4077,11 @@ export const zhCN = {
     "自最后一次查看起算，超过该时长未再查看的会话会从内存缓存中释放；正在查看或运行中的会话不受影响。",
   "settings.sessionCacheTtlLabel": "保活时长（分钟）",
   "settings.sessionCacheTtlHint": "范围 1-10080 分钟，超出自动截断。",
+  "settings.sshIdleTimeoutTitle": "SSH 远程连接",
+  "settings.sshIdleTimeoutInfo":
+    "远程目录失去焦点后保持连接引用的时长；超时未再使用则自动断开，0 表示不自动断开。",
+  "settings.sshIdleTimeoutLabel": "空闲断开（秒）",
+  "settings.sshIdleTimeoutHint": "范围 0-3600 秒；0 表示保持连接。",
   "settings.attachContextTitle": "会话上下文注入",
   "settings.attachContextInfo":
     "拖拽历史会话到输入框，可将其注入为当前会话的开头上下文。注入前会自动清洗（剔除思考链与工具执行细节）并按预算裁剪，保护上下文窗口。",

@@ -514,10 +514,11 @@ export const en = {
   "scheduledTask.ai.placeholder":
     "e.g. Every weekday at 9am, summarize yesterday's git commits and send them to me",
   "scheduledTask.ai.submit": "Create with AI",
-  "scheduledTask.ai.shortcutHint": "Enter to create · Shift + Enter for a new line",
+  "scheduledTask.ai.shortcutHint":
+    "Enter to create · Shift + Enter for a new line",
   "scheduledTask.ai.transitionTitle": "Opening the AI chat",
   "scheduledTask.ai.prompt":
-    "Create a scheduled task for me.\n\nMy description:\n{{request}}\n\nFill in the task name, the prompt to run, and the schedule, then create it with the config-manage tool (action=set, scope=scheduledTasks, key=\"new\"). Ask me first if anything is unclear.",
+    'Create a scheduled task for me.\n\nMy description:\n{{request}}\n\nFill in the task name, the prompt to run, and the schedule, then create it with the config-manage tool (action=set, scope=scheduledTasks, key="new"). Ask me first if anything is unclear.',
   "scheduledTask.create": "Create task",
   "scheduledTask.name": "Name",
   "scheduledTask.namePlaceholder": "e.g. Daily code review reminder",
@@ -4324,6 +4325,12 @@ export const en = {
   "settings.sessionCacheTtlLabel": "Lifetime (minutes)",
   "settings.sessionCacheTtlHint":
     "Range 1-10080 minutes; overflow is truncated automatically.",
+  "settings.sshIdleTimeoutTitle": "SSH remote connection",
+  "settings.sshIdleTimeoutInfo":
+    "How long a remote project keeps its connection after it loses focus. The connection closes once it has been idle for this long; 0 keeps it open.",
+  "settings.sshIdleTimeoutLabel": "Idle disconnect (seconds)",
+  "settings.sshIdleTimeoutHint":
+    "Range 0-3600 seconds; 0 keeps the connection open.",
   "settings.attachContextTitle": "Conversation context injection",
   "settings.attachContextInfo":
     "Drag a past conversation into the input box to inject it as the opening context of the current conversation. It is cleaned automatically before injection (thinking chains and tool execution details removed) and trimmed to fit the budget to protect the context window.",

@@ -33,6 +33,7 @@ import {
   sshConnectionManager,
   sshWorkspaceNotConnectedError,
 } from "../../ssh/sshConnectionManager";
+import { loadSshIdleTimeoutSetting } from "../../ssh/sshIdleTimeoutSetting";
 import {
   cancelSshTransfer,
   classifySshDownloadSources,
@@ -385,6 +386,8 @@ const showTransferConfirm = async (
 };
 
 export const registerSshHandlers = (_native: NativeBridge): void => {
+  // 启动时载入 SSH 空闲断开时长（读取失败保持默认）。
+  void loadSshIdleTimeoutSetting();
   // 文件传输模块通过工作区目录查询解析授权根目录（不信任渲染层自报路径）。
   initSshTransferWorkspaceLookup(async (workspaceId) => {
     const directories = await _native.listWorkspaceDirectories();

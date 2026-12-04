@@ -1,4 +1,8 @@
 import {
+  SSH_IDLE_TIMEOUT_DEFAULT_SECS,
+  SSH_IDLE_TIMEOUT_MAX_SECS,
+} from "../../shared/sshConnectionSettings";
+import {
   connectSsh,
   disconnectSsh,
   getSshProfileKey,
@@ -45,7 +49,10 @@ type SshConnectionManagerOptions = {
 const DEFAULT_RECONNECT_DELAYS_MS = [
   1_000, 2_000, 4_000, 8_000, 15_000, 30_000,
 ];
-const DEFAULT_IDLE_TIMEOUT_MS = 30_000;
+const DEFAULT_IDLE_TIMEOUT_MS = SSH_IDLE_TIMEOUT_DEFAULT_SECS * 1_000;
+
+/** 设置范围校验用到的上限（毫秒）。 */
+const MAX_IDLE_TIMEOUT_MS = SSH_IDLE_TIMEOUT_MAX_SECS * 1_000;
 
 export const getSshProfileId = (
   params: Pick<SshConnectParams, "host" | "port" | "username">,
@@ -108,7 +115,7 @@ export class SshConnectionManager {
   private readonly entries = new Map<string, ProfileEntry>();
   private readonly listeners = new Set<(state: SshProfileConnection) => void>();
   private readonly random: () => number;
-  private readonly idleTimeoutMs: number;
+  private idleTimeoutMs: number;
   private readonly reconnectDelaysMs: number[];
 
   constructor(options: SshConnectionManagerOptions = {}) {
@@ -186,7 +193,27 @@ export class SshConnectionManager {
       return;
     }
     entry.references = Math.max(0, entry.references - 1);
-    if (entry.references > 0 || entry.idleTimer) {
+    this.scheduleIdleStop(entry);
+  }
+
+  /** 更新空闲回收时长（毫秒；<= 0 表示不自动断开），对已空闲的连接立即生效。 */
+  setIdleTimeoutMs(ms: number): void {
+    this.idleTimeoutMs = Math.min(
+      MAX_IDLE_TIMEOUT_MS,
+      Math.max(0, Math.floor(ms)),
+    );
+    for (const entry of this.entries.values()) {
+      if (entry.idleTimer) {
+        clearTimeout(entry.idleTimer);
+        entry.idleTimer = undefined;
+      }
+      this.scheduleIdleStop(entry);
+    }
+  }
+
+  /** 引用归零后按当前时长安排空闲断开；时长 <= 0 时保持连接。 */
+  private scheduleIdleStop(entry: ProfileEntry): void {
+    if (entry.references > 0 || entry.idleTimer || this.idleTimeoutMs <= 0) {
       return;
     }
     entry.idleTimer = setTimeout(() => {

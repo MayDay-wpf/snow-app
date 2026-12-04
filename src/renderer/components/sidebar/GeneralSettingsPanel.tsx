@@ -105,6 +105,14 @@ import {
   type NotificationSettings,
   type NotificationSoundPreset,
 } from "../../../shared/notification";
+import {
+  normalizeSshIdleTimeoutSecs,
+  SSH_IDLE_TIMEOUT_DEFAULT_SECS,
+  SSH_IDLE_TIMEOUT_MAX_SECS,
+  SSH_IDLE_TIMEOUT_MIN_SECS,
+  SSH_IDLE_TIMEOUT_SETTING,
+  SSH_IDLE_TIMEOUT_SETTING_NAME,
+} from "../../../shared/sshConnectionSettings";
 
 const INITIAL_UPDATE_STATUS: UpdateStatus = {
   available: false,
@@ -505,6 +513,10 @@ export function GeneralSettingsPanel(): React.JSX.Element {
   // 会话消息缓存 TTL（分钟；超过该时长未被查看的会话会从内存释放）
   const [conversationCacheTtlMinutes, setConversationCacheTtlMinutes] =
     useState<string>(String(CONVERSATION_CACHE_TTL_DEFAULT_MINUTES));
+  // SSH 远程目录空闲断开时长（秒；0 表示不自动断开）
+  const [sshIdleTimeoutSecs, setSshIdleTimeoutSecs] = useState<string>(
+    String(SSH_IDLE_TIMEOUT_DEFAULT_SECS),
+  );
   // 检查点未引用快照保留天数（启动清理时只删除超过该天数的数据）
   const [checkpointRetentionDays, setCheckpointRetentionDays] =
     useState<string>(String(CHECKPOINT_ORPHAN_RETENTION_DEFAULT_DAYS));
@@ -682,7 +694,7 @@ export function GeneralSettingsPanel(): React.JSX.Element {
 
   useEffect(() => {
     void (async () => {
-      const [single, total, ttl, retention, scanTimeout, enabled] =
+      const [single, total, ttl, retention, scanTimeout, enabled, sshIdle] =
         await Promise.all([
           window.snow.getSystemSettingValue(
             ATTACH_CONTEXT_SINGLE_BUDGET_SETTING,
@@ -698,6 +710,7 @@ export function GeneralSettingsPanel(): React.JSX.Element {
             CHECKPOINT_REMOTE_SCAN_TIMEOUT_SETTING,
           ),
           window.snow.getSystemSettingValue(CHECKPOINT_ENABLED_SETTING),
+          window.snow.getSystemSettingValue(SSH_IDLE_TIMEOUT_SETTING),
         ]);
       setAttachSingleBudget(
         single ?? String(ATTACH_CONTEXT_SINGLE_BUDGET_DEFAULT),
@@ -715,6 +728,7 @@ export function GeneralSettingsPanel(): React.JSX.Element {
         String(normalizeCheckpointRemoteScanTimeoutSecs(scanTimeout)),
       );
       setCheckpointEnabled(normalizeCheckpointEnabled(enabled));
+      setSshIdleTimeoutSecs(String(normalizeSshIdleTimeoutSecs(sshIdle)));
     })().catch(() => undefined);
   }, []);
 
@@ -804,6 +818,29 @@ export function GeneralSettingsPanel(): React.JSX.Element {
         setSessionSettingsSaved(true);
       })
       .catch(() => undefined);
+  };
+
+  /** 写入 SSH 空闲断开时长（秒；主进程即时更新连接管理器）。 */
+  const writeSshIdleTimeout = (secs: number): void => {
+    const normalized = String(secs);
+    setSshIdleTimeoutSecs(normalized);
+    void window.snow
+      .setSystemSetting(
+        SSH_IDLE_TIMEOUT_SETTING_NAME,
+        SSH_IDLE_TIMEOUT_SETTING,
+        normalized,
+      )
+      .then(() => setSessionSettingsSaved(true))
+      .catch(() => undefined);
+  };
+
+  /** 保存 SSH 空闲断开时长；非法值不保存，越界截断。 */
+  const saveSshIdleTimeout = (): void => {
+    const parsed = Number.parseInt(sshIdleTimeoutSecs, 10);
+    if (!Number.isFinite(parsed)) {
+      return;
+    }
+    writeSshIdleTimeout(normalizeSshIdleTimeoutSecs(String(parsed)));
   };
 
   /** 写入检查点快照保留天数（下次启动清理时生效）。 */
@@ -1871,6 +1908,65 @@ export function GeneralSettingsPanel(): React.JSX.Element {
                   ]}
                   onChange={handleCloseBehaviorChange}
                 />
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {activeTab === "general" && (
+        <div className="api-settings-manual-form">
+          <div className="api-settings-manual-header">
+            <strong>
+              {t("settings.sshIdleTimeoutTitle", {
+                defaultValue: "SSH 远程连接",
+              })}
+              <ApiSettingsHintIcon
+                hint={t("settings.sshIdleTimeoutInfo", {
+                  defaultValue:
+                    "远程目录失去焦点后保持连接引用的时长；超时未再使用则自动断开，0 表示不自动断开。",
+                })}
+              />
+            </strong>
+          </div>
+
+          <div className="api-settings-form-body">
+            <div className="settings-about-row">
+              <span className="settings-item-description">
+                {t("settings.sshIdleTimeoutLabel", {
+                  defaultValue: "空闲断开（秒）",
+                })}
+              </span>
+              <input
+                className="settings-number-input"
+                type="number"
+                min={SSH_IDLE_TIMEOUT_MIN_SECS}
+                max={SSH_IDLE_TIMEOUT_MAX_SECS}
+                step={5}
+                value={sshIdleTimeoutSecs}
+                onChange={(event) => setSshIdleTimeoutSecs(event.target.value)}
+                onBlur={saveSshIdleTimeout}
+                title={t("settings.sshIdleTimeoutHint", {
+                  defaultValue: "范围 0-3600 秒；0 表示保持连接。",
+                })}
+              />
+            </div>
+            <div className="settings-update-actions">
+              <div className="settings-attach-budget-actions">
+                <button
+                  className="nav-item"
+                  onClick={() =>
+                    writeSshIdleTimeout(SSH_IDLE_TIMEOUT_DEFAULT_SECS)
+                  }
+                  type="button"
+                >
+                  <RotateCcw size={14} strokeWidth={1.8} />
+                  <span>
+                    {t("settings.attachContextReset", {
+                      defaultValue: "恢复默认",
+                    })}
+                  </span>
+                </button>
               </div>
             </div>
           </div>

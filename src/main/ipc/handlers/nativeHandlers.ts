@@ -54,6 +54,8 @@ import {
 } from "../appControlBroker";
 import { dispatchRemoteWorkspaceCommand } from "../../ssh/remoteWorkspaceCommand";
 import { dispatchBackgroundRemoteWorkspaceCommand } from "../../ssh/sshWorkspaceLease";
+import { applySshIdleTimeoutSetting } from "../../ssh/sshIdleTimeoutSetting";
+import { SSH_IDLE_TIMEOUT_SETTING } from "../../../shared/sshConnectionSettings";
 import {
   abortSshCommand,
   registerSshCommandAbort,
@@ -173,6 +175,10 @@ export const registerNativeHandlers = (native: NativeBridge): void => {
       // 语言设置变化后刷新主进程文案缓存（托盘等原生菜单随之重建）。
       if (settingCode === MAIN_LANGUAGE_SETTING_CODE) {
         await refreshMainLocale();
+      }
+      // SSH 空闲断开时长立即作用于连接管理器（0 表示不自动断开）。
+      if (settingCode === SSH_IDLE_TIMEOUT_SETTING) {
+        applySshIdleTimeoutSetting(settingValue);
       }
       return result;
     },

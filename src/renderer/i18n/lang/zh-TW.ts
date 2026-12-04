@@ -486,7 +486,7 @@ export const zhTW = {
   "scheduledTask.ai.shortcutHint": "Enter 建立 · Shift + Enter 換行",
   "scheduledTask.ai.transitionTitle": "正在開啟 AI 會話",
   "scheduledTask.ai.prompt":
-    "幫我建立一個定時任務。\n\n我的描述：\n{{request}}\n\n請補全任務名稱、執行提示詞和排程時間，然後呼叫 config-manage 工具（action=set，scope=scheduledTasks，key=\"new\"）建立它。執行時間或任務內容不明確時，先向我確認。",
+    '幫我建立一個定時任務。\n\n我的描述：\n{{request}}\n\n請補全任務名稱、執行提示詞和排程時間，然後呼叫 config-manage 工具（action=set，scope=scheduledTasks，key="new"）建立它。執行時間或任務內容不明確時，先向我確認。',
   "scheduledTask.create": "建立任務",
   "scheduledTask.name": "名稱",
   "scheduledTask.namePlaceholder": "例如：每日程式碼審查提醒",
@@ -4080,6 +4080,11 @@ export const zhTW = {
     "自最後一次檢視起算，超過該時長未再檢視的會話會從記憶體快取中釋放；正在檢視或執行中的會話不受影響。",
   "settings.sessionCacheTtlLabel": "保活時長（分鐘）",
   "settings.sessionCacheTtlHint": "範圍 1-10080 分鐘，超出自動截斷。",
+  "settings.sshIdleTimeoutTitle": "SSH 遠端連線",
+  "settings.sshIdleTimeoutInfo":
+    "遠端目錄失去焦點後保持連線引用的時長；逾時未再使用則自動中斷，0 表示不自動中斷。",
+  "settings.sshIdleTimeoutLabel": "閒置中斷（秒）",
+  "settings.sshIdleTimeoutHint": "範圍 0-3600 秒；0 表示保持連線。",
   "settings.attachContextTitle": "會話上下文注入",
   "settings.attachContextInfo":
     "拖曳歷史會話到輸入框，可將其注入為目前會話的開頭上下文。注入前會自動清洗（剔除思考鏈與工具執行細節）並依預算裁切，保護上下文視窗。",
