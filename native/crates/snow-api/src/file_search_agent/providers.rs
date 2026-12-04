@@ -57,7 +57,10 @@ pub(crate) async fn run_chat_round(
         payload["reasoning_effort"] = json!(reasoning_effort);
     }
 
-    let client = crate::api::http_client::build_proxied_client().await?;
+    let client = crate::api::http_client::build_proxied_client_for(Some(
+        api_config.proxy_id.as_str(),
+    ))
+    .await?;
 
     // 流式请求：把 SSE 增量合并成等价于非流式响应的 message 对象。
     let mut content_chunks: Vec<String> = Vec::new();
@@ -312,7 +315,10 @@ pub(crate) async fn run_responses_round(
         payload["reasoning"] = reasoning;
     }
 
-    let client = crate::api::http_client::build_proxied_client().await?;
+    let client = crate::api::http_client::build_proxied_client_for(Some(
+        api_config.proxy_id.as_str(),
+    ))
+    .await?;
 
     // 流式请求：优先采用 response.completed 事件携带的完整响应对象；
     // 网关不发送该事件时，用 output_item.done / output_text.delta 累积结果。
@@ -545,7 +551,10 @@ pub(crate) async fn run_anthropic_round(
     // 让多轮工具调用复用缓存前缀。
     apply_last_user_message_cache_control(&mut payload, false, cache_ttl);
 
-    let client = crate::api::http_client::build_proxied_client().await?;
+    let client = crate::api::http_client::build_proxied_client_for(Some(
+        api_config.proxy_id.as_str(),
+    ))
+    .await?;
 
     // 流式请求：按 index 合并 content blocks（text 拼接、tool_use 的 input
     // 用 input_json_delta 累积），最后还原为等价于非流式响应的 body。
@@ -781,7 +790,10 @@ pub(crate) async fn run_gemini_round(
         "generationConfig": generation_config,
     });
 
-    let client = crate::api::http_client::build_proxied_client().await?;
+    let client = crate::api::http_client::build_proxied_client_for(Some(
+        api_config.proxy_id.as_str(),
+    ))
+    .await?;
 
     // 流式请求（:streamGenerateContent?alt=sse）：合并所有 chunk 的
     // candidates[0].content.parts，还原为等价于非流式响应的 body。

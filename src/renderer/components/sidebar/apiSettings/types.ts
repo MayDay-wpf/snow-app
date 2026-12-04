@@ -63,6 +63,8 @@ export type ApiConfigFormData = {
   visionThinkingEffort: string;
   visionMaxTokens: string;
   visionMaxConcurrency: string;
+  /** 配置级网络代理 id；空字符串 = 跟随系统启用代理。 */
+  proxyId: string;
   configJson: string;
 };
 

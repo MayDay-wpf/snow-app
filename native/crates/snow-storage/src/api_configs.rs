@@ -302,6 +302,7 @@ fn record_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ApiConfigRecord>
         partial_retry_max_chars: snowcfg_i32(&config_json, "partialRetryMaxChars"),
         system_prompt_ids_json: snowcfg_text(&config_json, "systemPromptIdsJson"),
         custom_header_scheme_id: snowcfg_text(&config_json, "customHeaderSchemeId"),
+        proxy_id: String::new(),
         source: snowcfg_text(&config_json, "source"),
         config_json,
         updated_at: row.get(28)?,

@@ -693,10 +693,14 @@ pub async fn refresh_if_needed(api_config: ApiConfigRecord) -> Result<ApiConfigR
     };
 
     match persisted {
-        Ok(updated) => Ok(updated),
+        Ok(mut updated) => {
+            // 库内记录不含运行时代理绑定，刷新后补回。
+            updated.proxy_id = api_config.proxy_id;
+            Ok(updated)
+        }
         Err(_) => {
             let mut fallback = api_config;
-            fallback.api_key = tokens.access_token;
+            fallback.api_key = tokens.access_token.clone();
             fallback.config_json = config_json;
             Ok(fallback)
         }

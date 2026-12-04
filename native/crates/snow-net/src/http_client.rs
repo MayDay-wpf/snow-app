@@ -5,7 +5,7 @@
 //! 通过此模块创建 `reqwest::Client`，确保代理设置一致：
 //!
 //! - 当用户启用了代理（`proxy_browser_settings.enabled == true`）时，
-//!   所有请求通过 `http://127.0.0.1:{port}` 发出。
+//!   所有请求通过该代理发出（支持 HTTP / HTTPS / SOCKS5 与用户名密码认证）。
 //! - 当代理未启用时，返回默认 builder（reqwest 默认会跟随系统代理
 //!   环境变量 `HTTP_PROXY` / `HTTPS_PROXY` 等）。
 //!
@@ -19,8 +19,11 @@ use std::time::Duration;
 use napi::bindgen_prelude::*;
 
 const PROXY_BROWSER_SETTING_CODE: &str = "proxy_browser_settings";
+/// 配置级代理绑定：{ "api": { "<profileName>": "<proxyId>" }, ... }
+const PROXY_BINDINGS_SETTING_CODE: &str = "proxy_bindings";
 const DEFAULT_PROXY_HOST: &str = "127.0.0.1";
 const DEFAULT_PROXY_PORT: u16 = 7890;
+const DEFAULT_PROXY_PROTOCOL: &str = "http";
 const DEFAULT_NO_PROXY: &str =
     "localhost,127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,169.254.0.0/16,100.64.0.0/10,fc00::/7,fe80::/10";
 
@@ -28,8 +31,12 @@ const DEFAULT_NO_PROXY: &str =
 #[derive(Debug, Clone)]
 pub struct ProxyConfig {
     pub enabled: bool,
+    /// 代理协议：http / https / socks5
+    pub protocol: String,
     pub host: String,
     pub port: u16,
+    pub username: String,
+    pub password: String,
     pub no_proxy: Vec<String>,
 }
 
@@ -37,8 +44,11 @@ impl Default for ProxyConfig {
     fn default() -> Self {
         Self {
             enabled: false,
+            protocol: DEFAULT_PROXY_PROTOCOL.to_string(),
             host: DEFAULT_PROXY_HOST.to_string(),
             port: DEFAULT_PROXY_PORT,
+            username: String::new(),
+            password: String::new(),
             no_proxy: Vec::new(),
         }
     }
@@ -95,11 +105,38 @@ impl ProxyConfig {
         Ok(Some(proxy))
     }
 
-    /// 启用代理时返回 `http://{host}:{port}`，否则返回 None
+    /// 启用代理时返回 `{protocol}://{host}:{port}`（含凭据），否则返回 None
     /// （由 reqwest 默认跟随系统代理环境变量）。
     pub fn proxy_url(&self) -> Option<String> {
-        self.enabled
-            .then(|| format!("http://{}:{}", self.host, self.port))
+        if !self.enabled {
+            return None;
+        }
+        let scheme = match self.protocol.as_str() {
+            "socks5" => "socks5",
+            "https" => "https",
+            _ => "http",
+        };
+        let host = if self.host.contains(':') && !self.host.starts_with('[') {
+            format!("[{}]", self.host)
+        } else {
+            self.host.clone()
+        };
+        let mut url = url::Url::parse(&format!("{scheme}://{host}:{}", self.port)).ok()?;
+        if !self.username.is_empty() {
+            url.set_username(&self.username).ok()?;
+            let password = (!self.password.is_empty()).then_some(self.password.as_str());
+            url.set_password(password).ok()?;
+        }
+        Some(url.to_string())
+    }
+
+    /// 仅返回可用于 HTTP CONNECT 隧道的代理 URL：SOCKS5 不走 CONNECT，
+    /// 返回 None 由调用方回退直连（避免把 SOCKS 端口当 HTTP 代理连）。
+    pub fn http_connect_proxy_url(&self) -> Option<String> {
+        if self.protocol == "socks5" {
+            return None;
+        }
+        self.proxy_url()
     }
 
     pub fn no_proxy_list(&self) -> String {
@@ -148,13 +185,140 @@ pub fn load_proxy_config_sync() -> Result<ProxyConfig> {
 }
 
 pub async fn resolve_transport_proxy_url(config: &ProxyConfig, secure: bool) -> Option<String> {
-    if let Some(url) = config.proxy_url() {
-        return Some(url);
+    if config.enabled {
+        // 显式启用的代理优先；SOCKS5 无法走 HTTP CONNECT，直接返回直连。
+        return config.http_connect_proxy_url();
     }
     tokio::task::spawn_blocking(move || system_proxy_url(secure))
         .await
         .ok()
         .flatten()
+}
+
+/// 解析配置级代理绑定（kind: api / imagegen / embedding / reranking / decision）。
+///
+/// 返回空表示未绑定，调用方按「跟随系统启用代理」处理。
+pub fn load_proxy_binding(kind: &str, id: &str) -> Option<String> {
+    let id = id.trim();
+    if id.is_empty() {
+        return None;
+    }
+    let database_path = snow_storage_core::bootstrap::ensure_database_file().ok()?;
+    let raw = snow_storage_core::system_settings::get_system_setting_value(
+        &database_path,
+        PROXY_BINDINGS_SETTING_CODE,
+    )
+    .ok()??;
+    let value: serde_json::Value = serde_json::from_str(&raw).ok()?;
+    let proxy_id = value.get(kind)?.get(id)?.as_str()?.trim().to_string();
+    (!proxy_id.is_empty()).then_some(proxy_id)
+}
+
+pub async fn load_proxy_binding_async(kind: &str, id: &str) -> Option<String> {
+    let kind = kind.to_string();
+    let id = id.to_string();
+    tokio::task::spawn_blocking(move || load_proxy_binding(&kind, &id))
+        .await
+        .ok()
+        .flatten()
+}
+
+/// 按 proxyId 从 `proxies` 中取出一条代理；
+/// 未指定 / 已删除时回退到系统启用代理（顶层投影）。
+fn parse_proxy_config_with_id(raw: &str, proxy_id: Option<&str>) -> ProxyConfig {
+    let target = proxy_id.map(str::trim).filter(|value| !value.is_empty());
+    if let Some(target) = target {
+        if let Ok(value) = serde_json::from_str::<serde_json::Value>(raw) {
+            if let Some(profile) = value
+                .get("proxies")
+                .and_then(serde_json::Value::as_array)
+                .and_then(|profiles| {
+                    profiles.iter().find(|profile| {
+                        profile.get("id").and_then(serde_json::Value::as_str) == Some(target)
+                    })
+                })
+            {
+                let protocol = profile
+                    .get("protocol")
+                    .and_then(serde_json::Value::as_str)
+                    .map(|item| item.trim().to_lowercase())
+                    .filter(|item| matches!(item.as_str(), "http" | "https" | "socks5"))
+                    .unwrap_or_else(|| DEFAULT_PROXY_PROTOCOL.to_string());
+                let host = profile
+                    .get("host")
+                    .and_then(serde_json::Value::as_str)
+                    .map(sanitize_proxy_host)
+                    .unwrap_or_else(|| DEFAULT_PROXY_HOST.to_string());
+                let port = profile
+                    .get("port")
+                    .and_then(|value| {
+                        value
+                            .as_u64()
+                            .or_else(|| value.as_i64().map(|value| value as u64))
+                    })
+                    .filter(|&value| (1..=65535).contains(&(value as u16)))
+                    .map(|value| value as u16)
+                    .unwrap_or(DEFAULT_PROXY_PORT);
+                let requires_auth = profile
+                    .get("requiresAuth")
+                    .and_then(serde_json::Value::as_bool)
+                    .unwrap_or(false);
+                let username = if requires_auth {
+                    profile
+                        .get("username")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or_default()
+                        .trim()
+                        .to_string()
+                } else {
+                    String::new()
+                };
+                let password = if requires_auth {
+                    profile
+                        .get("password")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or_default()
+                        .to_string()
+                } else {
+                    String::new()
+                };
+
+                return ProxyConfig {
+                    enabled: true,
+                    protocol,
+                    host,
+                    port,
+                    username,
+                    password,
+                    no_proxy: Vec::new(),
+                };
+            }
+        }
+    }
+
+    parse_proxy_config(raw)
+}
+
+/// 按配置级 proxyId 加载代理；空值走系统启用代理。
+pub fn load_proxy_config_for_sync(proxy_id: Option<&str>) -> Result<ProxyConfig> {
+    let database_path = snow_storage_core::bootstrap::ensure_database_file()?;
+
+    let raw = snow_storage_core::system_settings::get_system_setting_value(
+        &database_path,
+        PROXY_BROWSER_SETTING_CODE,
+    )?
+    .unwrap_or_default();
+
+    Ok(parse_proxy_config_with_id(&raw, proxy_id))
+}
+
+pub async fn load_proxy_config_for(proxy_id: Option<&str>) -> Result<ProxyConfig> {
+    let proxy_id = proxy_id.map(str::to_string);
+    tokio::task::spawn_blocking(move || load_proxy_config_for_sync(proxy_id.as_deref()))
+        .await
+        .map_err(|join_error| {
+            Error::from_reason(format!("Failed to load proxy config: {join_error}"))
+        })?
 }
 
 fn system_proxy_url(secure: bool) -> Option<String> {
@@ -307,10 +471,33 @@ fn parse_proxy_config(raw: &str) -> ProxyConfig {
             .or_else(|| value.get("no_proxy")),
     );
 
+    let protocol = value
+        .get("protocol")
+        .and_then(serde_json::Value::as_str)
+        .map(|item| item.trim().to_lowercase())
+        .filter(|item| matches!(item.as_str(), "http" | "https" | "socks5"))
+        .unwrap_or_else(|| DEFAULT_PROXY_PROTOCOL.to_string());
+
+    let username = value
+        .get("username")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+
+    let password = value
+        .get("password")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+
     ProxyConfig {
         enabled,
+        protocol,
         host,
         port,
+        username,
+        password,
         no_proxy,
     }
 }
@@ -475,6 +662,31 @@ fn linux_distro() -> Option<String> {
 pub async fn build_proxied_client() -> Result<reqwest::Client> {
     let config = load_proxy_config().await?;
     let builder = config.apply(reqwest::Client::builder().user_agent(app_user_agent()))?;
+    builder
+        .build()
+        .map_err(|error| Error::from_reason(format!("Failed to create HTTP client: {error}")))
+}
+
+/// 按配置级 proxyId 创建 HTTP 客户端；空值跟随系统启用代理。
+pub async fn build_proxied_client_for(proxy_id: Option<&str>) -> Result<reqwest::Client> {
+    let config = load_proxy_config_for(proxy_id).await?;
+    let builder = config.apply(reqwest::Client::builder().user_agent(app_user_agent()))?;
+    builder
+        .build()
+        .map_err(|error| Error::from_reason(format!("Failed to create HTTP client: {error}")))
+}
+
+/// 按配置级 proxyId 创建带自定义超时的 HTTP 客户端。
+pub async fn build_proxied_client_for_with_timeout(
+    proxy_id: Option<&str>,
+    timeout: Duration,
+) -> Result<reqwest::Client> {
+    let config = load_proxy_config_for(proxy_id).await?;
+    let builder = config.apply(
+        reqwest::Client::builder()
+            .user_agent(app_user_agent())
+            .timeout(timeout),
+    )?;
     builder
         .build()
         .map_err(|error| Error::from_reason(format!("Failed to create HTTP client: {error}")))

@@ -18,6 +18,7 @@ pub mod oauth;
 pub mod pets;
 pub mod plugin_ws_exports;
 pub mod prompt_optimization;
+pub mod proxy_exports;
 pub mod pre_script;
 pub mod remote_control_exports;
 pub mod reply_prediction;

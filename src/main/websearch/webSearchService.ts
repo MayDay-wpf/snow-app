@@ -59,8 +59,11 @@ const USER_AGENT =
 
 type ProxyBrowserSettingsJson = {
   enabled?: boolean;
+  protocol?: string;
   host?: string;
   port?: number;
+  username?: string;
+  password?: string;
   browserPath?: string;
   /** 参与联网搜索的引擎 id 列表（多引擎混合）。 */
   searchEngines?: string[];
@@ -91,6 +94,8 @@ export class WebSearchService {
   private idleTimer: NodeJS.Timeout | null = null;
   private activeSearches = 0;
   private disposed = false;
+  /** 已为当前浏览器注册代理认证回调（浏览器关闭后复位）。 */
+  private proxyAuthSubscribed = false;
 
   constructor(private native: NativeBridge) {
     if (process.platform === "win32") {
@@ -131,9 +136,14 @@ export class WebSearchService {
     if (this.browserLaunchPromise) {
       return this.browserLaunchPromise;
     }
-    this.browserLaunchPromise = this.createBrowser().finally(() => {
-      this.browserLaunchPromise = null;
-    });
+    this.browserLaunchPromise = this.createBrowser()
+      .then(async (browser) => {
+        await this.applyProxyAuth(browser);
+        return browser;
+      })
+      .finally(() => {
+        this.browserLaunchPromise = null;
+      });
     return this.browserLaunchPromise;
   }
 
@@ -166,7 +176,7 @@ export class WebSearchService {
       "--disable-gpu",
     ];
 
-    // 启用代理时注入代理参数
+    // 启用代理时注入代理参数（协议可选 HTTP / HTTPS / SOCKS5）
     if (settings.enabled) {
       const host = sanitizeProxyHost(settings.host);
       const port =
@@ -175,7 +185,15 @@ export class WebSearchService {
         settings.port <= 65535
           ? settings.port
           : 7890;
-      launchArgs.unshift(`--proxy-server=http://${host}:${port}`);
+      const protocol =
+        settings.protocol === "socks5"
+          ? "socks5"
+          : settings.protocol === "https"
+            ? "https"
+            : "http";
+      const authority =
+        host.includes(":") && !host.startsWith("[") ? `[${host}]` : host;
+      launchArgs.unshift(`--proxy-server=${protocol}://${authority}:${port}`);
     }
 
     // Windows 上 puppeteer.launch() 不可靠（启动器进程提前退出 Code: 0），
@@ -192,6 +210,43 @@ export class WebSearchService {
       userDataDir: this.userDataDir,
     });
     return this.browser;
+  }
+
+  /**
+   * 为当前页面与后续新页面应用代理认证。
+   * Chromium 的 HTTP 代理认证通过 407 挑战触发，需要 page.authenticate。
+   */
+  private async applyProxyAuth(browser: Browser): Promise<void> {
+    if (this.proxyAuthSubscribed) {
+      return;
+    }
+    const settings = await this.loadSettings();
+    const username =
+      typeof settings.username === "string" ? settings.username.trim() : "";
+    if (!settings.enabled || !username) {
+      return;
+    }
+    const credentials = {
+      username,
+      password: typeof settings.password === "string" ? settings.password : "",
+    };
+    this.proxyAuthSubscribed = true;
+    browser.on("targetcreated", (target) => {
+      void target
+        .page()
+        .then(async (page) => {
+          if (page) {
+            await page.authenticate(credentials).catch(() => undefined);
+          }
+        })
+        .catch(() => undefined);
+    });
+    const pages = await browser.pages().catch(() => []);
+    await Promise.all(
+      pages.map((page) =>
+        page.authenticate(credentials).catch(() => undefined),
+      ),
+    );
   }
 
   /** Windows：手动 spawn headless 浏览器进程并通过 DevTools WebSocket 连接。 */
@@ -334,6 +389,7 @@ export class WebSearchService {
   }
 
   private async closeBrowserInternal(): Promise<void> {
+    this.proxyAuthSubscribed = false;
     const browser = this.browserLaunchPromise
       ? await this.browserLaunchPromise.catch(() => null)
       : this.browser;

@@ -50,6 +50,11 @@ import {
 import type { ModelConnectionTestResult } from "../../../../preload";
 import { DecisionProviderIcon, renderSchemeOption } from "./RequestMethodIcon";
 import { ApiSettingsSelectionBar } from "./ApiSettingsSelectionBar";
+import { ProxySettingSelect } from "../proxyBrowserSettings/ProxySettingSelect";
+import {
+  readProxyBindingValue,
+  writeProxyBinding,
+} from "../proxyBrowserSettings/proxyBindings";
 import { ImportConflictModal } from "./ImportConflictModal";
 import { useModelConfigTransfer } from "./useModelConfigTransfer";
 import { useRowSelection } from "./useRowSelection";
@@ -71,6 +76,8 @@ export function DecisionModelsPanel(): React.JSX.Element {
   const [isSaving, setIsSaving] = useState(false);
   /** 编辑中的草稿（null = 编辑器关闭） */
   const [draft, setDraft] = useState<DecisionModelConfig | null>(null);
+  /** 编辑中的网络代理选择（空 = 跟随系统启用代理）。 */
+  const [draftProxyId, setDraftProxyId] = useState("");
   /** 草稿是否为新建（决定编辑器标题与保存按钮文案） */
   const [isNewDraft, setIsNewDraft] = useState(false);
   /** 待确认删除的模型（null = 无） */
@@ -198,7 +205,7 @@ export function DecisionModelsPanel(): React.JSX.Element {
 
   /** 测试连接：用传入的配置（可以是未保存的草稿）发一条最小请求，结果持久化。 */
   const runTest = useCallback(
-    async (model: DecisionModelConfig): Promise<void> => {
+    async (model: DecisionModelConfig, proxyId = ""): Promise<void> => {
       setTestingId(model.id);
       setError("");
       setStatus("");
@@ -211,6 +218,7 @@ export function DecisionModelsPanel(): React.JSX.Element {
           provider: model.provider,
           apiKey: model.apiKey,
           model: model.model,
+          proxyId: proxyId || undefined,
         });
         setHealth((previous) => ({ ...previous, [model.id]: result }));
       } catch (e) {
@@ -230,6 +238,7 @@ export function DecisionModelsPanel(): React.JSX.Element {
     setError("");
     setStatus("");
     setDraft(createDecisionModel());
+    setDraftProxyId("");
     setIsNewDraft(true);
     setShowApiKey(false);
   };
@@ -238,8 +247,14 @@ export function DecisionModelsPanel(): React.JSX.Element {
     setError("");
     setStatus("");
     setDraft({ ...model });
+    setDraftProxyId("");
     setIsNewDraft(false);
     setShowApiKey(false);
+    void readProxyBindingValue("decision", model.id)
+      .then((proxyId) => {
+        setDraftProxyId(proxyId);
+      })
+      .catch(() => undefined);
   };
 
   const closeDraft = (): void => {
@@ -338,6 +353,12 @@ export function DecisionModelsPanel(): React.JSX.Element {
       async () => {
         const stored = toDecisionModelConfig(
           await window.snow.upsertDecisionModel(current),
+        );
+        await writeProxyBinding(
+          "decision",
+          stored.id,
+          draftProxyId,
+          current.id,
         );
         setModels((previous) =>
           isNewDraft
@@ -695,7 +716,12 @@ export function DecisionModelsPanel(): React.JSX.Element {
                           iconOnly
                           testing={testingId === model.id}
                           disabled={isSaving || testingId !== null}
-                          onClick={() => void runTest(model)}
+                          onClick={() => {
+                            void readProxyBindingValue(
+                              "decision",
+                              model.id,
+                            ).then((proxyId) => runTest(model, proxyId));
+                          }}
                         />
                         <button
                           className="icon-btn ghost"
@@ -767,7 +793,7 @@ export function DecisionModelsPanel(): React.JSX.Element {
               <ModelTestButton
                 testing={testingId === draft.id}
                 disabled={isSaving || testingId !== null}
-                onClick={() => void runTest(draft)}
+                onClick={() => void runTest(draft, draftProxyId)}
               />
             ) : null}
             <button
@@ -859,6 +885,22 @@ export function DecisionModelsPanel(): React.JSX.Element {
                 onChange={(event) => updateDraft("model", event.target.value)}
                 disabled={isSaving}
                 placeholder={decisionModelDefaultModel(draft.provider)}
+              />
+            </label>
+            <label className="api-settings-field wide">
+              <span>
+                {t("settings.proxyForService", { defaultValue: "网络代理" })}
+                <ApiSettingsHintIcon
+                  hint={t("settings.proxyForServiceInfo", {
+                    defaultValue:
+                      "该配置的请求走指定代理；默认跟随系统启用的代理，系统未启用时直连。",
+                  })}
+                />
+              </span>
+              <ProxySettingSelect
+                value={draftProxyId}
+                onChange={setDraftProxyId}
+                disabled={isSaving}
               />
             </label>
             <label className="api-settings-field">

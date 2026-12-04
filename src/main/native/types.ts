@@ -3,6 +3,10 @@ import type { HtmlPreviewDocument } from "../../shared/htmlPreview";
 import type { BackupR2Config, BackupTarget } from "../../shared/backupSchedule";
 import type { MessageOrigin } from "../../preload/types/api";
 import type {
+  ProxyProbeInput,
+  ProxyProbeResult,
+} from "../../preload/types/settings";
+import type {
   PromptOptimizationRequest,
   PromptOptimizationResult,
 } from "../../preload/types/promptOptimization";
@@ -1275,6 +1279,7 @@ export type DecisionModelTestInput = {
   provider: string;
   apiKey: string;
   model: string;
+  proxyId?: string;
 };
 
 /** 待检测的嵌入模型配置（dimensions 为 0 表示不指定维度）。 */
@@ -1285,6 +1290,7 @@ export type EmbeddingTestInput = {
   baseUrl: string;
   apiKey: string;
   dimensions: number;
+  proxyId?: string;
 };
 
 /** 待检测的重排模型配置。 */
@@ -1293,6 +1299,7 @@ export type RerankingTestInput = {
   modelName: string;
   baseUrl: string;
   apiKey: string;
+  proxyId?: string;
 };
 
 /** 一次模型连接自检的结果（持久化，重启后仍可查看）。 */
@@ -2712,6 +2719,8 @@ export type NativeBridge = ImageGenerationNativeApi & {
   subAgentRunCommand: (commandJson: string) => Promise<string>;
 
   getSystemSettingValue: (settingCode: string) => Promise<string | null>;
+  /** 通过指定代理探测出口 IP（Rust 侧发起异步请求，不阻塞主进程）。 */
+  testProxy: (input: ProxyProbeInput) => Promise<ProxyProbeResult>;
   setSystemSetting: (
     settingName: string,
     settingCode: string,

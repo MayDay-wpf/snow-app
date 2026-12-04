@@ -8,6 +8,10 @@ import {
   ApiSettingsFormPanel,
 } from "./ApiSettingsFormPanel";
 import { apiConfigToForm, toApiConfigPayload } from "./apiSettingsUtils";
+import {
+  readProxyBindingValue,
+  writeProxyBinding,
+} from "../proxyBrowserSettings/proxyBindings";
 import type { ApiConfigFormData } from "./types";
 
 /** 后端 profile_name 唯一约束冲突的错误特征（本地列表过期时兜底识别）。 */
@@ -53,6 +57,15 @@ export function ApiSettingsEditModal({
       .listApiConfigs()
       .then(setConfigs)
       .catch(() => setConfigs([]));
+    void readProxyBindingValue("api", config.profileName)
+      .then((proxyId) => {
+        setEditForm((previous) =>
+          previous && previous.profileName === config.profileName
+            ? { ...previous, proxyId }
+            : previous,
+        );
+      })
+      .catch(() => undefined);
   }, [config]);
 
   const onFieldChange = (
@@ -131,6 +144,12 @@ export function ApiSettingsEditModal({
         previousProfileName && previousProfileName !== profileName
           ? { ...payload, previousProfileName }
           : payload,
+      );
+      await writeProxyBinding(
+        "api",
+        profileName,
+        editForm.proxyId,
+        previousProfileName,
       );
       onSaved(list, profileName);
     } catch (e) {

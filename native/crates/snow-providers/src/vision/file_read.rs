@@ -89,7 +89,10 @@ pub async fn describe_image_file(
             conversation_id,
         )
         .await;
-    let client = crate::api::http_client::build_proxied_client()
+    let client =
+        crate::api::http_client::build_proxied_client_for(Some(
+            context.api_config.proxy_id.as_str(),
+        ))
         .await
         .map_err(|error| {
             Error::from_reason(format!("Failed to create vision HTTP client: {error}"))

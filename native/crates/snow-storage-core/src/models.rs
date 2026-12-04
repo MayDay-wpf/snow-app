@@ -206,6 +206,8 @@ pub struct ApiConfigRecord {
     pub partial_retry_max_chars: Option<i32>,
     pub system_prompt_ids_json: String,
     pub custom_header_scheme_id: String,
+    /// 运行时绑定的网络代理 id（来自 proxy_bindings，不写入数据库）。
+    pub proxy_id: String,
     pub config_json: String,
     pub source: String,
     /// 列表展示顺序号（越小越靠前，由拖拽/上移下移维护）；新建档案自动取当前最大值 +1。

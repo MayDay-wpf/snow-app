@@ -1,7 +1,52 @@
-export type ProxyBrowserSettings = {
-  enabled: boolean;
+/** 代理协议：http/https 走 HTTP 隧道，socks5 走 SOCKS5 握手。 */
+export type ProxyProtocol = "http" | "https" | "socks5";
+
+/** 单条代理配置；同一时间至多一个代理处于启用状态。 */
+export type ProxyProfile = {
+  id: string;
+  name: string;
+  protocol: ProxyProtocol;
   host: string;
   port: number;
+  /** 是否携带用户名密码（关闭时忽略下面的凭据）。 */
+  requiresAuth: boolean;
+  username: string;
+  password: string;
+  enabled: boolean;
+};
+
+/** 测试代理出口的输入：直接用编辑中的表单值，无需先保存。 */
+export type ProxyProbeInput = {
+  protocol: ProxyProtocol;
+  host: string;
+  port: number;
+  username: string;
+  password: string;
+};
+
+/** 测试代理出口的结果（出口 IP 由探测服务返回）。 */
+export type ProxyProbeResult = {
+  ok: boolean;
+  /** 出口 IP；失败时为空字符串。 */
+  ip: string;
+  /** 往返耗时（毫秒）；失败时为 0。 */
+  latencyMs: number;
+  /** 失败原因；成功时为空字符串。 */
+  error: string;
+};
+
+export type ProxyBrowserSettings = {
+  /** 当前启用代理的投影（Rust / Electron 只读取这些字段）。 */
+  enabled: boolean;
+  protocol: ProxyProtocol;
+  host: string;
+  port: number;
+  username: string;
+  password: string;
+  /** 已配置的代理列表（可保存多套，仅一套生效）。 */
+  proxies: ProxyProfile[];
+  /** 当前启用的代理 id；空字符串表示未启用任何代理。 */
+  activeProxyId: string;
   browserPath: string;
   browserDebugPort: number;
   /** 参与联网搜索的搜索引擎 id 列表（多引擎混合检索，至少一个）。 */
@@ -709,6 +754,8 @@ export type DecisionModelTestInput = {
   provider: string;
   apiKey: string;
   model: string;
+  /** 编辑中的代理选择；缺省时按条目 id 读取绑定。 */
+  proxyId?: string;
 };
 
 /** 待检测的嵌入模型配置（dimensions 为 0 表示不指定维度）。 */
@@ -720,6 +767,8 @@ export type EmbeddingTestInput = {
   baseUrl: string;
   apiKey: string;
   dimensions: number;
+  /** 编辑中的代理选择；缺省时按条目 id 读取绑定。 */
+  proxyId?: string;
 };
 
 /** 待检测的重排模型配置。 */
@@ -729,6 +778,8 @@ export type RerankingTestInput = {
   modelName: string;
   baseUrl: string;
   apiKey: string;
+  /** 编辑中的代理选择；缺省时按条目 id 读取绑定。 */
+  proxyId?: string;
 };
 
 /** 一次模型连接自检的结果（持久化，重启后仍可查看）。 */

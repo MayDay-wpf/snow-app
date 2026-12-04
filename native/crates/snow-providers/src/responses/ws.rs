@@ -36,7 +36,9 @@ use url::Url;
 
 use crate::api::common::StreamSink;
 use crate::api::common::{emit_stream_chunk, emit_tool_args_probe, ThinkingStreamTracker};
-use crate::api::http_client::{app_user_agent, load_proxy_config, resolve_transport_proxy_url};
+use crate::api::http_client::{
+    app_user_agent, load_proxy_config_for, resolve_transport_proxy_url,
+};
 use crate::api::oauth::plugin::response as plugin_response;
 use crate::api::responses::ResponsesApiStreamChunk;
 use crate::api::retry::{
@@ -268,6 +270,7 @@ async fn start_attempt(
     frame_json: &str,
     retry_options: &RetryOptions,
     allow_reuse: bool,
+    proxy_id: &str,
 ) -> std::result::Result<StartedAttempt, StartFailure> {
     let pooled = if allow_reuse {
         take_pooled_socket(pool_key).await
@@ -283,7 +286,8 @@ async fn start_attempt(
             entry.response_state,
         ),
         None => {
-            let socket = connect_socket(endpoint, api_key, custom_headers, retry_options).await?;
+            let socket =
+                connect_socket(endpoint, api_key, custom_headers, retry_options, proxy_id).await?;
             (
                 socket,
                 false,
@@ -318,6 +322,7 @@ async fn connect_socket(
     api_key: &str,
     custom_headers: &HashMap<String, String>,
     retry_options: &RetryOptions,
+    proxy_id: &str,
 ) -> std::result::Result<WsSocket, StartFailure> {
     let url = websocket_url(endpoint).map_err(|error| StartFailure {
         error,
@@ -330,7 +335,7 @@ async fn connect_socket(
         .unwrap_or(if url.scheme() == "wss" { 443 } else { 80 });
     let request = build_handshake_request(&url, api_key, custom_headers)?;
 
-    let tcp = connect_tcp(&host, port, url.scheme() == "wss").await?;
+    let tcp = connect_tcp(&host, port, url.scheme() == "wss", proxy_id).await?;
     let stream = if url.scheme() == "wss" {
         Either::Right(tls_handshake(&host, tcp).await?)
     } else {
@@ -385,8 +390,9 @@ async fn connect_tcp(
     host: &str,
     port: u16,
     secure: bool,
+    proxy_id: &str,
 ) -> std::result::Result<TcpStream, StartFailure> {
-    let proxy = load_proxy_config().await.map_err(|error| {
+    let proxy = load_proxy_config_for(Some(proxy_id)).await.map_err(|error| {
         StartFailure::transport(format!("Failed to load proxy settings: {error}"))
     })?;
     let proxy_url = match resolve_transport_proxy_url(&proxy, secure).await {
@@ -395,7 +401,16 @@ async fn connect_tcp(
     };
 
     match proxy_url {
-        Some(proxy_url) => connect_through_proxy(&proxy_url, host, port).await,
+        Some(proxy_url) => {
+            connect_through_proxy(
+                &proxy_url,
+                &proxy.username,
+                &proxy.password,
+                host,
+                port,
+            )
+            .await
+        }
         None => TcpStream::connect((host, port)).await.map_err(|error| {
             StartFailure::transport(format!(
                 "Failed to create response stream: WebSocket connect failed: {error}"
@@ -407,6 +422,8 @@ async fn connect_tcp(
 /// 经 HTTP 代理建立 CONNECT 隧道，返回已连通的原始 TCP 流。
 async fn connect_through_proxy(
     proxy_url: &str,
+    username: &str,
+    password: &str,
     host: &str,
     port: u16,
 ) -> std::result::Result<TcpStream, StartFailure> {
@@ -424,8 +441,17 @@ async fn connect_through_proxy(
         })?;
 
     let authority = format!("{host}:{port}");
+    // 代理认证走 CONNECT 的 Basic 头；未配置用户名时不发送。
+    let authorization = if username.is_empty() {
+        String::new()
+    } else {
+        use base64::Engine as _;
+        let credentials =
+            base64::engine::general_purpose::STANDARD.encode(format!("{username}:{password}"));
+        format!("Proxy-Authorization: Basic {credentials}\r\n")
+    };
     let request = format!(
-        "CONNECT {authority} HTTP/1.1\r\nHost: {authority}\r\nProxy-Connection: Keep-Alive\r\n\r\n"
+        "CONNECT {authority} HTTP/1.1\r\nHost: {authority}\r\nProxy-Connection: Keep-Alive\r\n{authorization}\r\n"
     );
     stream
         .write_all(request.as_bytes())
@@ -797,8 +823,14 @@ pub(super) async fn collect_streaming_response_ws(
     cancel_token: &CancellationToken,
     retry_options: &RetryOptions,
     stream_idle_timeout_sec: u64,
+    proxy_id: &str,
 ) -> Result<StreamingResponseResult> {
-    let pool_key = build_pool_key(endpoint, api_key, custom_headers);
+    // 连接池按代理隔离：切换代理后不复用旧代理建立的连接。
+    let pool_key = build_pool_key(
+        &format!("{endpoint}\nproxy:{proxy_id}"),
+        api_key,
+        custom_headers,
+    );
     let frame = build_create_frame(&payload)?;
     tool_guard.validate(&frame)?;
     let frame_json = frame.to_string();
@@ -840,6 +872,7 @@ pub(super) async fn collect_streaming_response_ws(
                 &frame_json,
                 retry_options,
                 allow_reuse,
+                proxy_id,
             ) => result,
         };
 

@@ -90,11 +90,12 @@ pub async fn textify_images_in_messages(
             conversation_id,
         )
         .await;
-    let client = crate::api::http_client::build_proxied_client()
-        .await
-        .map_err(|error| {
-            Error::from_reason(format!("Failed to create vision HTTP client: {error}"))
-        })?;
+    let client =
+        crate::api::http_client::build_proxied_client_for(Some(api_config.proxy_id.as_str()))
+            .await
+            .map_err(|error| {
+                Error::from_reason(format!("Failed to create vision HTTP client: {error}"))
+            })?;
 
     for message in messages.iter_mut() {
         // 工具结果消息：视觉文本化必须同时作用到 `tool_results_json` 的每个

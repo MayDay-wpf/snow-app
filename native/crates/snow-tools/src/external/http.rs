@@ -32,12 +32,13 @@ pub(super) async fn build_http_client(follow_redirects: bool) -> Result<rmcp_req
     }
 
     if let Some(proxy_url) = proxy_config.proxy_url() {
-        let proxy = rmcp_reqwest::Proxy::all(proxy_url)
-            .map_err(|error| Error::from_reason(format!("Invalid proxy settings: {error}")))?
-            .no_proxy(rmcp_reqwest::NoProxy::from_string(
+        // rmcp 的 reqwest 未启用 socks 特性：SOCKS5 代理注入失败时回退直连，
+        // 避免整个外部 MCP 传输因为代理解析失败而不可用。
+        if let Ok(proxy) = rmcp_reqwest::Proxy::all(proxy_url) {
+            builder = builder.proxy(proxy.no_proxy(rmcp_reqwest::NoProxy::from_string(
                 &proxy_config.no_proxy_list(),
-            ));
-        builder = builder.proxy(proxy);
+            )));
+        }
     }
 
     builder.build().map_err(|error| {

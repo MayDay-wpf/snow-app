@@ -23,6 +23,8 @@ pub struct EmbeddingConfig {
     pub base_url: String,
     pub api_key: String,
     pub dimensions: usize,
+    /// 配置级网络代理 id；空值跟随系统启用代理。
+    pub proxy_id: String,
 }
 
 impl EmbeddingConfig {
@@ -32,6 +34,7 @@ impl EmbeddingConfig {
         base_url: &str,
         api_key: &str,
         dimensions: i32,
+        proxy_id: &str,
     ) -> Self {
         Self {
             embedding_type: embedding_type.to_string(),
@@ -40,6 +43,7 @@ impl EmbeddingConfig {
             api_key: api_key.to_string(),
             // 0 表示不传递 dimensions 参数
             dimensions: dimensions.max(0) as usize,
+            proxy_id: proxy_id.to_string(),
         }
     }
 }
@@ -111,6 +115,7 @@ async fn request_embeddings(
         build_headers(config),
         &body,
         Duration::from_secs(REQUEST_TIMEOUT_SECS),
+        Some(config.proxy_id.as_str()),
     )
     .await?;
 

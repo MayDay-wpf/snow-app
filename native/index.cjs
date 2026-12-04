@@ -97,6 +97,8 @@ const requiredExports = [
   "cancelMcpOAuthLogin",
   // 全局子代理工具目录（不依赖项目）
   "listMcpGlobalServers",
+  // 代理出口自检（设置 → 代理与浏览器 → 测试出口，缺它会导致旧绑定加载）
+  "testProxy",
   // 子代理白名单不可用工具诊断
   "diagnoseSubAgentTools",
   // 敏感命令决策模型辅助（拦截提示展示判定 / 托管执行）

@@ -86,12 +86,15 @@ pub async fn refresh_if_needed(api_config: ApiConfigRecord) -> Result<ApiConfigR
 
     let lock = refresh_lock(&api_config.profile_name);
     let _guard = lock.lock().await;
+    // 库内记录不含运行时代理绑定，刷新过程中保留。
+    let proxy_id = api_config.proxy_id.clone();
     // 等锁期间可能已被其他请求刷新，以库内记录为准
-    let current = load_profile(api_config.profile_name.clone())
+    let mut current = load_profile(api_config.profile_name.clone())
         .await
         .ok()
         .flatten()
         .unwrap_or(api_config);
+    current.proxy_id = proxy_id.clone();
     let Some(metadata) = PluginProfileMetadata::from_config_json(&current.config_json) else {
         return Ok(current);
     };
@@ -134,10 +137,13 @@ pub async fn refresh_if_needed(api_config: ApiConfigRecord) -> Result<ApiConfigR
     .await;
 
     match persisted {
-        Ok(Ok(Some(record))) => Ok(record),
+        Ok(Ok(Some(mut record))) => {
+            record.proxy_id = proxy_id;
+            Ok(record)
+        }
         _ => {
             let mut fallback = current;
-            fallback.api_key = tokens.access_token;
+            fallback.api_key = tokens.access_token.clone();
             fallback.config_json = config_json;
             Ok(fallback)
         }

@@ -29,6 +29,8 @@ import type {
   PrivacyRuleInfo,
   PrivacySettings,
   ProxyBrowserSettings,
+  ProxyProbeInput,
+  ProxyProbeResult,
   ResponsesApiRequest,
   ResponsesApiResult,
   ResponsesApiStreamChunk,
@@ -465,6 +467,9 @@ export const apiConfigApi = {
     ),
   importSnowCliProxyConfig: (): Promise<ProxyBrowserSettings> =>
     ipcRenderer.invoke("proxy-browser-settings:import-snow-cli"),
+  /** 用编辑中的代理参数测试出口（不写库，Rust 侧发起请求）。 */
+  testProxy: (input: ProxyProbeInput): Promise<ProxyProbeResult> =>
+    ipcRenderer.invoke("proxy-browser-settings:test-proxy", input),
   applyProxySettings: (): Promise<void> =>
     ipcRenderer.invoke("proxy-browser-settings:apply"),
   importSnowCliCodebaseSettings: (): Promise<CodebaseSettingsInput> =>

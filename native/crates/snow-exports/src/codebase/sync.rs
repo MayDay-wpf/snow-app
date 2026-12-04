@@ -411,6 +411,8 @@ pub async fn sync_codebase_changes(
         &settings.embedding_base_url,
         &settings.embedding_api_key,
         settings.embedding_dimensions,
+        &snow_net::http_client::load_proxy_binding("embedding", &settings.embedding_model_id)
+            .unwrap_or_default(),
     );
 
     let batch_max_lines = if settings.batch_max_lines > 0 {

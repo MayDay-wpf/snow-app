@@ -80,7 +80,10 @@ import { stopRemoteControlServer } from "../remoteControl/remoteControlServer";
 import { initializeRemoteControl } from "../remoteControl/remoteControlLifecycle";
 import { initProcessSamplingLog } from "../monitoring/processSamplingLog";
 import { remoteTunnelManager } from "../remoteControl/remoteTunnelManager";
-import { disposeWebSearchService } from "../websearch/webSearchRegistry";
+import {
+  disposeWebSearchService,
+  restartWebSearchBrowser,
+} from "../websearch/webSearchRegistry";
 import { isInstallerQuitRequest } from "./installerQuit";
 import { sanitizeLauncherEnvironment } from "./launcherEnvironment";
 import { appendTrace, initRuntimeTrace } from "./runtimeTrace";
@@ -415,9 +418,11 @@ export const bootstrapApplication = (): void => {
       installWebviewDownloadHandler();
 
       // 渲染进程保存代理设置后通知主进程重新应用会话代理。
-      ipcMain.handle("proxy-browser-settings:apply", () =>
-        applySessionProxy(native),
-      );
+      // 同时关闭常驻的搜索浏览器，让联网搜索按新代理重新启动。
+      ipcMain.handle("proxy-browser-settings:apply", async () => {
+        await applySessionProxy(native);
+        await restartWebSearchBrowser();
+      });
     };
 
     let afterFirstPaintStarted = false;

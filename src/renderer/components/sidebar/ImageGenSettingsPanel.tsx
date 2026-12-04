@@ -43,6 +43,7 @@ import {
   ApiSettingsHintIcon,
 } from "./apiSettings/ApiSettingsFieldLabel";
 import { ApiSettingsFormActions } from "./apiSettings/ApiSettingsFormPanel";
+import { ProxySettingSelect } from "./proxyBrowserSettings/ProxySettingSelect";
 import { ApiSettingsSelectionBar } from "./apiSettings/ApiSettingsSelectionBar";
 import { ImportConflictModal } from "./apiSettings/ImportConflictModal";
 import { useModelConfigTransfer } from "./apiSettings/useModelConfigTransfer";
@@ -1059,6 +1060,7 @@ export function ImageGenSettingsPanel(): React.JSX.Element {
       name: draft.name.trim(),
       baseUrl: draft.baseUrl.trim(),
       apiKey: draft.apiKey.trim(),
+      proxyId: (draft.proxyId ?? "").trim(),
       model: primaryModel,
       defaultSize: primaryItem?.defaultSize ?? draft.defaultSize.trim(),
       defaultQuality:
@@ -1478,6 +1480,21 @@ export function ImageGenSettingsPanel(): React.JSX.Element {
             })}
           </strong>
           <div className="api-settings-form-grid">
+            <label className="api-settings-field wide">
+              <ApiSettingsFieldLabel
+                hint={t("settings.proxyForServiceInfo", {
+                  defaultValue:
+                    "该配置的请求走指定代理；默认跟随系统启用的代理，系统未启用时直连。",
+                })}
+              >
+                {t("settings.proxyForService", { defaultValue: "网络代理" })}
+              </ApiSettingsFieldLabel>
+              <ProxySettingSelect
+                value={draft.proxyId}
+                onChange={(value) => updateDraft("proxyId", value)}
+                disabled={draftSaving}
+              />
+            </label>
             <label className="api-settings-field">
               <ApiSettingsFieldLabel
                 hint={t("settings.imagegenBaseUrlHint", {

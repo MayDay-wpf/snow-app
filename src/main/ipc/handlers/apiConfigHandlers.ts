@@ -499,8 +499,42 @@ export const registerApiConfigHandlers = (native: NativeBridge): void => {
     },
   );
 
+  // 同步 Snow CLI 代理：只合并一条代理，不删除用户已有代理。
   ipcMain.handle("proxy-browser-settings:import-snow-cli", () =>
     readSnowCliProxyConfig(native),
+  );
+
+  // 代理出口自检：用编辑中的表单值直接探测，不写库。
+  ipcMain.handle(
+    "proxy-browser-settings:test-proxy",
+    (_event, input: unknown) => {
+      if (typeof input !== "object" || input === null) {
+        throw new Error("Invalid proxy input");
+      }
+      const source = input as Record<string, unknown>;
+      const protocol =
+        source.protocol === "https" || source.protocol === "socks5"
+          ? source.protocol
+          : "http";
+      const host = typeof source.host === "string" ? source.host.trim() : "";
+      if (!host) {
+        throw new Error("Proxy host is required");
+      }
+      const port =
+        typeof source.port === "number"
+          ? source.port
+          : Number.parseInt(String(source.port ?? ""), 10);
+      if (!Number.isInteger(port) || port < 1 || port > 65535) {
+        throw new Error("Proxy port must be between 1 and 65535");
+      }
+      return native.testProxy({
+        protocol,
+        host,
+        port,
+        username: typeof source.username === "string" ? source.username : "",
+        password: typeof source.password === "string" ? source.password : "",
+      });
+    },
   );
 
   ipcMain.handle("codebase-settings:import-snow-cli", () =>

@@ -119,13 +119,15 @@ pub async fn post_json(
     headers: HeaderMap,
     body: &Value,
     timeout: Duration,
+    proxy_id: Option<&str>,
 ) -> std::result::Result<(u16, String), ModelRequestError> {
     log_request_payload(kind, endpoint, body).await;
 
     let label = kind.api_label();
-    let client = crate::api::http_client::build_proxied_client_with_timeout(timeout)
-        .await
-        .map_err(|error| ModelRequestError::new(None, error.reason.clone()))?;
+    let client =
+        crate::api::http_client::build_proxied_client_for_with_timeout(proxy_id, timeout)
+            .await
+            .map_err(|error| ModelRequestError::new(None, error.reason.clone()))?;
 
     let response = client
         .post(endpoint)
@@ -273,10 +275,12 @@ pub async fn test_decision_model(
     provider: &str,
     api_key: &str,
     model: &str,
+    proxy_id: Option<&str>,
 ) -> Result<ModelConnectionTestResult> {
     let provider = crate::api::decision_model::DecisionProvider::from_str(provider);
     let endpoint = crate::api::decision_model::resolve_endpoint(base_url, base_url_mode, provider);
     let model = model.trim();
+    let proxy_id = proxy_id.map(str::trim).unwrap_or_default();
 
     let report = match crate::api::decision_model::DecisionModelConfig::new(
         base_url,
@@ -284,6 +288,7 @@ pub async fn test_decision_model(
         api_key,
         model,
         provider,
+        &proxy_id,
     ) {
         Ok(config) => crate::api::decision_model::test_connection(&config).await,
         Err(reason) => reject_config(ModelKind::Decision, &endpoint, model, reason).await,

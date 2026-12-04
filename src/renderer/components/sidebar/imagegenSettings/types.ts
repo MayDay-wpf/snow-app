@@ -47,6 +47,8 @@ export type ImageGenChannelValue = {
   /** 留空 = 使用服务商官方默认端点。 */
   baseUrl: string;
   apiKey: string;
+  /** 渠道专属网络代理 id；空字符串 = 跟随系统启用代理。 */
+  proxyId: string;
   /** 默认主模型 ID；留空时若 models 非空取首个。 */
   model: string;
   defaultSize: string;

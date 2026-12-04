@@ -67,8 +67,8 @@ const OUTPUT_LIMIT_KEYS: &[&str] = &[
     "outputTokenLimit",
 ];
 
-fn create_models_http_client() -> Result<Client> {
-    let proxy_config = snow_net::http_client::load_proxy_config_sync()?;
+fn create_models_http_client(proxy_id: Option<&str>) -> Result<Client> {
+    let proxy_config = snow_net::http_client::load_proxy_config_for_sync(proxy_id)?;
     let builder = Client::builder()
         .user_agent(snow_net::http_client::app_user_agent())
         .timeout(Duration::from_secs(MODEL_FETCH_TIMEOUT_SECS));
@@ -276,8 +276,9 @@ fn fetch_openai_models(
     models_url: &str,
     api_key: &str,
     custom_headers: &HashMap<String, String>,
+    proxy_id: Option<&str>,
 ) -> Result<Vec<Model>> {
-    let client = create_models_http_client()?;
+    let client = create_models_http_client(proxy_id)?;
     let retry_options = RetryOptions::default();
     let data = with_retry_sync(
         || {
@@ -314,6 +315,7 @@ fn fetch_gemini_models(
     base_url: &str,
     api_key: &str,
     custom_headers: &HashMap<String, String>,
+    proxy_id: Option<&str>,
 ) -> Result<Vec<Model>> {
     if api_key.is_empty() {
         return Err(Error::from_reason("API key is required for Gemini API"));
@@ -322,7 +324,7 @@ fn fetch_gemini_models(
     let trimmed_base_url = normalize_base_url(base_url);
     let url = format!("{}/models?key={}", trimmed_base_url, api_key);
 
-    let client = create_models_http_client()?;
+    let client = create_models_http_client(proxy_id)?;
     let retry_options = RetryOptions::default();
     let data = with_retry_sync(
         || {
@@ -359,6 +361,7 @@ fn fetch_anthropic_models(
     base_url: &str,
     api_key: &str,
     custom_headers: &HashMap<String, String>,
+    proxy_id: Option<&str>,
 ) -> Result<Vec<Model>> {
     if api_key.is_empty() {
         return Err(Error::from_reason("API key is required for Anthropic API"));
@@ -379,7 +382,7 @@ fn fetch_anthropic_models(
         headers.insert("Authorization".to_string(), format!("Bearer {}", api_key));
     }
 
-    let client = create_models_http_client()?;
+    let client = create_models_http_client(proxy_id)?;
     let retry_options = RetryOptions::default();
     let data = with_retry_sync(
         || {
@@ -428,6 +431,8 @@ pub struct ApiConfigForModels {
     pub config_json: Option<String>,
     /// 已保存档案的名称：OAuth 档案据此从库内读取最新 token，不信任渲染层快照。
     pub profile_name: Option<String>,
+    /// 配置级代理 id；缺省时按 profile_name 读取绑定。
+    pub proxy_id: Option<String>,
 }
 
 /// 已保存的 OAuth 档案：access token 由刷新流程在库内维护，渲染层快照可能早已过期。
@@ -605,6 +610,20 @@ pub fn fetch_available_models(
     }
 
     let is_default_base_url = base_url == DEFAULT_OPENAI_BASE_URL;
+    // 配置级代理：显式传入优先，否则按档案名读取绑定。
+    let bound_proxy_id = config
+        .proxy_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
+        .or_else(|| {
+            config
+                .profile_name
+                .as_deref()
+                .and_then(|name| snow_net::http_client::load_proxy_binding("api", name))
+        });
+    let proxy_id = bound_proxy_id.as_deref();
 
     let mut models = match config.request_method.as_str() {
         "gemini" | "interactions" => {
@@ -613,7 +632,7 @@ pub fn fetch_available_models(
             } else {
                 base_url.clone()
             };
-            fetch_gemini_models(&gemini_base_url, &config.api_key, custom_headers)?
+            fetch_gemini_models(&gemini_base_url, &config.api_key, custom_headers, proxy_id)?
         }
         "anthropic" => {
             let anthropic_base_url = if is_default_base_url {
@@ -621,7 +640,12 @@ pub fn fetch_available_models(
             } else {
                 base_url.clone()
             };
-            fetch_anthropic_models(&anthropic_base_url, &config.api_key, custom_headers)?
+            fetch_anthropic_models(
+                &anthropic_base_url,
+                &config.api_key,
+                custom_headers,
+                proxy_id,
+            )?
         }
         _ => {
             let openai_base_url = if is_default_base_url {
@@ -633,6 +657,7 @@ pub fn fetch_available_models(
                 &resolve_models_endpoint(&openai_base_url, &config.base_url_mode),
                 &config.api_key,
                 custom_headers,
+                proxy_id,
             )?
         }
     };
@@ -651,6 +676,7 @@ pub fn fetch_available_models_for_active_config() -> Result<Vec<Model>> {
         custom_header_scheme_id: context.api_config.custom_header_scheme_id,
         config_json: Some(context.api_config.config_json),
         profile_name: None,
+        proxy_id: Some(context.api_config.proxy_id),
     };
 
     fetch_available_models(&config, &context.custom_headers)
@@ -840,6 +866,7 @@ pub async fn sync_profile_model_limits(
         custom_header_scheme_id: record.custom_header_scheme_id.clone(),
         config_json: Some(record.config_json.clone()),
         profile_name: Some(record.profile_name.clone()),
+        proxy_id: snow_net::http_client::load_proxy_binding("api", &record.profile_name),
     };
     let Some(limits) = resolve_limits_for_config(&config, &custom_headers, &model_id).await else {
         return load_api_profiles().await;

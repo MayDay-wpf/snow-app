@@ -38,6 +38,11 @@ import {
 import type { ModelConnectionTestResult } from "../../../../preload";
 import { EmbeddingTypeIcon, renderSchemeOption } from "./RequestMethodIcon";
 import { ApiSettingsSelectionBar } from "./ApiSettingsSelectionBar";
+import { ProxySettingSelect } from "../proxyBrowserSettings/ProxySettingSelect";
+import {
+  readProxyBindingValue,
+  writeProxyBinding,
+} from "../proxyBrowserSettings/proxyBindings";
 import { ImportConflictModal } from "./ImportConflictModal";
 import { useModelConfigTransfer } from "./useModelConfigTransfer";
 import { useRowSelection } from "./useRowSelection";
@@ -53,6 +58,8 @@ type UnifiedModel = EmbeddingModelConfig;
 type ModelDraft = Omit<UnifiedModel, "dimensions" | "contextLength"> & {
   dimensions: string;
   contextLength: string;
+  /** 配置级网络代理 id；空字符串 = 跟随系统启用代理。 */
+  proxyId: string;
 };
 
 const toUnified = (model: RerankingModelConfig): UnifiedModel => ({
@@ -105,6 +112,7 @@ const toDraft = (model: UnifiedModel): ModelDraft => ({
   ...model,
   dimensions: model.dimensions > 0 ? String(model.dimensions) : "",
   contextLength: String(model.contextLength),
+  proxyId: "",
 });
 
 const parsePositive = (value: string): number | null => {
@@ -322,7 +330,7 @@ export function CodebaseModelsPanel({
 
   /** 测试连接：用传入配置（可以是未保存的草稿）发一条最小请求，结果持久化。 */
   const runTest = useCallback(
-    async (model: UnifiedModel): Promise<void> => {
+    async (model: UnifiedModel, proxyId = ""): Promise<void> => {
       setTestingId(model.id);
       setError("");
       setStatus("");
@@ -336,12 +344,14 @@ export function CodebaseModelsPanel({
               baseUrl: model.baseUrl,
               apiKey: model.apiKey,
               dimensions: model.dimensions,
+              proxyId: proxyId || undefined,
             })
           : await window.snow.testRerankingConnection({
               id: model.id,
               modelName: model.modelName,
               baseUrl: model.baseUrl,
               apiKey: model.apiKey,
+              proxyId: proxyId || undefined,
             });
         setHealth((previous) => ({ ...previous, [model.id]: result }));
       } catch (e) {
@@ -399,9 +409,10 @@ export function CodebaseModelsPanel({
       };
     }
 
+    const { proxyId: _proxyId, ...rest } = current;
     return {
       model: {
-        ...current,
+        ...rest,
         name: current.name.trim() || modelName,
         modelName,
         dimensions,
@@ -411,12 +422,15 @@ export function CodebaseModelsPanel({
   };
 
   /** 草稿可能尚未通过校验，测试时只做宽松转换。 */
-  const draftForTest = (current: ModelDraft): UnifiedModel => ({
-    ...current,
-    dimensions: isEmbedding ? (parsePositive(current.dimensions) ?? 0) : 0,
-    contextLength:
-      parsePositive(current.contextLength) ?? spec.defaultContextLength,
-  });
+  const draftForTest = (current: ModelDraft): UnifiedModel => {
+    const { proxyId: _proxyId, ...rest } = current;
+    return {
+      ...rest,
+      dimensions: isEmbedding ? (parsePositive(current.dimensions) ?? 0) : 0,
+      contextLength:
+        parsePositive(current.contextLength) ?? spec.defaultContextLength,
+    };
+  };
 
   const openNewDraft = (): void => {
     setError("");
@@ -432,6 +446,15 @@ export function CodebaseModelsPanel({
     setDraft(toDraft(model));
     setIsNewDraft(false);
     setShowApiKey(false);
+    void readProxyBindingValue(kind, model.id)
+      .then((proxyId) => {
+        setDraft((previous) =>
+          previous && previous.id === model.id
+            ? { ...previous, proxyId }
+            : previous,
+        );
+      })
+      .catch(() => undefined);
   };
 
   const closeDraft = (): void => {
@@ -462,6 +485,7 @@ export function CodebaseModelsPanel({
     const saved = await runMutation(
       async () => {
         const stored = await spec.save(model);
+        await writeProxyBinding(kind, stored.id, current.proxyId, model.id);
         setModels((previous) =>
           isNewDraft
             ? [...previous, stored]
@@ -742,7 +766,11 @@ export function CodebaseModelsPanel({
                           iconOnly
                           testing={testingId === model.id}
                           disabled={isSaving || testingId !== null}
-                          onClick={() => void runTest(model)}
+                          onClick={() => {
+                            void readProxyBindingValue(kind, model.id).then(
+                              (proxyId) => runTest(model, proxyId),
+                            );
+                          }}
                         />
                         <button
                           className="icon-btn ghost"
@@ -806,7 +834,7 @@ export function CodebaseModelsPanel({
               <ModelTestButton
                 testing={testingId === draft.id}
                 disabled={isSaving || testingId !== null}
-                onClick={() => void runTest(draftForTest(draft))}
+                onClick={() => void runTest(draftForTest(draft), draft.proxyId)}
               />
             ) : null}
             <button
@@ -926,6 +954,22 @@ export function CodebaseModelsPanel({
                 />
               </label>
             ) : null}
+            <label className="api-settings-field wide">
+              <span>
+                {t("settings.proxyForService", { defaultValue: "网络代理" })}
+                <ApiSettingsHintIcon
+                  hint={t("settings.proxyForServiceInfo", {
+                    defaultValue:
+                      "该配置的请求走指定代理；默认跟随系统启用的代理，系统未启用时直连。",
+                  })}
+                />
+              </span>
+              <ProxySettingSelect
+                value={draft.proxyId}
+                onChange={(value) => updateDraft("proxyId", value)}
+                disabled={isSaving}
+              />
+            </label>
             <label className="api-settings-field wide">
               <span>{texts.baseUrl}</span>
               <input

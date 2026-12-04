@@ -102,6 +102,7 @@ const readChannel = (source: unknown): ImageGenChannelValue => {
     enabled: toBoolean(source.enabled, DEFAULT_IMAGE_GEN_CHANNEL.enabled),
     baseUrl: toText(source.baseUrl, DEFAULT_IMAGE_GEN_CHANNEL.baseUrl),
     apiKey: toText(source.apiKey, DEFAULT_IMAGE_GEN_CHANNEL.apiKey),
+    proxyId: toText(source.proxyId, DEFAULT_IMAGE_GEN_CHANNEL.proxyId),
     model: toText(source.model, DEFAULT_IMAGE_GEN_CHANNEL.model),
     defaultSize: toText(
       source.defaultSize,
@@ -276,6 +277,7 @@ export const toImageGenSettingsJson = (form: ImageGenSettingsForm): string =>
       enabled: channel.enabled,
       baseUrl: channel.baseUrl.trim(),
       apiKey: channel.apiKey.trim(),
+      proxyId: (channel.proxyId ?? "").trim(),
       model: channel.model.trim(),
       defaultSize: channel.defaultSize.trim(),
       defaultQuality: channel.defaultQuality.trim(),

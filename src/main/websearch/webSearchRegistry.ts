@@ -29,6 +29,11 @@ export const disposeWebSearchService = async (): Promise<void> => {
   }
 };
 
+/** 代理设置变更后关闭常驻浏览器：下一次搜索按新代理重新启动。 */
+export const restartWebSearchBrowser = async (): Promise<void> => {
+  await instance?.closeBrowser();
+};
+
 /**
  * 执行 Rust 转发的 Web 搜索命令（puppeteer 驱动系统浏览器）。
  * 目前仅支持 websearch-search；未知操作返回错误。

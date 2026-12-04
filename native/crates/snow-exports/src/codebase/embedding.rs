@@ -163,6 +163,8 @@ pub(crate) struct CodebaseSettings {
     pub(crate) embedding_base_url: String,
     pub(crate) embedding_api_key: String,
     pub(crate) embedding_dimensions: i32,
+    pub(crate) embedding_model_id: String,
+    pub(crate) reranking_model_id: String,
     pub(crate) batch_max_lines: i32,
     pub(crate) batch_concurrency: i32,
     pub(crate) chunking_max_lines_per_chunk: i32,
@@ -478,6 +480,8 @@ pub async fn start_codebase_embedding(
         &settings.embedding_base_url,
         &settings.embedding_api_key,
         settings.embedding_dimensions,
+        &snow_net::http_client::load_proxy_binding("embedding", &settings.embedding_model_id)
+            .unwrap_or_default(),
     );
 
     // Build all chunks（读文件 + tiktoken 计数是 CPU 密集操作，放到阻塞线程池）

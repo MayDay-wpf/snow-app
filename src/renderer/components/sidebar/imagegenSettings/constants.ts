@@ -18,6 +18,7 @@ export const DEFAULT_IMAGE_GEN_CHANNEL: ImageGenChannelValue = {
   enabled: false,
   baseUrl: "",
   apiKey: "",
+  proxyId: "",
   model: "",
   defaultSize: "",
   defaultQuality: "",

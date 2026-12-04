@@ -235,6 +235,8 @@ pub struct DecisionModelConfig {
     pub api_key: String,
     pub model: String,
     pub provider: DecisionProvider,
+    /// 配置级网络代理 id；空值跟随系统启用代理。
+    pub proxy_id: String,
 }
 
 /// 一次决策模型调用的用量归属：条目名（档案名）+ 会话/项目。
@@ -284,6 +286,7 @@ impl DecisionModelConfig {
         api_key: &str,
         model: &str,
         provider: DecisionProvider,
+        proxy_id: &str,
     ) -> std::result::Result<Self, String> {
         let api_key = api_key.trim();
         let model = model.trim();
@@ -308,6 +311,7 @@ impl DecisionModelConfig {
             api_key: api_key.to_string(),
             model: model.to_string(),
             provider,
+            proxy_id: proxy_id.to_string(),
         })
     }
 
@@ -363,6 +367,7 @@ pub fn resolve_decision_model(models: &[DecisionModel], model_id: &str) -> Decis
         &selected.api_key,
         &selected.model,
         DecisionProvider::from_str(&selected.provider),
+        &snow_net::http_client::load_proxy_binding("decision", &selected.id).unwrap_or_default(),
     ) {
         Ok(config) => DecisionModelResolution::Ready { name, config },
         Err(reason) => DecisionModelResolution::Unavailable { name, reason },
@@ -1566,6 +1571,7 @@ where
         build_headers(&config.api_key, provider, options.with_images, endpoint),
         &body,
         timeout,
+        Some(config.proxy_id.as_str()),
     )
     .await
     .map_err(|error| {

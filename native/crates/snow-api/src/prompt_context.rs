@@ -313,6 +313,8 @@ fn services(
         s("embeddingBaseUrl"),
         s("embeddingApiKey"),
         n("embeddingDimensions"),
+        &snow_net::http_client::load_proxy_binding("embedding", s("embeddingModelId"))
+            .unwrap_or_default(),
     );
     embedding.model_name = crate::api::embedding::resolve_default_model(&embedding);
     let reranking = crate::api::reranking::RerankingConfig::from_settings(
@@ -321,6 +323,8 @@ fn services(
         s("rerankingApiKey"),
         n("rerankingContextLength"),
         8,
+        &snow_net::http_client::load_proxy_binding("reranking", s("rerankingModelId"))
+            .unwrap_or_default(),
     );
     let mut labels = vec![
         json!({"kind":"embedding","label":service_label(&embedding.model_name,"embedding")}),

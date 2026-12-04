@@ -775,6 +775,7 @@ export const registerConfigHandlers = (native: NativeBridge): void => {
       provider: readTestText(raw, "provider"),
       apiKey: readTestText(raw, "apiKey"),
       model: readTestText(raw, "model"),
+      proxyId: readTestText(raw, "proxyId"),
     });
   });
   ipcMain.handle("model-health:test-embedding", (_event, input: unknown) => {
@@ -786,6 +787,7 @@ export const registerConfigHandlers = (native: NativeBridge): void => {
       baseUrl: readTestText(raw, "baseUrl"),
       apiKey: readTestText(raw, "apiKey"),
       dimensions: readTestCount(raw, "dimensions"),
+      proxyId: readTestText(raw, "proxyId"),
     });
   });
   ipcMain.handle("model-health:test-reranking", (_event, input: unknown) => {
@@ -795,6 +797,7 @@ export const registerConfigHandlers = (native: NativeBridge): void => {
       modelName: readTestText(raw, "modelName"),
       baseUrl: readTestText(raw, "baseUrl"),
       apiKey: readTestText(raw, "apiKey"),
+      proxyId: readTestText(raw, "proxyId"),
     });
   });
   ipcMain.handle("model-health:get-snapshot", () =>

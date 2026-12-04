@@ -157,9 +157,12 @@ async fn create_chat_completion_response_async(
     )
     .await?;
 
-    let client = crate::api::http_client::build_proxied_client()
-        .await
-        .map_err(|error| Error::from_reason(format!("Failed to create HTTP client: {}", error)))?;
+    let client =
+        crate::api::http_client::build_proxied_client_for(Some(api_config.proxy_id.as_str()))
+            .await
+            .map_err(|error| {
+                Error::from_reason(format!("Failed to create HTTP client: {}", error))
+            })?;
     let tools = allowed_tools
         .as_deref()
         .map(crate::mcp::tools::tools_as_openai_chat_json);

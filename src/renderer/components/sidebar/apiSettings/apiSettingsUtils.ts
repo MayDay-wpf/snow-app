@@ -366,6 +366,7 @@ export function apiConfigToForm(config: ApiConfigRecord): ApiConfigFormData {
     visionMaxConcurrency: extractVisionMaxConcurrencyFromConfigJson(
       config.configJson,
     ),
+    proxyId: "",
     configJson: config.configJson,
   };
 }
@@ -460,6 +461,7 @@ export const emptyApiConfigForm = (
   visionThinkingEffort: "",
   visionMaxTokens: "",
   visionMaxConcurrency: "",
+  proxyId: "",
   configJson: "{}",
 });
 

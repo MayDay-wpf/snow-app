@@ -144,9 +144,12 @@ async fn create_anthropic_response_async(
         payload::merge_anthropic_beta(&mut custom_headers, payload::ANTHROPIC_FAST_MODE_BETA);
     }
 
-    let client = crate::api::http_client::build_proxied_client()
-        .await
-        .map_err(|error| Error::from_reason(format!("Failed to create HTTP client: {}", error)))?;
+    let client =
+        crate::api::http_client::build_proxied_client_for(Some(api_config.proxy_id.as_str()))
+            .await
+            .map_err(|error| {
+                Error::from_reason(format!("Failed to create HTTP client: {}", error))
+            })?;
     let skip_context = request.skip_context.unwrap_or(false);
     let mut prepared_messages = prepared_request.messages;
     crate::api::vision::textify_images_in_messages(

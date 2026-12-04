@@ -195,6 +195,8 @@ impl CodebaseService {
             &settings.embedding_base_url,
             &settings.embedding_api_key,
             settings.embedding_dimensions,
+            &snow_net::http_client::load_proxy_binding("embedding", &settings.embedding_model_id)
+                .unwrap_or_default(),
         );
 
         let query_vectors =
@@ -531,11 +533,13 @@ struct CodebaseSettings {
     embedding_base_url: String,
     embedding_api_key: String,
     embedding_dimensions: i32,
+    embedding_model_id: String,
     reranking_model_name: String,
     reranking_base_url: String,
     reranking_api_key: String,
     reranking_context_length: i32,
     reranking_top_n: i32,
+    reranking_model_id: String,
     /// 代理审查选用的决策模型 id（空 = 使用基础 LLM 模型）。决策模型的
     /// baseUrl / apiKey / model 存在 `decision_models` 表里，
     /// 由 crate::api::decision_model 按这里的 id 解析。
@@ -561,6 +565,8 @@ fn build_reranking_config(settings: &CodebaseSettings) -> crate::api::reranking:
         &settings.reranking_api_key,
         settings.reranking_context_length,
         settings.reranking_top_n,
+        &snow_net::http_client::load_proxy_binding("reranking", &settings.reranking_model_id)
+            .unwrap_or_default(),
     )
 }
 

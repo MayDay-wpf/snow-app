@@ -116,7 +116,11 @@ pub fn get_api_request_context_for_profile(
             .position(|config| config.is_active)
             .unwrap_or(0)
     };
-    let api_config = configs.remove(selected_index);
+    let mut api_config = configs.remove(selected_index);
+    // 配置级代理：绑定到该档案的代理 id；空值跟随系统启用代理。
+    api_config.proxy_id =
+        snow_net::http_client::load_proxy_binding("api", &api_config.profile_name)
+            .unwrap_or_default();
 
     let custom_header_schemes =
         snow_storage::custom_header_schemes::list_custom_header_schemes(

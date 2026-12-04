@@ -7351,6 +7351,244 @@ body.is-panel-resizing * {
   grid-template-columns: repeat(5, minmax(0, 1fr));
 }
 
+.proxy-browser-settings-summary-grid.is-browser {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+/* ===== 代理配置列表（设置 → 代理与浏览器 → 代理） ===== */
+
+.proxy-profiles-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.proxy-profiles-header strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12.5px;
+}
+
+.proxy-profiles-header-actions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+}
+
+.proxy-profiles-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 20px 12px;
+  border: 1px dashed var(--border-color);
+  border-radius: var(--radius-md);
+  color: var(--text-tertiary);
+  text-align: center;
+}
+
+.proxy-profiles-empty span {
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.proxy-profiles-empty small {
+  max-width: 420px;
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.proxy-profile-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.proxy-profile-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 10px;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-md);
+  background: var(--bg-primary);
+}
+
+.proxy-profile-card.active {
+  border-color: var(--border-color);
+  background: var(--bg-secondary);
+}
+
+.proxy-profile-main {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.proxy-profile-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.proxy-profile-name {
+  overflow: hidden;
+  color: var(--text-primary);
+  font-size: 12.5px;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.proxy-profile-tag {
+  flex-shrink: 0;
+  padding: 0 5px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  color: var(--text-tertiary);
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 15px;
+}
+
+.proxy-profile-tag.active {
+  border-color: transparent;
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+}
+
+.proxy-profile-endpoint {
+  overflow: hidden;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.proxy-profile-actions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+}
+
+/* ===== 代理编辑弹窗 ===== */
+
+.proxy-profile-dialog {
+  width: 520px;
+  max-height: min(88vh, 680px);
+}
+
+.proxy-profile-dialog .confirm-dialog-header {
+  gap: 8px;
+}
+
+.proxy-profile-dialog-close {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  margin-left: auto;
+  padding: 3px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-tertiary);
+  cursor: pointer;
+}
+
+.proxy-profile-dialog-close:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.proxy-profile-dialog-close:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.proxy-profile-dialog-body {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  gap: 12px;
+  overflow-y: auto;
+}
+
+.proxy-profile-dialog-grid {
+  display: grid;
+  grid-template-columns: 0.85fr 1.5fr 0.75fr;
+  gap: 8px;
+}
+
+.proxy-profile-dialog-hint {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.proxy-profile-dialog-toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.proxy-profile-dialog-toggle-text {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.proxy-profile-dialog-toggle-text small {
+  color: var(--text-muted);
+  font-size: 10.5px;
+  line-height: 1.4;
+}
+
+.proxy-profile-dialog-error {
+  padding: 7px 9px;
+  border-radius: var(--radius-sm);
+  background: var(--accent-red-bg);
+  color: var(--accent-red-text);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+@media (max-width: 900px) {
+  .proxy-browser-settings-summary-grid,
+  .proxy-browser-settings-summary-grid.is-browser {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .proxy-profile-card {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .proxy-profile-actions {
+    justify-content: flex-end;
+  }
+
+  .proxy-profile-dialog-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
 .api-settings-actions {
   display: grid;
   grid-template-columns: 1fr 1fr;

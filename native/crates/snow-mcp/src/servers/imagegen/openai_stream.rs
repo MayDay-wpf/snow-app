@@ -99,8 +99,9 @@ pub(crate) async fn collect_openai_result(
     channel_label: &str,
     items: Vec<Value>,
     mime_type: String,
+    proxy_id: &str,
 ) -> napi::Result<Value> {
-    let client = build_client(None).await?;
+    let client = build_client(None, Some(proxy_id)).await?;
     let mut content = Vec::new();
     let mut remote_urls = Vec::new();
     let mut generated = 0usize;

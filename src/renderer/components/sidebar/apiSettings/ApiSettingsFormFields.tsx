@@ -9,11 +9,15 @@ import { ChevronDown, Eye, EyeOff } from "lucide-react";
 import { useI18n } from "../../../i18n";
 import { ApiModelCombobox } from "./ApiModelCombobox";
 import { ModelParamOverridesField } from "./ModelParamOverridesField";
-import { ApiSettingsFieldLabel } from "./ApiSettingsFieldLabel";
+import {
+  ApiSettingsFieldLabel,
+  ApiSettingsHintIcon,
+} from "./ApiSettingsFieldLabel";
 import { CustomSelect } from "../../common/CustomSelect";
 import { RangeSlider } from "../../common/RangeSlider";
 import { RequestMethodIcon } from "./RequestMethodIcon";
 import { SettingsPageJumpButton } from "./SettingsPageJumpButton";
+import { ProxySettingSelect } from "../proxyBrowserSettings/ProxySettingSelect";
 import { SystemPromptSelect } from "./SystemPromptSelect";
 import { TokenPresetInput, type TokenPreset } from "./TokenPresetInput";
 import {
@@ -465,6 +469,22 @@ export function ApiSettingsFormFields({
               value={data.displayName}
               onChange={changeField("displayName")}
               placeholder={data.profileName}
+              disabled={disabled}
+            />
+          </label>
+          <label className="api-settings-field wide">
+            <span>
+              {t("settings.proxyForService", { defaultValue: "网络代理" })}
+              <ApiSettingsHintIcon
+                hint={t("settings.proxyForServiceInfo", {
+                  defaultValue:
+                    "该配置的请求走指定代理；默认跟随系统启用的代理，系统未启用时直连。",
+                })}
+              />
+            </span>
+            <ProxySettingSelect
+              value={data.proxyId}
+              onChange={(value) => onChange("proxyId", value)}
               disabled={disabled}
             />
           </label>

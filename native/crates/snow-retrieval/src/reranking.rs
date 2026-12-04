@@ -28,6 +28,8 @@ pub struct RerankingConfig {
     pub api_key: String,
     pub context_length: usize,
     pub top_n: usize,
+    /// 配置级网络代理 id；空值跟随系统启用代理。
+    pub proxy_id: String,
 }
 
 impl RerankingConfig {
@@ -37,6 +39,7 @@ impl RerankingConfig {
         api_key: &str,
         context_length: i32,
         top_n: i32,
+        proxy_id: &str,
     ) -> Self {
         Self {
             model_name: model_name.to_string(),
@@ -48,6 +51,7 @@ impl RerankingConfig {
                 4096
             },
             top_n: if top_n > 0 { top_n as usize } else { 5 },
+            proxy_id: proxy_id.to_string(),
         }
     }
 
@@ -156,6 +160,7 @@ async fn request_rerank(
         build_headers(config),
         &body,
         Duration::from_secs(REQUEST_TIMEOUT_SECS),
+        Some(config.proxy_id.as_str()),
     )
     .await?;
 

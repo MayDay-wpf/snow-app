@@ -500,10 +500,14 @@ async fn create_response_async(
                 &cancel_token,
                 &retry_options,
                 stream_idle_timeout_sec,
+                api_config.proxy_id.as_str(),
             )
             .await
         } else {
-            let client = crate::api::http_client::build_proxied_client()
+            let client =
+                crate::api::http_client::build_proxied_client_for(Some(
+                    api_config.proxy_id.as_str(),
+                ))
                 .await
                 .map_err(|error| {
                     Error::from_reason(format!("Failed to create HTTP client: {}", error))

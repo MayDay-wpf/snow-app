@@ -177,6 +177,9 @@ struct ImageGenChannel {
     /// 留空 = 使用官方默认端点
     base_url: String,
     api_key: String,
+    /// 渠道专属网络代理 id；空值跟随系统启用代理。
+    #[serde(default)]
+    proxy_id: String,
     /// 默认主绘图模型名（未配置 models 时作为唯一模型；配置 models 时作为默认模型）
     model: String,
     default_size: String,
@@ -745,6 +748,7 @@ impl ImageGenService {
                     mask.as_ref(),
                     &channel_label,
                     timeout_secs,
+                    &channel_config.proxy_id,
                 )
                 .await
             }
@@ -779,6 +783,7 @@ impl ImageGenService {
                     mask.as_ref(),
                     &channel_label,
                     timeout_secs,
+                    &channel_config.proxy_id,
                 )
                 .await
             }
@@ -1646,15 +1651,21 @@ fn non_empty(value: &str) -> Option<String> {
     }
 }
 
-async fn build_client(timeout_secs: Option<u64>) -> napi::Result<reqwest::Client> {
+async fn build_client(
+    timeout_secs: Option<u64>,
+    proxy_id: Option<&str>,
+) -> napi::Result<reqwest::Client> {
     // 收敛到允许范围（1 分钟 ~ 1 小时），防止异常配置值导致请求被
     // 立刻掐断（过小）或无限挂起（过大）。
     let timeout = timeout_secs
         .unwrap_or(REQUEST_TIMEOUT_SECS)
         .clamp(MIN_TIMEOUT_SECS, MAX_TIMEOUT_SECS);
-    crate::api::http_client::build_proxied_client_with_timeout(Duration::from_secs(timeout))
-        .await
-        .map_err(|error| Error::from_reason(format!("Failed to create HTTP client: {error}")))
+    crate::api::http_client::build_proxied_client_for_with_timeout(
+        proxy_id,
+        Duration::from_secs(timeout),
+    )
+    .await
+    .map_err(|error| Error::from_reason(format!("Failed to create HTTP client: {error}")))
 }
 
 fn api_error(prefix: &str, status: u16, response_body: &Value) -> Error {

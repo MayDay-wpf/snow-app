@@ -18,6 +18,8 @@ pub struct DecisionModelTestInput {
     pub provider: String,
     pub api_key: String,
     pub model: String,
+    /// 编辑中的代理选择；缺省时按条目 id 读取绑定。
+    pub proxy_id: Option<String>,
 }
 
 /// 待检测的嵌入模型配置（字段与嵌入模型条目一致）。
@@ -31,6 +33,8 @@ pub struct EmbeddingTestInput {
     pub api_key: String,
     /// 0 表示不指定维度。
     pub dimensions: i32,
+    /// 编辑中的代理选择；缺省时按条目 id 读取绑定。
+    pub proxy_id: Option<String>,
 }
 
 /// 待检测的重排模型配置（字段与重排模型条目一致）。
@@ -41,6 +45,8 @@ pub struct RerankingTestInput {
     pub model_name: String,
     pub base_url: String,
     pub api_key: String,
+    /// 编辑中的代理选择；缺省时按条目 id 读取绑定。
+    pub proxy_id: Option<String>,
 }
 
 #[napi]
@@ -54,6 +60,7 @@ pub async fn test_decision_model_connection(
         &input.provider,
         &input.api_key,
         &input.model,
+        input.proxy_id.as_deref(),
     )
     .await
 }
@@ -70,6 +77,7 @@ pub async fn test_embedding_connection(
             input.base_url.trim(),
             input.api_key.trim(),
             input.dimensions,
+            input.proxy_id.as_deref().unwrap_or(""),
         ),
     )
     .await
@@ -87,6 +95,7 @@ pub async fn test_reranking_connection(
             input.api_key.trim(),
             0,
             0,
+            input.proxy_id.as_deref().unwrap_or(""),
         ),
     )
     .await
