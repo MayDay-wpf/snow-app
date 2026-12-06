@@ -63354,6 +63354,41 @@ body.ctrl-held [data-path] {
   width: var(--memo-split-width, 360px);
 }
 
+/* 记忆层级切换（本项目 / 跨项目）：复用筛选 tab 的视觉，带条目计数 */
+.memory-scope-tabs {
+  display: flex;
+  gap: 2px;
+  padding: 10px 10px 4px;
+  flex-shrink: 0;
+}
+
+.memory-scope-tab {
+  display: inline-flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+
+.memory-scope-tab:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.memory-scope-count {
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--bg-hover);
+  color: var(--text-tertiary);
+  font-size: 10px;
+  line-height: 16px;
+}
+
+.memory-scope-tab.active .memory-scope-count {
+  background: var(--bg-active);
+  color: var(--text-secondary);
+}
+
 .memory-sidebar-subrow {
   display: flex;
   align-items: center;
@@ -63897,6 +63932,17 @@ body.ctrl-held [data-path] {
 .memory-editor-btn:disabled {
   opacity: 0.5;
   cursor: not-allowed;
+}
+
+.memory-editor-btn.secondary {
+  background: transparent;
+  border-color: var(--border-color);
+  color: var(--text-secondary);
+}
+
+.memory-editor-btn.secondary:hover:not(:disabled) {
+  background: var(--bg-hover);
+  filter: none;
 }
 
 /* 多选删除：header 工具条 + 条目勾选框（参照 chat-multi-select 交互） */

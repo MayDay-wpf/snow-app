@@ -1009,13 +1009,17 @@ pub struct MemoryPage {
     pub has_more: bool,
 }
 
-/// 项目记忆库统计（面板徽标与注入章节尾部汇总用）。
+/// 记忆库统计（面板徽标与注入章节尾部汇总用）。
 #[napi(object)]
 pub struct MemoryStats {
     pub total: i32,
     pub active: i32,
     pub pending: i32,
     pub archived: i32,
+    /// 当前项目的条目数（全部状态）；无项目上下文时为 0。
+    pub project_total: i32,
+    /// 跨项目用户记忆条目数（不依赖当前项目）。
+    pub global_total: i32,
 }
 
 #[napi(object)]

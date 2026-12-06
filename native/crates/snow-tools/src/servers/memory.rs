@@ -2,8 +2,9 @@
 //!
 //! 单个 `memory-manage` 工具（action = save / search / list / update / delete）
 //! 读写 `project_memories` 表：scope=project 按会话项目（directory_id）隔离；
-//! scope=user 写入全局作用域（directory_id 空串），跨项目注入。search / list /
-//! 注入章节合并项目与全局条目，条目带 `scope` 字段。全部 SQLite I/O 走
+//! scope=user 写入全局作用域（directory_id 空串），跨项目注入。search / list
+//! 支持作用域过滤，update 可在两层之间迁移；注入章节按「全局 / 项目」分组
+//! 限量，各自预算互不挤占。全部 SQLite I/O 走
 //! spawn_blocking，项目上下文（directory_id）与会话溯源（conversation_id）
 //! 由 `call_mcp_tool` 分发层注入，模型不可能伪造。
 //!
@@ -22,11 +23,12 @@ use crate::servers::id_list_arg;
 
 const SERVER_ID: &str = "memory";
 
-/// 系统提示词注入的头部记忆筛选：importance 下限 / 条数上限 / 章节字符
-/// 上限（保护上下文预算）。
+/// 项目层注入预算：importance 下限 / 条数上限 / 章节字符上限。
+/// 跨项目（全局）层的条数与字符预算由设置页配置，见
+/// `read_global_memory_injection_limits`。
 const INJECT_MIN_IMPORTANCE: i32 = 3;
-const INJECT_MAX_ENTRIES: i32 = 30;
-const INJECT_MAX_CHARS: usize = 4000;
+const PROJECT_INJECT_MAX_ENTRIES: i32 = 20;
+const PROJECT_INJECT_MAX_CHARS: usize = 2_800;
 
 /// 单条注入行的 content 截断长度（title 优先展示，content 只保留要点）。
 const INJECT_CONTENT_TRUNCATE: usize = 180;
@@ -76,8 +78,8 @@ impl MemoryService {
             "save" => self.execute_save(args, &project_id, conversation_id).await,
             "search" => self.execute_search(args, &project_id).await,
             "list" => self.execute_list(args, &project_id).await,
-            "update" => self.execute_update(args).await,
-            "delete" => self.execute_delete(args).await,
+            "update" => self.execute_update(args, &project_id).await,
+            "delete" => self.execute_delete(args, &project_id).await,
             other => Err(Error::new(
                 Status::InvalidArg,
                 format!(
@@ -130,8 +132,10 @@ impl MemoryService {
             .filter(|value| !value.is_empty())
             .unwrap_or_default();
 
-        let (record, created) = tokio::task::spawn_blocking(move || {
-            snow_storage::project_memories_api::upsert_project_memory(
+        let (record, created, duplicate) = tokio::task::spawn_blocking(move || {
+            let directory_id_for_check = directory_id.clone();
+            let title_for_check = title.clone();
+            let (record, created) = snow_storage::project_memories_api::upsert_project_memory(
                 directory_id,
                 kind,
                 title,
@@ -142,7 +146,20 @@ impl MemoryService {
                 conversation_id,
                 response_id,
                 tags,
-            )
+            )?;
+            // 跨层去重提示：同层同标题会被 upsert 合并，另一层同标题只提示
+            // 不自动合并，避免把项目专属经验误提到全局或反之。
+            let duplicate = if created {
+                let database_path = snow_storage_core::bootstrap::ensure_database_file()?;
+                snow_storage::project_memories::find_same_title_in_other_scope(
+                    &database_path,
+                    &directory_id_for_check,
+                    &title_for_check,
+                )?
+            } else {
+                None
+            };
+            Ok::<_, Error>((record, created, duplicate))
         })
         .await
         .map_err(spawn_error("save memory"))??;
@@ -163,9 +180,25 @@ impl MemoryService {
                 record.memory_id
             )
         };
+        let message = if let Some(other) = &duplicate {
+            let other_target = if other.scope == "global" {
+                "the cross-project user memory"
+            } else {
+                "another project"
+            };
+            format!(
+                "{message} Note: a memory with the same title already exists in {other_target} (id: {}); consider promoting or removing the duplicate with action=update.",
+                other.memory_id
+            )
+        } else {
+            message
+        };
         Ok(json!({
             "memory": serde_json::to_value(&record).unwrap_or(json!({})),
             "created": created,
+            "duplicateHint": duplicate
+                .as_ref()
+                .map(|other| serde_json::to_value(other).unwrap_or(json!({}))),
             "message": message,
         }))
     }
@@ -177,6 +210,7 @@ impl MemoryService {
         let query = required_string(args, "query")?;
         let kind = optional_string(args, "kind");
         let status = optional_string(args, "status").unwrap_or_else(|| "active".to_string());
+        let scope = optional_string(args, "scope");
         let limit = optional_i32(args, "limit").unwrap_or(10);
 
         let project_id = project_id.to_string();
@@ -186,6 +220,7 @@ impl MemoryService {
             let results = snow_storage::project_memories::search_memories(
                 &database_path,
                 &project_id,
+                scope.as_deref(),
                 &query,
                 kind.as_deref(),
                 Some(status.as_str()),
@@ -203,8 +238,8 @@ impl MemoryService {
                 "count": 0,
                 "query": query_echo,
                 "message": format!(
-                    "No memories matched the query. The project memory bank holds {} active / {} pending entries; use action=list to browse by kind.",
-                    stats.active, stats.pending
+                    "No memories matched the query. The memory bank holds {} active / {} pending entries ({} project + {} cross-project); use action=list to browse by kind.",
+                    stats.active, stats.pending, stats.project_total, stats.global_total
                 ),
             }));
         }
@@ -221,12 +256,15 @@ impl MemoryService {
     async fn execute_list(&self, args: &Value, project_id: &str) -> napi::Result<Value> {
         let status = optional_string(args, "status");
         let kind = optional_string(args, "kind");
+        let scope = optional_string(args, "scope");
         let limit = optional_i32(args, "limit").unwrap_or(50);
         let offset = optional_i32(args, "offset").unwrap_or(0);
 
         let project_id = project_id.to_string();
         let page = tokio::task::spawn_blocking(move || {
-            snow_storage::project_memories_api::list_project_memories(project_id, limit, offset, status, kind)
+            snow_storage::project_memories_api::list_project_memories(
+                project_id, scope, limit, offset, status, kind,
+            )
         })
         .await
         .map_err(spawn_error("list memories"))??;
@@ -241,8 +279,21 @@ impl MemoryService {
     // -----------------------------------------------------------------
     // action=update：修改可编辑字段（缺省字段保持不变）。
     // -----------------------------------------------------------------
-    async fn execute_update(&self, args: &Value) -> napi::Result<Value> {
+    async fn execute_update(&self, args: &Value, project_id: &str) -> napi::Result<Value> {
         let memory_ids = id_list_arg(args, "memoryId")?;
+        // scope 迁移：user 提升为跨项目条目，project 归入当前项目；
+        // 缺省保持作用域不变。
+        let directory_id = match optional_string(args, "scope").as_deref() {
+            Some("user") | Some("global") => Some(String::new()),
+            Some("project") => Some(project_id.to_string()),
+            Some(other) => {
+                return Err(Error::new(
+                    Status::InvalidArg,
+                    format!("Invalid scope: \"{other}\". Use \"project\" or \"user\"."),
+                ))
+            }
+            None => None,
+        };
         let patch = snow_storage::project_memories::MemoryUpdatePatch {
             kind: optional_string(args, "kind"),
             title: optional_string(args, "title"),
@@ -251,7 +302,7 @@ impl MemoryService {
             status: optional_string(args, "status"),
             // tags 字段存在时替换（空数组 = 清空标签），缺省保持不变。
             tags: args.get("tags").map(|_| optional_string_array(args, "tags")),
-            directory_id: None,
+            directory_id,
         };
         if patch.kind.is_none()
             && patch.title.is_none()
@@ -259,10 +310,11 @@ impl MemoryService {
             && patch.importance.is_none()
             && patch.status.is_none()
             && patch.tags.is_none()
+            && patch.directory_id.is_none()
         {
             return Err(Error::new(
                 Status::InvalidArg,
-                "At least one field to update must be provided (title / content / kind / importance / status / tags)".to_string(),
+                "At least one field to update must be provided (title / content / kind / importance / status / tags / scope)".to_string(),
             ));
         }
 
@@ -271,12 +323,14 @@ impl MemoryService {
         if memory_ids.len() > 1 && (patch.title.is_some() || patch.content.is_some()) {
             return Err(Error::new(
                 Status::InvalidArg,
-                "title and content can only be changed for a single memory (one memoryId string); batch updates support kind / importance / status / tags".to_string(),
+                "title and content can only be changed for a single memory (one memoryId string); batch updates support kind / importance / status / tags / scope".to_string(),
             ));
         }
 
+        let project_id = project_id.to_string();
         let records = tokio::task::spawn_blocking(move || {
             let database_path = snow_storage_core::bootstrap::ensure_database_file()?;
+            ensure_memory_owner(&database_path, &memory_ids, &project_id)?;
             snow_storage::project_memories::update_memories(
                 &database_path,
                 &memory_ids,
@@ -302,7 +356,7 @@ impl MemoryService {
     // 且工具描述强制 AI 先经 user-interaction-askUserQuestion 获得用户
     // 同意（与 config-manage 的 action=delete 同规）。
     // -----------------------------------------------------------------
-    async fn execute_delete(&self, args: &Value) -> napi::Result<Value> {
+    async fn execute_delete(&self, args: &Value, project_id: &str) -> napi::Result<Value> {
         let memory_ids = id_list_arg(args, "memoryId")?;
         let confirmed = args
             .get("confirmed")
@@ -315,8 +369,10 @@ impl MemoryService {
             ));
         }
 
+        let project_id = project_id.to_string();
         let deleted = tokio::task::spawn_blocking(move || {
             let database_path = snow_storage_core::bootstrap::ensure_database_file()?;
+            ensure_memory_owner(&database_path, &memory_ids, &project_id)?;
             snow_storage::project_memories::delete_memories_by_memory_ids(
                 &database_path,
                 &memory_ids,
@@ -342,6 +398,27 @@ impl MemoryService {
     }
 }
 
+/// 归属校验：AI 只能修改 / 删除当前项目或跨项目（全局）条目，
+/// 其他项目的 id 一律拒绝，避免越权。
+fn ensure_memory_owner(
+    database_path: &std::path::Path,
+    memory_ids: &[String],
+    project_id: &str,
+) -> napi::Result<()> {
+    let owners = snow_storage::project_memories::list_memory_owners(database_path, memory_ids)?;
+    for (memory_id, directory_id) in owners {
+        if !directory_id.is_empty() && directory_id != project_id {
+            return Err(Error::new(
+                Status::GenericFailure,
+                format!(
+                    "Memory {memory_id} belongs to another project; only this project's memories and cross-project user memories can be changed."
+                ),
+            ));
+        }
+    }
+    Ok(())
+}
+
 impl McpService for MemoryService {
     fn id(&self) -> &str {
         SERVER_ID
@@ -352,7 +429,7 @@ impl McpService for MemoryService {
             McpTool {
                 server_id: SERVER_ID.to_string(),
                 name: "manage".to_string(),
-                description: "Unified manager for the persistent, cross-session memory bank. ONE tool with a required \"action\": save | search | list | update | delete. Project scope and the conversation provenance (for save) are injected by the runtime — never pass session/project ids.\n\nACTIONS:\n- save: create or merge (same title in the same scope merges instead of duplicating). Required: title, content. Optional: scope (\"project\" default | \"user\" = cross-project user memory injected into EVERY project), kind (fact|decision|preference|pitfall|task_state, default fact), importance (1-5, default 2), tags (string[]). Save confirmed decisions, conventions, pitfalls/fixes, structure facts, task state, and the user's durable working style — not transient state (that is todo-todo-manage) and never secrets; keep content under ~400 chars.\n- search: required query; optional kind, status (default active), limit (default 10). Ranked by title/tag/content hits, importance and recency; covers the project bank plus the cross-project user memory (entries carry \"scope\").\n- list: optional status, kind, limit (default 50), offset (default 0). Ordered by importance then last update; use to review what is remembered or to get ids.\n- update: required memoryId (string or string[]); optional title/content (single id only — title is the dedup key), kind, importance, status (\"archived\" retires without deleting), tags (replacement). Omitted fields keep their values; a batch shares one kind/importance/status/tags patch.\n- delete: required memoryId (string or string[]); DESTRUCTIVE — first get explicit user approval via user-interaction askUserQuestion, then retry with confirmed: true. Prefer update status=\"archived\" when it may still be useful. One confirmation covers a whole batch.\n\nIMPORTANCE: 1-2 (default) = retrieval-only (specific, task-bound events). >= 3 = auto-injected into the system prompt of EVERY new conversation — reserve it for general knowledge useful to nearly all sessions.\n\nUSER STYLE: save scope=\"user\" entries tagged user-style for the user's durable habits (reply language/length, formatting, code/comment conventions, confirmation appetite, tool preferences) — one entry per topic, merge by title instead of duplicating; a single clear signal is enough.\n\nRESULTS: save -> {memory, created, message}; search -> {results, count, query}; list -> {items, total, hasMore}; update -> {memories, count, message}; delete -> {deleted, deletedCount, message}. Saves only reach conversations started afterwards — the injected section of the current session stays frozen so its prompt cache keeps hitting.".to_string(),
+                description: "Unified manager for the persistent, cross-session memory bank. ONE tool with a required \"action\": save | search | list | update | delete. The bank has two layers: project memory (this project only) and cross-project user memory (injected into every project's new conversations). Project scope and the conversation provenance (for save) are injected by the runtime — never pass session/project ids.\n\nACTIONS:\n- save: create or merge (same title in the same scope merges instead of duplicating). Required: title, content. Optional: scope (\"project\" default | \"user\" = cross-project user memory injected into EVERY project), kind (fact|decision|preference|pitfall|task_state, default fact), importance (1-5, default 2), tags (string[]). Save confirmed decisions, conventions, pitfalls/fixes, structure facts, task state, and the user's durable working style — not transient state (that is todo-todo-manage) and never secrets; keep content under ~400 chars.\n- search: required query; optional scope (\"project\" | \"user\" = cross-project only; omit for both), kind, status (default active), limit (default 10). Ranked by title/tag/content hits, importance and recency; entries carry \"scope\".\n- list: optional scope (\"project\" | \"user\"), status, kind, limit (default 50), offset (default 0). Ordered by importance then last update; use to review what is remembered or to get ids.\n- update: required memoryId (string or string[]); optional title/content (single id only — title is the dedup key), kind, importance, status (\"archived\" retires without deleting), tags (replacement), scope (\"user\" promotes the entry to the cross-project bank, \"project\" moves it back into this project). Omitted fields keep their values; a batch shares one kind/importance/status/tags/scope patch.\n- delete: required memoryId (string or string[]); DESTRUCTIVE — first get explicit user approval via user-interaction askUserQuestion, then retry with confirmed: true. Prefer update status=\"archived\" when it may still be useful. One confirmation covers a whole batch.\n\nIMPORTANCE: 1-2 (default) = retrieval-only (specific, task-bound events). >= 3 = auto-injected into the system prompt of EVERY new conversation — reserve it for general knowledge useful to nearly all sessions.\n\nPROMOTION: when a project memory proves general (build/push conventions, toolchain pitfalls, personal workflows) promote it with action=update scope=\"user\" instead of saving a duplicate; keep project-specific facts in the project layer.\n\nUSER STYLE: save scope=\"user\" entries tagged user-style for the user's durable habits (reply language/length, formatting, code/comment conventions, confirmation appetite, tool preferences) — one entry per topic, merge by title instead of duplicating; a single clear signal is enough.\n\nRESULTS: save -> {memory, created, duplicateHint?, message}; search -> {results, count, query}; list -> {items, total, hasMore}; update -> {memories, count, message}; delete -> {deleted, deletedCount, message}. Saves only reach conversations started afterwards — the injected section of the current session stays frozen so its prompt cache keeps hitting.".to_string(),
                 input_schema: json!({
                     "type": "object",
                     "properties": {
@@ -371,7 +448,7 @@ impl McpService for MemoryService {
                         "scope": {
                             "type": "string",
                             "enum": ["project", "user"],
-                            "description": "For save: project (default) = this project's bank; user = cross-project user memory injected into every project (use it for durable user style/preferences)."
+                            "description": "save: project (default) = this project's bank; user = cross-project user memory injected into every project. search/list: optional layer filter (omit for both). update: migrate the entry between layers."
                         },
                         "kind": {
                             "type": "string",
@@ -505,15 +582,20 @@ pub async fn build_system_prompt_section(
         )? {
             return Ok(snapshot);
         }
+        let (global_max_entries, global_max_chars) =
+            snow_storage_core::system_settings::read_global_memory_injection_limits(
+                &database_path,
+            );
         let records = snow_storage::project_memories::top_memories_for_injection(
             &database_path,
             &project_id_owned,
             INJECT_MIN_IMPORTANCE,
-            INJECT_MAX_ENTRIES,
+            global_max_entries,
+            PROJECT_INJECT_MAX_ENTRIES,
         )?;
         let stats =
             snow_storage::project_memories::get_memory_stats(&database_path, &project_id_owned)?;
-        let section = render_memory_section(records, &stats);
+        let section = render_memory_section(records, &stats, global_max_chars.max(0) as usize);
         snow_storage::project_memories::write_prompt_snapshot(
             &database_path,
             &conversation_id_owned,
@@ -527,10 +609,11 @@ pub async fn build_system_prompt_section(
     loaded.unwrap_or_default()
 }
 
-/// 渲染注入章节。逐行累计并在 `INJECT_MAX_CHARS` 处截断，保证上下文预算。
+/// 渲染注入章节：全局 / 项目两段各自预算，互不挤占。
 fn render_memory_section(
-    records: Vec<crate::storage::MemoryRecord>,
+    records: snow_storage::project_memories::InjectionMemories,
     stats: &crate::storage::MemoryStats,
+    global_max_chars: usize,
 ) -> String {
     let mut section = String::from(
         "## Project Memory\n\nThis project keeps a persistent, cross-session memory bank — \
@@ -543,7 +626,7 @@ This section is a snapshot taken when the session started: memories saved or edi
 afterwards are NOT listed here, so use `memory-manage` (action=\"search\") to look up recent changes.\n",
     );
 
-    if records.is_empty() {
+    if records.global.is_empty() && records.project.is_empty() {
         if stats.total == 0 {
             section.push_str(
                 "\nThe bank is currently empty. When you learn durable, cross-session \
@@ -562,27 +645,26 @@ Use `memory-manage` (action=\"search\") to look up prior knowledge when needed."
             ));
         }
     } else {
-        let (global_records, project_records): (Vec<&crate::storage::MemoryRecord>, Vec<&crate::storage::MemoryRecord>) =
-            records.iter().partition(|record| record.directory_id.is_empty());
-        let mut used = section.chars().count();
-        let truncated = push_memory_lines(
+        let mut used_global = 0usize;
+        push_memory_lines(
             &mut section,
-            &mut used,
-            "\nCross-project user memory (apply these preferences in every project):\n",
-            &global_records,
+            &mut used_global,
+            "\n### Cross-project user memory (apply these preferences in every project):\n",
+            &records.global,
+            global_max_chars,
         );
-        if !truncated {
-            push_memory_lines(
-                &mut section,
-                &mut used,
-                "\nProject knowledge:\n",
-                &project_records,
-            );
-        }
+        let mut used_project = 0usize;
+        push_memory_lines(
+            &mut section,
+            &mut used_project,
+            "\n### Project knowledge:\n",
+            &records.project,
+            PROJECT_INJECT_MAX_CHARS,
+        );
 
         section.push_str(&format!(
-            "\nBank stats: {} total ({} active / {} pending / {} archived, including the \
-cross-project user memory). Use \
+            "\nBank stats: {} total ({} active / {} pending / {} archived; {} project + \
+{} cross-project entries). Use \
 `memory-manage` (action=\"search\") for details on any topic, and `memory-manage` (action=\"save\") when you learn \
 durable knowledge worth keeping for future sessions (same-title saves in the same \
 scope merge instead of duplicating). Save the user's preferences and \
@@ -591,20 +673,27 @@ verbosity, formatting, code/comment conventions, confirmation appetite, tool \
 habits) — one entry per topic, updated in place rather than duplicated — a single clear signal is enough to note one. When \
 saving, keep specific/task-bound events at importance 1-2 (retrieval-only) and \
 reserve importance >= 3 for general knowledge worth auto-injecting into every new \
-session.",
-            stats.total, stats.active, stats.pending, stats.archived
+session. Promote a verified project memory to the cross-project layer with \
+`memory-manage` (action=\"update\", scope=\"user\") instead of saving a duplicate.",
+            stats.total,
+            stats.active,
+            stats.pending,
+            stats.archived,
+            stats.project_total,
+            stats.global_total
         ));
     }
 
     section
 }
 
-/// 追加一组记忆条目；返回 true 表示命中字符预算并已截断。
+/// 追加一组记忆条目；返回 true 表示命中该段的字符预算并已截断。
 fn push_memory_lines(
     section: &mut String,
     used: &mut usize,
     label: &str,
-    records: &[&crate::storage::MemoryRecord],
+    records: &[crate::storage::MemoryRecord],
+    max_chars: usize,
 ) -> bool {
     if records.is_empty() {
         return false;
@@ -619,7 +708,7 @@ fn push_memory_lines(
             format!("- [{}] {} — {} ({})\n", record.kind, record.title, content, date)
         };
         *used += line.chars().count();
-        if *used > INJECT_MAX_CHARS {
+        if *used > max_chars {
             section.push_str("- ... more entries exist in the bank (use `memory-manage` action=\"search\")\n");
             return true;
         }

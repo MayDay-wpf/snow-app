@@ -146,7 +146,7 @@ flowchart TD
     end
 
     InjectChapters --> PromptInjection
-    PromptInjection --> MemInject["SQLite Project Memory injection<br/>(extract importance >= 3 Project Memories)"]
+    PromptInjection --> MemInject["SQLite memory injection<br/>(project entries importance >= 3; cross-project >= 2, separate budgets)"]
     MemInject --> HistoryLoad["Load conversation history (SQLite chat_messages)"]
     HistoryLoad --> ToolPair["Enforce paired tool calls & results (ensure_tool_pairing)"]
     ToolPair --> PayloadGen["Generate provider payload (OpenAI / Anthropic / Gemini / Interactions)"]

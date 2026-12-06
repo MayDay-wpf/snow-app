@@ -4,6 +4,7 @@ import type {
   MemoryKind,
   MemoryPage,
   MemoryRecord,
+  MemoryScopeFilter,
   MemoryStats,
   MemoryStatus,
 } from "../types";
@@ -15,6 +16,7 @@ export const memoryApi = {
     offset: number,
     status?: MemoryStatus,
     kind?: MemoryKind,
+    scope?: MemoryScopeFilter,
   ): Promise<MemoryPage> =>
     ipcRenderer.invoke(
       "memories:list",
@@ -23,6 +25,7 @@ export const memoryApi = {
       offset,
       status,
       kind,
+      scope,
     ),
 
   /** 关键词检索（复用 AI 侧 memory-search 的相关性排序），返回分页 + 命中总数。 */
@@ -33,6 +36,7 @@ export const memoryApi = {
     offset: number,
     status?: MemoryStatus,
     kind?: MemoryKind,
+    scope?: MemoryScopeFilter,
   ): Promise<MemoryPage> =>
     ipcRenderer.invoke(
       "memories:search",
@@ -42,6 +46,7 @@ export const memoryApi = {
       offset,
       status,
       kind,
+      scope,
     ),
 
   createProjectMemory: (
@@ -94,6 +99,10 @@ export const memoryApi = {
 
   clearProjectMemories: (directoryId: string): Promise<number> =>
     ipcRenderer.invoke("memories:clear", directoryId),
+
+  /** 清空跨项目用户记忆（全局作用域）；返回删除条数。 */
+  clearGlobalMemories: (): Promise<number> =>
+    ipcRenderer.invoke("memories:clear-global"),
 
   getProjectMemoryStats: (directoryId: string): Promise<MemoryStats> =>
     ipcRenderer.invoke("memories:stats", directoryId),

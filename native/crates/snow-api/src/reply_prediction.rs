@@ -235,18 +235,21 @@ fn read_history(path: &Path, conversation_id: &str) -> Result<Vec<serde_json::Va
     Ok(history)
 }
 
-/// 跨项目用户记忆 + 当前项目的偏好类记忆。
+/// 跨项目用户记忆 + 当前项目的偏好类记忆（两层分别限量，全局优先）。
 fn read_memories(path: &Path, directory_id: &str) -> Result<Vec<serde_json::Value>> {
-    let records = crate::storage::services::project_memories::top_memories_for_injection(
+    let injection = crate::storage::services::project_memories::top_memories_for_injection(
         path,
         directory_id,
         3,
+        10,
         30,
     )?;
     let mut remaining = MAX_MEMORY_CHARS;
     let mut memories = Vec::new();
-    for record in records
+    for record in injection
+        .global
         .into_iter()
+        .chain(injection.project)
         .filter(|record| record.scope == "global" || record.kind == "preference")
     {
         let text = format!("{}: {}", record.title.trim(), record.content.trim());

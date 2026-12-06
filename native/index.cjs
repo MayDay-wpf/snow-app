@@ -85,6 +85,7 @@ const requiredExports = [
   "updateProjectMemory",
   "deleteProjectMemory",
   "clearProjectMemories",
+  "clearGlobalMemories",
   "getProjectMemoryStats",
   "countProjectMemoriesByConversations",
   // 记忆来源会话解析（含子代理 / WorkFlow 节点会话，供「来自会话」徽章跳转）

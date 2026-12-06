@@ -1,5 +1,6 @@
 import {
   Archive,
+  ArrowUpRight,
   Brain,
   Check,
   CheckSquare,
@@ -24,6 +25,7 @@ import type {
   MemoryKind,
   MemoryPage,
   MemoryRecord,
+  MemoryScopeFilter,
   MemoryStats,
   MemoryStatus,
 } from "../../../preload";
@@ -56,6 +58,9 @@ const IMPORTANCE_LEVELS = [1, 2, 3, 4, 5];
 
 type MemoryFilterStatus = "all" | MemoryStatus;
 type MemoryFilterKind = "all" | MemoryKind;
+
+/** 记忆层级：本项目 / 跨项目（全局）。 */
+type MemoryScopeTab = "project" | "global";
 
 /** 编辑表单的字段值（新建与编辑共用）。 */
 type MemoryDraft = {
@@ -231,14 +236,14 @@ const draftFromRecord = (record: MemoryRecord): MemoryDraft => ({
   isGlobal: record.scope === "global",
 });
 
-const emptyDraft = (): MemoryDraft => ({
+const emptyDraft = (isGlobal = false): MemoryDraft => ({
   title: "",
   content: "",
   kind: "fact",
   importance: 2,
   status: "active",
   tags: "",
-  isGlobal: false,
+  isGlobal,
 });
 
 /** 当前正在编辑/查看的条目（来自列表）。 */
@@ -273,6 +278,10 @@ export function ProjectMemoryPanel({
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [filterStatus, setFilterStatus] = useState<MemoryFilterStatus>("all");
   const [filterKind, setFilterKind] = useState<MemoryFilterKind>("all");
+  /** 当前浏览层级：有项目默认本项目；无项目默认全局。 */
+  const [scopeTab, setScopeTab] = useState<MemoryScopeTab>(() =>
+    directoryId ? "project" : "global",
+  );
   const [searchInput, setSearchInput] = useState("");
   /** 已生效的检索词（防抖后）；非空时列表走关键词检索而非分页浏览。 */
   const [activeQuery, setActiveQuery] = useState("");
@@ -318,7 +327,7 @@ export function ProjectMemoryPanel({
   const [failedScopeKey, setFailedScopeKey] = useState<string | null>(null);
 
   const refreshStats = useCallback(() => {
-    if (!directoryId) return;
+    // 无激活项目时仍查询：全局视图需要拿到跨项目条目计数。
     window.snow
       .getProjectMemoryStats(directoryId)
       .then(setStats)
@@ -327,9 +336,21 @@ export function ProjectMemoryPanel({
 
   const loadPage = useCallback(
     (offset: number, append: boolean) => {
-      if (!directoryId) return;
+      const requestScope: MemoryScopeFilter =
+        scopeTab === "global" ? "global" : "project";
+      const requestScopeKey = `${scopeTab}|${directoryId}|${filterStatus}|${filterKind}|${activeQuery}`;
+      // 无激活项目时项目层没有可浏览的内容：直接空态，不发请求。
+      if (requestScope === "project" && !directoryId) {
+        setMemories([]);
+        setHasMore(false);
+        setHitTotal(0);
+        setLoadedScopeKey(requestScopeKey);
+        setFailedScopeKey(null);
+        setIsLoading(false);
+        setIsLoadingMore(false);
+        return;
+      }
       const requestId = ++requestIdRef.current;
-      const requestScopeKey = `${directoryId}|${filterStatus}|${filterKind}|${activeQuery}`;
       if (append) {
         setIsLoadingMore(true);
       } else {
@@ -349,6 +370,7 @@ export function ProjectMemoryPanel({
             offset,
             statusFilter,
             kindFilter,
+            requestScope,
           )
         : window.snow.listProjectMemories(
             directoryId,
@@ -356,6 +378,7 @@ export function ProjectMemoryPanel({
             offset,
             statusFilter,
             kindFilter,
+            requestScope,
           );
       request
         .then((page: MemoryPage) => {
@@ -392,19 +415,15 @@ export function ProjectMemoryPanel({
           loadingMoreRef.current = false;
         });
     },
-    [directoryId, filterStatus, filterKind, activeQuery],
+    [directoryId, scopeTab, filterStatus, filterKind, activeQuery],
   );
 
-  // 渲染期使用的当前查询范围；无项目时为 null（不会有请求发出，不能占位）。
-  const currentScopeKey = directoryId
-    ? `${directoryId}|${filterStatus}|${filterKind}|${activeQuery}`
-    : null;
+  // 渲染期使用的当前查询范围；范围变化（切换层级/项目/筛选/搜索）即占位。
+  const currentScopeKey = `${scopeTab}|${directoryId}|${filterStatus}|${filterKind}|${activeQuery}`;
   // 整块占位条件：数据范围与当前范围不一致，且该范围尚未以失败收场。
   // 与请求启动时机解耦：范围切换当帧即占位，旧范围条目不会被继续显示或点击。
   const isScopePlaceholder =
-    currentScopeKey !== null &&
-    loadedScopeKey !== currentScopeKey &&
-    failedScopeKey !== currentScopeKey;
+    loadedScopeKey !== currentScopeKey && failedScopeKey !== currentScopeKey;
 
   // 进入页面或筛选/关键词变化时重新加载第一页
   useEffect(() => {
@@ -421,6 +440,10 @@ export function ProjectMemoryPanel({
     setSelection({ mode: "none" });
     setSourceConversations(new Map());
     resolvedSourceIdsRef.current = new Set();
+    // 没有激活项目时项目层不可浏览，落到全局层。
+    if (!directoryId) {
+      setScopeTab("global");
+    }
   }, [directoryId]);
 
   // 由 /memory 面板跳转而来：把目标条目标题作为初始检索词直接生效。
@@ -510,7 +533,7 @@ export function ProjectMemoryPanel({
 
   const handleStartCreate = () => {
     setSelection({ mode: "create" });
-    setDraft(emptyDraft());
+    setDraft(emptyDraft(scopeTab === "global"));
   };
 
   const handleSelect = (record: MemoryRecord) => {
@@ -531,6 +554,8 @@ export function ProjectMemoryPanel({
     const title = draft.title.trim();
     const content = draft.content.trim();
     if (!title || !content || isSaving) return;
+    // 归入项目层需要激活项目；无项目时只能留在全局层。
+    if (!draft.isGlobal && !directoryId) return;
     const tags = draft.tags
       .split(",")
       .map((tag) => tag.trim().toLowerCase())
@@ -595,11 +620,34 @@ export function ProjectMemoryPanel({
     }
   };
 
+  /** 一键提升：把项目层条目提升为跨项目用户记忆。 */
+  const handlePromoteToGlobal = async () => {
+    if (selection.mode !== "edit" || isSaving) return;
+    if (selection.record.scope === "global") return;
+    setIsSaving(true);
+    try {
+      await window.snow.updateProjectMemory(selection.record.memoryId, {
+        directoryId: "",
+      });
+      setSelection({ mode: "none" });
+      loadPage(0, false);
+      refreshStats();
+    } catch {
+      // 保持编辑状态，用户可重试
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
   const confirmClear = async () => {
     setIsClearConfirmOpen(false);
-    if (!directoryId) return;
     try {
-      await window.snow.clearProjectMemories(directoryId);
+      if (scopeTab === "global") {
+        await window.snow.clearGlobalMemories();
+      } else {
+        if (!directoryId) return;
+        await window.snow.clearProjectMemories(directoryId);
+      }
       setSelection({ mode: "none" });
       loadPage(0, false);
       refreshStats();
@@ -716,11 +764,61 @@ export function ProjectMemoryPanel({
         ? t("memory.statusArchived", { defaultValue: "Archived" })
         : t("memory.statusActive", { defaultValue: "Active" });
 
+  /** 当前层级的条目数：项目 / 全局分别取统计分项。 */
+  const currentTabCount =
+    scopeTab === "global" ? (stats?.globalTotal ?? 0) : (stats?.projectTotal ?? 0);
+
   // ---------------------------------------------------------------------
   // 左栏：筛选 + 统计 + 列表
   // ---------------------------------------------------------------------
   const renderSidebar = () => (
     <div className="memo-sidebar memory-sidebar">
+      <div className="memory-scope-tabs" role="tablist">
+        <button
+          aria-selected={scopeTab === "project"}
+          className={`memo-filter-tab memory-scope-tab${
+            scopeTab === "project" ? " active" : ""
+          }`}
+          disabled={!directoryId}
+          onClick={() => {
+            if (scopeTab === "project") return;
+            setScopeTab("project");
+            setSelection({ mode: "none" });
+            setSelectedMemoryIds(new Set());
+            setHitTotal(0);
+          }}
+          role="tab"
+          title={t("memory.tabProjectHint", {
+            defaultValue: "Memories stored for the active project only.",
+          })}
+          type="button"
+        >
+          <span>{t("memory.tabProject", { defaultValue: "This project" })}</span>
+          <span className="memory-scope-count">{stats?.projectTotal ?? 0}</span>
+        </button>
+        <button
+          aria-selected={scopeTab === "global"}
+          className={`memo-filter-tab memory-scope-tab${
+            scopeTab === "global" ? " active" : ""
+          }`}
+          onClick={() => {
+            if (scopeTab === "global") return;
+            setScopeTab("global");
+            setSelection({ mode: "none" });
+            setSelectedMemoryIds(new Set());
+            setHitTotal(0);
+          }}
+          role="tab"
+          title={t("memory.tabGlobalHint", {
+            defaultValue:
+              "Cross-project user memory: injected into every project's new conversations.",
+          })}
+          type="button"
+        >
+          <span>{t("memory.tabGlobal", { defaultValue: "Cross-project" })}</span>
+          <span className="memory-scope-count">{stats?.globalTotal ?? 0}</span>
+        </button>
+      </div>
       <div className="memo-sidebar-header">
         {isMultiSelectMode ? (
           <>
@@ -911,15 +1009,19 @@ export function ProjectMemoryPanel({
             : stats
               ? t("memory.statsCompact", {
                   defaultValue: "{{total}} entries",
-                  values: { total: stats.total },
+                  values: { total: currentTabCount },
                 })
               : ""}
         </span>
         <button
           className="memory-clear-btn"
-          disabled={(stats?.total ?? 0) === 0}
+          disabled={currentTabCount === 0}
           onClick={() => setIsClearConfirmOpen(true)}
-          title={t("memory.clearAll", { defaultValue: "Clear all" })}
+          title={
+            scopeTab === "global"
+              ? t("memory.clearGlobal", { defaultValue: "Clear cross-project" })
+              : t("memory.clearAll", { defaultValue: "Clear all" })
+          }
           type="button"
         >
           <Trash2 size={13} strokeWidth={1.9} />
@@ -941,14 +1043,24 @@ export function ProjectMemoryPanel({
                   defaultValue: 'No memories match "{{query}}".',
                   values: { query: activeQuery },
                 })
-              : stats?.total === 0
-                ? t("memory.emptyHint", {
+              : scopeTab === "project" && !directoryId
+                ? t("memory.noProjectHint", {
                     defaultValue:
-                      "No memories yet. The AI saves what it learns via memory-manage, or add one manually.",
+                      "Select a project to browse its project memory.",
                   })
-                : t("memory.emptyFilterHint", {
-                    defaultValue: "No memories match the current filter.",
-                  })}
+                : currentTabCount === 0
+                  ? scopeTab === "global"
+                    ? t("memory.globalEmptyHint", {
+                        defaultValue:
+                          "No cross-project memories yet. Save durable user preferences with scope=user, or add one manually.",
+                      })
+                    : t("memory.emptyHint", {
+                        defaultValue:
+                          "No memories yet. The AI saves what it learns via memory-manage, or add one manually.",
+                      })
+                  : t("memory.emptyFilterHint", {
+                      defaultValue: "No memories match the current filter.",
+                    })}
           </div>
         ) : (
           memories.map((record) => {
@@ -1270,20 +1382,31 @@ export function ProjectMemoryPanel({
             onChange={(value) =>
               setDraft((prev) => ({ ...prev, isGlobal: value === "global" }))
             }
-            options={[
-              {
-                label: t("memory.scopeProject", {
-                  defaultValue: "This project",
-                }),
-                value: "project",
-              },
-              {
-                label: t("memory.scopeGlobal", {
-                  defaultValue: "Cross-project",
-                }),
-                value: "global",
-              },
-            ]}
+            options={
+              directoryId
+                ? [
+                    {
+                      label: t("memory.scopeProject", {
+                        defaultValue: "This project",
+                      }),
+                      value: "project",
+                    },
+                    {
+                      label: t("memory.scopeGlobal", {
+                        defaultValue: "Cross-project",
+                      }),
+                      value: "global",
+                    },
+                  ]
+                : [
+                    {
+                      label: t("memory.scopeGlobal", {
+                        defaultValue: "Cross-project",
+                      }),
+                      value: "global",
+                    },
+                  ]
+            }
             portal
             title={t("memory.scopeLabel", { defaultValue: "Scope" })}
             value={draft.isGlobal ? "global" : "project"}
@@ -1314,9 +1437,33 @@ export function ProjectMemoryPanel({
         />
 
         <div className="memory-editor-actions">
+          {editingRecord && editingRecord.scope !== "global" && (
+            <button
+              className="memory-editor-btn secondary"
+              disabled={isSaving}
+              onClick={() => void handlePromoteToGlobal()}
+              title={t("memory.promoteToGlobalHint", {
+                defaultValue:
+                  "Move this verified memory into the cross-project bank so every project can use it.",
+              })}
+              type="button"
+            >
+              <ArrowUpRight size={14} strokeWidth={2} />
+              <span>
+                {t("memory.promoteToGlobal", {
+                  defaultValue: "Promote to cross-project",
+                })}
+              </span>
+            </button>
+          )}
           <button
             className="memory-editor-btn primary"
-            disabled={isSaving || !draft.title.trim() || !draft.content.trim()}
+            disabled={
+              isSaving ||
+              !draft.title.trim() ||
+              !draft.content.trim() ||
+              (!draft.isGlobal && !directoryId)
+            }
             onClick={() => void handleSave()}
             type="button"
           >
@@ -1369,11 +1516,19 @@ export function ProjectMemoryPanel({
       <ConfirmDialog
         cancelLabel={t("common.cancel", { defaultValue: "Cancel" })}
         confirmLabel={t("memory.clearAll", { defaultValue: "Clear all" })}
-        message={t("memory.clearConfirm", {
-          defaultValue:
-            "Permanently delete ALL {{count}} memories of this project? This cannot be undone.",
-          values: { count: stats?.total ?? 0 },
-        })}
+        message={
+          scopeTab === "global"
+            ? t("memory.clearGlobalConfirm", {
+                defaultValue:
+                  "Permanently delete ALL {{count}} cross-project memories? They will no longer be injected into any project. This cannot be undone.",
+                values: { count: currentTabCount },
+              })
+            : t("memory.clearConfirm", {
+                defaultValue:
+                  "Permanently delete ALL {{count}} memories of this project? This cannot be undone.",
+                values: { count: currentTabCount },
+              })
+        }
         onCancel={() => setIsClearConfirmOpen(false)}
         onConfirm={() => void confirmClear()}
         open={isClearConfirmOpen}

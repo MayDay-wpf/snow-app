@@ -255,11 +255,8 @@ export function MainSidebarContent({
 
   // 加载当前项目的记忆总条数，用于侧边栏徽标：挂载、切换项目时刷新
   // （AI 记忆写工具成功后主进程会广播，命中当前项目时同样刷新）。
+  // 无激活项目时仍刷新：全局（跨项目）记忆也会计入徽标。
   const refreshMemoryCount = useCallback(() => {
-    if (!activeDirectoryId) {
-      setMemoryCount(0);
-      return;
-    }
     window.snow
       .getProjectMemoryStats(activeDirectoryId)
       .then((stats) => setMemoryCount(stats.total))
@@ -464,7 +461,6 @@ export function MainSidebarContent({
       },
     );
     const unsubMemory = shortcutEvents.on("toggle-project-memory", () => {
-      if (!activeDirectoryId) return;
       toggleFeaturePage("memory");
     });
     const unsubScheduledTasks = shortcutEvents.on(
@@ -652,7 +648,7 @@ export function MainSidebarContent({
                   <Tooltip
                     content={t("sidebar.moreMemories", {
                       values: { count: memoryCount },
-                      defaultValue: "{{count}} project memory entries",
+                      defaultValue: "{{count}} memory entries",
                     })}
                   >
                     <button
@@ -723,16 +719,15 @@ export function MainSidebarContent({
               className={`nav-item sidebar-memory-btn${
                 activeMainView === "memory" ? " active" : ""
               }`}
-              disabled={!activeDirectoryId}
               onClick={() => toggleFeaturePage("memory")}
               title={t("memory.sidebarEntry", {
-                defaultValue: "Project Memory",
+                defaultValue: "Memory",
               })}
               type="button"
             >
               <AnimatedProjectMemoryIcon size={16} strokeWidth={1.8} />
               <span>
-                {t("memory.sidebarEntry", { defaultValue: "Project Memory" })}
+                {t("memory.sidebarEntry", { defaultValue: "Memory" })}
               </span>
               {memoryCount > 0 && (
                 <span className="sidebar-memory-badge">{memoryCount}</span>

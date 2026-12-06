@@ -27,7 +27,7 @@ export const FEATURE_PAGE_TITLES: Record<
   { key: string; defaultValue: string }
 > = {
   memo: { key: "memo.title", defaultValue: "Memos" },
-  memory: { key: "memory.modalTitle", defaultValue: "Project Memory" },
+  memory: { key: "memory.modalTitle", defaultValue: "Memory" },
   "scheduled-tasks": {
     key: "scheduledTask.title",
     defaultValue: "Scheduled Tasks",

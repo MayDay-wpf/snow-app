@@ -36,6 +36,15 @@ pub const MEMORY_STATUSES: [&str; 3] = ["active", "pending", "archived"];
 /// 记忆来源：agent（AI 工具写入）| auto（自动蒸馏）| user（手动面板）。
 pub const MEMORY_SOURCES: [&str; 3] = ["agent", "auto", "user"];
 
+/// 记忆作用域过滤：all（项目 + 全局，默认）| project（仅当前项目）| global（仅跨项目）。
+pub const MEMORY_SCOPES: [&str; 3] = ["all", "project", "global"];
+
+/// 注入分组：全局条目与项目条目分别限量，互不挤占预算。
+pub struct InjectionMemories {
+    pub global: Vec<MemoryRecord>,
+    pub project: Vec<MemoryRecord>,
+}
+
 /// SQLite 绑定变量上限保护：IN 子句按 900 一批分块执行。
 const MEMORY_SQL_CHUNK: usize = 900;
 
@@ -120,6 +129,15 @@ fn normalize_source(value: &str) -> Result<&'static str> {
 
 fn clamp_importance(value: i32) -> i32 {
     value.clamp(1, 5)
+}
+
+/// 归一化作用域过滤值；未知 / 缺省按 all 处理。
+fn normalize_scope_filter(value: Option<&str>) -> &'static str {
+    match value.map(str::trim) {
+        Some("project") => "project",
+        Some("global") => "global",
+        _ => "all",
+    }
 }
 
 /// 规范化标题（去重键）：压缩空白 + 转小写。
@@ -469,6 +487,93 @@ pub fn clear_project_memories(database_path: &Path, directory_id: &str) -> Resul
         .map_err(|error| database::database_error(database_path, "clear memories", error))
 }
 
+/// 清空跨项目用户记忆（全局作用域），返回删除条数。
+pub fn clear_global_memories(database_path: &Path) -> Result<i32> {
+    database::open_connection(database_path)
+        .and_then(|connection| {
+            connection
+                .execute(
+                    "DELETE FROM project_memories WHERE directory_id = ''",
+                    rusqlite::params![],
+                )
+                .map(|deleted| deleted as i32)
+        })
+        .map_err(|error| database::database_error(database_path, "clear global memories", error))
+}
+
+/// 批量查询记忆归属的 directory_id（缺失的 id 不出现在结果中）。
+/// MCP 的 update / delete 用它校验「只能操作当前项目或全局条目」。
+pub fn list_memory_owners(
+    database_path: &Path,
+    memory_ids: &[String],
+) -> Result<Vec<(String, String)>> {
+    let ids: Vec<String> = memory_ids
+        .iter()
+        .map(|id| id.trim().to_string())
+        .filter(|id| !id.is_empty())
+        .collect();
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    database::open_connection(database_path)
+        .and_then(|connection| {
+            let mut owners = Vec::new();
+            for chunk in ids.chunks(MEMORY_SQL_CHUNK) {
+                let placeholders = chunk
+                    .iter()
+                    .enumerate()
+                    .map(|(index, _)| format!("?{}", index + 1))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                let sql = format!(
+                    "SELECT memory_id, directory_id FROM project_memories
+                      WHERE memory_id IN ({placeholders})"
+                );
+                let mut statement = connection.prepare(&sql)?;
+                let rows = statement.query_map(
+                    rusqlite::params_from_iter(chunk.iter().cloned()),
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )?;
+                owners.extend(rows.collect::<rusqlite::Result<Vec<_>>>()?);
+            }
+            Ok(owners)
+        })
+        .map_err(|error| database::database_error(database_path, "read memory owners", error))
+}
+
+/// 查找另一层中同标题的未归档条目（同层去重之外的跨层提示）：
+/// 项目层保存 → 查全局层；全局层保存 → 查任意项目层。
+pub fn find_same_title_in_other_scope(
+    database_path: &Path,
+    directory_id: &str,
+    title: &str,
+) -> Result<Option<MemoryRecord>> {
+    let title_key = normalize_title_key(title);
+    if title_key.is_empty() {
+        return Ok(None);
+    }
+    let other_scope_clause = if directory_id.trim().is_empty() {
+        "directory_id <> ''"
+    } else {
+        "directory_id = ''"
+    };
+    database::open_connection(database_path)
+        .and_then(|connection| {
+            let sql = format!(
+                "SELECT {MEMORY_COLUMNS} FROM project_memories
+                  WHERE {other_scope_clause}
+                    AND status <> 'archived'
+                    AND lower(trim(title)) = ?1
+                  ORDER BY updated_at DESC LIMIT 1"
+            );
+            let mut statement = connection.prepare(&sql)?;
+            statement
+                .query_row(params![title_key], map_memory_row)
+                .optional()
+        })
+        .map_err(|error| database::database_error(database_path, "find duplicate memory", error))
+}
+
 // ---------------------------------------------------------------------------
 // 会话级维护（会话删除联动）
 // ---------------------------------------------------------------------------
@@ -547,6 +652,7 @@ pub fn list_memories_by_conversation_ids(
 }
 
 /// 删除某个会话保存的全部记忆（手动维护入口），返回删除条数。
+/// 跨项目（全局）记忆不随来源会话删除，避免误删共享知识。
 pub fn delete_memories_by_conversation(
     database_path: &Path,
     conversation_id: &str,
@@ -555,7 +661,8 @@ pub fn delete_memories_by_conversation(
         .and_then(|connection| {
             connection
                 .execute(
-                    "DELETE FROM project_memories WHERE conversation_id = ?1",
+                    "DELETE FROM project_memories
+                      WHERE conversation_id = ?1 AND directory_id <> ''",
                     params![conversation_id.trim()],
                 )
                 .map(|deleted| deleted as i32)
@@ -591,7 +698,8 @@ pub fn delete_memories_by_conversation_ids(
             .collect::<Vec<_>>()
             .join(", ");
         let mut statement = connection.prepare(&format!(
-            "DELETE FROM project_memories WHERE conversation_id IN ({placeholders})"
+            "DELETE FROM project_memories
+              WHERE conversation_id IN ({placeholders}) AND directory_id <> ''"
         ))?;
         deleted += statement.execute(rusqlite::params_from_iter(chunk.iter().cloned()))? as i32;
     }
@@ -741,6 +849,7 @@ pub fn list_memories_for_rollback(
                 Some(_) => format!(
                     "SELECT {MEMORY_COLUMNS} FROM project_memories
                       WHERE conversation_id = ?1
+                        AND directory_id <> ''
                         AND response_id <> ''
                         AND response_id IN (
                           SELECT response_id FROM chat_messages
@@ -751,7 +860,7 @@ pub fn list_memories_for_rollback(
                 ),
                 None => format!(
                     "SELECT {MEMORY_COLUMNS} FROM project_memories
-                      WHERE conversation_id = ?1"
+                      WHERE conversation_id = ?1 AND directory_id <> ''"
                 ),
             };
             let main_memories: Vec<MemoryRecord> = match boundary_row_id {
@@ -782,7 +891,7 @@ pub fn list_memories_for_rollback(
                         .join(", ");
                     let sql = format!(
                         "SELECT {MEMORY_COLUMNS} FROM project_memories
-                          WHERE conversation_id IN ({placeholders})"
+                          WHERE conversation_id IN ({placeholders}) AND directory_id <> ''"
                     );
                     let mut statement = connection.prepare(&sql)?;
                     let rows = statement
@@ -877,7 +986,8 @@ pub fn count_memories_by_conversation_ids(
                     .collect::<Vec<_>>()
                     .join(", ");
                 let mut statement = connection.prepare(&format!(
-                    "SELECT COUNT(*) FROM project_memories WHERE conversation_id IN ({placeholders})"
+                    "SELECT COUNT(*) FROM project_memories
+                      WHERE conversation_id IN ({placeholders}) AND directory_id <> ''"
                 ))?;
                 let chunk_count: i32 = statement.query_row(
                     rusqlite::params_from_iter(chunk.iter().cloned()),
@@ -894,10 +1004,12 @@ pub fn count_memories_by_conversation_ids(
 // 查询
 // ---------------------------------------------------------------------------
 
-/// 分页列出项目记忆。`status_filter` / `kind_filter` 为空串表示不过滤。
+/// 分页列出记忆。`scope_filter` 为 all（项目 + 全局）/ project / global；
+/// `status_filter` / `kind_filter` 为空串表示不过滤。
 pub fn list_memories(
     database_path: &Path,
     directory_id: &str,
+    scope_filter: Option<&str>,
     status_filter: Option<&str>,
     kind_filter: Option<&str>,
     limit: i32,
@@ -908,6 +1020,7 @@ pub fn list_memories(
             query_memories_page(
                 &connection,
                 directory_id.trim(),
+                scope_filter,
                 status_filter.unwrap_or(""),
                 kind_filter.unwrap_or(""),
                 limit,
@@ -920,6 +1033,7 @@ pub fn list_memories(
 fn query_memories_page(
     connection: &Connection,
     directory_id: &str,
+    scope_filter: Option<&str>,
     status_filter: &str,
     kind_filter: &str,
     limit: i32,
@@ -927,62 +1041,46 @@ fn query_memories_page(
 ) -> rusqlite::Result<MemoryPage> {
     let safe_limit = if limit > 0 { limit } else { 50 };
     let safe_offset = if offset > 0 { offset } else { 0 };
-    let status_ok = MEMORY_STATUSES.contains(&status_filter);
-    let kind_ok = MEMORY_KINDS.contains(&kind_filter);
-
-    // WHERE 子句按 (status_ok, kind_ok) 依次占用 ?1..?n；LIMIT/OFFSET 由
-    // 内部 sanitize 过的整数直接内联（非用户可控文本，无注入风险），
-    // 避免各分支占位符数量不一致造成 rusqlite 参数个数校验失败。
-    let where_clause = match (status_ok, kind_ok) {
-        (true, true) => {
-            "WHERE (directory_id = ?1 OR directory_id = '') AND status = ?2 AND kind = ?3"
-        }
-        (true, false) => "WHERE (directory_id = ?1 OR directory_id = '') AND status = ?2",
-        (false, true) => "WHERE (directory_id = ?1 OR directory_id = '') AND kind = ?2",
-        (false, false) => "WHERE (directory_id = ?1 OR directory_id = '')",
+    let scope = normalize_scope_filter(scope_filter);
+    let status = if MEMORY_STATUSES.contains(&status_filter) {
+        status_filter
+    } else {
+        ""
+    };
+    let kind = if MEMORY_KINDS.contains(&kind_filter) {
+        kind_filter
+    } else {
+        ""
     };
 
-    let total: i32 = {
-        let sql = format!("SELECT COUNT(*) FROM project_memories {where_clause}");
-        let mut statement = connection.prepare(&sql)?;
-        match (status_ok, kind_ok) {
-            (true, true) => statement
-                .query_row(params![directory_id, status_filter, kind_filter], |row| {
-                    row.get(0)
-                })?,
-            (true, false) => statement.query_row(params![directory_id, status_filter], |row| {
-                row.get(0)
-            })?,
-            (false, true) => statement.query_row(params![directory_id, kind_filter], |row| {
-                row.get(0)
-            })?,
-            (false, false) => statement.query_row(params![directory_id], |row| row.get(0))?,
-        }
-    };
+    // 作用域 / 状态 / 类型全部参数化：占位符数量固定，避免组合分支。
+    // ?1 为空（无项目上下文）时 project 作用域返回空集，global 作用域仍可用。
+    const WHERE_CLAUSE: &str = "WHERE (
+           (?2 = 'all' AND (directory_id = ?1 OR directory_id = ''))
+           OR (?2 = 'project' AND ?1 <> '' AND directory_id = ?1)
+           OR (?2 = 'global' AND directory_id = '')
+         )
+         AND (?3 = '' OR status = ?3)
+         AND (?4 = '' OR kind = ?4)";
+
+    let total: i32 = connection.query_row(
+        &format!("SELECT COUNT(*) FROM project_memories {WHERE_CLAUSE}"),
+        params![directory_id, scope, status, kind],
+        |row| row.get(0),
+    )?;
 
     let sql = format!(
-        "SELECT {MEMORY_COLUMNS} FROM project_memories {where_clause}
+        "SELECT {MEMORY_COLUMNS} FROM project_memories {WHERE_CLAUSE}
           ORDER BY importance DESC, updated_at DESC, id DESC
           LIMIT {safe_limit} OFFSET {safe_offset}"
     );
     let mut statement = connection.prepare(&sql)?;
-    let items: Vec<MemoryRecord> = match (status_ok, kind_ok) {
-        (true, true) => statement
-            .query_map(
-                params![directory_id, status_filter, kind_filter],
-                map_memory_row,
-            )?
-            .collect::<rusqlite::Result<Vec<_>>>()?,
-        (true, false) => statement
-            .query_map(params![directory_id, status_filter], map_memory_row)?
-            .collect::<rusqlite::Result<Vec<_>>>()?,
-        (false, true) => statement
-            .query_map(params![directory_id, kind_filter], map_memory_row)?
-            .collect::<rusqlite::Result<Vec<_>>>()?,
-        (false, false) => statement
-            .query_map(params![directory_id], map_memory_row)?
-            .collect::<rusqlite::Result<Vec<_>>>()?,
-    };
+    let items: Vec<MemoryRecord> = statement
+        .query_map(
+            params![directory_id, scope, status, kind],
+            map_memory_row,
+        )?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
 
     Ok(MemoryPage {
         has_more: (safe_offset + safe_limit) < total,
@@ -991,65 +1089,97 @@ fn query_memories_page(
     })
 }
 
-/// 项目记忆库统计（面板徽标与注入章节汇总）。
+/// 记忆库统计（面板徽标与注入章节汇总）：同时返回项目 / 全局分项计数。
 pub fn get_memory_stats(database_path: &Path, directory_id: &str) -> Result<MemoryStats> {
     database::open_connection(database_path)
         .and_then(|connection| {
             // COALESCE 必不可少：空集上 SUM 返回 NULL 而非 0，NULL 读入 i32
             // 会触发 InvalidColumnType，导致无记忆项目的统计整体失败（与
             // usage_records 的写法保持一致）。
-            let (total, active, pending, archived): (i32, i32, i32, i32) = connection.query_row(
+            let (total, active, pending, archived, project_total, global_total): (
+                i32,
+                i32,
+                i32,
+                i32,
+                i32,
+                i32,
+            ) = connection.query_row(
                 "SELECT COUNT(*),
                         COALESCE(SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END), 0),
                         COALESCE(SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END), 0),
-                        COALESCE(SUM(CASE WHEN status = 'archived' THEN 1 ELSE 0 END), 0)
+                        COALESCE(SUM(CASE WHEN status = 'archived' THEN 1 ELSE 0 END), 0),
+                        COALESCE(SUM(CASE WHEN ?1 <> '' AND directory_id = ?1 THEN 1 ELSE 0 END), 0),
+                        COALESCE(SUM(CASE WHEN directory_id = '' THEN 1 ELSE 0 END), 0)
                    FROM project_memories
                   WHERE directory_id = ?1 OR directory_id = ''",
                 params![directory_id.trim()],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+                |row| {
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get(2)?,
+                        row.get(3)?,
+                        row.get(4)?,
+                        row.get(5)?,
+                    ))
+                },
             )?;
             Ok(MemoryStats {
                 total,
                 active,
                 pending,
                 archived,
+                project_total,
+                global_total,
             })
         })
         .map_err(|error| database::database_error(database_path, "count memories", error))
 }
 
-/// 系统提示词注入用的头部记忆：active + importance >= min_importance，
-/// 按 importance、更新时间倒序取前 `max_entries` 条。
-/// 合并全局（directory_id 空串）跨项目用户记忆，且其门槛放宽一级
-/// （软性偏好也尽量生效），全局条目排在项目条目之前。
+/// 系统提示词注入用的头部记忆（按层分组，互不挤占名额）：
+/// - 全局：active + importance >= min_importance - 1（软性偏好也尽量生效）；
+/// - 项目：active + importance >= min_importance。
+/// 各组按 importance、更新时间倒序取前 N 条。
 pub fn top_memories_for_injection(
     database_path: &Path,
     directory_id: &str,
     min_importance: i32,
-    max_entries: i32,
-) -> Result<Vec<MemoryRecord>> {
+    global_max_entries: i32,
+    project_max_entries: i32,
+) -> Result<InjectionMemories> {
     let global_min_importance = (min_importance - 1).max(1);
+    let global_limit = global_max_entries.max(1);
+    let project_limit = project_max_entries.max(1);
     database::open_connection(database_path)
         .and_then(|connection| {
-            let sql = format!(
+            let mut statement = connection.prepare(&format!(
                 "SELECT {MEMORY_COLUMNS} FROM project_memories
-                  WHERE (directory_id = ?1 OR directory_id = '')
+                  WHERE directory_id = ''
                     AND status = 'active'
-                    AND (importance >= ?2 OR (directory_id = '' AND importance >= ?4))
-                  ORDER BY (directory_id = '') DESC, importance DESC, updated_at DESC, id DESC
+                    AND importance >= ?1
+                  ORDER BY importance DESC, updated_at DESC, id DESC
+                  LIMIT ?2"
+            ))?;
+            let global = statement
+                .query_map(params![global_min_importance, global_limit], map_memory_row)?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+
+            let mut statement = connection.prepare(&format!(
+                "SELECT {MEMORY_COLUMNS} FROM project_memories
+                  WHERE directory_id = ?1
+                    AND status = 'active'
+                    AND importance >= ?2
+                  ORDER BY importance DESC, updated_at DESC, id DESC
                   LIMIT ?3"
-            );
-            let mut statement = connection.prepare(&sql)?;
-            let rows = statement.query_map(
-                params![
-                    directory_id.trim(),
-                    min_importance,
-                    max_entries,
-                    global_min_importance
-                ],
-                map_memory_row,
-            )?;
-            rows.collect::<rusqlite::Result<Vec<_>>>()
+            ))?;
+            let project = statement
+                .query_map(
+                    params![directory_id.trim(), min_importance, project_limit],
+                    map_memory_row,
+                )?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+
+            Ok(InjectionMemories { global, project })
         })
         .map_err(|error| database::database_error(database_path, "load injection memories", error))
 }
@@ -1061,9 +1191,11 @@ pub fn top_memories_for_injection(
 /// 按查询词检索记忆：标题/内容/标签命中加权 + 重要性 + 近期性 + 召回
 /// 次数排序；同时为命中条目累加召回统计（治理衰减依据）。
 /// `status_filter` 为 "active" / "pending" / "archived" / ""（active+pending）。
+/// `scope_filter` 为 all（项目 + 全局）/ project / global。
 pub fn search_memories(
     database_path: &Path,
     directory_id: &str,
+    scope_filter: Option<&str>,
     query: &str,
     kind_filter: Option<&str>,
     status_filter: Option<&str>,
@@ -1083,6 +1215,7 @@ pub fn search_memories(
     let (results, _total) = search_memories_with_connection(
         &connection,
         directory_id,
+        scope_filter,
         query,
         &statuses,
         kind_filter,
@@ -1100,6 +1233,7 @@ pub fn search_memories(
 pub fn search_memories_page(
     database_path: &Path,
     directory_id: &str,
+    scope_filter: Option<&str>,
     query: &str,
     kind_filter: Option<&str>,
     status_filter: Option<&str>,
@@ -1121,6 +1255,7 @@ pub fn search_memories_page(
     let (items, total) = search_memories_with_connection(
         &connection,
         directory_id,
+        scope_filter,
         query,
         &statuses,
         kind_filter,
@@ -1136,7 +1271,8 @@ pub fn search_memories_page(
     })
 }
 
-/// 检索参数归一化：校验检索词与项目，非法 kind / status 静默忽略。
+/// 检索参数归一化：校验检索词，非法 kind / status 静默忽略。
+/// 目录允许为空（全局作用域的面板检索），project 作用域下由 SQL 返回空集。
 /// 返回 (项目 ID, 检索词, kind 过滤, status 过滤)。
 fn normalize_search_params<'a>(
     directory_id: &'a str,
@@ -1152,12 +1288,6 @@ fn normalize_search_params<'a>(
         ));
     }
     let directory_id = directory_id.trim();
-    if directory_id.is_empty() {
-        return Err(Error::new(
-            Status::InvalidArg,
-            "Memory search requires a selected project (directory id)".to_string(),
-        ));
-    }
     let kind_filter = kind_filter
         .map(str::trim)
         .filter(|value| MEMORY_KINDS.contains(value));
@@ -1170,37 +1300,38 @@ fn normalize_search_params<'a>(
 }
 
 /// 打分检索的公共实现：返回（当前页条目, 命中总数）。
-/// `statuses` 为空表示不限制状态；其中的值都来自 MEMORY_STATUSES 白名单，
-/// kind 亦已经过白名单校验，因此直接内联进 SQL（非用户可控文本，无注入风险），
-/// 避免占位符数量随组合变化造成参数个数校验失败。
+/// `statuses` 为空表示不限制状态；作用域 / 状态 / 类型全部参数化，
+/// 占位符数量固定，避免组合分支与 SQL 注入面。
 fn search_memories_with_connection(
     connection: &Connection,
     directory_id: &str,
+    scope_filter: Option<&str>,
     query: &str,
     statuses: &[&str],
     kind_filter: Option<&str>,
     limit: i32,
     offset: i32,
 ) -> rusqlite::Result<(Vec<MemoryRecord>, i32)> {
-    let mut sql = format!(
-        "SELECT {MEMORY_COLUMNS} FROM project_memories WHERE (directory_id = ?1 OR directory_id = '')"
+    let scope = normalize_scope_filter(scope_filter);
+    let status_a = statuses.first().copied().unwrap_or("");
+    let status_b = statuses.get(1).copied().unwrap_or("");
+    let kind = kind_filter.unwrap_or("");
+    let sql = format!(
+        "SELECT {MEMORY_COLUMNS} FROM project_memories
+          WHERE ((?2 = 'all' AND (directory_id = ?1 OR directory_id = ''))
+              OR (?2 = 'project' AND ?1 <> '' AND directory_id = ?1)
+              OR (?2 = 'global' AND directory_id = ''))
+            AND (?3 = '' OR status = ?3 OR (?4 <> '' AND status = ?4))
+            AND (?5 = '' OR kind = ?5)
+          ORDER BY importance DESC, updated_at DESC, id DESC"
     );
-    if !statuses.is_empty() {
-        let list = statuses
-            .iter()
-            .map(|status| format!("'{status}'"))
-            .collect::<Vec<_>>()
-            .join(", ");
-        sql.push_str(&format!(" AND status IN ({list})"));
-    }
-    if let Some(kind) = kind_filter {
-        sql.push_str(&format!(" AND kind = '{kind}'"));
-    }
-    sql.push_str(" ORDER BY importance DESC, updated_at DESC, id DESC");
 
     let mut statement = connection.prepare(&sql)?;
     let rows: Vec<MemoryRecord> = statement
-        .query_map(params![directory_id], map_memory_row)?
+        .query_map(
+            params![directory_id, scope, status_a, status_b, kind],
+            map_memory_row,
+        )?
         .collect::<rusqlite::Result<Vec<_>>>()?;
 
     let now = chrono::Local::now().naive_local();

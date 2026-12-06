@@ -46,6 +46,7 @@ pub fn upsert_project_memory(
 
 pub fn list_project_memories(
     directory_id: String,
+    scope: Option<String>,
     limit: i32,
     offset: i32,
     status: Option<String>,
@@ -55,6 +56,7 @@ pub fn list_project_memories(
     services::project_memories::list_memories(
         &database_path,
         &directory_id,
+        scope.as_deref(),
         status.as_deref(),
         kind.as_deref(),
         limit,
@@ -70,6 +72,7 @@ pub fn update_project_memory(memory_id: String, patch: MemoryUpdatePatch) -> Res
 /// 面板关键词检索（分页 + 命中总数），排序与 MCP memory-manage 的 search 一致。
 pub fn search_project_memories(
     directory_id: String,
+    scope: Option<String>,
     query: String,
     limit: i32,
     offset: i32,
@@ -80,6 +83,7 @@ pub fn search_project_memories(
     services::project_memories::search_memories_page(
         &database_path,
         &directory_id,
+        scope.as_deref(),
         &query,
         kind.as_deref(),
         status.as_deref(),
@@ -109,6 +113,11 @@ pub fn delete_project_memory(memory_id: String) -> Result<bool> {
 pub fn clear_project_memories(directory_id: String) -> Result<i32> {
     let database_path = ensure_database_file()?;
     services::project_memories::clear_project_memories(&database_path, &directory_id)
+}
+
+pub fn clear_global_memories() -> Result<i32> {
+    let database_path = ensure_database_file()?;
+    services::project_memories::clear_global_memories(&database_path)
 }
 
 pub fn get_project_memory_stats(directory_id: String) -> Result<MemoryStats> {

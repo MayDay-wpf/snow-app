@@ -146,7 +146,7 @@ flowchart TD
     end
 
     InjectChapters --> PromptInjection
-    PromptInjection --> MemInject["SQLite 项目记忆持久化注入<br/>(抽取 importance >= 3 的 Project Memory)"]
+    PromptInjection --> MemInject["SQLite 记忆持久化注入<br/>(项目层 importance >= 3；跨项目层 >= 2，各自预算)"]
     MemInject --> HistoryLoad["加载会话历史 (SQLite chat_messages)"]
     HistoryLoad --> ToolPair["成对工具校验与清洗 (ensure_tool_pairing)"]
     ToolPair --> PayloadGen["生成对应 Provider Payload (OpenAI / Anthropic / Gemini / Interactions)"]

@@ -94,6 +94,18 @@ const DEFAULT_IMAGE_LIBRARY_DIR_SETTING_NAME: &str = "Image library directory";
 const DEFAULT_IMAGE_LIBRARY_DIR_SETTING_CODE: &str = "image_library_dir";
 const DEFAULT_IMAGE_LIBRARY_DIR_SETTING_VALUE: &str = "";
 
+// 跨项目（全局）记忆注入预算：条数上限与字符上限。项目层预算固定，
+// 全局层单独限量，两者互不挤占提示词空间。
+const MEMORY_GLOBAL_MAX_ENTRIES_SETTING_CODE: &str = "memory_global_max_entries";
+pub const DEFAULT_MEMORY_GLOBAL_MAX_ENTRIES: i32 = 10;
+pub const MIN_MEMORY_GLOBAL_MAX_ENTRIES: i32 = 1;
+pub const MAX_MEMORY_GLOBAL_MAX_ENTRIES: i32 = 50;
+
+const MEMORY_GLOBAL_MAX_CHARS_SETTING_CODE: &str = "memory_global_max_chars";
+pub const DEFAULT_MEMORY_GLOBAL_MAX_CHARS: i32 = 1200;
+pub const MIN_MEMORY_GLOBAL_MAX_CHARS: i32 = 200;
+pub const MAX_MEMORY_GLOBAL_MAX_CHARS: i32 = 8000;
+
 const DEFAULT_PRIVACY_SETTING_NAME: &str = "Privacy settings";
 const DEFAULT_PRIVACY_SETTING_CODE: &str = "privacy_settings";
 const DEFAULT_PRIVACY_SETTING_VALUE: &str = "{\"enabled\":false,\"mode\":\"local\",\"api\":{\"url\":\"\",\"apiKey\":\"\",\"model\":\"openai/privacy-filter\"},\"toolResults\":{\"tools\":[\"filesystem-read\",\"grep-search\",\"bash-terminal-execute\"]}}";
@@ -784,6 +796,41 @@ pub fn set_image_library_dir(database_path: &Path, dir: &str) -> Result<()> {
         DEFAULT_IMAGE_LIBRARY_DIR_SETTING_CODE,
         dir.trim(),
     )
+}
+
+/// 读取跨项目记忆的注入预算：返回 (条数上限, 字符上限)。
+/// 缺失 / 非法 / 越界均回退默认值，调用方无需处理错误。
+pub fn read_global_memory_injection_limits(database_path: &Path) -> (i32, i32) {
+    let entries = read_clamped_setting(
+        database_path,
+        MEMORY_GLOBAL_MAX_ENTRIES_SETTING_CODE,
+        DEFAULT_MEMORY_GLOBAL_MAX_ENTRIES,
+        MIN_MEMORY_GLOBAL_MAX_ENTRIES,
+        MAX_MEMORY_GLOBAL_MAX_ENTRIES,
+    );
+    let chars = read_clamped_setting(
+        database_path,
+        MEMORY_GLOBAL_MAX_CHARS_SETTING_CODE,
+        DEFAULT_MEMORY_GLOBAL_MAX_CHARS,
+        MIN_MEMORY_GLOBAL_MAX_CHARS,
+        MAX_MEMORY_GLOBAL_MAX_CHARS,
+    );
+    (entries, chars)
+}
+
+fn read_clamped_setting(
+    database_path: &Path,
+    code: &str,
+    default: i32,
+    min: i32,
+    max: i32,
+) -> i32 {
+    get_system_setting_value(database_path, code)
+        .ok()
+        .flatten()
+        .and_then(|raw| raw.trim().parse::<i32>().ok())
+        .filter(|value| (min..=max).contains(value))
+        .unwrap_or(default)
 }
 
 /// 读取敏感命令的决策模型辅助配置；未配置 / 解析失败时回落到默认值

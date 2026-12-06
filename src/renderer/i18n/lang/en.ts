@@ -760,8 +760,8 @@ export const en = {
     "Also delete the {{count}} project memories saved from this conversation",
   "sidebar.chatDeleteMemoriesOptionBatch":
     "Also delete the {{count}} project memories saved from the selected conversations",
-  "memory.sidebarEntry": "Project Memory",
-  "memory.modalTitle": "Project Memory",
+  "memory.sidebarEntry": "Memory",
+  "memory.modalTitle": "Memory",
   "memory.filterAllStatuses": "All",
   "memory.filterKind": "Kind",
   "memory.filterAllKinds": "All kinds",
@@ -772,6 +772,14 @@ export const en = {
   "memory.scopeLabel": "Scope",
   "memory.scopeGlobalHint":
     "Saved with scope=user: injected into every project's new conversations.",
+  "memory.tabProject": "This project",
+  "memory.tabGlobal": "Cross-project",
+  "memory.tabProjectHint": "Memories stored for the active project only.",
+  "memory.tabGlobalHint":
+    "Cross-project user memory: injected into every project's new conversations.",
+  "memory.noProjectHint": "Select a project to browse its project memory.",
+  "memory.globalEmptyHint":
+    "No cross-project memories yet. Save durable user preferences with scope=user, or add one manually.",
   "memory.delete": "Delete",
   "memory.save": "Save",
   "memory.titlePlaceholder": "Title (dedup key)",
@@ -816,6 +824,12 @@ export const en = {
   "memory.deleteTitle": "Delete memory",
   "memory.clearConfirm":
     "Permanently delete ALL {{count}} memories of this project? This cannot be undone.",
+  "memory.clearGlobal": "Clear cross-project memories",
+  "memory.clearGlobalConfirm":
+    "Permanently delete ALL {{count}} cross-project memories? They will no longer be injected into any project. This cannot be undone.",
+  "memory.promoteToGlobal": "Promote to cross-project",
+  "memory.promoteToGlobalHint":
+    "Move this verified memory into the cross-project bank so every project can use it.",
   "memory.clearTitle": "Clear memory bank",
   "memory.multiSelect": "Multi-select",
   "memory.multiSelectExit": "Exit multi-select",
@@ -2345,7 +2359,7 @@ export const en = {
   "sidebar.newChat": "New Chat",
   "sidebar.more": "More",
   "sidebar.morePendingMemos": "{{count}} pending memos",
-  "sidebar.moreMemories": "{{count}} project memory entries",
+  "sidebar.moreMemories": "{{count}} memory entries",
   "sidebar.moreScheduledTasks": "{{count}} active scheduled tasks",
   "sidebar.morePlugins": "{{count}} enabled plugins / scripts",
   "sidebar.settings": "Settings",
@@ -4395,6 +4409,13 @@ export const en = {
   "settings.attachContextTotalBudget":
     "Total budget for all attachments (characters)",
   "settings.attachContextReset": "Restore defaults",
+  "settings.memoryInjectionTitle": "Memory injection",
+  "settings.memoryInjectionInfo":
+    "Entry and character budgets for injecting cross-project (global) memories into new conversations. The project layer keeps its own fixed budget; the two layers never compete for space, and overflow is truncated.",
+  "settings.memoryInjectionEntries": "Cross-project memory entries",
+  "settings.memoryInjectionChars": "Cross-project memory characters",
+  "settings.memoryInjectionHint":
+    "Range 1-50 entries / 200-8000 characters; out-of-range values are clamped.",
   "settings.attachContextSaved": "Saved",
   "settings.attachContextBudgetHint":
     "Range 1000-200000; overflow is truncated automatically.",
@@ -4846,7 +4867,7 @@ export const en = {
   "settings.shortcutOpenUserMessageRail": "Open/close user message panel",
   "settings.shortcutCycleProject": "Cycle through projects",
   "settings.shortcutOpenExplorer": "Toggle current project explorer",
-  "settings.shortcutOpenProjectMemory": "Open project memory",
+  "settings.shortcutOpenProjectMemory": "Open memory",
   "settings.shortcutOpenScheduledTasks": "Open scheduled tasks",
   "settings.shortcutOpenPlugins": "Open plugins",
   "settings.shortcutCycleApiProfile": "Open API provider picker",
@@ -5689,7 +5710,7 @@ export const en = {
   "chat.memory.agentSubBadge": "Sub-agents {{count}}",
   "chat.memory.agentMainName": "Main agent",
   "chat.memory.agentSubName": "Sub-agents / WorkFlow nodes",
-  "chat.memory.locateInLibrary": "Locate in project memory",
+  "chat.memory.locateInLibrary": "Locate in memory library",
   "chat.memory.moveToGlobal": "Make cross-project",
   "chat.memory.moveToProject": "Move back to this project",
   "chat.memory.deleteAll": "Delete memories from this conversation",

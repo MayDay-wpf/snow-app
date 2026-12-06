@@ -48,9 +48,17 @@ pub async fn list_project_memories(
     offset: i32,
     status: Option<String>,
     kind: Option<String>,
+    scope: Option<String>,
 ) -> napi::Result<MemoryPage> {
     tokio::task::spawn_blocking(move || {
-        crate::storage::list_project_memories(directory_id, limit, offset, status, kind)
+        crate::storage::list_project_memories(
+            directory_id,
+            scope,
+            limit,
+            offset,
+            status,
+            kind,
+        )
     })
     .await
     .map_err(map_spawn_error)?
@@ -66,9 +74,18 @@ pub async fn search_project_memories(
     offset: i32,
     status: Option<String>,
     kind: Option<String>,
+    scope: Option<String>,
 ) -> napi::Result<MemoryPage> {
     tokio::task::spawn_blocking(move || {
-        crate::storage::search_project_memories(directory_id, query, limit, offset, status, kind)
+        crate::storage::search_project_memories(
+            directory_id,
+            scope,
+            query,
+            limit,
+            offset,
+            status,
+            kind,
+        )
     })
     .await
     .map_err(map_spawn_error)?
@@ -111,6 +128,14 @@ pub async fn delete_project_memory(memory_id: String) -> napi::Result<bool> {
 #[napi]
 pub async fn clear_project_memories(directory_id: String) -> napi::Result<i32> {
     tokio::task::spawn_blocking(move || crate::storage::clear_project_memories(directory_id))
+        .await
+        .map_err(map_spawn_error)?
+}
+
+/// 清空跨项目用户记忆（全局作用域），返回删除条数。
+#[napi]
+pub async fn clear_global_memories() -> napi::Result<i32> {
+    tokio::task::spawn_blocking(crate::storage::clear_global_memories)
         .await
         .map_err(map_spawn_error)?
 }

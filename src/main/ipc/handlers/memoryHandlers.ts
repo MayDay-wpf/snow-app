@@ -60,6 +60,12 @@ const optionalImportance = (value: unknown): number | undefined => {
   return undefined;
 };
 
+const optionalScope = (value: unknown): string | undefined =>
+  typeof value === "string" &&
+  ["all", "project", "global"].includes(value.trim().toLowerCase())
+    ? value.trim().toLowerCase()
+    : undefined;
+
 export const registerMemoryHandlers = (native: NativeBridge): void => {
   ipcMain.handle(
     "memories:list",
@@ -70,17 +76,27 @@ export const registerMemoryHandlers = (native: NativeBridge): void => {
       offset: unknown,
       status: unknown,
       kind: unknown,
+      scope: unknown,
     ) => {
       const safeLimit =
         typeof limit === "number" && limit > 0 ? Math.floor(limit) : 50;
       const safeOffset =
         typeof offset === "number" && offset > 0 ? Math.floor(offset) : 0;
+      const scopeFilter = optionalScope(scope);
+      // 全局视图不依赖项目；项目 / 全部视图仍要求已选项目。
+      const safeDirectoryId =
+        scopeFilter === "global"
+          ? typeof directoryId === "string"
+            ? directoryId.trim()
+            : ""
+          : requireDirectoryId(directoryId);
       return native.listProjectMemories(
-        requireDirectoryId(directoryId),
+        safeDirectoryId,
         safeLimit,
         safeOffset,
         optionalStatus(status),
         optionalKind(kind),
+        scopeFilter,
       );
     },
   );
@@ -97,6 +113,7 @@ export const registerMemoryHandlers = (native: NativeBridge): void => {
       offset: unknown,
       status: unknown,
       kind: unknown,
+      scope: unknown,
     ) => {
       if (typeof query !== "string" || !query.trim()) {
         throw new Error("Search query is required");
@@ -105,13 +122,21 @@ export const registerMemoryHandlers = (native: NativeBridge): void => {
         typeof limit === "number" && limit > 0 ? Math.floor(limit) : 30;
       const safeOffset =
         typeof offset === "number" && offset > 0 ? Math.floor(offset) : 0;
+      const scopeFilter = optionalScope(scope);
+      const safeDirectoryId =
+        scopeFilter === "global"
+          ? typeof directoryId === "string"
+            ? directoryId.trim()
+            : ""
+          : requireDirectoryId(directoryId);
       return native.searchProjectMemories(
-        requireDirectoryId(directoryId),
+        safeDirectoryId,
         query.trim(),
         safeLimit,
         safeOffset,
         optionalStatus(status),
         optionalKind(kind),
+        scopeFilter,
       );
     },
   );
@@ -184,8 +209,21 @@ export const registerMemoryHandlers = (native: NativeBridge): void => {
     return native.clearProjectMemories(requireDirectoryId(directoryId));
   });
 
+  // 清空跨项目用户记忆：影响所有项目的注入内容，渲染层需二次确认。
+  ipcMain.handle("memories:clear-global", (event) => {
+    return native.clearGlobalMemories().then((deleted) => {
+      if (deleted > 0) {
+        safeSend(event.sender, "memories:changed", undefined);
+      }
+      return deleted;
+    });
+  });
+
   ipcMain.handle("memories:stats", (_event, directoryId: unknown) => {
-    return native.getProjectMemoryStats(requireDirectoryId(directoryId));
+    // 全局视图没有激活项目：空目录仍可返回全局计数。
+    const safeDirectoryId =
+      typeof directoryId === "string" ? directoryId.trim() : "";
+    return native.getProjectMemoryStats(safeDirectoryId);
   });
 
   ipcMain.handle(

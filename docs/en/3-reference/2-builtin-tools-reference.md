@@ -457,18 +457,22 @@ that stay alive across multiple calls), complementary to `bash-terminal-execute`
 
 | Full tool name  | Purpose                                                                                                                                                                                         | Key parameters                                                                                                                                                  |
 | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `memory-manage` | Unified project-memory manager with a required `action`: `save` (same-title saves merge), `search` (score-ranked), `list` (paged), `update`, `delete` (**DESTRUCTIVE**, requires user approval) | `action` (required), `scope`, `kind`, `title`, `content`, `importance`, `tags`, `query`, `status`, `limit`, `offset`, `memoryId` (string or array), `confirmed` |
+| `memory-manage` | Unified persistent-memory manager (project + cross-project) with a required `action`: `save` (same-title saves merge), `search` (score-ranked), `list` (paged), `update` (including scope moves), `delete` (**DESTRUCTIVE**, requires user approval) | `action` (required), `scope`, `kind`, `title`, `content`, `importance`, `tags`, `query`, `status`, `limit`, `offset`, `memoryId` (string or array), `confirmed` |
 
-> `scope` (`action=save` only): `project` (default, this project's memory) | `user` (cross-project user memory, injected into every project's new conversations).
+> `scope`: for `save`, `project` (default, this project's memory) | `user` (cross-project user memory, injected into every project's new conversations); for `search` / `list`, an optional layer filter (omit for both layers); for `update`, move the entry between layers (`user` promotes it, `project` moves it back into this project).
 >
-> **Project isolation & injection**: memories are scoped to the current
-> conversation's project (`directory_id`) — the model cannot cross projects;
-> the project context and the conversation provenance are injected by the call
-> chain, so tools take no projectId / sessionId parameter. The main session's
-> system prompt automatically gets a trailing `## Project Memory` section:
-> active entries with `importance >= 3` are injected top-first (capped at 30
-> entries / 4000 chars). An empty bank gets a short bootstrap hint instead.
-> Sub-agents do not receive the section.
+> **Two layers & injection**: memories live in two layers — project memory is
+> isolated by the current conversation's project (`directory_id`), while
+> cross-project user memory (empty `directory_id`) is visible to every project.
+> The model may only change entries of the current project or the cross-project
+> layer; ids from other projects are rejected. The main session's system prompt
+> automatically gets a trailing `## Project Memory` section whose
+> cross-project and project groups have separate, non-competing budgets: project
+> entries with `importance >= 3` are capped at 20 entries / 2800 chars; the
+> cross-project layer uses a bar one level lower (`importance >= 2`) and defaults
+> to 10 entries / 1200 chars, adjustable under Settings → General → Memory
+> injection. An empty bank gets a short bootstrap hint instead. Sub-agents do not
+> receive the section.
 >
 > The section is frozen per conversation: it is rendered on the first request
 > and stored as a snapshot (`memory_prompt_snapshots` table), then reused
@@ -477,23 +481,26 @@ that stay alive across multiple calls), complementary to `bash-terminal-execute`
 > keeps hitting and new memories only take effect in conversations started
 > afterwards (use `action=search` for the latest state in the running session).
 >
-> When a conversation is deleted, the confirm dialog counts the memories saved
-> from it and lets the user choose whether to delete them as well (kept by
-> default); its injected snapshot always goes away with the conversation.
+> When a conversation is deleted, the confirm dialog counts only the **project
+> layer** memories saved from it and lets the user choose whether to delete them
+> as well (kept by default); rollback cleanup likewise only touches project-layer
+> entries, so cross-project user memory survives conversation deletion and
+> rollback. The injected snapshot always goes away with the conversation.
 >
 > `action=delete` is destructive: obtain the user's explicit approval via
 > `user-interaction-askUserQuestion` first, then retry with `confirmed: true`;
 > calls without it are rejected.
 >
-> `memoryId` accepts a string or an array. `action=delete` with an array needs one confirmation for the whole batch. `action=update` with an array applies the same `kind` / `importance` / `status` / `tags` patch to every entry, all-or-nothing; `title` and `content` may only change for a single entry because the title is the dedup key.
+> `memoryId` accepts a string or an array. `action=delete` with an array needs one confirmation for the whole batch. `action=update` with an array applies the same `kind` / `importance` / `status` / `tags` / `scope` patch to every entry, all-or-nothing; `title` and `content` may only change for a single entry because the title is the dedup key. `save` returns `duplicateHint` when the other layer already holds a same-title entry (hint only, never an automatic merge).
 >
-> **User-facing entries**: the memory bank opened from the sidebar "Project
-> Memory" entry supports keyword search (title / tags / content, reusing the
-> `action=search` ranking, stackable with the status / kind filters, with
-> matches highlighted); typing `/memory` in chat lists the memories the current
-> conversation (including its sub-agents and WorkFlow nodes) saved or merged,
-> with full content on expand and a jump that locates an entry in the memory
-> bank.
+> **User-facing entries**: the memory bank opened from the sidebar "Memory"
+> entry has "This project" / "Cross-project" tabs for the two layers, supports
+> keyword search (title / tags / content, reusing the `action=search` ranking,
+> stackable with the status / kind filters, with matches highlighted), and can
+> promote a verified project memory to the cross-project layer in one click;
+> typing `/memory` in chat lists the memories the current conversation
+> (including its sub-agents and WorkFlow nodes) saved or merged, with full
+> content on expand and a jump that locates an entry in the memory bank.
 
 ### context
 
