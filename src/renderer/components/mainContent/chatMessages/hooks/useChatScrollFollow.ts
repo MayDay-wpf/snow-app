@@ -6,6 +6,7 @@ import {
   useState,
 } from "react";
 import type { ChatInputSendOptions } from "../../chatInput/types";
+import type { ChatConversationMessage } from "../utils/conversationTypes";
 import { useChatConversationContext } from "../components/ChatConversationContext";
 import { TASK_FOOTER_PENDING_ATTRIBUTE } from "../components/PluginMessageFooters";
 import {
@@ -206,11 +207,11 @@ export type ChatScrollFollowResult = {
 /**
  * 聊天区滚动跟随控制器：滚动状态机（钉底资格推导、几何位移辨识）、即时钉底
  * （内容增长同帧内贴底，不留滞后）、消息区平滑增长（streamGrowthSmoother：
- * 内容增长先在裁剪视口内平滑过渡，再由同帧钉底带动视口平滑上移）、翻页
- * 滚动恢复（多轮收敛）、ResizeObserver 钉底、事件 handlers 与滚动到底部
- * 按钮补间。从 ChatContent 抽出，依赖的会话状态直接取自
- * ChatConversationContext；外部仅传入视图层状态（渲染 key、挂载态、
- * 压缩态）。
+ * 内容增长先在裁剪视口内平滑过渡，再由同帧钉底带动视口平滑上移）、思考阶段
+ * 结束后停在正文开头（不再追到底部）、翻页滚动恢复（多轮收敛）、
+ * ResizeObserver 钉底、事件 handlers 与滚动到底部按钮补间。从 ChatContent
+ * 抽出，依赖的会话状态直接取自 ChatConversationContext；外部仅传入视图层
+ * 状态（渲染 key、挂载态、压缩态）。
  */
 export const useChatScrollFollow = ({
   chatRenderKey,
@@ -289,6 +290,11 @@ export const useChatScrollFollow = ({
   const followGraceUntilRef = useRef(0);
   // 窗口失焦/遮挡（渲染帧停摆）时处于跟随中的标记：恢复后据此追赶钉底。
   const refocusFollowArmedRef = useRef(false);
+  // 本次跟随中是否见过正文顶端在视口下方：用户接管视口后作废，重新触底时
+  // 正文早已在视口上方就不再回拉到开头。
+  const outputTopBelowViewTopRef = useRef(false);
+  // 已按「正文顶端」停住跟随的消息 id：同一条消息只停一次，用户吸底后不再回拉。
+  const heldOutputTopMessageIdRef = useRef<string | null>(null);
   const previousIsStreamingRef = useRef(isStreaming);
   activeConversationIdRef.current = activeConversationId;
   hasMessagesRef.current = hasMessages;
@@ -345,6 +351,71 @@ export const useChatScrollFollow = ({
     lastScrollHeightRef.current = container.scrollHeight;
     lastClientHeightRef.current = container.clientHeight;
   }, []);
+
+  // 思考阶段结束后，正文顶端到达视口顶部即停止跟随：视口停在回答开头，后续
+  // 内容在视口下方继续生长，不再一路追到底部把开头滚出屏幕。只在正文是本消息
+  // 的末尾内容（没有工具卡等后续内容）时生效；同一条消息只停一次，用户用
+  // 「滚动到底部」重新吸底或中途接管视口后不再回拉。
+  const holdAtOutputTopAfterThinking = useCallback(
+    (container: HTMLDivElement): boolean => {
+      const list = messagesRef.current;
+      let tail: ChatConversationMessage | undefined;
+      for (let index = list.length - 1; index >= 0; index--) {
+        if (list[index].role !== "tool") {
+          tail = list[index];
+          break;
+        }
+      }
+      if (!tail || tail.role !== "assistant" || !tail.thinking || tail.isThinkingActive) {
+        outputTopBelowViewTopRef.current = false;
+        heldOutputTopMessageIdRef.current = null;
+        return false;
+      }
+      if (heldOutputTopMessageIdRef.current === tail.id) {
+        return false;
+      }
+      const messageEl = container.querySelector<HTMLElement>(
+        `[data-message-id="${CSS.escape(tail.id)}"]`,
+      );
+      const body = messageEl?.querySelector<HTMLElement>(".ai-message-summary");
+      if (!messageEl || !body) {
+        outputTopBelowViewTopRef.current = false;
+        return false;
+      }
+      // 极简模式不渲染思考块（多轮内容折叠成紧凑行），不参与此行为。
+      if (messageEl.querySelector(".thinking-block") === null) {
+        return false;
+      }
+      // 正文之后还有本消息的内容（工具卡等）：视口跟的是它们，正文顶部越过
+      // 视口顶部并不代表回答已占满一屏。
+      if (body.nextElementSibling !== null) {
+        outputTopBelowViewTopRef.current = false;
+        return false;
+      }
+
+      const viewTop = container.getBoundingClientRect().top;
+      const bodyTop = body.getBoundingClientRect().top;
+      if (bodyTop > viewTop) {
+        outputTopBelowViewTopRef.current = true;
+        return false;
+      }
+      // 本次跟随没看到正文从视口下方越过来（用户从底部重新接管）：不回拉。
+      if (!outputTopBelowViewTopRef.current) {
+        return false;
+      }
+
+      heldOutputTopMessageIdRef.current = tail.id;
+      container.scrollTop += bodyTop - viewTop;
+      shouldStickToBottomRef.current = false;
+      // 与真实上滚同效：抑制 RO 在阈值内自动找回跟随，直到用户显式吸底。
+      isUserScrollIntentRef.current = true;
+      lastScrollTopRef.current = container.scrollTop;
+      lastScrollHeightRef.current = container.scrollHeight;
+      lastClientHeightRef.current = container.clientHeight;
+      return true;
+    },
+    [],
+  );
 
   // 消息区平滑增长的放行条件：只在「正在跟随最新输出」时平滑——用户已
   // 离开底部、翻页恢复 / 底部补间 / 首屏定位进行中，都要求内容高度即时
@@ -673,6 +744,8 @@ export const useChatScrollFollow = ({
     lastUserScrollInputAtRef.current = -Infinity;
     lastUserScrollInputDirectionRef.current = 0;
     refocusFollowArmedRef.current = false;
+    outputTopBelowViewTopRef.current = false;
+    heldOutputTopMessageIdRef.current = null;
     if (scrollToBottomAnimRef.current !== 0) {
       cancelAnimationFrame(scrollToBottomAnimRef.current);
       scrollToBottomAnimRef.current = 0;
@@ -914,6 +987,10 @@ export const useChatScrollFollow = ({
             performance.now() + RUN_FINISH_FOLLOW_GRACE_MS;
         }
         pinToBottom();
+        if (isStreamingRef.current && holdAtOutputTopAfterThinking(container)) {
+          syncScrollButtonVisibility(container);
+          return;
+        }
       }
       syncScrollButtonVisibility(container);
     };
@@ -987,6 +1064,7 @@ export const useChatScrollFollow = ({
     isChatAreaRendered,
     pinToBottom,
     syncScrollButtonVisibility,
+    holdAtOutputTopAfterThinking,
   ]);
 
   useLayoutEffect(() => {
@@ -1457,6 +1535,8 @@ export const useChatScrollFollow = ({
     isInitialBottomPositioningRef.current = false;
     lastUserScrollInputAtRef.current = performance.now();
     lastUserScrollInputDirectionRef.current = direction;
+    // 用户接管视口：本次跟随的观察作废，重新触底时不再回拉到正文开头。
+    outputTopBelowViewTopRef.current = false;
     // A touch drag or scroll-to-top shortcut has no wheel delta. Relinquish
     // follow immediately instead of letting the next streamed resize reclaim it.
     if (direction <= 0 && (scrollRef.current?.scrollTop ?? 0) > 0) {
@@ -1682,6 +1762,8 @@ export const useChatScrollFollow = ({
       isUserScrollIntentRef.current = false;
       lastUserScrollInputAtRef.current = -Infinity;
       lastUserScrollInputDirectionRef.current = 0;
+      // 用户显式吸底：不再按正文开头回拉。
+      outputTopBelowViewTopRef.current = false;
       setShowScrollToBottom(false);
       // 手动吸底后的虚拟节点仍可能在下一帧展开；短暂保留跟随资格。
       followGraceUntilRef.current =
@@ -1774,6 +1856,7 @@ export const useChatScrollFollow = ({
       isUserScrollIntentRef.current = false;
       lastUserScrollInputAtRef.current = -Infinity;
       lastUserScrollInputDirectionRef.current = 0;
+      outputTopBelowViewTopRef.current = false;
       setShowScrollToBottom(false);
       // 发送即进入跟随：提前开启跟随窗口并武装平滑视口，新消息的出现
       // 本身就走平滑增长，而不是先瞬移一截再开始平滑。

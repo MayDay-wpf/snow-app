@@ -24,9 +24,10 @@ const SLOGANS: Record<BootLocale, string> = {
 const STORAGE_KEY = "snow.locale";
 
 /** 启动 splash 窗口加载的是同一个 index.html，但不加载主应用。 */
-const isStartupSplashWindow = new URLSearchParams(window.location.search).has(
-  "startup-splash",
-);
+const searchParams = new URLSearchParams(window.location.search);
+const isStartupSplashWindow = searchParams.has("startup-splash");
+/** 启动 splash 过渡后的主窗口：开屏入场动画已在 splash 窗口播放过。 */
+const isBootHandoffWindow = searchParams.has("boot-handoff");
 
 /** Must match the opacity transition duration of #boot-loader in index.html. */
 const LEAVE_DURATION_MS = 560;
@@ -74,8 +75,16 @@ const detectLocale = (): BootLocale => {
   return normalizeLocale(navigator.language) ?? "en";
 };
 
-const splash = document.getElementById("boot-loader");
+const bootLoader = document.getElementById("boot-loader");
 const root = document.getElementById("root");
+
+// 主窗口承接启动 splash 窗口时移除开屏层：开屏画面与入场动画只属于 splash
+// 窗口，留在主窗口里会在窗口切换后再出现一次。
+if (isBootHandoffWindow) {
+  bootLoader?.remove();
+}
+
+const splash = bootLoader?.isConnected ? bootLoader : null;
 
 const slogan = splash?.querySelector<HTMLElement>(".boot-slogan");
 
@@ -108,12 +117,16 @@ const notifyRendererReady = (): void => {
 // Double rAF: start fading only after the app's first frame has been painted,
 // so the splash dissolves into real content rather than an empty background.
 const scheduleDismiss = (): void => {
+  if (!splash) {
+    return;
+  }
   requestAnimationFrame(() => {
     requestAnimationFrame(dismiss);
   });
 };
 
-if (splash && root) {
+// 首屏挂载后通知主进程：主窗口据此显示，splash 窗口据此淡出。
+if (root) {
   if (root.childElementCount > 0) {
     notifyRendererReady();
     scheduleDismiss();

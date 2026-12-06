@@ -421,16 +421,22 @@ export const createWindow = (
     return { action: "deny" };
   });
 
+  // 启动 splash 过渡：开屏画面只由 splash 窗口展示，主窗口据 boot-handoff
+  // 直接移除开屏层，避免窗口切换后开屏再出现一次。
+  const bootHandoffQuery = options.deferShow ? "?boot-handoff=1" : "";
+
   if (is.dev && process.env.ELECTRON_RENDERER_URL) {
-    mainWindow.loadURL(process.env.ELECTRON_RENDERER_URL).catch((error) => {
-      console.error("Failed to load development renderer URL:", error);
-    });
+    mainWindow
+      .loadURL(`${process.env.ELECTRON_RENDERER_URL}${bootHandoffQuery}`)
+      .catch((error) => {
+        console.error("Failed to load development renderer URL:", error);
+      });
   } else {
     mainWindow
       .loadURL(
-        pathToFileURL(
+        `${pathToFileURL(
           join(import.meta.dirname, "../renderer/index.html"),
-        ).toString(),
+        ).toString()}${bootHandoffQuery}`,
       )
       .catch((error) => {
         console.error("Failed to load packaged renderer:", error);

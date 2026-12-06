@@ -888,15 +888,14 @@ export function DecisionModelsPanel(): React.JSX.Element {
               />
             </label>
             <label className="api-settings-field wide">
-              <span>
+              <ApiSettingsFieldLabel
+                hint={t("settings.proxyForServiceInfo", {
+                  defaultValue:
+                    "该配置的请求走指定代理；默认跟随系统启用的代理，系统未启用时直连。",
+                })}
+              >
                 {t("settings.proxyForService", { defaultValue: "网络代理" })}
-                <ApiSettingsHintIcon
-                  hint={t("settings.proxyForServiceInfo", {
-                    defaultValue:
-                      "该配置的请求走指定代理；默认跟随系统启用的代理，系统未启用时直连。",
-                  })}
-                />
-              </span>
+              </ApiSettingsFieldLabel>
               <ProxySettingSelect
                 value={draftProxyId}
                 onChange={setDraftProxyId}
