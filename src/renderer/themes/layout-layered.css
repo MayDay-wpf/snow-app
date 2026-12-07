@@ -304,6 +304,13 @@
   background: var(--surface-island-strong) !important;
 }
 
+/* 提交图吸顶栏同理：层叠布局下面板已是不透明的 island-strong，吸顶栏继续用
+   island 叠 app-bg 的合成色会显出一条深色横带 */
+:root[data-layout-style="layered"] .git-graph-toolbar,
+:root[data-layout-style="layered"] .git-graph-new-commits {
+  background: var(--surface-island-strong) !important;
+}
+
 /* 终端区域与面板同色：xterm 画布取 --terminal-bg，容器自身不留主题预设的
    --bg-primary 底色，整块终端区域与面板无缝 */
 :root[data-layout-style="layered"] .terminal-container {

@@ -38894,6 +38894,8 @@ body.is-git-pane-resizing :is(.git-panel-changes, .git-panel-graph) {
   left: 50%;
   width: 22px;
   height: 14px;
+  /* 伪元素不受全局 * 重置影响：不写 border-box 时 1px 边框会溢出到下方吸顶栏底下 */
+  box-sizing: border-box;
   border-radius: var(--radius-pill);
   background: var(--bg-tertiary);
   border: 1px solid var(--border-light);
@@ -44443,7 +44445,6 @@ body.is-git-pane-resizing :is(.git-panel-changes, .git-panel-graph) {
     var(--surface-island),
     var(--surface-island)
   );
-  border-bottom: 1px solid var(--border-light);
 }
 
 .git-graph-toolbar-title {
