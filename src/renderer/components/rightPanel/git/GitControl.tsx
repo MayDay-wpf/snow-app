@@ -28,6 +28,7 @@ import type {
 import { useI18n } from "../../../i18n";
 import { GIT_SETTINGS_CHANGED_EVENT } from "../../../constants/gitEvents";
 import { useGitStatus } from "./useGitStatus";
+import { notifyGitRepoUpdated } from "./gitRepoEvents";
 import { useRemotePolling } from "./useRemotePolling";
 import { GitConfirmBubble, type GitConfirmAnchor } from "./GitConfirmBubble";
 import { GitFileList } from "./GitFileList";
@@ -702,6 +703,8 @@ export const GitControl = ({
           committed = true;
           applyCommitMessage(repoPath, "");
           commitPendingRef.current = true;
+          // 主动提交：显式广播，不依赖 status 刷新是否成功；提交图回到顶部。
+          notifyGitRepoUpdated(repoPath, { revealNewCommits: true });
           refresh();
           if (!pushAfterCommit) return;
 
@@ -714,6 +717,7 @@ export const GitControl = ({
           );
           if (pushResult.success) {
             // 推送移动远端跟踪分支，refresh 即广播刷新提交图。
+            notifyGitRepoUpdated(repoPath);
             refresh();
             loadRemotes();
           } else {
@@ -798,6 +802,7 @@ export const GitControl = ({
         .then((result) => {
           if (result.success) {
             // 推送移动远端跟踪分支，refresh 即广播刷新提交图。
+            notifyGitRepoUpdated(repoPath);
             refresh();
             loadRemotes();
           } else {
@@ -834,7 +839,8 @@ export const GitControl = ({
         .gitPull(repoPath, targetRemote || undefined, targetBranch || undefined)
         .then((result) => {
           if (result.success) {
-            // 拉取可能带入新提交，refresh 即广播刷新提交图。
+            // 拉取可能带入新提交：显式广播并回到最新提交。
+            notifyGitRepoUpdated(repoPath, { revealNewCommits: true });
             refresh();
             loadRemotes();
           } else {

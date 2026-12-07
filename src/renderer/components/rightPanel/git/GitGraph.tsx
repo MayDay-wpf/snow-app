@@ -1,4 +1,5 @@
 import {
+  ArrowUp,
   Copy,
   ExternalLink,
   Eye,
@@ -7,8 +8,10 @@ import {
   FolderGit2,
   GitBranch,
   Hash,
+  Loader2,
   MessageSquareText,
   NotebookPen,
+  RefreshCw,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
@@ -19,6 +22,7 @@ import type {
 } from "../../../../preload";
 import { useI18n } from "../../../i18n";
 import { ContextMenu, type ContextMenuItem } from "../../common/ContextMenu";
+import { Tooltip } from "../../common/Tooltip";
 import type { OpenDiffTabCallback } from "../types";
 import { CommitRow } from "./CommitRow";
 import { CommitTooltip } from "./CommitTooltip";
@@ -69,6 +73,8 @@ export const GitGraph = ({
   const {
     commits,
     isLoading,
+    isRefreshing,
+    pendingNewCommits,
     hasMore,
     error,
     selectedHash,
@@ -79,6 +85,8 @@ export const GitGraph = ({
     containerRef,
     sentinelRef,
     handleRowClick,
+    refresh,
+    scrollToLatest,
   } = history;
   const {
     hoveredCommit,
@@ -611,32 +619,53 @@ export const GitGraph = ({
     void openCommitFileDiffInTab(file, hash, parentHash);
   };
 
-  if (isLoading) {
-    return (
-      <div className="git-graph" ref={containerRef}>
-        <div className="git-graph-loading">{t("git.graphLoading")}</div>
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div className="git-graph">
-        <div className="git-graph-error">{t("git.graphError")}</div>
-      </div>
-    );
-  }
-
-  if (commits.length === 0) {
-    return (
-      <div className="git-graph">
-        <div className="git-graph-empty">{t("git.graphNoCommits")}</div>
-      </div>
-    );
-  }
+  const refreshCommitsLabel = t("git.refreshCommits", {
+    defaultValue: "Refresh Commits",
+  });
+  const graphToolbar = (
+    <div className="git-graph-toolbar">
+      <span className="git-graph-toolbar-title">
+        {t("git.commitHistory", { defaultValue: "Commits" })}
+      </span>
+      <Tooltip content={refreshCommitsLabel}>
+        <button
+          type="button"
+          className="icon-btn git-action-btn"
+          onClick={() => void refresh()}
+          disabled={isLoading || isRefreshing}
+          aria-label={refreshCommitsLabel}
+        >
+          {isRefreshing ? (
+            <Loader2 size={14} strokeWidth={1.8} className="spin" />
+          ) : (
+            <RefreshCw size={14} strokeWidth={1.8} />
+          )}
+        </button>
+      </Tooltip>
+    </div>
+  );
 
   return (
     <div className="git-graph" ref={containerRef}>
+      {graphToolbar}
+      {pendingNewCommits > 0 && !isLoading && !error && (
+        <button
+          type="button"
+          className="git-graph-new-commits"
+          onClick={scrollToLatest}
+          title={t("git.newCommitsHint", {
+            defaultValue: "Jump to the newest commits",
+          })}
+        >
+          <ArrowUp size={12} strokeWidth={2.2} />
+          <span>
+            {t("git.newCommits", {
+              values: { count: pendingNewCommits },
+              defaultValue: "{{count}} new commits",
+            })}
+          </span>
+        </button>
+      )}
       {actionNotice && (
         <div
           className={`git-graph-action-error${
@@ -648,43 +677,53 @@ export const GitGraph = ({
           <span>{actionNotice.text}</span>
         </div>
       )}
-      <WorktreeLegend
-        worktrees={worktrees}
-        matchedWorktreeIds={matchedWorktreeIds}
-      />
-      {rows.map((row) => {
-        return (
-          <CommitRow
-            key={row.commit.hash}
-            row={row}
-            graphWidth={graphWidth}
-            isSelected={selectedHash === row.commit.hash}
+      {isLoading ? (
+        <div className="git-graph-loading">{t("git.graphLoading")}</div>
+      ) : error ? (
+        <div className="git-graph-error">{t("git.graphError")}</div>
+      ) : commits.length === 0 ? (
+        <div className="git-graph-empty">{t("git.graphNoCommits")}</div>
+      ) : (
+        <>
+          <WorktreeLegend
             worktrees={worktrees}
-            branchMap={branchMap}
-            repoPath={repoPath}
-            commitFiles={commitFiles}
-            isLoadingFiles={isLoadingFiles}
-            viewedCommitFile={viewedCommitFile}
-            onActivate={handleRowActivate}
-            onHoverStart={showTooltip}
-            onHoverEnd={scheduleHideTooltip}
-            onDragStart={handleRowDragStartWithHide}
-            onRowMenu={handleRowMenu}
-            onRefMenu={openBranchMenu}
-            onFileMenu={handleFileMenu}
-            onSelectFile={selectCommitFile}
-            onOpenFileDiff={handleOpenFileDiff}
+            matchedWorktreeIds={matchedWorktreeIds}
           />
-        );
-      })}
-      {/* Sentinel is always rendered so the ref can bind; visibility is
-          controlled by hasMore to avoid an invisible 1px div at the end. */}
-      <div
-        ref={sentinelRef}
-        className="git-graph-sentinel"
-        style={{ display: hasMore ? "block" : "none" }}
-      />
-      {hoveredCommit && (
+          {rows.map((row) => {
+            return (
+              <CommitRow
+                key={row.commit.hash}
+                row={row}
+                graphWidth={graphWidth}
+                isSelected={selectedHash === row.commit.hash}
+                worktrees={worktrees}
+                branchMap={branchMap}
+                repoPath={repoPath}
+                commitFiles={commitFiles}
+                isLoadingFiles={isLoadingFiles}
+                viewedCommitFile={viewedCommitFile}
+                onActivate={handleRowActivate}
+                onHoverStart={showTooltip}
+                onHoverEnd={scheduleHideTooltip}
+                onDragStart={handleRowDragStartWithHide}
+                onRowMenu={handleRowMenu}
+                onRefMenu={openBranchMenu}
+                onFileMenu={handleFileMenu}
+                onSelectFile={selectCommitFile}
+                onOpenFileDiff={handleOpenFileDiff}
+              />
+            );
+          })}
+          {/* Sentinel is always rendered so the ref can bind; visibility is
+              controlled by hasMore to avoid an invisible 1px div at the end. */}
+          <div
+            ref={sentinelRef}
+            className="git-graph-sentinel"
+            style={{ display: hasMore ? "block" : "none" }}
+          />
+        </>
+      )}
+      {hoveredCommit && !isLoading && !error && (
         <CommitTooltip
           commit={hoveredCommit}
           worktrees={worktrees}

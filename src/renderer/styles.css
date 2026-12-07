@@ -44426,6 +44426,65 @@ body.is-git-pane-resizing :is(.git-panel-changes, .git-panel-graph) {
   padding: 0;
 }
 
+/* 提交图工具栏：吸顶，列表滚动后刷新入口仍可见。
+   底色按面板底色（半透明 island 叠在 app-bg 上）铺满，避免滚动内容透出。 */
+.git-graph-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 30px;
+  padding: 0 8px 0 12px;
+  background-color: var(--app-bg);
+  background-image: linear-gradient(
+    var(--surface-island),
+    var(--surface-island)
+  );
+  border-bottom: 1px solid var(--border-light);
+}
+
+.git-graph-toolbar-title {
+  color: var(--text-tertiary);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+}
+
+.git-graph-toolbar .git-action-btn {
+  width: 24px;
+  height: 24px;
+}
+
+/* 新提交被视口挡住时的提示：点击回到最新提交。 */
+.git-graph-new-commits {
+  position: sticky;
+  top: 30px;
+  z-index: 19;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 100%;
+  padding: 4px 12px;
+  border: none;
+  border-bottom: 1px solid var(--border-light);
+  background-color: var(--app-bg);
+  background-image: linear-gradient(
+    var(--surface-island),
+    var(--surface-island)
+  );
+  color: var(--text-secondary);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.git-graph-new-commits:hover {
+  color: var(--text-primary);
+}
+
 .git-graph-loading,
 .git-graph-error,
 .git-graph-empty {
@@ -44594,8 +44653,8 @@ body.is-git-pane-resizing :is(.git-panel-changes, .git-panel-graph) {
 
 .git-graph-action-error {
   position: sticky;
-  top: 0;
-  z-index: 10;
+  top: 30px;
+  z-index: 21;
   padding: 6px 12px;
   font-size: 11px;
   color: #ef4444;
