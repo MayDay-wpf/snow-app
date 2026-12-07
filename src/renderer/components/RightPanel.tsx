@@ -2128,6 +2128,26 @@ export const RightPanel = forwardRef<RightPanelRef, RightPanelProps>(
         ? plugin.panels.map((_, panelIndex) => ({ plugin, panelIndex }))
         : [],
     );
+    // 插件面板收进二级菜单，避免入口过多撑长加号菜单。
+    const pluginSubmenuItems: PlusMenuItem[] = pluginPanels.map(
+      ({ plugin, panelIndex }) => {
+        const panel = plugin.panels[panelIndex];
+        const panelTitle = resolveLocalized(panel.title, locale);
+        return {
+          id: `plugin:${plugin.pluginId}:${panel.id}`,
+          label: panelTitle,
+          title: `${resolveLocalized(plugin.name, locale)} · ${panelTitle}`,
+          icon: Puzzle,
+          iconNode: (
+            <PluginIcon
+              pluginId={plugin.pluginId}
+              icon={panel.icon || plugin.icon}
+              size={13}
+            />
+          ),
+        } satisfies PlusMenuItem;
+      },
+    );
     const plusMenuItems: PlusMenuItem[] = [
       ...(isDetachedWindow
         ? [
@@ -2185,27 +2205,18 @@ export const RightPanel = forwardRef<RightPanelRef, RightPanelProps>(
         }),
         icon: Bug,
       },
-      ...pluginPanels.map(({ plugin, panelIndex }) => {
-        const panel = plugin.panels[panelIndex];
-        const panelTitle = resolveLocalized(panel.title, locale);
-        return {
-          id: `plugin:${plugin.pluginId}:${panel.id}`,
-          label: panelTitle,
-          title: `${resolveLocalized(plugin.name, locale)} · ${panelTitle}`,
-          icon: Puzzle,
-          section: "plugins",
-          sectionLabel: t("rightPanel.tabContextGroupPlugins", {
-            defaultValue: "Plugins",
-          }),
-          iconNode: (
-            <PluginIcon
-              pluginId={plugin.pluginId}
-              icon={panel.icon || plugin.icon}
-              size={13}
-            />
-          ),
-        } satisfies PlusMenuItem;
-      }),
+      ...(pluginSubmenuItems.length > 0
+        ? [
+            {
+              id: "plugins" as PlusMenuAction,
+              label: t("rightPanel.tabContextGroupPlugins", {
+                defaultValue: "Plugins",
+              }),
+              icon: Puzzle,
+              children: pluginSubmenuItems,
+            } satisfies PlusMenuItem,
+          ]
+        : []),
     ];
 
     const handlePlusMenuAction = (actionId: PlusMenuAction): void => {
@@ -2881,6 +2892,12 @@ export const RightPanel = forwardRef<RightPanelRef, RightPanelProps>(
             (t) => t.id === tabContextMenu.tabId && t.type === "browser",
           )
         : false;
+    // 目标 tab 是否为文件阅读器 tab：决定是否提供系统打开 / 定位 / 复制路径。
+    const contextMenuTargetFile =
+      tabContextMenu !== null && tabContextMenu.tabId !== null
+        ? ((tabs.find((t) => t.id === tabContextMenu.tabId && t.type === "file")
+            ?.data as FileViewerTabData | undefined) ?? null)
+        : null;
     const contextMenuTargetLocalBrowserUrl = toLocalBrowserUrl(
       tabContextMenu !== null &&
         tabContextMenu.tabId !== null &&
@@ -3037,7 +3054,7 @@ export const RightPanel = forwardRef<RightPanelRef, RightPanelProps>(
                               onContextMenu={(event) => {
                                 event.preventDefault();
                                 setCloseConfirm(null);
-                                setActiveTabId(tab.id);
+                                // 右键只针对该 tab 弹菜单，不切换当前激活 tab。
                                 setTabContextMenu({
                                   x: event.clientX,
                                   y: event.clientY,
@@ -3274,11 +3291,22 @@ export const RightPanel = forwardRef<RightPanelRef, RightPanelProps>(
             x={tabContextMenu.x}
             y={tabContextMenu.y}
             isClosable={contextMenuTargetClosable}
+            fileTarget={
+              contextMenuTargetFile?.filePath
+                ? {
+                    path: contextMenuTargetFile.filePath,
+                    isSsh: Boolean(contextMenuTargetFile.isSsh),
+                  }
+                : null
+            }
             pluginItems={pluginPanels.map(({ plugin, panelIndex }) => {
               const panel = plugin.panels[panelIndex];
               return {
                 id: `plugin:${plugin.pluginId}:${panel.id}`,
                 label: resolveLocalized(panel.title, locale) || panel.id,
+                title: `${resolveLocalized(plugin.name, locale)} · ${
+                  resolveLocalized(panel.title, locale) || panel.id
+                }`,
                 icon: (
                   <PluginIcon
                     pluginId={plugin.pluginId}

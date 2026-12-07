@@ -19,7 +19,7 @@ import { createPortal } from "react-dom";
 import { useI18n } from "../../../i18n";
 import { getFileTypeIcon } from "../../../utils/fileIcons";
 import { ChatDeleteConfirmDialog } from "./ChatDeleteConfirmDialog";
-import { useMenuPosition } from "./useMenuPosition";
+import { useMenuPosition } from "../../common/useMenuPosition";
 
 export type ExportFormat = "markdown" | "html" | "json" | "csv";
 

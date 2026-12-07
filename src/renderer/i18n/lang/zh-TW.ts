@@ -5901,6 +5901,7 @@ export const zhTW = {
   "rightPanel.tabContextNewBrowser": "新增瀏覽器",
   "rightPanel.tabContextNewDrawing": "新增繪圖工作台",
   "rightPanel.tabContextNewTasks": "任務管理器",
+  "rightPanel.tabContextGroupNew": "新增",
   "rightPanel.tabContextGroupOpen": "開啟方式",
   "rightPanel.tabContextGroupPlugins": "外掛",
   "rightPanel.tabContextGroupClose": "關閉",

@@ -24,7 +24,7 @@ import {
 } from "../../utils/browserFileOpen";
 import type { IdeInfo } from "../../../preload";
 import { IdeIcon } from "../icons/ideIcons";
-import { useMenuPosition } from "./mainSidebar/useMenuPosition";
+import { useMenuPosition } from "../common/useMenuPosition";
 
 type ExplorerEntryContextMenuProps = {
   entryName: string;

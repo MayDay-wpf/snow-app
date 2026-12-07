@@ -5960,6 +5960,7 @@ export const zhCN = {
   "rightPanel.tabContextNewBrowser": "新建浏览器",
   "rightPanel.tabContextNewDrawing": "新建绘图工作台",
   "rightPanel.tabContextNewTasks": "任务管理器",
+  "rightPanel.tabContextGroupNew": "新建",
   "rightPanel.tabContextGroupOpen": "打开方式",
   "rightPanel.tabContextGroupPlugins": "插件",
   "rightPanel.tabContextGroupClose": "关闭",

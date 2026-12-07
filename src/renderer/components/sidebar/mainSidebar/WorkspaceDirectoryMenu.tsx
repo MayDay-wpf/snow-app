@@ -30,7 +30,7 @@ import {
   getFileManagerLabelKey,
   useOpenWithApps,
 } from "../../../hooks/useOpenWithApps";
-import { useMenuPosition } from "./useMenuPosition";
+import { useMenuPosition } from "../../common/useMenuPosition";
 
 type WorkspaceDirectoryMenuProps = {
   canDelete?: boolean;

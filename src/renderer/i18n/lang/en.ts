@@ -6360,6 +6360,7 @@ export const en = {
   "rightPanel.tabContextNewBrowser": "New Browser",
   "rightPanel.tabContextNewDrawing": "New Drawing Workspace",
   "rightPanel.tabContextNewTasks": "Task manager",
+  "rightPanel.tabContextGroupNew": "New",
   "rightPanel.tabContextGroupOpen": "Open in",
   "rightPanel.tabContextGroupPlugins": "Plugins",
   "rightPanel.tabContextGroupClose": "Close",

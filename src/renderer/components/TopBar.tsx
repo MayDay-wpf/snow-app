@@ -707,6 +707,26 @@ export const TopBar = ({
     },
   ];
 
+  // 插件面板收进二级菜单，避免入口过多撑长加号菜单。
+  const pluginSubmenuItems: PlusMenuItem[] = pluginPanels.map(
+    ({ plugin, panelIndex }) => {
+      const panel = plugin.panels[panelIndex];
+      const panelTitle = resolveLocalized(panel.title, locale);
+      return {
+        id: `plugin:${plugin.pluginId}:${panel.id}`,
+        label: panelTitle,
+        title: `${resolveLocalized(plugin.name, locale)} · ${panelTitle}`,
+        icon: Puzzle,
+        iconNode: (
+          <PluginIcon
+            pluginId={plugin.pluginId}
+            icon={panel.icon || plugin.icon}
+            size={13}
+          />
+        ),
+      } satisfies PlusMenuItem;
+    },
+  );
   const plusMenuItems: PlusMenuItem[] = [
     {
       id: "terminal",
@@ -753,27 +773,18 @@ export const TopBar = ({
       }),
       icon: Bug,
     },
-    ...pluginPanels.map(({ plugin, panelIndex }) => {
-      const panel = plugin.panels[panelIndex];
-      const panelTitle = resolveLocalized(panel.title, locale);
-      return {
-        id: `plugin:${plugin.pluginId}:${panel.id}`,
-        label: panelTitle,
-        title: `${resolveLocalized(plugin.name, locale)} · ${panelTitle}`,
-        icon: Puzzle,
-        section: "plugins",
-        sectionLabel: t("rightPanel.tabContextGroupPlugins", {
-          defaultValue: "Plugins",
-        }),
-        iconNode: (
-          <PluginIcon
-            pluginId={plugin.pluginId}
-            icon={panel.icon || plugin.icon}
-            size={13}
-          />
-        ),
-      } satisfies PlusMenuItem;
-    }),
+    ...(pluginSubmenuItems.length > 0
+      ? [
+          {
+            id: "plugins",
+            label: t("rightPanel.tabContextGroupPlugins", {
+              defaultValue: "Plugins",
+            }),
+            icon: Puzzle,
+            children: pluginSubmenuItems,
+          } satisfies PlusMenuItem,
+        ]
+      : []),
   ];
 
   const handlePlusMenuAction = (actionId: string): void => {
@@ -942,8 +953,7 @@ export const TopBar = ({
         isTodoPanelOpen ? " todo-panel-open" : ""
       }${isTodoPanelInteractive ? " todo-panel-interactive" : ""}${
         isTimelineOpen ? " timeline-panel-open" : ""
-      }${isNativeFullScreen ? " is-native-fullscreen" : ""
-      }`}
+      }${isNativeFullScreen ? " is-native-fullscreen" : ""}`}
       data-snow-anchor="topbar"
     >
       {isSidebarCollapsed ? null : (
