@@ -1,5 +1,30 @@
 # Release Notes
 
+## v0.5.31
+
+### New Features
+
+- **Two-Layer Memory**: memories split into a project layer and a cross-project user layer, with tabs to browse, edit, preview and clear them; verified project memory can be promoted to the cross-project layer, and each layer has its own injection budget so they do not squeeze each other.
+- **Multiple Proxy Profiles**: keep several proxy profiles with one active and HTTP/HTTPS/SOCKS5 authentication, and bind API profiles, image generation, embeddings, reranking and decision models to their own proxy; the exit is probed before saving and existing single-proxy settings migrate automatically.
+- **AI Scheduled Task Creation**: describe the task in one sentence and an AI conversation fills in the name, prompt and schedule, then creates it.
+- **Recursive Folder Upload**: the explorer uploads folders recursively with conflict detection, on local and SSH workspaces alike.
+
+### Improvements
+
+- The commit graph gains a refresh action and a "N new commits" pill that returns to the latest commit, and the change count refreshes when the panel opens.
+- Context menus support nested submenus, and right-panel file tabs group new/open actions and close commands.
+- Browser settings add a Chrome environment compatibility mode that uses a standard Chrome identity so Cloudflare-style human checks can pass.
+- After thinking ends the chat view holds at the start of the answer instead of chasing the bottom, and startup hands off from the splash window without replaying the intro.
+- Hooks gain a `beforeComplete` hook that can request one same-turn continuation, and tool hooks can deny a single call with `decision.action="deny"`.
+- SSH gains an idle disconnect timeout (0-3600 seconds, default 30; 0 keeps connections open).
+- Conversation rollback no longer reads the full history, and archived-chat cleanup reclaims space incrementally.
+
+### Bug Fixes
+
+- The commit graph sticky toolbar keeps its background in the layered layout.
+- Mobile Git rows stay within the viewport, and new timeline blocks animate in.
+- Compacted records are merged into the visible message window instead of disappearing.
+
 ## v0.5.30
 
 ### New Features
