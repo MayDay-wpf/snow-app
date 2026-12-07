@@ -20,6 +20,7 @@ import { useI18n } from "../../i18n";
 import { ConfirmDialog } from "../common/ConfirmDialog";
 import { CustomSelect } from "../common/CustomSelect";
 import { HighlightedText } from "../common/HighlightedText";
+import { MarkdownBlock } from "../mainContent/chatMessages/components/markdownRenderer";
 import type {
   ChatConversationRecord,
   MemoryKind,
@@ -287,6 +288,8 @@ export function ProjectMemoryPanel({
   const [activeQuery, setActiveQuery] = useState("");
   const [hitTotal, setHitTotal] = useState(0);
   const [selection, setSelection] = useState<Selection>({ mode: "none" });
+  /** 正文区模式：查阅优先渲染 Markdown，编辑时回源码。 */
+  const [contentMode, setContentMode] = useState<"preview" | "edit">("preview");
   const [draft, setDraft] = useState<MemoryDraft>(emptyDraft());
   const [isSaving, setIsSaving] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<MemoryRecord | null>(null);
@@ -312,6 +315,7 @@ export function ProjectMemoryPanel({
   const requestIdRef = useRef(0);
   const loadingMoreRef = useRef(false);
   const listScrollRef = useRef<HTMLDivElement>(null);
+  const contentTextareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   /** 已解析过的来源会话 ID：滚动加载只补查新增条目，避免重复批量查询。 */
   const resolvedSourceIdsRef = useRef<Set<string>>(new Set());
@@ -531,9 +535,17 @@ export function ProjectMemoryPanel({
     loadPage(memories.length, true);
   };
 
+  /** 切到编辑态自动聚焦正文，查阅态不抢焦点。 */
+  useEffect(() => {
+    if (contentMode === "edit") {
+      contentTextareaRef.current?.focus();
+    }
+  }, [contentMode, selection.mode]);
+
   const handleStartCreate = () => {
     setSelection({ mode: "create" });
     setDraft(emptyDraft(scopeTab === "global"));
+    setContentMode("edit");
   };
 
   const handleSelect = (record: MemoryRecord) => {
@@ -546,6 +558,7 @@ export function ProjectMemoryPanel({
     }
     setSelection({ mode: "edit", record });
     setDraft(draftFromRecord(record));
+    setContentMode("preview");
   };
 
   const handleCancelEdit = () => setSelection({ mode: "none" });
@@ -766,7 +779,9 @@ export function ProjectMemoryPanel({
 
   /** 当前层级的条目数：项目 / 全局分别取统计分项。 */
   const currentTabCount =
-    scopeTab === "global" ? (stats?.globalTotal ?? 0) : (stats?.projectTotal ?? 0);
+    scopeTab === "global"
+      ? (stats?.globalTotal ?? 0)
+      : (stats?.projectTotal ?? 0);
 
   // ---------------------------------------------------------------------
   // 左栏：筛选 + 统计 + 列表
@@ -793,7 +808,9 @@ export function ProjectMemoryPanel({
           })}
           type="button"
         >
-          <span>{t("memory.tabProject", { defaultValue: "This project" })}</span>
+          <span>
+            {t("memory.tabProject", { defaultValue: "This project" })}
+          </span>
           <span className="memory-scope-count">{stats?.projectTotal ?? 0}</span>
         </button>
         <button
@@ -815,7 +832,9 @@ export function ProjectMemoryPanel({
           })}
           type="button"
         >
-          <span>{t("memory.tabGlobal", { defaultValue: "Cross-project" })}</span>
+          <span>
+            {t("memory.tabGlobal", { defaultValue: "Cross-project" })}
+          </span>
           <span className="memory-scope-count">{stats?.globalTotal ?? 0}</span>
         </button>
       </div>
@@ -1413,16 +1432,61 @@ export function ProjectMemoryPanel({
           />
         </div>
 
-        <textarea
-          className="memory-editor-content"
-          onChange={(event) =>
-            setDraft((prev) => ({ ...prev, content: event.target.value }))
-          }
-          placeholder={t("memory.contentPlaceholder", {
-            defaultValue: "Details (paths, commands, reasons...)",
-          })}
-          value={draft.content}
-        />
+        <div
+          className="memo-filter-tabs memory-editor-content-tabs"
+          role="tablist"
+        >
+          <button
+            aria-selected={contentMode === "preview"}
+            className={`memo-filter-tab${
+              contentMode === "preview" ? " active" : ""
+            }`}
+            onClick={() => setContentMode("preview")}
+            role="tab"
+            type="button"
+          >
+            {t("memory.preview", { defaultValue: "Preview" })}
+          </button>
+          <button
+            aria-selected={contentMode === "edit"}
+            className={`memo-filter-tab${contentMode === "edit" ? " active" : ""}`}
+            onClick={() => setContentMode("edit")}
+            role="tab"
+            type="button"
+          >
+            {t("memory.editSource", { defaultValue: "Edit" })}
+          </button>
+        </div>
+
+        {contentMode === "preview" ? (
+          <div className="memory-editor-preview">
+            {draft.content.trim() !== "" ? (
+              <MarkdownBlock
+                className="context-compaction-markdown"
+                content={draft.content}
+              />
+            ) : (
+              <span className="memory-editor-preview-empty">
+                {t("memory.previewEmpty", {
+                  defaultValue:
+                    "Nothing to preview yet. Switch to Edit to write the content.",
+                })}
+              </span>
+            )}
+          </div>
+        ) : (
+          <textarea
+            className="memory-editor-content"
+            onChange={(event) =>
+              setDraft((prev) => ({ ...prev, content: event.target.value }))
+            }
+            placeholder={t("memory.contentPlaceholder", {
+              defaultValue: "Details (paths, commands, reasons...)",
+            })}
+            ref={contentTextareaRef}
+            value={draft.content}
+          />
+        )}
 
         <input
           className="memory-editor-tags"

@@ -784,6 +784,10 @@ export const en = {
   "memory.save": "Save",
   "memory.titlePlaceholder": "Title (dedup key)",
   "memory.contentPlaceholder": "Details (paths, commands, reasons...)",
+  "memory.preview": "Preview",
+  "memory.editSource": "Edit",
+  "memory.previewEmpty":
+    "Nothing to preview yet. Switch to Edit to write the content.",
   "memory.tagsPlaceholder": "Tags (comma separated)",
   "memory.kindLabel": "Kind",
   "memory.importanceLabel": "Importance level",

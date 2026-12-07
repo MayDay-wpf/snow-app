@@ -47,6 +47,7 @@ import { notifyConversationWorktreeChanged } from "../../../utils/conversationWo
 import { GitControl } from "./GitControl";
 import { WorktreeBaseRefSelect } from "./WorktreeBaseRefSelect";
 import { BRANCHES_CHANGED, useBranchManagement } from "./useBranchManagement";
+import { refreshGitChangeCount } from "./useGitStatus";
 
 type BranchSelectorProps = {
   repoPath: string;
@@ -388,7 +389,12 @@ export const BranchSelector = ({
     }
     loadBranches();
     loadWorktrees();
-  }, [isOpen, loadBranches, loadWorktrees]);
+    // 变更 Tab 的徽标只由完整状态查询写入：打开下拉时主动取一次，
+    // 避免必须先停在「变更」Tab 才能看到数字。
+    if (showChangesTab) {
+      void refreshGitChangeCount(repoPath);
+    }
+  }, [isOpen, showChangesTab, loadBranches, loadWorktrees]);
 
   useEffect(() => {
     if (!isOpen) {

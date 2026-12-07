@@ -63858,6 +63858,61 @@ body.ctrl-held [data-path] {
   max-height: 320px;
 }
 
+/* 正文查阅/编辑切换：预览态渲染 Markdown（代码块高亮），编辑态回源码 */
+.memory-editor-content-tabs {
+  flex: 0 0 auto;
+  align-self: flex-start;
+}
+
+.memory-editor-preview {
+  flex: 1;
+  min-height: 120px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background: var(--bg-primary);
+  overflow-y: auto;
+  box-sizing: border-box;
+}
+
+/* 面板较窄：markdown 标题收敛到与正文相称的紧凑层级 */
+.memory-editor-preview .context-compaction-markdown {
+  font-size: 12.5px;
+  line-height: 1.68;
+}
+
+.memory-editor-preview .context-compaction-markdown h1,
+.memory-editor-preview .context-compaction-markdown h2,
+.memory-editor-preview .context-compaction-markdown h3,
+.memory-editor-preview .context-compaction-markdown h4 {
+  margin: 14px 0 8px;
+}
+
+.memory-editor-preview .context-compaction-markdown h1 {
+  font-size: 15px;
+}
+
+.memory-editor-preview .context-compaction-markdown h2 {
+  padding-bottom: 5px;
+  font-size: 13.5px;
+}
+
+.memory-editor-preview .context-compaction-markdown h3,
+.memory-editor-preview .context-compaction-markdown h4 {
+  font-size: 12.5px;
+}
+
+.memory-editor-preview .context-compaction-markdown code {
+  font-size: 11.5px;
+}
+
+.memory-editor-preview-empty {
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.7;
+}
+
 .memory-editor-content {
   flex: 1;
   min-height: 120px;
