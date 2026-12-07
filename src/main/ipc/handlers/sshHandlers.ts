@@ -1063,8 +1063,8 @@ export const registerSshHandlers = (_native: NativeBridge): void => {
   // 渲染层只负责发起、查询快照与取消。
 
   /**
-   * 上传：渲染层已完成来源选择、普通文件过滤、目标目录与同名确认，
-   * 主进程仅校验参数并过滤特殊文件后创建上传批次（同名冲突由传输面板协商）。
+   * 上传：渲染层已完成来源选择、目标目录与同名确认，
+   * 主进程校验参数并过滤特殊文件后创建上传批次（目录递归展开，同名冲突由传输面板协商）。
    */
   ipcMain.handle("ssh:transfers:upload", async (event, params: unknown) => {
     if (typeof params !== "object" || params === null) {
@@ -1085,7 +1085,7 @@ export const registerSshHandlers = (_native: NativeBridge): void => {
     );
 
     const classified = await classifySshUploadSources(localPaths);
-    if (classified.files.length === 0) {
+    if (classified.sources.length === 0) {
       return { canceled: true as const, reason: "no-files" };
     }
 
@@ -1094,7 +1094,7 @@ export const registerSshHandlers = (_native: NativeBridge): void => {
       ownerWebContentsId: event.sender.id,
       workspaceId,
       remoteDirectory,
-      localPaths: classified.files,
+      localPaths: classified.sources,
     });
   });
 

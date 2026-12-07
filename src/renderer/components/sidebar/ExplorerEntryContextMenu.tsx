@@ -6,6 +6,7 @@ import {
   Download,
   ExternalLink,
   FolderOpen,
+  FolderUp,
   Loader2,
   MessageSquarePlus,
   Pencil,
@@ -47,6 +48,8 @@ type ExplorerEntryContextMenuProps = {
   onDownloadSelected?: () => void;
   /** SSH：上传文件到当前目录（目录条目）。 */
   onUploadToHere?: () => void;
+  /** 上传文件夹到当前目录。 */
+  onUploadFolderToHere?: () => void;
   /** 将当前条目（多选时为整个选中集合）添加到聊天输入框。 */
   onAddToInput: () => void;
   onOpenTerminal?: (cwd: string) => void;
@@ -69,6 +72,7 @@ export function ExplorerEntryContextMenu({
   onDownloadToLocal,
   onDownloadSelected,
   onUploadToHere,
+  onUploadFolderToHere,
   onAddToInput,
   onOpenTerminal,
   onRename,
@@ -316,6 +320,11 @@ export function ExplorerEntryContextMenu({
   const handleUploadToHere = (): void => {
     onClose();
     onUploadToHere?.();
+  };
+
+  const handleUploadFolderToHere = (): void => {
+    onClose();
+    onUploadFolderToHere?.();
   };
 
   const handleAddToInput = (): void => {
@@ -579,6 +588,17 @@ export function ExplorerEntryContextMenu({
               >
                 <Upload size={13} />
                 <span>{t("explorer.transferUploadToHere")}</span>
+              </button>
+            ) : null}
+            {isDirectory && onUploadFolderToHere ? (
+              <button
+                className="explorer-entry-context-menu-item"
+                onClick={handleUploadFolderToHere}
+                role="menuitem"
+                type="button"
+              >
+                <FolderUp size={13} />
+                <span>{t("explorer.transferUploadFolderToHere")}</span>
               </button>
             ) : null}
             {canOpenWith ? (

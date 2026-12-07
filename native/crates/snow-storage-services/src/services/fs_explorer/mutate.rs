@@ -172,7 +172,7 @@ pub struct FailedWorkspaceCopy {
     pub error: String,
 }
 
-/// 本地文件复制结果：copied 为落盘后的条目（另存时名称可能变化），failed 为失败的源文件。
+/// 本地复制结果：copied 为落盘后的顶层条目（文件夹递归复制），failed 为失败的来源条目。
 #[napi(object)]
 pub struct BatchWorkspaceCopyResult {
     pub copied: Vec<DirectoryEntry>,
@@ -281,44 +281,212 @@ fn create_copy_destination(
     )))
 }
 
-fn copy_file_into_directory(
-    target_dir: &Path,
-    display_dir: &str,
-    source_path: &str,
-    replace_existing: bool,
-) -> Result<DirectoryEntry> {
-    let source = Path::new(source_path);
-    let metadata = fs::metadata(source).map_err(|error| {
-        Error::from_reason(format!("Failed to read '{}': {}", source_path, error))
-    })?;
-    if !metadata.is_file() {
-        return Err(Error::from_reason("Only regular files can be uploaded"));
-    }
+/// 复制单个普通文件到目标目录，返回最终文件名（另存时带序号）。
+fn copy_file_into(target_dir: &Path, source: &Path, replace_existing: bool) -> Result<String> {
     let file_name = source
         .file_name()
         .and_then(|name| name.to_str())
-        .ok_or_else(|| Error::from_reason(format!("Invalid file name '{}'", source_path)))?
+        .ok_or_else(|| {
+            Error::from_reason(format!("Invalid file name '{}'", source.display()))
+        })?
         .to_string();
 
     let mut source_file = fs::File::open(source).map_err(|error| {
-        Error::from_reason(format!("Failed to open '{}': {}", source_path, error))
+        Error::from_reason(format!("Failed to open '{}': {}", source.display(), error))
     })?;
     let (name, destination_path, mut destination) =
         create_copy_destination(target_dir, source, &file_name, replace_existing)?;
 
     let copy_result = std::io::copy(&mut source_file, &mut destination);
     drop(destination);
-    let size = match copy_result {
-        Ok(bytes) => bytes,
+    match copy_result {
+        Ok(_) => Ok(name),
         Err(error) => {
             // 复制中途失败：删除残缺的目标文件，避免留下损坏内容。
             let _ = fs::remove_file(&destination_path);
-            return Err(Error::from_reason(format!(
+            Err(Error::from_reason(format!(
                 "Failed to copy '{}': {}",
-                source_path, error
-            )));
+                source.display(),
+                error
+            )))
+        }
+    }
+}
+
+/// 递归复制目录内容；符号链接与特殊文件跳过，单个条目失败不中断整体复制。
+fn copy_directory_contents(
+    source_dir: &Path,
+    destination_dir: &Path,
+    replace_existing: bool,
+    failures: &mut Vec<FailedWorkspaceCopy>,
+) {
+    let entries = match fs::read_dir(source_dir) {
+        Ok(entries) => entries,
+        Err(error) => {
+            failures.push(FailedWorkspaceCopy {
+                source: source_dir.to_string_lossy().to_string(),
+                error: format!("Failed to read directory: {}", error),
+            });
+            return;
         }
     };
+
+    for entry in entries.flatten() {
+        let source_path = entry.path();
+        let metadata = match fs::symlink_metadata(&source_path) {
+            Ok(metadata) => metadata,
+            Err(error) => {
+                failures.push(FailedWorkspaceCopy {
+                    source: source_path.to_string_lossy().to_string(),
+                    error: format!("Failed to read entry: {}", error),
+                });
+                continue;
+            }
+        };
+
+        if metadata.file_type().is_symlink() || (!metadata.is_file() && !metadata.is_dir()) {
+            // 链接可能指向工作区外或形成环，特殊文件没有跨平台复制语义：跳过。
+            continue;
+        }
+
+        if metadata.is_dir() {
+            let destination = destination_dir.join(entry.file_name());
+            if let Err(error) = fs::create_dir(&destination) {
+                if error.kind() != std::io::ErrorKind::AlreadyExists {
+                    failures.push(FailedWorkspaceCopy {
+                        source: source_path.to_string_lossy().to_string(),
+                        error: format!("Failed to create '{}': {}", destination.display(), error),
+                    });
+                    continue;
+                }
+                // 同名条目已存在：只有目录才能继续合并，普通文件视为失败。
+                match fs::symlink_metadata(&destination) {
+                    Ok(existing) if existing.is_dir() => {}
+                    Ok(_) => {
+                        failures.push(FailedWorkspaceCopy {
+                            source: source_path.to_string_lossy().to_string(),
+                            error: format!(
+                                "'{}' already exists and is not a folder",
+                                destination.display()
+                            ),
+                        });
+                        continue;
+                    }
+                    Err(error) => {
+                        failures.push(FailedWorkspaceCopy {
+                            source: source_path.to_string_lossy().to_string(),
+                            error: format!("Failed to read '{}': {}", destination.display(), error),
+                        });
+                        continue;
+                    }
+                }
+            }
+            copy_directory_contents(&source_path, &destination, replace_existing, failures);
+            continue;
+        }
+
+        if let Err(error) = copy_file_into(destination_dir, &source_path, replace_existing) {
+            failures.push(FailedWorkspaceCopy {
+                source: source_path.to_string_lossy().to_string(),
+                error: error.to_string(),
+            });
+        }
+    }
+}
+
+/// 复制文件夹：覆盖模式下与同名目录合并，否则另存为 `name (n)`。
+fn copy_directory_into_directory(
+    target_dir: &Path,
+    display_dir: &str,
+    source: &Path,
+    replace_existing: bool,
+    failures: &mut Vec<FailedWorkspaceCopy>,
+) -> Result<DirectoryEntry> {
+    let dir_name = source
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| {
+            Error::from_reason(format!("Invalid folder name '{}'", source.display()))
+        })?
+        .to_string();
+
+    // 目标目录位于源目录内部时递归会无限展开，必须拒绝。
+    let canonical_source = fs::canonicalize(source).map_err(|error| {
+        Error::from_reason(format!(
+            "Failed to resolve folder '{}': {}",
+            source.display(),
+            error
+        ))
+    })?;
+    let canonical_target = fs::canonicalize(target_dir).map_err(|error| {
+        Error::from_reason(format!(
+            "Failed to resolve upload target '{}': {}",
+            target_dir.display(),
+            error
+        ))
+    })?;
+    if canonical_target.starts_with(&canonical_source) {
+        return Err(Error::from_reason(
+            "Cannot copy a folder into itself or its subfolder",
+        ));
+    }
+
+    let (name, destination) = if replace_existing {
+        let destination = target_dir.join(&dir_name);
+        if destination.exists() {
+            let metadata = fs::symlink_metadata(&destination).map_err(|error| {
+                Error::from_reason(format!(
+                    "Failed to read '{}': {}",
+                    destination.display(),
+                    error
+                ))
+            })?;
+            if !metadata.is_dir() {
+                return Err(Error::from_reason(format!(
+                    "'{}' already exists and is not a folder",
+                    destination.display()
+                )));
+            }
+        } else {
+            fs::create_dir(&destination).map_err(|error| {
+                Error::from_reason(format!(
+                    "Failed to create '{}': {}",
+                    destination.display(),
+                    error
+                ))
+            })?;
+        }
+        (dir_name, destination)
+    } else {
+        let mut created: Option<(String, PathBuf)> = None;
+        for index in 0..MAX_COPY_NAME_ATTEMPTS {
+            let candidate = if index == 0 {
+                dir_name.clone()
+            } else {
+                numbered_copy_name(&dir_name, index)
+            };
+            let destination = target_dir.join(&candidate);
+            match fs::create_dir(&destination) {
+                Ok(()) => {
+                    created = Some((candidate, destination));
+                    break;
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(error) => {
+                    return Err(Error::from_reason(format!(
+                        "Failed to create '{}': {}",
+                        destination.display(),
+                        error
+                    )));
+                }
+            }
+        }
+        created.ok_or_else(|| {
+            Error::from_reason(format!("No free folder name left for '{}'", dir_name))
+        })?
+    };
+
+    copy_directory_contents(source, &destination, replace_existing, failures);
 
     Ok(DirectoryEntry {
         path: Path::new(display_dir)
@@ -326,15 +494,65 @@ fn copy_file_into_directory(
             .to_string_lossy()
             .to_string(),
         name,
-        is_directory: false,
-        size: size as i64,
+        is_directory: true,
+        size: 0,
     })
 }
 
-/// 把本地普通文件复制进工作区内的目录（单次调用，内部逐个执行，部分失败不中断）。
+/// 复制一个来源条目（普通文件或文件夹），返回落地条目与目录内部的失败项。
+fn copy_entry_into_directory(
+    target_dir: &Path,
+    display_dir: &str,
+    source_path: &str,
+    replace_existing: bool,
+) -> Result<(DirectoryEntry, Vec<FailedWorkspaceCopy>)> {
+    let source = Path::new(source_path);
+    let metadata = fs::symlink_metadata(source).map_err(|error| {
+        Error::from_reason(format!("Failed to read '{}': {}", source_path, error))
+    })?;
+
+    if metadata.file_type().is_symlink() {
+        return Err(Error::from_reason("Symbolic links cannot be uploaded"));
+    }
+
+    if metadata.is_dir() {
+        let mut failures = Vec::new();
+        let entry = copy_directory_into_directory(
+            target_dir,
+            display_dir,
+            source,
+            replace_existing,
+            &mut failures,
+        )?;
+        return Ok((entry, failures));
+    }
+
+    if !metadata.is_file() {
+        return Err(Error::from_reason(
+            "Only regular files and folders can be uploaded",
+        ));
+    }
+
+    let size = metadata.len() as i64;
+    let name = copy_file_into(target_dir, source, replace_existing)?;
+    Ok((
+        DirectoryEntry {
+            path: Path::new(display_dir)
+                .join(&name)
+                .to_string_lossy()
+                .to_string(),
+            name,
+            is_directory: false,
+            size,
+        },
+        Vec::new(),
+    ))
+}
+
+/// 把本地文件 / 文件夹复制进工作区内的目录（单次调用，内部逐个执行，部分失败不中断）。
 ///
-/// - `replace_existing` 为 true 时覆盖同名文件，否则同名自动另存为 `name (n).ext`；
-/// - 目录与特殊文件计入 failed，不会被递归复制；
+/// - `replace_existing` 为 true 时覆盖同名文件、与同名目录合并，否则另存为 `name (n)`；
+/// - 文件夹递归复制，符号链接与特殊文件跳过；内部失败项一并返回；
 /// - 目标目录必须位于工作区根目录之内；返回的路径沿用调用方传入的目录字符串，
 ///   保证与渲染层树节点的路径键一致。
 pub fn copy_files_into_directory(
@@ -348,8 +566,11 @@ pub fn copy_files_into_directory(
     let mut copied = Vec::new();
     let mut failed = Vec::new();
     for source_path in source_paths {
-        match copy_file_into_directory(&target, target_dir, &source_path, replace_existing) {
-            Ok(entry) => copied.push(entry),
+        match copy_entry_into_directory(&target, target_dir, &source_path, replace_existing) {
+            Ok((entry, mut nested_failures)) => {
+                copied.push(entry);
+                failed.append(&mut nested_failures);
+            }
             Err(error) => failed.push(FailedWorkspaceCopy {
                 source: source_path,
                 error: error.to_string(),

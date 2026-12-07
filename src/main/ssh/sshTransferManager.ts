@@ -10,6 +10,7 @@ import * as fs from "node:fs";
 import * as localPath from "node:path";
 
 import { webContents, type WebContents } from "electron";
+import type { SFTPWrapper, Stats } from "ssh2";
 
 import { getSshProfileId, sshConnectionManager } from "./sshConnectionManager";
 import {
@@ -21,6 +22,7 @@ import {
 } from "./sshManager";
 import {
   incrementAlternativeName,
+  openSshTransferChannel,
   runDownloadTransfer,
   runUploadTransfer,
   sanitizeLocalFileName,
@@ -104,10 +106,11 @@ export type SshTransferStartResult =
   | { canceled: true; reason: string };
 
 export type SshTransferLocalClassification = {
-  files: string[];
+  /** 可上传的来源：普通文件或文件夹（文件夹在上传批次中递归展开）。 */
+  sources: string[];
   skipped: Array<{
     path: string;
-    reason: "directory" | "missing" | "not-file";
+    reason: "missing" | "not-file";
   }>;
 };
 
@@ -685,7 +688,196 @@ const createTaskRecord = (params: {
   return task;
 };
 
-/** 上传批次：本地多个普通文件 → 远端目录。 */
+// ===== 本地目录展开与远端建目录 =====
+
+/** 批次创建阶段单个 SFTP 元数据操作的超时。 */
+const SFTP_METADATA_TIMEOUT_MS = 30_000;
+
+const describeError = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);
+
+const isRemoteNotFound = (error: unknown): boolean => {
+  if (typeof error !== "object" || error === null || !("code" in error)) {
+    return false;
+  }
+  const code = (error as { code?: unknown }).code;
+  return code === 2 || code === "ENOENT" || code === "NO_SUCH_FILE";
+};
+
+const sftpLstatOrNull = (
+  sftp: SFTPWrapper,
+  remotePath: string,
+): Promise<Stats | null> =>
+  new Promise((resolve, reject) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      reject(
+        new SshTransferError(
+          "SSH_TRANSFER_TIMEOUT",
+          `SFTP metadata operation timed out after ${SFTP_METADATA_TIMEOUT_MS}ms`,
+        ),
+      );
+    }, SFTP_METADATA_TIMEOUT_MS);
+
+    sftp.lstat(remotePath, (error, stats) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      clearTimeout(timer);
+      if (!error) {
+        resolve(stats);
+        return;
+      }
+      if (isRemoteNotFound(error)) {
+        resolve(null);
+        return;
+      }
+      reject(error);
+    });
+  });
+
+const sftpMkdirOnce = (sftp: SFTPWrapper, remotePath: string): Promise<void> =>
+  new Promise((resolve, reject) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      reject(
+        new SshTransferError(
+          "SSH_TRANSFER_TIMEOUT",
+          `SFTP mkdir timed out after ${SFTP_METADATA_TIMEOUT_MS}ms`,
+        ),
+      );
+    }, SFTP_METADATA_TIMEOUT_MS);
+
+    sftp.mkdir(remotePath, (error) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      clearTimeout(timer);
+      if (error) {
+        reject(error);
+        return;
+      }
+      resolve();
+    });
+  });
+
+/** 确保远端目录存在；已存在同名文件时报错，不覆盖。 */
+const ensureRemoteDirectory = async (
+  sftp: SFTPWrapper,
+  remotePath: string,
+): Promise<void> => {
+  const existing = await sftpLstatOrNull(sftp, remotePath);
+  if (existing) {
+    if (!existing.isDirectory()) {
+      throw new SshTransferError(
+        "SSH_TRANSFER_PATH_INVALID",
+        `Remote entry exists and is not a folder: ${remotePath}`,
+      );
+    }
+    return;
+  }
+  try {
+    await sftpMkdirOnce(sftp, remotePath);
+  } catch (error) {
+    // 并发下可能刚被创建：复查一次，避免误报。
+    const raced = await sftpLstatOrNull(sftp, remotePath).catch(() => null);
+    if (!raced?.isDirectory()) {
+      throw error instanceof SshTransferError
+        ? error
+        : new SshTransferError(
+            "SSH_TRANSFER_IO_FAILED",
+            `Failed to create remote folder '${remotePath}': ${describeError(error)}`,
+          );
+    }
+  }
+};
+
+type SshUploadLocalFile = {
+  localPath: string;
+  /** 相对上传根目录的路径，用作远端路径与任务展示名。 */
+  relativePath: string;
+};
+
+type SshUploadDirectoryPlan = {
+  files: SshUploadLocalFile[];
+  /** 需要创建的远端目录（相对上传根目录），保留空子目录结构。 */
+  directories: string[];
+};
+
+/** 递归收集本地目录：普通文件进入 files，目录进入 directories；链接与特殊文件跳过。 */
+const collectDirectoryUploadFiles = async (params: {
+  localDir: string;
+  relativePrefix: string;
+  visited: Set<string>;
+  plan: SshUploadDirectoryPlan;
+}): Promise<void> => {
+  let canonicalDir: string;
+  try {
+    canonicalDir = await fs.promises.realpath(params.localDir);
+  } catch (error) {
+    throw new SshTransferError(
+      "SSH_TRANSFER_LOCAL_READ_FAILED",
+      `Failed to read folder '${params.localDir}': ${describeError(error)}`,
+    );
+  }
+  // 目录硬链接 / 重复路径只展开一次，避免环。
+  if (params.visited.has(canonicalDir)) {
+    return;
+  }
+  params.visited.add(canonicalDir);
+  params.plan.directories.push(params.relativePrefix);
+
+  let entries: fs.Dirent[];
+  try {
+    entries = await fs.promises.readdir(params.localDir, {
+      withFileTypes: true,
+    });
+  } catch (error) {
+    throw new SshTransferError(
+      "SSH_TRANSFER_LOCAL_READ_FAILED",
+      `Failed to read folder '${params.localDir}': ${describeError(error)}`,
+    );
+  }
+
+  for (const entry of entries) {
+    if (entry.isSymbolicLink()) {
+      continue;
+    }
+    const childLocalPath = localPath.join(params.localDir, entry.name);
+    const childRelativePath = `${params.relativePrefix}/${entry.name}`;
+    if (entry.isDirectory()) {
+      await collectDirectoryUploadFiles({
+        localDir: childLocalPath,
+        relativePrefix: childRelativePath,
+        visited: params.visited,
+        plan: params.plan,
+      });
+      continue;
+    }
+    if (!entry.isFile()) {
+      continue;
+    }
+    params.plan.files.push({
+      localPath: childLocalPath,
+      relativePath: childRelativePath,
+    });
+  }
+};
+
+/**
+ * 上传批次：本地文件 / 文件夹 → 远端目录。
+ * 文件夹递归展开为多个文件任务，并先按层级建好远端目录（含空目录）；符号链接跳过。
+ */
 export const createSshUploadBatch = async (params: {
   ownerWebContentsId: number;
   workspaceId: string;
@@ -718,8 +910,18 @@ export const createSshUploadBatch = async (params: {
   };
 
   try {
-    for (const localPathValue of localPaths) {
-      const name = localBaseName(localPathValue);
+    const plannedRemotePaths = new Set<string>();
+    const pendingDirectories = new Set<string>();
+
+    const planFileTask = (file: {
+      localPath: string;
+      remotePath: string;
+      name: string;
+    }): void => {
+      if (plannedRemotePaths.has(file.remotePath)) {
+        return;
+      }
+      plannedRemotePaths.add(file.remotePath);
       batch.tasks.push(
         createTaskRecord({
           batchId,
@@ -727,11 +929,87 @@ export const createSshUploadBatch = async (params: {
           direction: "upload",
           workspaceId: params.workspaceId,
           context,
-          remotePath: joinRemote(normalizedDir, name),
-          localPath: localPathValue,
-          name,
+          remotePath: file.remotePath,
+          localPath: file.localPath,
+          name: file.name,
         }),
       );
+      const parentDirectory = file.remotePath.slice(
+        0,
+        file.remotePath.lastIndexOf("/"),
+      );
+      if (parentDirectory && parentDirectory !== normalizedDir) {
+        pendingDirectories.add(parentDirectory);
+      }
+    };
+
+    for (const sourcePath of localPaths) {
+      const stats = await lstatLocalMaybe(sourcePath);
+      if (!stats) {
+        throw new SshTransferError(
+          "SSH_TRANSFER_PATH_INVALID",
+          `Local source does not exist: ${sourcePath}`,
+        );
+      }
+      if (stats.isDirectory()) {
+        const dirName = localBaseName(sourcePath);
+        const plan: SshUploadDirectoryPlan = { files: [], directories: [] };
+        await collectDirectoryUploadFiles({
+          localDir: sourcePath,
+          relativePrefix: dirName,
+          visited: new Set(),
+          plan,
+        });
+        for (const relativeDir of plan.directories) {
+          pendingDirectories.add(joinRemote(normalizedDir, relativeDir));
+        }
+        for (const file of plan.files) {
+          planFileTask({
+            localPath: file.localPath,
+            remotePath: joinRemote(normalizedDir, file.relativePath),
+            name: file.relativePath,
+          });
+        }
+        continue;
+      }
+      if (!stats.isFile()) {
+        throw new SshTransferError(
+          "SSH_TRANSFER_NOT_A_FILE",
+          `Symbolic links and special files cannot be uploaded: ${sourcePath}`,
+        );
+      }
+      const name = localBaseName(sourcePath);
+      planFileTask({
+        localPath: sourcePath,
+        remotePath: joinRemote(normalizedDir, name),
+        name,
+      });
+    }
+
+    if (batch.tasks.length === 0) {
+      releaseContext(context);
+      return { canceled: true, reason: "no-files" };
+    }
+
+    // 远端目录必须先存在；按层级从浅到深创建。
+    if (pendingDirectories.size > 0) {
+      const session = getSshSession(context.sessionId);
+      if (!session) {
+        throw new SshTransferError(
+          "SSH_TRANSFER_NOT_CONNECTED",
+          "SSH session not found. Please reconnect.",
+        );
+      }
+      const channel = await openSshTransferChannel(session);
+      try {
+        for (const remoteDir of [...pendingDirectories].sort(
+          (left, right) => left.length - right.length,
+        )) {
+          await ensureRemoteDirectory(channel.sftp, remoteDir);
+        }
+      } finally {
+        channel.end();
+      }
     }
   } catch (error) {
     releaseContext(context);
@@ -829,11 +1107,11 @@ export const createSshDownloadBatch = async (params: {
 
 // ===== 来源分类（对话框确认前使用） =====
 
-/** 分类本地来源：仅普通文件可上传；目录 / 缺失 / 特殊文件单独列出。 */
+/** 分类本地来源：普通文件与文件夹都可上传；缺失 / 特殊文件单独列出。 */
 export const classifySshUploadSources = async (
   localPaths: string[],
 ): Promise<SshTransferLocalClassification> => {
-  const files: string[] = [];
+  const sources: string[] = [];
   const skipped: SshTransferLocalClassification["skipped"] = [];
   for (const value of dedupeStrings(localPaths)) {
     const stats = await lstatLocalMaybe(value);
@@ -841,17 +1119,13 @@ export const classifySshUploadSources = async (
       skipped.push({ path: value, reason: "missing" });
       continue;
     }
-    if (stats.isDirectory()) {
-      skipped.push({ path: value, reason: "directory" });
-      continue;
-    }
-    if (!stats.isFile()) {
+    if (stats.isSymbolicLink() || (!stats.isFile() && !stats.isDirectory())) {
       skipped.push({ path: value, reason: "not-file" });
       continue;
     }
-    files.push(value);
+    sources.push(value);
   }
-  return { files, skipped };
+  return { sources, skipped };
 };
 
 /** 分类远端来源：仅普通文件可下载；目录 / 缺失 / 链接与特殊文件单独列出。 */

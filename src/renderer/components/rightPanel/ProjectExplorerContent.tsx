@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   ChevronDown,
   ChevronRight,
+  FolderUp,
   Loader2,
   PanelLeft,
   PanelRight,
@@ -99,13 +100,16 @@ type ExplorerEntryContextMenuState = {
   selectedCount: number;
 };
 
+/** 上传来源：普通文件或文件夹（文件夹按目录递归复制）。 */
+type UploadSourceEntry = {
+  path: string;
+  isDirectory: boolean;
+};
+
 /** 待上传的文件批次：targetDir 为树路径（本地绝对路径或 SSH 裸远端路径）。 */
 type PendingUpload = {
   targetDir: string;
-  /** 已过滤为普通文件的来源路径。 */
-  files: string[];
-  /** 被跳过的文件夹数量（仅支持上传普通文件）。 */
-  skippedDirCount: number;
+  entries: UploadSourceEntry[];
 };
 
 /** 上传确认弹窗的当前阶段：确认 / 同名决策 / 无可上传文件。 */
@@ -347,6 +351,30 @@ const mergeFilesIntoTree = (
     return node;
   });
 
+// 文件夹被递归复制后，其旧子节点可能已过期：丢弃后按需重新读取。
+const resetDirectorySubtrees = (
+  nodes: TreeNode[],
+  targetPaths: Set<string>,
+): TreeNode[] =>
+  nodes.map((node) => {
+    if (targetPaths.has(node.path)) {
+      return {
+        ...node,
+        children: undefined,
+        loaded: false,
+        loading: false,
+        stale: false,
+        error: undefined,
+      };
+    }
+    return node.children
+      ? {
+          ...node,
+          children: resetDirectorySubtrees(node.children, targetPaths),
+        }
+      : node;
+  });
+
 export function ProjectExplorerContent({
   directoryId,
   onOpenFile,
@@ -422,6 +450,8 @@ export function ProjectExplorerContent({
   >(null);
   // 已回写到树中的上传任务：同一任务的成功事件只回写一次。
   const appliedUploadTasksRef = useRef<Set<string>>(new Set());
+  /** SSH 文件夹上传批次 → 远端目标目录；批次结束后刷新该目录。 */
+  const sshDirectoryUploadBatchesRef = useRef<Map<string, string>>(new Map());
 
   // Search state
   const [searchQuery, setSearchQuery] = useState("");
@@ -1066,6 +1096,10 @@ export function ProjectExplorerContent({
     defaultValue:
       "Upload files to the selected folder (workspace root if none is selected)",
   });
+  const uploadFolderToTargetLabel = t("explorer.uploadFolderToTarget", {
+    defaultValue:
+      "Upload folders to the selected folder (workspace root if none is selected)",
+  });
 
   /**
    * 解析「当前打开的目录」作为上传目标：最近点击的条目若是目录则取其本身，
@@ -1083,27 +1117,14 @@ export function ProjectExplorerContent({
     return parentDirectoryOf(anchor) ?? uploadRootDirectory;
   }, [uploadRootDirectory]);
 
-  /** 按条目生成待上传批次：文件夹被跳过；没有任何普通文件时直接进入提示。 */
+  /** 按条目生成待上传批次：普通文件与文件夹都参与，文件夹按目录递归复制。 */
   const requestUpload = useCallback(
-    (
-      entries: Array<{ path: string; isDirectory: boolean }>,
-      targetDir: string,
-    ): void => {
-      const files = entries
-        .filter((entry) => !entry.isDirectory)
-        .map((entry) => entry.path);
-      if (files.length === 0) {
+    (entries: UploadSourceEntry[], targetDir: string): void => {
+      if (entries.length === 0) {
         setUploadPrompt({ kind: "empty" });
         return;
       }
-      setUploadPrompt({
-        kind: "confirm",
-        upload: {
-          targetDir,
-          files,
-          skippedDirCount: entries.length - files.length,
-        },
-      });
+      setUploadPrompt({ kind: "confirm", upload: { targetDir, entries } });
     },
     [],
   );
@@ -1133,6 +1154,31 @@ export function ProjectExplorerContent({
     [isUploading, requestUpload, t, toTransferStartErrorMessage],
   );
 
+  /** 上传文件夹入口：系统文件夹选择框，整目录递归复制到目标目录。 */
+  const handlePickUploadFolder = useCallback(
+    async (targetDir: string): Promise<void> => {
+      if (isUploading) {
+        return;
+      }
+      setIsUploading(true);
+      try {
+        const selection = await window.snow.selectDirectories(
+          t("explorer.uploadFolderSelectTitle", {
+            defaultValue: "Select folders to upload",
+          }),
+        );
+        if (selection && selection.length > 0) {
+          requestUpload(selection, targetDir);
+        }
+      } catch (pickError) {
+        setError(toTransferStartErrorMessage(pickError));
+      } finally {
+        setIsUploading(false);
+      }
+    },
+    [isUploading, requestUpload, t, toTransferStartErrorMessage],
+  );
+
   /** SSH 上传：交给主进程创建传输批次，完成后由 onSshTransfersUpdated 回写对应节点。 */
   const startSshUpload = useCallback(
     async (upload: PendingUpload): Promise<void> => {
@@ -1142,21 +1188,37 @@ export function ProjectExplorerContent({
       setIsUploading(true);
       setError(null);
       try {
-        await window.snow.sshTransferUpload({
+        const result = await window.snow.sshTransferUpload({
           workspaceId: directoryId,
           remoteDirectory: upload.targetDir,
-          localPaths: upload.files,
+          localPaths: upload.entries.map((entry) => entry.path),
         });
+        if (result.canceled) {
+          setError(
+            t("explorer.uploadNoTransferableFiles", {
+              defaultValue:
+                "The selection does not contain any files to upload.",
+            }),
+          );
+          return;
+        }
+        // 文件夹上传会新建远端目录，批次结束后需重新读取目标目录才能看到。
+        if (upload.entries.some((entry) => entry.isDirectory)) {
+          sshDirectoryUploadBatchesRef.current.set(
+            result.batchId,
+            upload.targetDir,
+          );
+        }
       } catch (uploadError) {
         setError(toTransferStartErrorMessage(uploadError));
       } finally {
         setIsUploading(false);
       }
     },
-    [directoryId, toTransferStartErrorMessage],
+    [directoryId, t, toTransferStartErrorMessage],
   );
 
-  /** 本地上传：复制完成后只把成功写入的文件合并进目标目录节点，不重读整棵树。 */
+  /** 本地上传：复制完成后只把成功写入的条目合并进目标目录节点，不重读整棵树。 */
   const startLocalUpload = useCallback(
     async (upload: PendingUpload, replaceExisting: boolean): Promise<void> => {
       if (!rootPath) {
@@ -1168,21 +1230,35 @@ export function ProjectExplorerContent({
         const result = await window.snow.copyFilesIntoDirectory(
           rootPath,
           upload.targetDir,
-          upload.files,
+          upload.entries.map((entry) => entry.path),
           replaceExisting,
         );
         if (result.copied.length > 0) {
           const copiedNodes = toTreeNodes(result.copied);
-          setTree((prev) =>
-            upload.targetDir === rootPath
-              ? mergeFileNodes(prev, copiedNodes)
-              : mergeFilesIntoTree(prev, upload.targetDir, copiedNodes),
-          );
+          const copiedDirectories = result.copied
+            .filter((entry) => entry.isDirectory)
+            .map((entry) => entry.path);
+          const resetTargets = new Set(copiedDirectories);
+          setTree((prev) => {
+            const merged =
+              upload.targetDir === rootPath
+                ? mergeFileNodes(prev, copiedNodes)
+                : mergeFilesIntoTree(prev, upload.targetDir, copiedNodes);
+            // 与既有同名目录合并后，旧的子节点可能已过期；丢弃后按需重读。
+            return resetTargets.size > 0
+              ? resetDirectorySubtrees(merged, resetTargets)
+              : merged;
+          });
+          for (const directoryPath of copiedDirectories) {
+            if (expandedPathsRef.current.has(directoryPath)) {
+              void loadChildren(directoryPath);
+            }
+          }
         }
         if (result.failed.length > 0) {
           setError(
             t("explorer.uploadPartialError", {
-              defaultValue: "{{count}} file(s) failed to upload",
+              defaultValue: "{{count}} item(s) failed to upload",
               values: { count: result.failed.length },
             }),
           );
@@ -1193,12 +1269,12 @@ export function ProjectExplorerContent({
         setIsUploading(false);
       }
     },
-    [rootPath, t, toTransferStartErrorMessage],
+    [rootPath, t, toTransferStartErrorMessage, loadChildren],
   );
 
   /**
    * 确认上传（本地与 SSH 共用）：SSH 直接交给传输批次（冲突由传输面板协商）；
-   * 本地先检查目标目录的同名文件，有冲突则弹出决策，无冲突直接复制。
+   * 本地先检查目标目录的同名条目，有冲突则弹出决策，无冲突直接复制。
    */
   const confirmUpload = useCallback(
     async (upload: PendingUpload): Promise<void> => {
@@ -1214,8 +1290,8 @@ export function ProjectExplorerContent({
         const existingNames = new Set(
           entries.map((entry) => entry.name.toLowerCase()),
         );
-        const conflictNames = upload.files
-          .map((file) => baseNameOf(file))
+        const conflictNames = upload.entries
+          .map((entry) => baseNameOf(entry.path))
           .filter((name) => existingNames.has(name.toLowerCase()));
         if (conflictNames.length > 0) {
           setUploadPrompt({ kind: "conflict", upload, conflictNames });
@@ -1280,11 +1356,10 @@ export function ProjectExplorerContent({
         <ConfirmDialog
           open
           title={t("explorer.uploadNoFilesTitle", {
-            defaultValue: "No files to upload",
+            defaultValue: "Nothing to upload",
           })}
           message={t("explorer.uploadNoFilesMessage", {
-            defaultValue:
-              "Only regular files can be uploaded. Folders are not supported.",
+            defaultValue: "No files or folders were selected.",
           })}
           confirmLabel={t("common.confirm", { defaultValue: "Confirm" })}
           onConfirm={closePrompt}
@@ -1304,7 +1379,7 @@ export function ProjectExplorerContent({
           })}
           message={t("explorer.uploadConflictMessage", {
             defaultValue:
-              "{{count}} file(s) already exist in the target folder:",
+              "{{count}} item(s) already exist in the target folder:",
             values: { count: conflictNames.length },
           })}
           confirmLabel={t("explorer.uploadConflictReplace", {
@@ -1338,11 +1413,11 @@ export function ProjectExplorerContent({
       <ConfirmDialog
         open
         title={t("explorer.uploadConfirmTitle", {
-          defaultValue: "Upload files",
+          defaultValue: "Upload",
         })}
         message={t("explorer.uploadConfirmMessage", {
-          defaultValue: "Upload {{count}} file(s) to the folder below:",
-          values: { count: upload.files.length },
+          defaultValue: "Upload {{count}} item(s) to the folder below:",
+          values: { count: upload.entries.length },
         })}
         confirmLabel={t("explorer.uploadConfirmButton", {
           defaultValue: "Upload",
@@ -1355,21 +1430,14 @@ export function ProjectExplorerContent({
           {upload.targetDir}
         </span>
         <ul className="explorer-upload-confirm-list">
-          {upload.files.map((file) => (
-            <li key={file} title={file}>
-              {baseNameOf(file)}
+          {upload.entries.map((entry) => (
+            <li key={entry.path} title={entry.path}>
+              {entry.isDirectory
+                ? `${baseNameOf(entry.path)}/`
+                : baseNameOf(entry.path)}
             </li>
           ))}
         </ul>
-        {upload.skippedDirCount > 0 ? (
-          <p>
-            {t("explorer.uploadSkippedDirs", {
-              defaultValue:
-                "{{count}} folder(s) skipped: only regular files can be uploaded",
-              values: { count: upload.skippedDirCount },
-            })}
-          </p>
-        ) : null}
       </ConfirmDialog>
     );
   };
@@ -1922,10 +1990,27 @@ export function ProjectExplorerContent({
             : mergeFilesIntoTree(prev, parentDirectory, fileNodes),
         );
       }
+
+      // 文件夹上传会新建远端目录；批次结束后重读目标目录补上目录节点。
+      if (sshDirectoryUploadBatchesRef.current.size > 0) {
+        for (const [
+          batchId,
+          targetDir,
+        ] of sshDirectoryUploadBatchesRef.current) {
+          const batch = snapshot.batches.find(
+            (item) => item.batchId === batchId,
+          );
+          if (batch && batch.pending > 0) {
+            continue;
+          }
+          sshDirectoryUploadBatchesRef.current.delete(batchId);
+          void loadChildren(targetDir);
+        }
+      }
     });
 
     return unsubscribe;
-  }, [isSsh, directoryId, rootRemotePath]);
+  }, [isSsh, directoryId, rootRemotePath, loadChildren]);
 
   const flatNodes = useMemo(
     () => flattenTree(tree, expandedPaths),
@@ -2409,6 +2494,24 @@ export function ProjectExplorerContent({
           )}
         </button>
       ) : null}
+      {rootPath && directoryId ? (
+        // 上传文件夹：整目录递归复制（含拖入 / 粘贴的系统文件夹）。
+        <button
+          className="icon-btn ghost explorer-upload-btn"
+          onClick={() => {
+            const targetDir = resolveUploadTargetDirectory();
+            if (targetDir) {
+              void handlePickUploadFolder(targetDir);
+            }
+          }}
+          type="button"
+          disabled={isUploading}
+          aria-label={uploadFolderToTargetLabel}
+          title={uploadFolderToTargetLabel}
+        >
+          <FolderUp size={14} />
+        </button>
+      ) : null}
       <button
         className="icon-btn ghost explorer-refresh-btn"
         onClick={handleRefresh}
@@ -2637,6 +2740,9 @@ export function ProjectExplorerContent({
             )
           }
           onUploadToHere={() => void handlePickUpload(entryContextMenu.path)}
+          onUploadFolderToHere={() =>
+            void handlePickUploadFolder(entryContextMenu.path)
+          }
           position={entryContextMenu.position}
         />
       ) : null}
