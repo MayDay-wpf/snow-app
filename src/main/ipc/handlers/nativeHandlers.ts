@@ -57,6 +57,16 @@ import { dispatchBackgroundRemoteWorkspaceCommand } from "../../ssh/sshWorkspace
 import { applySshIdleTimeoutSetting } from "../../ssh/sshIdleTimeoutSetting";
 import { SSH_IDLE_TIMEOUT_SETTING } from "../../../shared/sshConnectionSettings";
 import {
+  BROWSER_CHROME_COMPAT_SETTING_CODE,
+  BROWSER_CHROME_COMPAT_UA_SETTING_CODE,
+  resolveBrowserChromeCompatSetting,
+} from "../../../shared/browserChromeCompat";
+import {
+  getBrowserDefaultChromeUserAgent,
+  setBrowserChromeCompatEnabled,
+  setBrowserChromeCompatUserAgent,
+} from "../../browser/browserUserAgent";
+import {
   abortSshCommand,
   registerSshCommandAbort,
   unregisterSshCommandAbort,
@@ -150,6 +160,10 @@ export const registerNativeHandlers = (native: NativeBridge): void => {
     async (_event, settingCode: string) =>
       native.getSystemSettingValue(settingCode),
   );
+  // 内置浏览器兼容模式的默认 UA（设置面板展示用）。
+  ipcMain.handle("browser:default-user-agent", () =>
+    getBrowserDefaultChromeUserAgent(),
+  );
   ipcMain.handle(
     "settings:set-system-setting",
     async (
@@ -179,6 +193,16 @@ export const registerNativeHandlers = (native: NativeBridge): void => {
       // SSH 空闲断开时长立即作用于连接管理器（0 表示不自动断开）。
       if (settingCode === SSH_IDLE_TIMEOUT_SETTING) {
         applySshIdleTimeoutSetting(settingValue);
+      }
+      // 内置浏览器 Chrome 环境兼容开关立即作用于后续请求。
+      if (settingCode === BROWSER_CHROME_COMPAT_SETTING_CODE) {
+        setBrowserChromeCompatEnabled(
+          resolveBrowserChromeCompatSetting(settingValue),
+        );
+      }
+      // 自定义 UA 变更立即作用于后续请求。
+      if (settingCode === BROWSER_CHROME_COMPAT_UA_SETTING_CODE) {
+        setBrowserChromeCompatUserAgent(settingValue);
       }
       return result;
     },

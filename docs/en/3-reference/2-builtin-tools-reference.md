@@ -455,8 +455,8 @@ that stay alive across multiple calls), complementary to `bash-terminal-execute`
 
 ### memory
 
-| Full tool name  | Purpose                                                                                                                                                                                         | Key parameters                                                                                                                                                  |
-| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Full tool name  | Purpose                                                                                                                                                                                                                                              | Key parameters                                                                                                                                                  |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `memory-manage` | Unified persistent-memory manager (project + cross-project) with a required `action`: `save` (same-title saves merge), `search` (score-ranked), `list` (paged), `update` (including scope moves), `delete` (**DESTRUCTIVE**, requires user approval) | `action` (required), `scope`, `kind`, `title`, `content`, `importance`, `tags`, `query`, `status`, `limit`, `offset`, `memoryId` (string or array), `confirmed` |
 
 > `scope`: for `save`, `project` (default, this project's memory) | `user` (cross-project user memory, injected into every project's new conversations); for `search` / `list`, an optional layer filter (omit for both layers); for `update`, move the entry between layers (`user` promotes it, `project` moves it back into this project).
@@ -552,9 +552,9 @@ Desktop control (screenshots and mouse/keyboard input). **Off by default**; enab
 
 Tool search, exposed when the project has an enabled tool plugin or an MCP server with `deferLoading` enabled. Plugin tools and deferred servers' tools never enter the request context directly; the agent searches on demand and matched tools are injected into the next request.
 
-| Full tool name           | Purpose                                                                                                                                                        | Key parameters                                                                                                            |
-| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `toolSearch-tool-search` | Read-only listing of installed tool plugin metadata and enabled state; does not start plugin servers                                                           | `action` (fixed to `list`)                                                                                                |
+| Full tool name           | Purpose                                                                                                                                                                            | Key parameters                                                                                                            |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `toolSearch-tool-search` | Read-only listing of installed tool plugin metadata and enabled state; does not start plugin servers                                                                               | `action` (fixed to `list`)                                                                                                |
 | `toolSearch-discover`    | Searches enabled tool plugins and deferred MCP servers by keyword. Searching may connect servers and uses its own approval; matched tools are added to `tools` in the next request | `query` (required), `server` (exact public server name returned by an earlier search), `limit` (positive integer, capped) |
 
 > `toolSearch-discover` only changes which tools are visible; it grants no permission. Plugin tools and deferred server tools still go through the normal tool approval flow.
@@ -642,7 +642,7 @@ Parameters:
 | `api-settings`                | API Settings                                             |
 | `imagegen-settings`           | Image Generation                                         |
 | `image-library`               | Image Library                                            |
-| `proxy-browser-settings`      | Proxy & Browser                                          |
+| `proxy-browser-settings`      | Proxy and search engine                                  |
 | `codebase-settings`           | Codebase Settings                                        |
 | `system-prompt-settings`      | System Prompts                                           |
 | `personalization-settings`    | Personalization                                          |

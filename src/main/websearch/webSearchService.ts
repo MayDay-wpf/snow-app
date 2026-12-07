@@ -162,7 +162,7 @@ export class WebSearchService {
         this.executablePath = findBrowserExecutable();
         if (!this.executablePath) {
           throw new Error(
-            "No system browser found. Please install Chrome or Edge browser, or configure browser path in Proxy and browser settings.",
+            "No system browser found. Please install Chrome or Edge browser, or configure browser path in Proxy and search engine settings.",
           );
         }
       }

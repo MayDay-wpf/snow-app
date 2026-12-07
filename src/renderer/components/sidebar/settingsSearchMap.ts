@@ -2480,6 +2480,22 @@ const RAW_GROUPS: RawGroup[] = [
         ["油猴脚本", "tampermonkey", "greasyfork"],
       ],
       [
+        "browser.chromeCompat",
+        "section",
+        "settings.browserCompatTitle",
+        "Browser environment compatibility",
+        ["browser.tab.settings"],
+        [
+          "compat",
+          "cloudflare",
+          "turnstile",
+          "user agent",
+          "ua",
+          "兼容",
+          "验证",
+        ],
+      ],
+      [
         "browser.homepage",
         "section",
         "settings.browserHomepage",

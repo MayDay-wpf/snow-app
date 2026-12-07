@@ -4,11 +4,11 @@ Snow App's proxy settings apply to application session network requests, web sea
 
 ## 1. Configuration Entries
 
-| Entry                                                                   | Description                                                                              |
-| ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| Settings → Proxy & Browser (settings page id: `proxy-browser-settings`) | GUI for proxy, search engine, built-in browser, and site-blocking rules                  |
-| `~/.snow/proxy-config.json`                                             | File-backed proxy, search-engine, and browser fields exposed by the `proxy` config scope |
-| App database system setting `proxy_browser_settings`                    | Complete proxy/browser setting used by the UI, including `blockedPatterns`               |
+| Entry                                                                           | Description                                                                              |
+| ------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| Settings → Proxy and search engine (settings page id: `proxy-browser-settings`) | GUI for proxy, search engine, built-in browser, and site-blocking rules                  |
+| `~/.snow/proxy-config.json`                                                     | File-backed proxy, search-engine, and browser fields exposed by the `proxy` config scope |
+| App database system setting `proxy_browser_settings`                            | Complete proxy/browser setting used by the UI, including `blockedPatterns`               |
 
 The proxy, search-engine, and browser fields are managed by the file-backed `proxy` scope; the settings panel also saves the complete setting in the app database. `blockedPatterns` is not part of `proxy-config.json`; the runtime source of truth is the app database setting `proxy_browser_settings`.
 

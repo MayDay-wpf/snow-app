@@ -125,6 +125,8 @@ export const apiConfigApi = {
   engineInfo: (): Promise<string> => ipcRenderer.invoke("native:engine-info"),
   getSystemSettingValue: (settingCode: string): Promise<string | null> =>
     ipcRenderer.invoke("settings:get-system-setting-value", settingCode),
+  browserDefaultUserAgent: (): Promise<string> =>
+    ipcRenderer.invoke("browser:default-user-agent"),
   setSystemSetting: (
     settingName: string,
     settingCode: string,

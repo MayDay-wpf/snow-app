@@ -58,8 +58,8 @@ import { initUserscriptSyncStore } from "./userscriptSyncStore";
 import { initBrowserPopupHandler } from "../browser/browserPopupWindow";
 import { initBrowserDeviceEmulation } from "../browser/browserDeviceEmulation";
 import {
+  applyBrowserChromeCompatSetting,
   initBrowserUserAgent,
-  syncLocalBrowserUserAgent,
 } from "../browser/browserUserAgent";
 import { disposePetWindow, restorePetWindow } from "../pets/petWindow";
 import { ensureBuiltinPets } from "../pets/ensureBuiltinPet";
@@ -493,12 +493,12 @@ export const bootstrapApplication = (): void => {
       // 启动时应用会话代理，使 net.fetch / electron-updater 走内置代理配置。
       void applySessionProxy(native);
 
-      // 内置浏览器 UA 对齐本机真实浏览器（Chrome/Edge 版本由 Rust 探测）。
-      syncLocalBrowserUserAgent(native).catch((error) => {
+      // 内置浏览器 Chrome 环境兼容开关（默认开启）：存储就绪后按设置校正。
+      void applyBrowserChromeCompatSetting(native).catch((error) => {
         snowLog.warn({
           module: "app/bootstrap",
-          func: "syncLocalBrowserUserAgent",
-          message: "Failed to detect local browser version",
+          func: "applyBrowserChromeCompatSetting",
+          message: "Failed to apply browser compatibility setting",
           error: error instanceof Error ? error.message : String(error),
         });
       });

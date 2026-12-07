@@ -82,7 +82,7 @@ Snow CLI).
 
 ## 3. proxy-config.json (scope: `proxy`)
 
-Proxy and browser config.
+Proxy and search engine config.
 
 | Field              | Type    | Description                               |
 | ------------------ | ------- | ----------------------------------------- |

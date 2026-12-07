@@ -1,4 +1,4 @@
-import { Globe, MonitorCog } from "lucide-react";
+import { Globe, Search } from "lucide-react";
 import {
   useCallback,
   useEffect,
@@ -92,7 +92,7 @@ export function ProxyBrowserSettingsPanel(): React.JSX.Element {
         loadError instanceof Error
           ? loadError.message
           : t("settings.proxyBrowserLoadError", {
-              defaultValue: "加载代理与浏览器设置失败",
+              defaultValue: "加载代理与搜索引擎设置失败",
             }),
       );
     } finally {
@@ -135,7 +135,7 @@ export function ProxyBrowserSettingsPanel(): React.JSX.Element {
         if (isMountedRef.current) {
           setStatus(
             t("settings.proxyBrowserSaveSuccess", {
-              defaultValue: "已保存代理与浏览器设置。",
+              defaultValue: "已保存代理与搜索引擎设置。",
             }),
           );
         }
@@ -145,7 +145,7 @@ export function ProxyBrowserSettingsPanel(): React.JSX.Element {
             saveError instanceof Error
               ? saveError.message
               : t("settings.proxyBrowserSaveError", {
-                  defaultValue: "保存代理与浏览器设置失败",
+                  defaultValue: "保存代理与搜索引擎设置失败",
                 }),
           );
         }
@@ -423,8 +423,8 @@ export function ProxyBrowserSettingsPanel(): React.JSX.Element {
           }`}
           onClick={() => setActiveTab("browser")}
         >
-          <MonitorCog size={13} strokeWidth={1.8} />
-          {t("settings.browserTab", { defaultValue: "浏览器" })}
+          <Search size={13} strokeWidth={1.8} />
+          {t("settings.browserTab", { defaultValue: "搜索引擎" })}
         </button>
       </div>
 

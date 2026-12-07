@@ -2987,13 +2987,17 @@ export const en = {
   "settings.apiSearchPlaceholder": "Search profile name, models, or Base URL",
   "settings.noApiSearchResults": "No API profiles match your search.",
   "settings.apiSearchResultCount": "Found {count} profile(s)",
-  "settings.proxySettings": "Proxy and browser",
-  "settings.proxySettingsInfo": "Configure HTTP proxy and network access.",
-  "settings.proxyBrowserTitle": "Proxy and browser",
-  "settings.closeProxyBrowserSettings": "Close proxy and browser settings",
-  "settings.proxyBrowserLoadError": "Failed to load proxy and browser settings",
-  "settings.proxyBrowserSaveSuccess": "Saved proxy and browser settings.",
-  "settings.proxyBrowserSaveError": "Failed to save proxy and browser settings",
+  "settings.proxySettings": "Proxy and search engine",
+  "settings.proxySettingsInfo":
+    "Configure HTTP proxy, search engine, and network access.",
+  "settings.proxyBrowserTitle": "Proxy and search engine",
+  "settings.closeProxyBrowserSettings":
+    "Close proxy and search engine settings",
+  "settings.proxyBrowserLoadError":
+    "Failed to load proxy and search engine settings",
+  "settings.proxyBrowserSaveSuccess": "Saved proxy and search engine settings.",
+  "settings.proxyBrowserSaveError":
+    "Failed to save proxy and search engine settings",
   "settings.proxyBrowserImportSuccess": "Synced proxy settings from Snow CLI.",
   "settings.proxyBrowserImportError": "Failed to sync Snow CLI proxy settings",
   "settings.autoDetectBrowser": "Auto detect",
@@ -3006,7 +3010,7 @@ export const en = {
   "settings.searchEngines": "Search engines",
   "settings.syncSnowCliProxy": "Sync Snow CLI proxy config",
   "settings.proxyTab": "Proxy",
-  "settings.browserTab": "Browser",
+  "settings.browserTab": "Search engine",
   "settings.proxyProfilesTitle": "Proxy profiles",
   "settings.proxyProfilesInfo":
     "Keep multiple proxies with only one active at a time. The active proxy handles API requests, the built-in browser and web search.",
@@ -6041,6 +6045,13 @@ export const en = {
   "settings.browserHomepagePlaceholder":
     "Enter URL, leave empty for blank page",
   "settings.browserHomepageHint": "Empty means a blank page",
+  "settings.browserCompatTitle": "Browser environment compatibility",
+  "settings.browserCompatHint":
+    "Use a standard Chrome identity (UA and window.chrome) so Cloudflare and similar human checks accept the built-in browser. Turn off to restore the Electron identity; reload open pages to apply.",
+  "settings.browserCompatSaved": "Saved. Reload open pages to apply.",
+  "settings.browserCompatUa": "User-Agent",
+  "settings.browserCompatUaHint":
+    "Clear the field to fall back to the kernel default. Must be a full UA starting with Mozilla/; keep the Chrome major version aligned with the Electron kernel, otherwise human verification may fail.",
   "settings.browserHomepageSaved": "Homepage saved",
   "settings.browserPasswords": "Passwords",
   "settings.browserPasswordsHint":

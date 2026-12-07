@@ -7392,7 +7392,7 @@ body.is-panel-resizing * {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
-/* ===== 代理配置列表（设置 → 代理与浏览器 → 代理） ===== */
+/* ===== 代理配置列表（设置 → 代理与搜索引擎 → 代理） ===== */
 
 .proxy-profiles-header {
   display: flex;

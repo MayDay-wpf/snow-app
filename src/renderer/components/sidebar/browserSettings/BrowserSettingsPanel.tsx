@@ -31,7 +31,17 @@ import {
   BROWSER_LOGO_COMPONENTS,
   type BrowserLogoId,
 } from "../../icons/browserLogos";
-import { ApiSettingsHintIcon } from "../apiSettings/ApiSettingsFieldLabel";
+import {
+  ApiSettingsFieldLabel,
+  ApiSettingsHintIcon,
+} from "../apiSettings/ApiSettingsFieldLabel";
+import {
+  BROWSER_CHROME_COMPAT_SETTING_CODE,
+  BROWSER_CHROME_COMPAT_SETTING_NAME,
+  BROWSER_CHROME_COMPAT_UA_SETTING_CODE,
+  BROWSER_CHROME_COMPAT_UA_SETTING_NAME,
+  resolveBrowserChromeCompatSetting,
+} from "../../../../shared/browserChromeCompat";
 import { UserscriptsSection } from "./UserscriptsSection";
 import { DisplayDevicesSection } from "./DisplayDevicesSection";
 import { HistorySection } from "./HistorySection";
@@ -502,6 +512,85 @@ export function BrowserSettingsPanel({
   const [error, setError] = useState("");
   const isMountedRef = useRef(true);
 
+  // ---- 浏览器环境兼容（默认开启） ----
+  const [chromeCompatEnabled, setChromeCompatEnabled] = useState(true);
+  const [chromeCompatUa, setChromeCompatUa] = useState("");
+  const [chromeCompatUaDraft, setChromeCompatUaDraft] = useState("");
+  const [defaultChromeUa, setDefaultChromeUa] = useState("");
+
+  useEffect(() => {
+    let cancelled = false;
+    void Promise.all([
+      window.snow.getSystemSettingValue(BROWSER_CHROME_COMPAT_SETTING_CODE),
+      window.snow.getSystemSettingValue(BROWSER_CHROME_COMPAT_UA_SETTING_CODE),
+      window.snow.browserDefaultUserAgent().catch(() => ""),
+    ])
+      .then(([compatRaw, userAgentRaw, defaultUserAgent]) => {
+        if (cancelled) {
+          return;
+        }
+        setChromeCompatEnabled(resolveBrowserChromeCompatSetting(compatRaw));
+        const savedUserAgent = (userAgentRaw ?? "").trim();
+        setChromeCompatUa(savedUserAgent);
+        // 输入框直接显示生效值：未自定义时展示内核默认 UA。
+        setChromeCompatUaDraft(savedUserAgent || defaultUserAgent);
+        setDefaultChromeUa(defaultUserAgent);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const handleChromeCompatChange = useCallback(
+    async (enabled: boolean): Promise<void> => {
+      const previous = chromeCompatEnabled;
+      setChromeCompatEnabled(enabled);
+      try {
+        await window.snow.setSystemSetting(
+          BROWSER_CHROME_COMPAT_SETTING_NAME,
+          BROWSER_CHROME_COMPAT_SETTING_CODE,
+          enabled ? "true" : "false",
+        );
+        setStatus(
+          t("settings.browserCompatSaved", {
+            defaultValue: "Saved. Reload open pages to apply.",
+          }),
+        );
+      } catch (err) {
+        setChromeCompatEnabled(previous);
+        setError(err instanceof Error ? err.message : String(err));
+      }
+    },
+    [chromeCompatEnabled, t],
+  );
+
+  const handleChromeCompatUaSave = useCallback(async (): Promise<void> => {
+    const value = chromeCompatUaDraft.trim();
+    // 与内核默认值相同按「留空」存储，避免升级内核后仍固定旧版本。
+    const next = value === "" || value === defaultChromeUa ? "" : value;
+    if (next === chromeCompatUa) {
+      setChromeCompatUaDraft(next || defaultChromeUa);
+      return;
+    }
+    try {
+      await window.snow.setSystemSetting(
+        BROWSER_CHROME_COMPAT_UA_SETTING_NAME,
+        BROWSER_CHROME_COMPAT_UA_SETTING_CODE,
+        next,
+      );
+      setChromeCompatUa(next);
+      setChromeCompatUaDraft(next || defaultChromeUa);
+      setStatus(
+        t("settings.browserCompatSaved", {
+          defaultValue: "Saved. Reload open pages to apply.",
+        }),
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }, [chromeCompatUa, chromeCompatUaDraft, defaultChromeUa, t]);
+
   useEffect(() => {
     isMountedRef.current = true;
     return () => {
@@ -754,6 +843,62 @@ export function BrowserSettingsPanel({
                 {t("settings.browserHomepage", { defaultValue: "Homepage" })}
               </small>
             </div>
+          </div>
+
+          {/* 浏览器环境兼容 */}
+          <div className="browser-settings-section">
+            <div className="api-settings-form-section-header">
+              <span className="api-settings-form-section-title">
+                {t("settings.browserCompatTitle", {
+                  defaultValue: "Browser environment compatibility",
+                })}
+                <ApiSettingsHintIcon
+                  hint={t("settings.browserCompatHint", {
+                    defaultValue:
+                      "Report a standard Chrome identity (UA and window.chrome) so Cloudflare and similar checks accept the built-in browser. Turn off to restore the Electron identity. Reload open pages to apply.",
+                  })}
+                />
+              </span>
+            </div>
+            <label className="toggle-switch system-prompt-switch">
+              <input
+                type="checkbox"
+                checked={chromeCompatEnabled}
+                onChange={(event) =>
+                  void handleChromeCompatChange(event.target.checked)
+                }
+                hidden
+              />
+              <span className="toggle-slider" />
+              <span>
+                {chromeCompatEnabled
+                  ? t("settings.enabled", { defaultValue: "Enabled" })
+                  : t("settings.inactive", { defaultValue: "Disabled" })}
+              </span>
+            </label>
+            <label className="api-settings-field wide">
+              <ApiSettingsFieldLabel
+                hint={t("settings.browserCompatUaHint", {
+                  defaultValue:
+                    "Clear the field to fall back to the kernel default. Must be a full UA starting with Mozilla/; keep the Chrome major version aligned with the Electron kernel, otherwise human verification may fail.",
+                })}
+              >
+                {t("settings.browserCompatUa", { defaultValue: "User-Agent" })}
+              </ApiSettingsFieldLabel>
+              <input
+                value={chromeCompatUaDraft}
+                onChange={(event) => setChromeCompatUaDraft(event.target.value)}
+                onBlur={() => void handleChromeCompatUaSave()}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    void handleChromeCompatUaSave();
+                  }
+                }}
+                spellCheck={false}
+                disabled={!chromeCompatEnabled}
+              />
+            </label>
           </div>
 
           {/* 起始页 */}

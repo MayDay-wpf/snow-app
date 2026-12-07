@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer } from "electron";
+import { installBrowserChromeCompat } from "./browserChromeCompat";
 import { injectUserscripts } from "./userscriptEngine";
 
 /**
@@ -323,6 +324,12 @@ const isBuiltinViewerDocument = (): boolean => {
 };
 
 if (!isBuiltinViewerDocument()) {
+  // 兼容模式关闭时 UA 保留 Electron token（见 browserUserAgent），此时不注入；
+  // 开启时 UA 为标准 Chrome，需要早于页面脚本补齐 Chrome 特征。
+  if (!/Electron\//.test(navigator.userAgent)) {
+    installBrowserChromeCompat();
+  }
+
   contextBridge.exposeInMainWorld("snowPasswordBridge", {
     /** 查询当前页面 origin 已保存的凭据（供页面脚本手动触发填充）。 */
     find: (): Promise<{ username: string; password: string } | null> =>
