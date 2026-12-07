@@ -580,6 +580,11 @@ textarea:focus-visible {
     transform: translateY(5px);
   }
 }
+/* 会话运行中新出现的块与工具卡片：轻量淡入上移，避免内容硬切；
+   新建消息与占位符复活不叠加（见 timeline.ts 的 markEntering）。 */
+.is-entering {
+  animation: rise 0.24s ease-out;
+}
 .message.user {
   display: flex;
   flex-direction: column;

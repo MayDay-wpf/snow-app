@@ -264,6 +264,7 @@
 
 .git-row {
   width: 100%;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -309,6 +310,13 @@ button.git-row {
   height: 12px;
   flex: none;
   color: var(--dim);
+}
+/* 行内长文本按可用宽度省略，避免撑出横向滚动（与桌面端一致）。 */
+.git-row-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .git-row-sub {
   flex-basis: 100%;

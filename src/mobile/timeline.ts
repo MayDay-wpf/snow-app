@@ -364,6 +364,18 @@ const buildToolEntries = (tools: SnowRemoteToolCall[]): ToolListEntry[] => {
 };
 
 /**
+ * 新块 / 新工具卡片的入场动画标记：仅在宿主已挂载时添加——新建消息的整体
+ * 入场由 .message 负责，不重复；占位符复活时由 suppressEnterAnimation
+ * 关闭，避免滚动回视口时内容反复淡入。
+ */
+let suppressEnterAnimation = false;
+
+const markEntering = (el: HTMLElement, host: HTMLElement): void => {
+  if (suppressEnterAnimation || !host.isConnected) return;
+  el.classList.add("is-entering");
+};
+
+/**
  * 工具级 keyed diff：卡片由 tools/index.ts 的派发器渲染（精确名 → 前缀 →
  * 兜底），这里只重建签名变化的条目；dataset.toolId / dataset.sig 是复用
  * 判定依据，用户展开状态跨重建保留。
@@ -389,6 +401,7 @@ const syncToolList = (host: HTMLElement, tools: SnowRemoteToolCall[]): void => {
     el.dataset.sig = entry.sig;
     inheritUserOpen(old, el);
     old?.remove();
+    if (!old) markEntering(el, host);
     nextEls.push(el);
   }
 
@@ -604,6 +617,7 @@ const syncBlocks = (
     // 重建时保留（未变化的块整体保留，同样不受刷新影响）。
     inheritUserOpen(existing?.el, el);
     existing?.el.remove();
+    if (!existing && spec.key !== "caret") markEntering(el, host);
     nextBlocks.push({ key: spec.key, sig: spec.sig, el });
     nextEls.push(el);
   }
@@ -781,15 +795,19 @@ const updateMessageNode = (
   isStreaming: boolean,
 ): void => {
   // 占位符（视口外卸载过内容）先复活，真实内容再走下面的块级 diff。
+  const revived = node.blockHost === null;
   const host = node.blockHost ?? reviveMessageNode(node, message);
   const signature = messageSignature(message, index, total, isStreaming);
   if (signature === node.sig) return;
   node.sig = signature;
+  // 复活是内容回填而非新增：关闭块级入场动画，避免滚动时反复淡入。
+  suppressEnterAnimation = revived;
   node.blocks = syncBlocks(
     host,
     node.blocks,
     buildMessageBlocks(message, index, total, isStreaming),
   );
+  suppressEnterAnimation = false;
   // 操作栏在气泡外单独维护：重建时保留展开的运行统计（状态存在模块里）。
   const nextActions = buildMessageActions(message, isStreaming);
   if (nextActions) {

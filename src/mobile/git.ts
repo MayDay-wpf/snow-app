@@ -506,9 +506,9 @@ const renderFileRow = (
     `<div class="git-row git-file" data-git-open-diff="${index}" data-git-diff-staged="${staged ? 1 : 0}">` +
     `<span class="git-status-badge ${statusClass(code)}">${escapeHtml(code.trim() || "?")}</span>` +
     `<span class="git-row-main">` +
-    `<span class="git-row-name" title="${escapeHtml(file.path)}">${escapeHtml(shortPath(file.path))}</span>` +
+    `<span class="git-row-name" title="${escapeHtml(file.path)}"><span class="git-row-text">${escapeHtml(shortPath(file.path))}</span></span>` +
     (file.oldPath
-      ? `<span class="git-row-sub">${escapeHtml(shortPath(file.oldPath))} →</span>`
+      ? `<span class="git-row-sub"><span class="git-row-text">${escapeHtml(shortPath(file.oldPath))} →</span></span>`
       : "") +
     `</span>` +
     `<span class="git-row-side">` +
