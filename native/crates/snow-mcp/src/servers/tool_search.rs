@@ -481,45 +481,52 @@ async fn list_plugins(project_id: Option<&str>) -> napi::Result<Value> {
     .await
 }
 
+/// 可搜索来源的补充文案，按插件 id 索引；一个插件可提供多个服务器。
+struct SearchableMetadata {
+    plugins: HashMap<String, String>,
+}
+
+impl SearchableMetadata {
+    /// 插件文案缺失时回退到公开服务器名，不阻断其他来源的搜索。
+    fn source_text(&self, public_name: &str, plugin_id: &str) -> String {
+        self.plugins
+            .get(plugin_id)
+            .cloned()
+            .unwrap_or_else(|| format!("{public_name} MCP server"))
+    }
+}
+
 /// Read only names and descriptions of the searchable sources represented by effective servers.
 async fn searchable_metadata(
     project_id: Option<&str>,
     servers: &HashMap<String, (String, String)>,
-) -> napi::Result<HashMap<String, String>> {
+) -> napi::Result<SearchableMetadata> {
     let plugin_ids = servers
         .values()
         .filter(|(_, plugin_id)| !plugin_id.is_empty())
         .map(|(_, plugin_id)| plugin_id.as_str())
         .collect::<HashSet<_>>();
-    let mut metadata = HashMap::new();
+    let mut plugins = HashMap::new();
     if !plugin_ids.is_empty() {
         let directory = list_plugins(project_id).await?;
-        let plugins = directory.get("plugins").and_then(Value::as_array).ok_or_else(|| {
+        let entries = directory.get("plugins").and_then(Value::as_array).ok_or_else(|| {
             Error::from_reason("Invalid plugin directory result")
         })?;
-        for plugin in plugins {
-            let id = plugin.get("pluginId").and_then(Value::as_str).ok_or_else(|| {
-                Error::from_reason("Plugin directory entry is missing its identity")
-            })?;
+        for plugin in entries {
+            let Some(id) = plugin.get("pluginId").and_then(Value::as_str) else {
+                continue;
+            };
             if !plugin_ids.contains(id) {
                 continue;
             }
-            let name = plugin.get("name").and_then(|value| value.get("default")).and_then(Value::as_str)
-                .ok_or_else(|| Error::from_reason("Plugin default name is missing"))?;
-            let description = plugin.get("description").and_then(|value| value.get("default")).and_then(Value::as_str)
-                .ok_or_else(|| Error::from_reason("Plugin default description is missing"))?;
-            metadata.insert(id.to_string(), format!("{name} {description}"));
+            let name = plugin.get("name").and_then(|value| value.get("default")).and_then(Value::as_str);
+            let description = plugin.get("description").and_then(|value| value.get("default")).and_then(Value::as_str);
+            if let (Some(name), Some(description)) = (name, description) {
+                plugins.insert(id.to_string(), format!("{name} {description}"));
+            }
         }
     }
-    for (public_name, (server_id, plugin_id)) in servers {
-        if plugin_id.is_empty() {
-            metadata.insert(
-                server_id.clone(),
-                format!("{public_name} MCP server"),
-            );
-        }
-    }
-    Ok(metadata)
+    Ok(SearchableMetadata { plugins })
 }
 
 pub(crate) async fn searchable_summary(
@@ -532,10 +539,10 @@ pub(crate) async fn searchable_summary(
     entries.sort_by(|left, right| left.0.cmp(right.0));
     Ok(entries
         .into_iter()
-        .map(|(public_name, (server_id, _))| {
+        .map(|(public_name, (_, plugin_id))| {
             json!({
                 "name": public_name,
-                "description": metadata.get(server_id).cloned().unwrap_or_default(),
+                "description": metadata.source_text(public_name, plugin_id),
             })
             .to_string()
         })
@@ -634,16 +641,14 @@ impl ToolSearchService {
                 let identity = identities.get(&name).ok_or_else(|| {
                     Error::from_reason(format!("Missing server identity for searchable tool {name}"))
                 })?;
-                let (configured_identity, _) = servers.get(&tool.server_id).ok_or_else(|| {
+                let (configured_identity, plugin_id) = servers.get(&tool.server_id).ok_or_else(|| {
                     Error::from_reason(format!("Searchable server changed during discovery: {name}"))
                 })?;
                 if configured_identity != identity {
                     return Err(Error::from_reason(format!("Searchable server identity changed during discovery: {name}")));
                 }
-                let source_text = metadata.get(configured_identity).ok_or_else(|| {
-                    Error::from_reason(format!("Missing metadata for tool server {configured_identity}"))
-                })?;
-                Ok(IndexedTool::from_tool(&tool, identity, source_text.clone()))
+                let source_text = metadata.source_text(&tool.server_id, plugin_id);
+                Ok(IndexedTool::from_tool(&tool, identity, source_text))
             })
             .collect::<napi::Result<Vec<_>>>()?;
         // 延迟加载的内置服务器：与外部工具一起参与同一轮关键词搜索。
