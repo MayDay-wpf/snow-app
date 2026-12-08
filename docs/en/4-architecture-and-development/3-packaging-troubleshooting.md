@@ -6,13 +6,14 @@
 
 ## 1. Symptom Quick Reference
 
-| Symptom | Likely cause | Where to look |
-| --- | --- | --- |
-| Installed app: double-click does nothing, no window, no error dialog | Corrupted main-process file inside `app.asar` (most common) | Section 2 |
-| Dev mode (`npm run dev`) works, packaged build does not | `out/` was written concurrently during packaging | Sections 2 & 4 |
-| Installed app exits quickly, no WER crash record in Event Viewer | Main-process JS syntax error (graceful exit code 1) | Diagnostic commands in Section 2 |
-| "Entry point not found" DLL error dialog | Missing runtime / incomplete artifact | Check top-level DLLs in `win-unpacked` |
-| Packaging aborts with `gyp: buildcheck.gypi not found` (cpu-features) | An optional dependency's install step was skipped, so its gyp fragment is missing | See Section 6 |
+| Symptom                                                               | Likely cause                                                                      | Where to look                          |
+| --------------------------------------------------------------------- | --------------------------------------------------------------------------------- | -------------------------------------- |
+| Installed app: double-click does nothing, no window, no error dialog  | Corrupted main-process file inside `app.asar` (most common)                       | Section 2                              |
+| Dev mode (`npm run dev`) works, packaged build does not               | `out/` was written concurrently during packaging                                  | Sections 2 & 4                         |
+| Installed app exits quickly, no WER crash record in Event Viewer      | Main-process JS syntax error (graceful exit code 1)                               | Diagnostic commands in Section 2       |
+| "Entry point not found" DLL error dialog                              | Missing runtime / incomplete artifact                                             | Check top-level DLLs in `win-unpacked` |
+| Packaging aborts with `gyp: buildcheck.gypi not found` (cpu-features) | An optional dependency's install step was skipped, so its gyp fragment is missing | See Section 6                          |
+| Taskbar pin disappears after upgrading and must be re-added           | The old uninstaller ran without `--keep-shortcuts` and removed the pin            | See Section 7                          |
 
 > A failed packaged app usually leaves **no logs at all**: `snowLog` writes via the Rust
 > `writeAppLog` into SQLite, but the process dies before logging initializes, so neither
@@ -185,3 +186,77 @@ native dependencies, re-evaluate this switch and restore rebuilding.
   `completed installing native dependencies`;
 - Or verify the artifact per Section 3 (the asar main-process file matches the local one,
   and the native binding lives in `app.asar.unpacked/native/`).
+
+## 7. Case Study: Taskbar Pin Lost After an Upgrade (issue #370)
+
+### 7.1 Symptom
+
+After a user pins the app to the taskbar, every overwrite install of a newer build removes the
+taskbar item, so it has to be pinned again. The desktop and Start menu shortcuts are recreated.
+
+### 7.2 Root cause
+
+When the electron-builder NSIS uninstaller is **not** given `--keep-shortcuts`, it runs:
+
+- `WinShell::UninstAppUserModelId` - clears the JumpList (`RemoveAllDestinations` / `DeleteList`);
+- `WinShell::UninstShortcut` - calls `IStartMenuPinnedList::RemoveFromList`, which drops the pin
+  from both the Start menu **and the taskbar**.
+
+Whether the installer passes `--keep-shortcuts` is decided by the `setIsTryToKeepShortcuts`
+macro in `node_modules/app-builder-lib/templates/nsis/include/installUtil.nsh`. To support
+"change the install directory on upgrade", the template disables keepShortcuts outright when
+`allowToChangeInstallationDirectory` is defined and the run is not `--updated` (i.e. the user
+double-clicks a new Setup instead of updating inside the app). This project sets
+`build.nsis.allowToChangeInstallationDirectory` to `true`, so a manual overwrite install always
+loses the pin.
+
+Long-standing upstream reports: electron-userland/electron-builder#926 and #2514.
+
+### 7.3 Fix
+
+`scripts/patch-nsis-keep-shortcuts.cjs` rewrites the macro and narrows "close unless
+`--updated`" to "close unless `--updated` **or the install directory already holds the previous
+executable**":
+
+```nsis
+${ifNot} ${isUpdated}
+  ${ifNot} ${FileExists} "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
+    StrCpy $isTryToKeepShortcuts "false"
+  ${endIf}
+${endIf}
+```
+
+Semantics:
+
+- The echo of an older build in `$INSTDIR` means an overwrite upgrade, so keepShortcuts stays on
+  and the pin survives;
+- A fresh install, or an upgrade into a different directory, keeps the original behavior: the
+  uninstaller cleans the pin that points at the old executable and the installer recreates the
+  shortcuts;
+- The installer still performs its own check afterwards (`installSection.nsh`): it only passes
+  the flag when `KeepShortcuts` under `HKCU\Software\<appGuid>` is `true` and `$appExe` exists,
+  so the patch does not loosen that guard.
+
+The patch runs automatically (idempotently) from `postinstall` and before
+`build:app` / `build:win` / `build:all`. The release workflow
+(`.github/workflows/release.yml`) also invokes it explicitly before packaging on Windows, so a
+template mismatch fails CI instead of shipping an installer that still loses the pin.
+
+### 7.4 Maintenance notes
+
+1. The patch edits a third-party template inside `node_modules` and is **not committed**; when
+   `postinstall` is skipped (`npm ci --ignore-scripts`), run the script once by hand;
+2. If an electron-builder upgrade changes `setIsTryToKeepShortcuts`, the script exits with an
+   error asking you to update the `ORIGINAL` fragment. Do that instead of ignoring it, otherwise
+   issue #370 silently comes back;
+3. Upgrading from a very old build whose installer never wrote the `KeepShortcuts` registry value
+   may still lose the pin once; every install writes that value afterwards.
+
+### 7.5 Verifying on Windows
+
+- The taskbar pin survives the overwrite install, and the desktop / Start menu shortcuts are not
+  deleted and recreated;
+- While installing, the command line of the old uninstaller (`Uninstall Snow App.exe`) contains
+  `--keep-shortcuts`;
+- `KeepShortcuts` under `HKCU\Software\<appGuid>` is `true` (`appGuid` is derived from appId via
+  UUID v5 and is stable across versions).

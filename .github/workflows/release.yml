@@ -101,6 +101,10 @@ jobs:
           NODE_OPTIONS: --max-old-space-size=8192
         run: npm run build:release
 
+      - name: Patch NSIS keep-shortcuts template
+        if: matrix.platform == 'win32'
+        run: node scripts/patch-nsis-keep-shortcuts.cjs
+
       - name: Build electron packages
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
