@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useRef } from "react";
 import type { ChatConversationMessage } from "../utils/conversationTypes";
 
 export type TodoStatus = "pending" | "inProgress" | "completed";
@@ -65,6 +65,8 @@ export const parseTodoResult = (
   }
 };
 
+const EMPTY_TODOS: TodoItem[] = [];
+
 /**
  * Extract the latest TODO list from conversation messages by scanning
  * all tool calls to `todo-todo-manage` and taking the last
@@ -75,38 +77,64 @@ export const useTodoPanel = (
 ): {
   todos: TodoItem[];
   sessionId: string | null;
+  /** 最后一条可用 todo 结果原文；不变即待办未变化，供下游当刷新键。 */
+  signature: string | null;
   totalCount: number;
   completedCount: number;
   incompleteCount: number;
 } => {
-  const { todos, sessionId } = useMemo(() => {
-    let latestTodos: TodoItem[] | null = null;
-    let latestSessionId: string | null = null;
+  // 结果文本不变时保持 todos / sessionId 引用稳定，避免流式期间下游反复重建。
+  const cacheRef = useRef<{
+    signature: string | null;
+    todos: TodoItem[];
+    sessionId: string | null;
+  }>({ signature: null, todos: EMPTY_TODOS, sessionId: null });
 
-    for (const message of messages) {
-      if (!message.toolCalls) {
+  // 从尾部倒序取最近一条可解析结果：流式期间每 token 都会重跑，必须命中即停。
+  const signature = useMemo(() => {
+    const cached = cacheRef.current.signature;
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      const toolCalls = messages[i].toolCalls;
+      if (!toolCalls) {
         continue;
       }
-
-      for (const toolCall of message.toolCalls) {
-        if (toolCall.name !== "todo-todo-manage") {
+      for (let j = toolCalls.length - 1; j >= 0; j -= 1) {
+        const toolCall = toolCalls[j];
+        if (toolCall.name !== "todo-todo-manage" || !toolCall.result) {
           continue;
         }
-
-        const parsed = parseTodoResult(toolCall.result);
-        if (parsed !== null) {
-          latestTodos = parsed.todos;
-          latestSessionId = parsed.sessionId;
+        // 已解析过的结果直接复用，省掉每 token 的 JSON.parse。
+        if (toolCall.result === cached) {
+          return cached;
+        }
+        if (parseTodoResult(toolCall.result) !== null) {
+          return toolCall.result;
         }
       }
     }
-
-    return { todos: latestTodos ?? [], sessionId: latestSessionId };
+    return null;
   }, [messages]);
+
+  if (cacheRef.current.signature !== signature) {
+    const parsed = signature ? parseTodoResult(signature) : null;
+    cacheRef.current = {
+      signature,
+      todos: parsed?.todos ?? EMPTY_TODOS,
+      sessionId: parsed?.sessionId ?? null,
+    };
+  }
+  const { todos, sessionId } = cacheRef.current;
 
   const totalCount = todos.length;
   const completedCount = todos.filter((t) => t.status === "completed").length;
   const incompleteCount = totalCount - completedCount;
 
-  return { todos, sessionId, totalCount, completedCount, incompleteCount };
+  return {
+    todos,
+    sessionId,
+    signature,
+    totalCount,
+    completedCount,
+    incompleteCount,
+  };
 };

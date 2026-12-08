@@ -2553,7 +2553,8 @@ export function createWorkflowRunner(
                   }
                   if (
                     chunk.stream === "interactive_session" ||
-                    chunk.stream === "tool_execution"
+                    chunk.stream === "tool_execution" ||
+                    chunk.stream === "tool_execution_detachable"
                   ) {
                     updateAssistantToolCalls(
                       assistantMessageId,
@@ -2569,6 +2570,10 @@ export function createWorkflowRunner(
                           chunk.stream === "tool_execution"
                             ? chunk.data
                             : currentToolCall.toolExecutionId,
+                        detachSupported:
+                          chunk.stream === "tool_execution_detachable"
+                            ? chunk.data === "1"
+                            : currentToolCall.detachSupported,
                       }),
                     );
                     return;

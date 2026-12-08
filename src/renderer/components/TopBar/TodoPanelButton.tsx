@@ -116,6 +116,9 @@ export const TodoPanelButton = ({
   const panel = useTodoPanel(messages);
   const panelSessionId = panel.sessionId;
   const panelTodos = panel.todos;
+  // 只在 todo 工具结果变化时向后端对账；不能拿 messages 当依赖，
+  // 否则流式每来一个 token 都会发一次 MCP 请求。
+  const panelSignature = panel.signature;
 
   // When the paginated history loader hasn't loaded the messages containing
   // the todo tool call (sessionId is null), fall back to a lightweight backend
@@ -211,7 +214,7 @@ export const TodoPanelButton = ({
     return () => {
       cancelled = true;
     };
-  }, [messages, projectId, sessionId, conversationId]);
+  }, [panelSignature, projectId, sessionId, conversationId]);
 
   const isPanelVisible = isOpen || isClosing;
 

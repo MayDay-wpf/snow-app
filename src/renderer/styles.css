@@ -20831,6 +20831,47 @@ img.tool-call-plugin-origin-icon {
   }
 }
 
+/* 运行中命令移入后台：与终止按钮同尺寸，配色保持中性（不是危险操作） */
+.tool-call-bash-detach {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  padding: 2px 8px;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-sm);
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+  font-size: 10.5px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.tool-call-bash-detach:hover:not(:disabled) {
+  border-color: var(--text-tertiary);
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+}
+
+.tool-call-bash-detach:disabled {
+  opacity: 0.7;
+  cursor: default;
+}
+
+.tool-call-bash-detach-error {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+  padding: 4px 8px;
+  border-left: 2px solid var(--accent-red-text);
+  border-radius: var(--radius-sm);
+  color: var(--accent-red-text);
+  background: var(--accent-red-bg);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
 .tool-call-bash-kill {
   display: inline-flex;
   align-items: center;

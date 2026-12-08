@@ -991,7 +991,8 @@ const createSubAgentRunLoop = (deps: SubAgentRunLoopDeps): SubAgentRunLoop => {
               }
               if (
                 chunk.stream === "interactive_session" ||
-                chunk.stream === "tool_execution"
+                chunk.stream === "tool_execution" ||
+                chunk.stream === "tool_execution_detachable"
               ) {
                 ctx.updateSessionMessages(subConvId, (currentMessages) =>
                   currentMessages.map((currentMessage) => {
@@ -1014,6 +1015,10 @@ const createSubAgentRunLoop = (deps: SubAgentRunLoopDeps): SubAgentRunLoop => {
                             chunk.stream === "tool_execution"
                               ? chunk.data
                               : currentToolCall.toolExecutionId,
+                          detachSupported:
+                            chunk.stream === "tool_execution_detachable"
+                              ? chunk.data === "1"
+                              : currentToolCall.detachSupported,
                         }),
                       ),
                     };

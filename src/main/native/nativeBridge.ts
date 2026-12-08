@@ -85,6 +85,8 @@ const STORAGE_INDEPENDENT_METHODS = new Set<string>([
   "listInstalledIdes",
   "openInIde",
   "writeInteractiveStdin",
+  // 前台命令转后台：进程内状态，不触碰数据库。
+  "detachToolExecution",
   "listProcessTree",
   "listProcessTreeForLog",
   "appendProcessSamplingLog",
@@ -183,6 +185,7 @@ const createUnavailableBridge = (): NativeBridge => {
     revokePromptContextAccess: undefined,
     getPromptContextSourcePreview: undefined,
     abortToolExecution: () => false,
+    detachToolExecution: () => false,
     cancelToolCorrection: () => false,
     migrateCheckpointLayout: () => Promise.resolve(0),
     setRemoteControlRendererBridge: () => {},

@@ -260,6 +260,59 @@ pub(crate) fn register(
     id
 }
 
+/// 登记一个由外部任务负责等待退出的后台任务（常驻会话内的命令）。
+///
+/// 与 [`register`] 的区别：这里不接管子进程句柄，存活与退出时刻由调用方
+/// 轮询后通过 [`finish_external`] 写回。pid 仍用于任务管理器的终止操作。
+pub(crate) fn register_external(
+    pid: u32,
+    command: String,
+    description: String,
+    working_directory: String,
+    project_root: String,
+    log_path: String,
+    started_at: String,
+    started_at_ms: i64,
+    session_id: Option<String>,
+) -> String {
+    let id = Uuid::new_v4().to_string();
+    let mut entries = registry();
+    prune(&mut entries);
+    entries.push(Entry {
+        id: id.clone(),
+        pid,
+        command,
+        description,
+        working_directory,
+        project_root,
+        log_path,
+        started_at,
+        started_at_ms,
+        session_id,
+        ended_at: Arc::new(Mutex::new(None::<String>)),
+        foreign: false,
+    });
+    let snapshot = snapshot(entries.as_slice());
+    drop(entries);
+    persist_async(snapshot);
+    id
+}
+
+/// 外部接管的任务退出后定格结束时刻并落盘。
+pub(crate) fn finish_external(id: &str) {
+    let entries = registry();
+    let Some(entry) = entries.iter().find(|entry| entry.id == id) else {
+        return;
+    };
+    if ended_at_of(entry).is_some() {
+        return;
+    }
+    mark_ended(entry, chrono::Local::now().to_rfc3339());
+    let snapshot = snapshot(entries.as_slice());
+    drop(entries);
+    persist_async(snapshot);
+}
+
 /// 列出全部后台任务：存活优先、同状态按启动时间倒序。
 pub fn list() -> Vec<DetachedTask> {
     let mut entries = registry();

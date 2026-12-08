@@ -1421,6 +1421,8 @@ export const systemApi = {
     reason?: string,
   ): Promise<boolean> =>
     ipcRenderer.invoke("mcp:abort-tool-execution", toolExecutionId, reason),
+  detachToolExecution: (toolExecutionId: string): Promise<boolean> =>
+    ipcRenderer.invoke("mcp:detach-tool-execution", toolExecutionId),
   callMcpTool,
   createCheckpoint: (workDir: string): Promise<string> =>
     ipcRenderer.invoke("checkpoint:create", workDir),

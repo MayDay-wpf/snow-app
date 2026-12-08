@@ -643,11 +643,17 @@ impl BashService {
             let tool_execution_id = Uuid::new_v4().to_string();
             let cancel_token = crate::api::cancel::register_tool_execution(&tool_execution_id);
             stream_io::emit_stream_chunk(&callback, "tool_execution", tool_execution_id.clone());
+            // 常驻会话同样支持把运行中的命令切到后台：会话整体交给后台看护任务。
+            crate::api::cancel::mark_tool_detachable(&tool_execution_id);
+            stream_io::emit_stream_chunk(&callback, "tool_execution_detachable", "1".to_string());
             let env_prelude = build_session_env_prelude(session_id.as_deref(), &working_directory);
             let outcome = session::execute(session::SessionCommand {
                 shell: &shell,
                 working_directory: &working_directory,
                 command: &command,
+                description: &description,
+                project_id,
+                session_id: session_id.as_deref(),
                 env_prelude: &env_prelude,
                 login_path: login_path.as_deref(),
                 on_chunk: Arc::clone(&callback),
@@ -660,6 +666,60 @@ impl BashService {
 
             let elapsed_ms = execution_started.elapsed().as_millis() as u64;
             let effective_timeout_ms = effective_timeout.as_millis() as u64;
+            // 会话内的命令已交给后台看护任务：立即返回 detached 结果。
+            if let session::SessionStatus::Detached {
+                task_id,
+                pid,
+                log_path,
+            } = &outcome.status
+            {
+                log_bash_execution(BashExecutionLog {
+                    level: "INFO",
+                    message: "Terminal command moved to the background",
+                    status: "detached",
+                    route: "local",
+                    timeout_ms: timeout,
+                    is_interactive,
+                    detached: true,
+                    session_id: session_id.as_deref(),
+                    tool_execution_id: Some(&tool_execution_id),
+                    exit_code: None,
+                    captured_stdout_bytes: outcome.stdout.len(),
+                    captured_stderr_bytes: outcome.stderr.len(),
+                    timings: BashExecutionTimings {
+                        argument_parse_ms,
+                        sensitive_check_ms,
+                        remote_resolve_ms,
+                        terminal_settings_ms,
+                        shell_resolve_ms,
+                        login_path_ms,
+                        session_ms: Some(outcome.session_ms),
+                        first_output_ms: outcome.first_output_ms,
+                        process_wait_ms: outcome.wait_ms,
+                        total_ms: elapsed_ms,
+                        ..BashExecutionTimings::default()
+                    },
+                });
+                let wsl_hint = if platform::is_wsl_command(&command) {
+                    " Stop the Linux-side process with `wsl -d <distro> -- pkill -f <pattern>` or `wsl --terminate <distro>`, since taskkill only kills the wsl.exe wrapper."
+                } else {
+                    ""
+                };
+                return Ok(json!({
+                    "detached": true,
+                    "movedToBackground": true,
+                    "taskId": task_id,
+                    "pid": pid,
+                    "logPath": log_path,
+                    "command": command,
+                    "workingDirectory": working_directory,
+                    "startedAt": executed_at,
+                    "exitCode": null,
+                    "hint": format!(
+                        "Command moved to the background (PID {pid}); it kept running and its output is appended to the log file. Monitor: read the file with filesystem-read. Stop: taskkill /PID {pid} (Windows) or kill {pid} (POSIX).{wsl_hint}"
+                    )
+                }));
+            }
             let (level, status, message, exit_code) = match &outcome.status {
                 session::SessionStatus::Completed {
                     exit_code: 0, ..
@@ -690,6 +750,14 @@ impl BashService {
                     "ERROR",
                     "spawn_failed",
                     "Terminal process failed to spawn",
+                    None,
+                ),
+                // 已在上面以 detached 结果返回；这里只为穷尽 match。
+                session::SessionStatus::Detached { .. }
+                | session::SessionStatus::DetachRequested => (
+                    "INFO",
+                    "detached",
+                    "Terminal command moved to the background",
                     None,
                 ),
             };
@@ -782,6 +850,10 @@ impl BashService {
                     truncated_bytes,
                     signal: None,
                 }),
+                session::SessionStatus::Detached { .. }
+                | session::SessionStatus::DetachRequested => unreachable!(
+                    "detached sessions return before the structured result is built"
+                ),
                 session::SessionStatus::Failed { error } => build_local_result(LocalResult {
                     status: "failed",
                     reason: Some("process_wait_failed"),
@@ -922,7 +994,7 @@ impl BashService {
         // Windows：绑定 Job Object，宿主崩溃或退出时连带杀掉整棵命令进程树；
         // detach 需要进程孤儿化，不绑定。
         #[cfg(target_os = "windows")]
-        let _process_tree = if detach {
+        let mut _process_tree = if detach {
             None
         } else {
             child
@@ -1015,6 +1087,13 @@ impl BashService {
         let tool_execution_id = Uuid::new_v4().to_string();
         let cancel_token = crate::api::cancel::register_tool_execution(&tool_execution_id);
         stream_io::emit_stream_chunk(&callback, "tool_execution", tool_execution_id.clone());
+        // 一次性前台进程可以在运行中切换到后台任务（孤儿化 + 输出改写到 detach
+        // 日志）。常驻会话与远程通道无法交出进程，不声明该能力，UI 据此决定
+        // 是否显示「移入后台」。
+        if !is_interactive {
+            crate::api::cancel::mark_tool_detachable(&tool_execution_id);
+            stream_io::emit_stream_chunk(&callback, "tool_execution_detachable", "1".to_string());
+        }
 
         // For interactive sessions, take the stdin pipe and register the
         // session so the frontend can write user input via
@@ -1043,6 +1122,9 @@ impl BashService {
         // be aborted before EOF (stop / timeout with a surviving grandchild).
         let stdout_accumulated = Arc::new(std::sync::Mutex::new(BoundedCapture::default()));
         let stderr_accumulated = Arc::new(std::sync::Mutex::new(BoundedCapture::default()));
+        // 切换到后台时由 reader 任务继续把后续输出转发给日志写线程。
+        let detach_sink_slot: Arc<std::sync::Mutex<Option<Arc<stream_io::DetachLogSink>>>> =
+            Arc::new(std::sync::Mutex::new(None));
         let stdout_task = child.stdout.take().map(|stdout| {
             tokio::spawn(stream_io::read_stream(
                 stdout,
@@ -1051,6 +1133,7 @@ impl BashService {
                 Arc::clone(&first_output_ms),
                 execution_started,
                 Arc::clone(&stdout_accumulated),
+                Arc::clone(&detach_sink_slot),
             ))
         });
         let stderr_task = child.stderr.take().map(|stderr| {
@@ -1061,6 +1144,7 @@ impl BashService {
                 Arc::clone(&first_output_ms),
                 execution_started,
                 Arc::clone(&stderr_accumulated),
+                Arc::clone(&detach_sink_slot),
             ))
         });
 
@@ -1083,7 +1167,6 @@ impl BashService {
             // block a tokio worker — which would stall even this timeout.)
             biased;
             _ = cancel_token.cancelled() => {
-                stream_io::kill_process_tree(&mut child).await;
                 // The renderer countdown watchdog aborts with reason
                 // "timeout" when the deadline elapses; only an explicit stop
                 // button / session abort ("user", "shutdown") is reported as
@@ -1091,10 +1174,17 @@ impl BashService {
                 // misreported as "stopped by the user".
                 let cancel_reason = crate::api::cancel::take_tool_cancel_reason(&tool_execution_id)
                     .unwrap_or_else(|| "user".to_string());
-                if cancel_reason == "timeout" {
-                    ProcessWaitResult::TimedOut { watchdog: true }
+                // "detach" 是一次交接而不是终止：进程保持存活，由下面的
+                // 切换块移交给后台任务登记表。
+                if cancel_reason == "detach" {
+                    ProcessWaitResult::DetachRequested
                 } else {
-                    ProcessWaitResult::Cancelled(cancel_reason)
+                    stream_io::kill_process_tree(&mut child).await;
+                    if cancel_reason == "timeout" {
+                        ProcessWaitResult::TimedOut { watchdog: true }
+                    } else {
+                        ProcessWaitResult::Cancelled(cancel_reason)
+                    }
                 }
             }
             _ = tokio::time::sleep(effective_timeout) => {
@@ -1112,6 +1202,135 @@ impl BashService {
                 }
             },
         };
+        // 前台转后台：用户点击「移入后台」后进程保持存活并交给后台任务登记表，
+        // 剩余输出改写到 detach 日志；本次工具调用立即以结构化 detached 结果收口，
+        // agent 主循环不再阻塞等待这条命令。
+        if matches!(&wait_result, ProcessWaitResult::DetachRequested) {
+            let pid = child.id().unwrap_or(0);
+            let log_path = match platform::create_detach_log_path(&working_directory, &command) {
+                Ok(path) => path,
+                Err(error) => {
+                    // 没有可监控的日志就不留下无法观测的孤儿进程：终止并按取消收口。
+                    stream_io::kill_process_tree(&mut child).await;
+                    crate::api::cancel::unregister_tool_execution(&tool_execution_id);
+                    let stdout = stream_io::finalize_accumulated_output(&stdout_accumulated);
+                    let stderr = stream_io::finalize_accumulated_output(&stderr_accumulated);
+                    let elapsed_ms = execution_started.elapsed().as_millis() as u64;
+                    return Ok(build_local_result(LocalResult {
+                        status: "cancelled",
+                        reason: Some("detach_failed"),
+                        error: Some(format!(
+                            "Failed to move the command to the background: {error}: {command}"
+                        )),
+                        stdout: stdout.text,
+                        stderr: stderr.text,
+                        exit_code: None,
+                        output_complete: false,
+                        command: &command,
+                        executed_at: &executed_at,
+                        is_interactive,
+                        elapsed_ms,
+                        timeout_ms: timeout,
+                        truncated_bytes: stdout.omitted.saturating_add(stderr.omitted),
+                        signal: None,
+                    }));
+                }
+            };
+            let stdout_snapshot = stream_io::finalize_accumulated_output(&stdout_accumulated);
+            let stderr_snapshot = stream_io::finalize_accumulated_output(&stderr_accumulated);
+            let moved_at = chrono::Local::now().to_rfc3339();
+            let log_path_text = log_path.to_string_lossy().replace('\\', "/");
+
+            // 先写切换前的输出，再把 reader 的后续字节接到同一个日志文件。
+            let (sink, sink_receiver) = stream_io::detach_log_channel();
+            {
+                let mut slot = detach_sink_slot
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                *slot = Some(sink);
+            }
+            let preamble = format!(
+                "[snow] Command moved from the chat to a background task at {moved_at}.\n\
+                 PID {pid}. stdout and stderr are merged below.\n\
+                 --- output captured before the switch ---\n\
+                 {}\n{}\n--- live output ---\n",
+                stdout_snapshot.text, stderr_snapshot.text
+            );
+            let writer_log_path = log_path.clone();
+            stream_io::spawn_log_writer(writer_log_path, preamble, sink_receiver);
+
+            // 归属项目根：任务管理器按项目过滤后台任务。
+            let project_root = crate::mcp::tools::resolve_local_project_root(project_id)
+                .await
+                .ok()
+                .flatten()
+                .unwrap_or_default();
+            // Windows: 解除 Job Object 绑定，后台进程不再随宿主退出被连带杀死。
+            #[cfg(target_os = "windows")]
+            if let Some(guard) = _process_tree.take() {
+                std::mem::forget(guard);
+            }
+            let task_id = detached::register(
+                child,
+                pid,
+                command.clone(),
+                description.clone(),
+                working_directory.clone(),
+                project_root,
+                log_path_text.clone(),
+                executed_at.clone(),
+                executed_at_ms,
+                session_id.clone(),
+            );
+            crate::api::cancel::unregister_tool_execution(&tool_execution_id);
+            let total_ms = execution_started.elapsed().as_millis() as u64;
+            log_bash_execution(BashExecutionLog {
+                level: "INFO",
+                message: "Terminal command moved to the background",
+                status: "detached",
+                route: "local",
+                timeout_ms: timeout,
+                is_interactive,
+                detached: true,
+                session_id: session_id.as_deref(),
+                tool_execution_id: Some(&tool_execution_id),
+                exit_code: None,
+                captured_stdout_bytes: stdout_snapshot.text.len(),
+                captured_stderr_bytes: stderr_snapshot.text.len(),
+                timings: BashExecutionTimings {
+                    argument_parse_ms,
+                    sensitive_check_ms,
+                    remote_resolve_ms,
+                    terminal_settings_ms,
+                    shell_resolve_ms,
+                    login_path_ms,
+                    spawn_ms,
+                    first_output_ms: first_output_ms.get().copied(),
+                    process_wait_ms: process_wait_started.elapsed().as_millis() as u64,
+                    total_ms,
+                    ..BashExecutionTimings::default()
+                },
+            });
+            let wsl_hint = if platform::is_wsl_command(&command) {
+                " Stop the Linux-side process with `wsl -d <distro> -- pkill -f <pattern>` or `wsl --terminate <distro>`, since taskkill only kills the wsl.exe wrapper."
+            } else {
+                ""
+            };
+            return Ok(json!({
+                "detached": true,
+                "movedToBackground": true,
+                "taskId": task_id,
+                "pid": pid,
+                "logPath": log_path_text,
+                "command": command,
+                "workingDirectory": working_directory,
+                "startedAt": executed_at,
+                "exitCode": null,
+                "hint": format!(
+                    "Command moved to the background (PID {pid}); it kept running and its output is appended to the log file. Monitor: read the file with filesystem-read. Stop: taskkill /PID {pid} (Windows) or kill {pid} (POSIX).{wsl_hint}"
+                )
+            }));
+        }
         let process_wait_ms = process_wait_started.elapsed().as_millis() as u64;
 
         // Clean up the interactive session after the process exits.
@@ -1194,6 +1413,13 @@ impl BashService {
             ProcessWaitResult::Cancelled(_) => {
                 ("INFO", "cancelled", "Terminal command was cancelled", None)
             }
+            // 已在切换块里以 detached 结果返回；仅为穷尽 match。
+            ProcessWaitResult::DetachRequested => (
+                "INFO",
+                "detached",
+                "Terminal command moved to the background",
+                None,
+            ),
             ProcessWaitResult::Failed(_) => {
                 ("ERROR", "failed", "Terminal process wait failed", None)
             }
@@ -1285,6 +1511,9 @@ impl BashService {
                 truncated_bytes,
                 signal: None,
             })),
+            ProcessWaitResult::DetachRequested => unreachable!(
+                "detach requests are converted to background tasks before settling the call"
+            ),
             ProcessWaitResult::Failed(error) => Ok(build_local_result(LocalResult {
                 status: "failed",
                 reason: Some("process_wait_failed"),
@@ -1316,6 +1545,10 @@ enum ProcessWaitResult {
     TimedOut { watchdog: bool },
     /// Cancelled by an explicit user/shutdown abort; carries the reason.
     Cancelled(String),
+    /// The user asked to switch the still-running command to a background
+    /// task: the process is handed over to the detach registry instead of
+    /// being killed.
+    DetachRequested,
     Failed(String),
 }
 

@@ -1151,6 +1151,12 @@ export const en = {
     "Type input and press Enter to send; empty + Enter sends a bare Return...",
   "toolCall.bash.interactiveSendInput": "Send input",
   "toolCall.bash.interactiveSendEnter": "Send Return key",
+  "toolCall.bash.moveToBackground": "Move to background",
+  "toolCall.bash.moveToBackgroundTitle":
+    "Keep the command running in the background and return immediately",
+  "toolCall.bash.movingToBackground": "Moving...",
+  "toolCall.bash.moveToBackgroundFailed":
+    "This command cannot be moved to the background",
   "toolCall.bash.kill": "Stop",
   "toolCall.bash.killing": "Stopping...",
   "toolCall.bash.killTitle":

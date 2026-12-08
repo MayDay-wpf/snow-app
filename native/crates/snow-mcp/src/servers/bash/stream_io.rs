@@ -63,6 +63,69 @@ impl BoundedCapture {
             omitted: self.omitted,
         }
     }
+
+    /// 取走当前捕获并清空缓冲区（切后台时把已产出的内容写进日志 preamble）。
+    pub(crate) fn take(&mut self) -> CapturedOutput {
+        let output = self.finish();
+        self.head.clear();
+        self.tail.clear();
+        self.omitted = 0;
+        output
+    }
+}
+
+/// 前台执行切换到后台后的输出中转：切换后 stdout/stderr 字节按到达顺序
+/// 交给写日志任务，pipe 仍被持续读取，子进程不会因缓冲区写满而阻塞。
+pub(crate) struct DetachLogSink {
+    sender: tokio::sync::mpsc::UnboundedSender<Vec<u8>>,
+}
+
+impl DetachLogSink {
+    pub(crate) fn forward(&self, bytes: &[u8]) {
+        let _ = self.sender.send(bytes.to_vec());
+    }
+}
+
+/// 创建日志中转通道，返回 sink（交给 reader）与接收端（交给写日志任务）。
+pub(crate) fn detach_log_channel() -> (
+    Arc<DetachLogSink>,
+    tokio::sync::mpsc::UnboundedReceiver<Vec<u8>>,
+) {
+    let (sender, receiver) = tokio::sync::mpsc::unbounded_channel();
+    (Arc::new(DetachLogSink { sender }), receiver)
+}
+
+/// 启动后台日志写任务：先写 preamble（切换前已捕获的输出），再按到达顺序
+/// 追加实时输出。通道关闭即结束。
+pub(crate) fn spawn_log_writer(
+    log_path: std::path::PathBuf,
+    preamble: String,
+    mut receiver: tokio::sync::mpsc::UnboundedReceiver<Vec<u8>>,
+) {
+    tokio::spawn(async move {
+        use tokio::io::AsyncWriteExt;
+        let mut file = match tokio::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&log_path)
+            .await
+        {
+            Ok(file) => file,
+            Err(_) => {
+                // 打不开日志：排空通道，生产者不会因此阻塞。
+                while receiver.recv().await.is_some() {}
+                return;
+            }
+        };
+        let _ = file.write_all(preamble.as_bytes()).await;
+        let _ = file.flush().await;
+        while let Some(bytes) = receiver.recv().await {
+            if file.write_all(&bytes).await.is_err() {
+                break;
+            }
+            let _ = file.flush().await;
+        }
+    });
 }
 
 pub(crate) async fn read_stream<R>(
@@ -72,6 +135,7 @@ pub(crate) async fn read_stream<R>(
     first_output_ms: Arc<OnceLock<u64>>,
     execution_started: Instant,
     accumulated: Arc<std::sync::Mutex<BoundedCapture>>,
+    detach_sink: Arc<std::sync::Mutex<Option<Arc<DetachLogSink>>>>,
 ) -> CapturedOutput
 where
     R: AsyncRead + Unpin,
@@ -95,6 +159,15 @@ where
         // survives even if this reader task is aborted before EOF.
         if let Ok(mut guard) = accumulated.lock() {
             guard.push(chunk);
+        }
+        // 已切换到后台：后续输出继续流向日志文件。锁只持有到取出 Arc，
+        // 发送本身是非阻塞的。
+        let sink = detach_sink
+            .lock()
+            .ok()
+            .and_then(|slot| slot.as_ref().map(Arc::clone));
+        if let Some(sink) = sink {
+            sink.forward(chunk);
         }
 
         if emit_stopped {

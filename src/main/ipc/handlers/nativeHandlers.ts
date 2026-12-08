@@ -1392,6 +1392,17 @@ export const registerNativeHandlers = (native: NativeBridge): void => {
     },
   );
   ipcMain.handle(
+    "mcp:detach-tool-execution",
+    (_event, toolExecutionId: unknown) => {
+      if (typeof toolExecutionId !== "string" || !toolExecutionId.trim()) {
+        throw new Error("Tool execution ID is required");
+      }
+      // Rust 侧只接受声明过 detachable 的执行（一次性前台进程）：常驻会话
+      // 与 SSH 通道返回 false，命令继续在前台运行。
+      return native.detachToolExecution(toolExecutionId.trim());
+    },
+  );
+  ipcMain.handle(
     "mcp:call-tool",
     async (
       event,

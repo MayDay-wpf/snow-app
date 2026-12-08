@@ -288,4 +288,53 @@ pub fn unregister_tool_execution(tool_execution_id: &str) {
     with_tool_cancel_reasons(|map| {
         map.remove(tool_execution_id);
     });
+    with_tool_detachable(|set| {
+        set.remove(tool_execution_id);
+    });
+}
+
+// ============================================================================
+// Detachable tool executions (foreground -> background switch).  Only
+// executions that explicitly registered here may be moved to the background
+// while they run: warm-shell sessions and remote channels cannot hand their
+// process over, so a detach request for them must be rejected instead of
+// aborting the command.
+// ============================================================================
+
+static TOOL_DETACHABLE: Mutex<Option<HashSet<String>>> = Mutex::new(None);
+
+fn with_tool_detachable<F, R>(f: F) -> R
+where
+    F: FnOnce(&mut HashSet<String>) -> R,
+{
+    let mut guard = TOOL_DETACHABLE
+        .lock()
+        .expect("Tool detachable set mutex poisoned");
+    let set = guard.get_or_insert_with(HashSet::new);
+    f(set)
+}
+
+/// Mark a running tool execution as safe to switch into a background task.
+pub fn mark_tool_detachable(tool_execution_id: &str) {
+    with_tool_detachable(|set| {
+        set.insert(tool_execution_id.to_string());
+    });
+}
+
+/// Ask the executor of a running tool execution to hand its process over to
+/// the background task registry. Returns `false` when the execution is
+/// unknown, already settled, or cannot be switched (the command keeps running
+/// in the foreground, untouched).
+pub fn request_tool_detach(tool_execution_id: &str) -> bool {
+    if !with_tool_detachable(|set| set.remove(tool_execution_id)) {
+        return false;
+    }
+    let key = format!("{TOOL_EXECUTION_PREFIX}{tool_execution_id}");
+    if get_token(&key).is_none() {
+        return false;
+    }
+    with_tool_cancel_reasons(|map| {
+        map.insert(tool_execution_id.to_string(), "detach".to_string());
+    });
+    cancel_stream(&key)
 }

@@ -2230,7 +2230,12 @@ export type SubAgentUnavailableTool = {
 
 export type BashStreamChunk = {
   stream:
-    "stdout" | "stderr" | "interactive_session" | "tool_execution" | "imagegen";
+    | "stdout"
+    | "stderr"
+    | "interactive_session"
+    | "tool_execution"
+    | "tool_execution_detachable"
+    | "imagegen";
   data: string;
 };
 
@@ -3536,6 +3541,8 @@ export type NativeBridge = ImageGenerationNativeApi & {
   ) => Promise<ResponsesApiResult>;
   abortResponseStream: (streamId: string) => boolean;
   abortToolExecution: (toolExecutionId: string, reason?: string) => boolean;
+  /** 把仍在运行的 bash 前台命令切换为后台任务（不重启命令）。 */
+  detachToolExecution: (toolExecutionId: string) => boolean;
   listMcpTools: () => Promise<McpToolDefinition[]>;
   /** 使用基础模型修复失败工具调用的参数（渲染层负责重试与执行）。 */
   correctToolCall: (

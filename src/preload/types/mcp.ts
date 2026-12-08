@@ -109,7 +109,12 @@ export type SubAgentUnavailableTool = {
 };
 export type BashStreamChunk = {
   stream:
-    "stdout" | "stderr" | "interactive_session" | "tool_execution" | "imagegen";
+    | "stdout"
+    | "stderr"
+    | "interactive_session"
+    | "tool_execution"
+    | "tool_execution_detachable"
+    | "imagegen";
   data: string;
 };
 

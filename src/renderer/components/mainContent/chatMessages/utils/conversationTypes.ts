@@ -202,6 +202,9 @@ export type ToolCallInfo = {
    *  `abortToolExecution` (the UI stop button and session aborts), instead
    *  of waiting for the timeout. */
   toolExecutionId?: string;
+  /** 后端声明这条执行支持在运行中切换到后台任务（一次性前台进程）。
+   *  常驻会话与远程通道不发该标记，卡片不显示「移入后台」。 */
+  detachSupported?: boolean;
 };
 
 export type ChatConversationMessage = {

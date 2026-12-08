@@ -266,6 +266,25 @@ pub fn abort_tool_execution(
     ))
 }
 
+/// Switch a still-running tool execution (e.g. a foreground bash command) to
+/// a background task without restarting it: the executor keeps the process
+/// alive, appends the remaining output to a detach log, registers the process
+/// in the background task registry and returns the normal
+/// `{ detached: true, taskId, pid, logPath }` result so the agent can keep
+/// working. Returns `false` when the execution is unknown or its route cannot
+/// hand the process over (the command keeps running in the foreground).
+#[napi]
+pub fn detach_tool_execution(tool_execution_id: String) -> napi::Result<bool> {
+    let trimmed = tool_execution_id.trim();
+    if trimmed.is_empty() {
+        return Err(Error::new(
+            Status::InvalidArg,
+            "Tool execution ID is required".to_string(),
+        ));
+    }
+    Ok(crate::api::cancel::request_tool_detach(trimmed))
+}
+
 /// Generate a theme palette JSON from a background image using the selected
 /// API config's **advanced model** (must support vision). Dispatches to
 /// whichever provider (chat / responses / anthropic / gemini) the config

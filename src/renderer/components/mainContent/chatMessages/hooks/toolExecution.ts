@@ -422,6 +422,8 @@ export function createToolExecutor(
                       return { ...call, interactiveSessionId: chunk.data };
                     if (chunk.stream === "tool_execution")
                       return { ...call, toolExecutionId: chunk.data };
+                    if (chunk.stream === "tool_execution_detachable")
+                      return { ...call, detachSupported: chunk.data === "1" };
                     if (chunk.stream === "stdout")
                       return {
                         ...call,

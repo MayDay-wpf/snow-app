@@ -313,6 +313,23 @@ export const CheckpointTimelineButton = ({
     };
   }, [activeConversationId, conversationVersion]);
 
+  // 用户消息签名：流式期间 messages 每来一个 token 都会变，而用户消息本身
+  // 不变。预览文本要做 Markdown 剥离 + chip 解析，绝不能跟着 token 重算。
+  const userMessageSignature = useMemo(() => {
+    const parts: string[] = [];
+    for (const message of messages) {
+      if (message.role !== "user") {
+        continue;
+      }
+      parts.push(
+        `${message.id}:${message.checkpointId ?? ""}:${
+          message.isContextCompaction ? 1 : 0
+        }:${message.content.length}`,
+      );
+    }
+    return parts.join("|");
+  }, [messages]);
+
   // 时间轴节点：带检查点的用户消息（含压缩边界）+ 内存窗口中尚未落库的
   // 新消息，按所选方向排序（默认最新在上）。
   const checkpointEntries = useMemo(() => {
@@ -366,7 +383,9 @@ export const CheckpointTimelineButton = ({
       }
     }
     return timelineOrder === "newest" ? items.reverse() : items;
-  }, [activeConversationId, messages, rows, timelineOrder]);
+    // messages 只作最新读取源：用户消息未变（签名相同）时复用上次结果。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeConversationId, userMessageSignature, rows, timelineOrder]);
 
   const handleToggleOrder = useCallback((): void => {
     setTimelineOrder((prev) => {

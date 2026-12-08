@@ -7,6 +7,7 @@ import {
   CornerDownLeft,
   FileText,
   Info,
+  Minimize2,
   Send,
   ShieldAlert,
   ShieldCheck,
@@ -370,6 +371,44 @@ export const BashToolCall = ({
   const toolExecutionId = toolCall.toolExecutionId;
   const canSendInput =
     isInteractive && isRunning && Boolean(interactiveSessionId);
+
+  // 前台命令移入后台：后端只在一次性前台进程上声明该能力（常驻会话与
+  // SSH 通道无法交出进程）。交互式命令没有 stdin 交接语义，同样不允许。
+  const canDetach =
+    isRunning &&
+    Boolean(toolExecutionId) &&
+    toolCall.detachSupported === true &&
+    !isInteractive;
+
+  const [isDetaching, setIsDetaching] = useState(false);
+  const [detachError, setDetachError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isRunning) {
+      setIsDetaching(false);
+      setDetachError(null);
+    }
+  }, [isRunning]);
+
+  const handleDetachClick = useCallback(async (): Promise<void> => {
+    if (!toolExecutionId || isDetaching) {
+      return;
+    }
+    setIsDetaching(true);
+    setDetachError(null);
+    try {
+      // 依次：后端把进程交给后台任务登记表，剩余输出写入日志，本次调用
+      // 立即返回 detached 结果。
+      const accepted = await window.snow.detachToolExecution(toolExecutionId);
+      if (!accepted) {
+        setIsDetaching(false);
+        setDetachError(t("toolCall.bash.moveToBackgroundFailed"));
+      }
+    } catch (err) {
+      setIsDetaching(false);
+      setDetachError(err instanceof Error ? err.message : String(err));
+    }
+  }, [isDetaching, t, toolExecutionId]);
 
   // Live countdown: ticks every 200ms while running so the user can
   // see how much time is left before the command is killed.
@@ -866,6 +905,28 @@ export const BashToolCall = ({
               })}
             </span>
           ) : null}
+          {canDetach ? (
+            <Tooltip
+              placement="top"
+              content={t("toolCall.bash.moveToBackgroundTitle")}
+            >
+              <button
+                className="tool-call-bash-detach"
+                disabled={isDetaching}
+                // 不冒泡到 summary：点击不参与卡片开合。
+                onClick={(event) => {
+                  event.stopPropagation();
+                  void handleDetachClick();
+                }}
+                type="button"
+              >
+                <Minimize2 size={11} aria-hidden="true" />
+                {isDetaching
+                  ? t("toolCall.bash.movingToBackground")
+                  : t("toolCall.bash.moveToBackground")}
+              </button>
+            </Tooltip>
+          ) : null}
           {isRunning && toolExecutionId ? (
             <Tooltip
               placement="top"
@@ -1004,6 +1065,13 @@ export const BashToolCall = ({
             isRunning ? "tool-call-bash-terminal-live" : ""
           } ${isInteractive ? "tool-call-bash-terminal-interactive" : ""}`}
         >
+          {detachError ? (
+            <div className="tool-call-bash-detach-error">
+              <AlertCircle size={12} aria-hidden="true" />
+              <span>{detachError}</span>
+            </div>
+          ) : null}
+
           {parsedArgs?.workingDirectory ? (
             <div className="tool-call-bash-workdir">
               {parsedArgs.workingDirectory}

@@ -61,6 +61,9 @@ pub(crate) struct SessionCommand<'a> {
     pub(crate) shell: &'a str,
     pub(crate) working_directory: &'a str,
     pub(crate) command: &'a str,
+    pub(crate) description: &'a str,
+    pub(crate) project_id: Option<&'a str>,
+    pub(crate) session_id: Option<&'a str>,
     pub(crate) env_prelude: &'a str,
     pub(crate) login_path: Option<&'a str>,
     pub(crate) on_chunk: Arc<BashStreamCallback>,
@@ -78,6 +81,10 @@ pub(crate) enum SessionStatus {
     /// 执行期限到达；`watchdog` 为 true 表示渲染层倒计时触发的中止。
     TimedOut { watchdog: bool },
     Cancelled { reason: String },
+    /// 用户把运行中的命令切到了后台：会话已交给后台任务，输出写入日志。
+    Detached { task_id: String, pid: u32, log_path: String },
+    /// 内部哨兵：等待循环收到 detach 请求，随后由交接逻辑转成 Detached。
+    DetachRequested,
     Failed { error: String },
     SpawnFailed { error: String },
 }
@@ -166,8 +173,14 @@ pub(crate) async fn execute(cmd: SessionCommand<'_>) -> SessionOutcome {
     let mut write_abort: Option<SessionStatus> = None;
     tokio::select! {
         biased;
+        // 写入阶段不接受 detach（命令可能只送达一半），按用户终止处理。
         _ = cmd.cancel_token.cancelled() => {
-            write_abort = Some(cancel_status(cmd.tool_execution_id));
+            let reason = take_cancel_reason(cmd.tool_execution_id);
+            write_abort = Some(cancel_status(if reason == "detach" {
+                "user".to_string()
+            } else {
+                reason
+            }));
         }
         _ = tokio::time::sleep_until(deadline) => {
             write_abort = Some(SessionStatus::TimedOut { watchdog: false });
@@ -221,7 +234,11 @@ pub(crate) async fn execute(cmd: SessionCommand<'_>) -> SessionOutcome {
         tokio::select! {
             biased;
             _ = cmd.cancel_token.cancelled() => {
-                break cancel_status(cmd.tool_execution_id);
+                let reason = take_cancel_reason(cmd.tool_execution_id);
+                if reason == "detach" {
+                    break SessionStatus::DetachRequested;
+                }
+                break cancel_status(reason);
             }
             _ = tokio::time::sleep_until(deadline) => {
                 break SessionStatus::TimedOut { watchdog: false };
@@ -231,6 +248,11 @@ pub(crate) async fn execute(cmd: SessionCommand<'_>) -> SessionOutcome {
         }
     };
     let wait_ms = dispatch_started.elapsed().as_millis() as u64;
+
+    // 用户点击「移入后台」：会话与后续输出交给后台任务，工具调用立即收口。
+    if matches!(status, SessionStatus::DetachRequested) {
+        return detach_session(session, &cmd, session_ms, spawn_ms, wait_ms).await;
+    }
 
     let output_complete = matches!(&status, SessionStatus::Completed { .. });
     if !output_complete {
@@ -258,16 +280,123 @@ fn escape_single_quoted(value: &str) -> String {
     value.replace('\'', "''")
 }
 
+/// 把运行中的命令交给后台任务：剩余输出写入 detach 日志，命令结束后销毁会话。
+async fn detach_session(
+    mut session: LiveSession,
+    cmd: &SessionCommand<'_>,
+    session_ms: u64,
+    spawn_ms: u64,
+    wait_ms: u64,
+) -> SessionOutcome {
+    let log_path = match super::platform::create_detach_log_path(cmd.working_directory, cmd.command)
+    {
+        Ok(path) => path,
+        Err(error) => {
+            session.kill().await;
+            return SessionOutcome {
+                status: SessionStatus::Cancelled {
+                    reason: "detach_failed".to_string(),
+                },
+                stdout: String::new(),
+                stderr: error.to_string(),
+                first_output_ms: None,
+                session_ms,
+                spawn_ms,
+                wait_ms,
+                output_complete: false,
+                truncated_bytes: 0,
+            };
+        }
+    };
+    let pid = session.child.id().unwrap_or(0);
+    let log_path_text = log_path.to_string_lossy().replace('\\', "/");
+    let moved_at = chrono::Local::now().to_rfc3339();
+    let (stdout_before, stderr_before) = session.take_capture();
+
+    // 先接管后续输出，再写 preamble：切换窗口内的输出只会落在日志里一次。
+    let (sink, receiver) = super::stream_io::detach_log_channel();
+    {
+        let mut state = session.io.lock_state();
+        state.detach_log = Some(sink);
+    }
+    let preamble = format!(
+        "[snow] Command moved from the chat to a background task at {moved_at}.\n\
+         PID {pid}. stdout and stderr are merged below.\n\
+         --- output captured before the switch ---\n\
+         {}\n{}\n--- live output ---\n",
+        stdout_before, stderr_before
+    );
+    super::stream_io::spawn_log_writer(log_path.clone(), preamble, receiver);
+
+    let project_root = crate::mcp::tools::resolve_local_project_root(cmd.project_id)
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+    let task_id = super::detached::register_external(
+        pid,
+        cmd.command.to_string(),
+        cmd.description.to_string(),
+        cmd.working_directory.to_string(),
+        project_root,
+        log_path_text.clone(),
+        moved_at,
+        chrono::Local::now().timestamp_millis(),
+        cmd.session_id.map(str::to_string),
+    );
+    let watch_task_id = task_id.clone();
+    tokio::spawn(async move {
+        watch_detached_session(session, watch_task_id).await;
+    });
+
+    SessionOutcome {
+        status: SessionStatus::Detached {
+            task_id,
+            pid,
+            log_path: log_path_text,
+        },
+        stdout: stdout_before,
+        stderr: stderr_before,
+        first_output_ms: None,
+        session_ms,
+        spawn_ms,
+        wait_ms,
+        output_complete: false,
+        truncated_bytes: 0,
+    }
+}
+
+/// 后台会话看护：命令结束后定格后台任务并销毁会话（不回到会话池）。
+async fn watch_detached_session(mut session: LiveSession, task_id: String) {
+    loop {
+        if session.io.lock_state().command_exit_code().is_some() {
+            break;
+        }
+        match session.child.try_wait() {
+            Ok(Some(_)) | Err(_) => break,
+            Ok(None) => {}
+        }
+        tokio::time::sleep(EXIT_POLL_INTERVAL).await;
+    }
+    // 给管道读取留一点时间把尾部输出交给日志通道。
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    super::detached::finish_external(&task_id);
+    session.kill().await;
+}
+
 /// 取消令牌触发的中止状态：渲染层倒计时（reason=timeout）与显式终止共用同一个
 /// 令牌，差别只在注册时记录的原因；没有记录原因时按用户终止处理。
-fn cancel_status(tool_execution_id: &str) -> SessionStatus {
-    let reason = crate::api::cancel::take_tool_cancel_reason(tool_execution_id)
-        .unwrap_or_else(|| "user".to_string());
+fn cancel_status(reason: String) -> SessionStatus {
     if reason == "timeout" {
         SessionStatus::TimedOut { watchdog: true }
     } else {
         SessionStatus::Cancelled { reason }
     }
+}
+
+fn take_cancel_reason(tool_execution_id: &str) -> String {
+    crate::api::cancel::take_tool_cancel_reason(tool_execution_id)
+        .unwrap_or_else(|| "user".to_string())
 }
 
 fn sessions() -> &'static tokio::sync::Mutex<HashMap<String, LiveSession>> {
@@ -440,6 +569,14 @@ impl LiveSession {
         state.reset();
         (stdout.text, stderr.text, first_output_ms, truncated)
     }
+
+    /// 取走切换前已捕获的输出，保留命令状态（后台仍继续解析哨兵）。
+    fn take_capture(&self) -> (String, String) {
+        let mut state = self.io.lock_state();
+        let stdout = state.stdout.capture.take().text;
+        let stderr = state.stderr.capture.take().text;
+        (stdout, stderr)
+    }
 }
 
 #[derive(Default)]
@@ -479,6 +616,8 @@ struct IoState {
     stdout: StreamState,
     stderr: StreamState,
     command: Option<ActiveCommand>,
+    /// 切后台后后续输出直达日志文件（与 command 状态并存，不参与 reset）。
+    detach_log: Option<Arc<super::stream_io::DetachLogSink>>,
 }
 
 impl IoState {
@@ -561,6 +700,9 @@ fn feed_stdout(state: &mut IoState, chunk: &[u8]) {
         // 空闲期写入（上一条命令遗留的后台子进程）：丢弃，不污染下一条命令。
         state.reset();
         return;
+    }
+    if let Some(sink) = state.detach_log.as_ref() {
+        sink.forward(chunk);
     }
     state.record_first_output();
     state.stdout.capture.push(chunk);
@@ -665,6 +807,9 @@ fn feed_stderr(state: &mut IoState, chunk: &[u8]) {
     if state.command.is_none() {
         state.reset();
         return;
+    }
+    if let Some(sink) = state.detach_log.as_ref() {
+        sink.forward(chunk);
     }
     state.record_first_output();
     state.stderr.capture.push(chunk);
