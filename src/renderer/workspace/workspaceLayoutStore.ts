@@ -3,7 +3,7 @@ import { useSyncExternalStore } from "react";
 export type WorkspaceLayoutMode = "workspace" | "classic";
 
 export const WORKSPACE_LAYOUT_STORAGE_KEY = "snow.workspace.layoutMode.v1";
-export const DEFAULT_WORKSPACE_LAYOUT_MODE: WorkspaceLayoutMode = "workspace";
+export const DEFAULT_WORKSPACE_LAYOUT_MODE: WorkspaceLayoutMode = "classic";
 
 type LayoutStorage = Pick<Storage, "getItem" | "setItem">;
 
@@ -12,7 +12,9 @@ const listeners = new Set<() => void>();
 export const normalizeWorkspaceLayoutMode = (
   value: unknown,
 ): WorkspaceLayoutMode =>
-  value === "classic" ? "classic" : DEFAULT_WORKSPACE_LAYOUT_MODE;
+  value === "workspace" || value === "classic"
+    ? value
+    : DEFAULT_WORKSPACE_LAYOUT_MODE;
 
 export const readWorkspaceLayoutMode = (
   storage?: LayoutStorage | null,

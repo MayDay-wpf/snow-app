@@ -4332,12 +4332,9 @@ export const zhCN = {
   "settings.themeLayoutStyle": "风格",
   "settings.workspaceLayout": "界面布局",
   "settings.workspaceLayoutInfo":
-    "工作台模式保留多项目 Tab、精简工作集与全部项目库；原版经典恢复完整合集树、更多菜单与单会话顶栏。切换不会影响 Tab、置顶、标签或使用记录。",
+    "经典模式恢复完整合集树、更多菜单与单会话顶栏；工作台模式保留多项目 Tab、精简工作集与全部项目库。切换不会影响 Tab、置顶、标签或使用记录。",
   "settings.workspaceLayoutWorkspace": "工作台模式",
-  "settings.workspaceLayoutClassic": "原版经典",
-  "settings.workspaceLayoutWorkspaceDesc": "多项目 Tab、工作集、工具坞与项目库",
-  "settings.workspaceLayoutClassicDesc":
-    "合集项目树、更多菜单、运行中分组与单会话顶栏",
+  "settings.workspaceLayoutClassic": "经典模式",
   "settings.themeLayoutStyleInfo":
     "孤岛为三段独立卡片（默认）；层叠让侧栏融入背景，主区与右侧面板逐层覆盖；平铺为贴边铺满、细线分隔的 IDE 式布局。",
   "settings.themeLayoutStyleIsland": "孤岛",

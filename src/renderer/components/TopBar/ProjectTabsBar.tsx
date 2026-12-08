@@ -21,6 +21,8 @@ import { Tooltip } from "../common/Tooltip";
 import { useChatConversationContext } from "../mainContent/chatMessages";
 import { useCrossProjectNotifications } from "../sidebar/mainSidebar/useCrossProjectNotifications";
 
+import { useProjectTabDrag } from "./useProjectTabDrag";
+
 import "./projectTabs.css";
 
 type TabStatusKind = "attention" | "running" | "completed" | "idle";
@@ -33,6 +35,12 @@ type TabStatus = {
 export function ProjectTabsBar(): React.JSX.Element {
   const { t } = useI18n();
   const { tabs, activeTabId } = useProjectWorkspaceStore();
+  const tabOrderKey = useMemo(
+    () => tabs.map((tab) => tab.tabId).join("|"),
+    [tabs],
+  );
+  const { scrollRef, draggingTabId, getTabDragProps } =
+    useProjectTabDrag(tabOrderKey);
   const { collections } = useWorkspaceCatalog();
   const {
     streamingConversationIds,
@@ -77,7 +85,6 @@ export function ProjectTabsBar(): React.JSX.Element {
     return counts;
   }, [tabs]);
 
-  const scrollRef = useRef<HTMLDivElement>(null);
   const tabRefs = useRef(new Map<string, HTMLDivElement>());
 
   useEffect(() => {
@@ -121,7 +128,7 @@ export function ProjectTabsBar(): React.JSX.Element {
     }
     const node = tabRefs.current.get(activeTabId);
     node?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [activeTabId, tabs]);
+  }, [activeTabId]);
 
   const statusForKind = useCallback(
     (kind: TabStatusKind): TabStatus => {
@@ -248,11 +255,7 @@ export function ProjectTabsBar(): React.JSX.Element {
       aria-label={tabsLabel}
       title={shortcutHint}
     >
-      <div
-        className="project-tabs-scroll"
-        ref={scrollRef}
-        onWheel={handleWheel}
-      >
+      <div className="project-tabs-scroll" ref={scrollRef} onWheel={handleWheel}>
         {tabs.map((tab, index) => {
           const status = resolveStatus(tab);
           const collection = findCollectionForProject(
@@ -270,6 +273,13 @@ export function ProjectTabsBar(): React.JSX.Element {
               newChatLabel,
             );
           const isActive = tab.tabId === activeTabId;
+          const tabClassNames = ["project-tabs-tab"];
+          if (isActive) {
+            tabClassNames.push("project-tabs-tab-active");
+          }
+          if (draggingTabId === tab.tabId) {
+            tabClassNames.push("project-tabs-tab-dragging");
+          }
           const dotStyle =
             status.kind === "idle"
               ? ({
@@ -280,11 +290,13 @@ export function ProjectTabsBar(): React.JSX.Element {
             <div
               key={tab.tabId}
               ref={(node) => setTabRef(tab.tabId, node)}
-              className={`project-tabs-tab${isActive ? " project-tabs-tab-active" : ""}`}
+              className={tabClassNames.join(" ")}
               role="tab"
               aria-selected={isActive}
               tabIndex={isActive ? 0 : -1}
               title={fullTitle}
+              data-project-tab-id={tab.tabId}
+              {...getTabDragProps(tab.tabId)}
               onClick={() => workspaceCommands.activateTab(tab.tabId)}
               onMouseDown={(event) => {
                 if (event.button === 1) {

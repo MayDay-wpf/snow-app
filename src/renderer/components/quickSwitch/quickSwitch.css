@@ -40,6 +40,10 @@
   color: var(--text-tertiary);
 }
 
+.quick-switch-close {
+  flex-shrink: 0;
+}
+
 .quick-switch-input {
   flex: 1;
   min-width: 0;
@@ -531,12 +535,6 @@
 
 @container quick-switch (max-width: 560px) {
   .quick-switch-hint-newtab {
-    display: none;
-  }
-}
-
-@container quick-switch (max-width: 460px) {
-  .quick-switch-hint-close {
     display: none;
   }
 }

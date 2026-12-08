@@ -8,7 +8,11 @@ import type {
 import { useI18n } from "../../../i18n";
 import { AutoDismissNotice } from "../../AutoDismissNotice";
 import { useChatConversationContext } from "../../mainContent/chatMessages";
-import { groupConversationsByTime, type TimeGroup } from "./chatTimeGroup";
+import {
+  groupConversationsByTime,
+  isLastTimeGroupCollapsed,
+  type TimeGroup,
+} from "./chatTimeGroup";
 import { ArchivedChatHeader } from "./chats/ArchivedChatHeader";
 import { ArchivedChatList } from "./chats/ArchivedChatList";
 import {
@@ -221,6 +225,11 @@ export function ChatsSection({
     pinned.pinnedConversations.length > 0
       ? [{ key: "pinned", conversations: pinned.pinnedConversations }]
       : [];
+  // 尾部时间分组收起后不再续页：新分页全部落进隐藏分组，末尾哨兵始终可见。
+  const isTailGroupCollapsed = isLastTimeGroupCollapsed(
+    contentGroups,
+    layout.collapsedGroupKeys,
+  );
 
   const worktreeConversationIds = useMemo(
     () => [
@@ -579,11 +588,13 @@ export function ChatsSection({
               renderRow={renderConversationRow}
               selectedIds={selection.selectedIds}
             />
-            <ChatListFooter
-              hasMore={list.hasMore}
-              isLoadingMore={list.isLoadingMore}
-              sentinelRef={list.loadMoreRef}
-            />
+            {isTailGroupCollapsed ? null : (
+              <ChatListFooter
+                hasMore={list.hasMore}
+                isLoadingMore={list.isLoadingMore}
+                sentinelRef={list.loadMoreRef}
+              />
+            )}
           </>
         )}
       </div>

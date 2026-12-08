@@ -24,7 +24,6 @@ import type {
   WorkspaceDirectoryDeleteOptions,
   WorkspaceDirectoryKind,
 } from "../../../../preload";
-import { ConfirmDialog } from "../../common/ConfirmDialog";
 import { ShortcutHint } from "../../ShortcutHint";
 import { FileManagerIcon } from "../../icons/fileManagerIcons";
 import { IdeIcon } from "../../icons/ideIcons";
@@ -35,6 +34,7 @@ import {
   useOpenWithApps,
 } from "../../../hooks/useOpenWithApps";
 import { useMenuPosition } from "../../common/useMenuPosition";
+import { DirectoryDeleteConfirmDialog } from "./DirectoryDeleteConfirmDialog";
 
 type WorkspaceDirectoryMenuProps = {
   canDelete?: boolean;
@@ -98,16 +98,6 @@ export function WorkspaceDirectoryMenu({
   const { t } = useI18n();
   const [isButtonOpen, setIsButtonOpen] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
-  // 删除本地目录是破坏性操作：默认不勾选，勾选后必须输入确认词才能提交。
-  const [deleteLocalFiles, setDeleteLocalFiles] = useState(false);
-  const [deleteConfirmText, setDeleteConfirmText] = useState("");
-  const deleteConfirmKeyword = t("sidebar.deleteDirectoryLocalFilesKeyword", {
-    defaultValue: "delete permanently",
-  });
-  const deleteConfirmMatched =
-    !deleteLocalFiles ||
-    deleteConfirmText.trim().toLocaleLowerCase() ===
-      deleteConfirmKeyword.trim().toLocaleLowerCase();
   // 右键锚点存在时菜单即为打开状态
   const isOpen = isButtonOpen || contextMenuAnchor !== null;
   const [isOpenWithOpen, setIsOpenWithOpen] = useState(false);
@@ -307,8 +297,6 @@ export function WorkspaceDirectoryMenu({
   const handleDeleteClick = (): void => {
     setIsButtonOpen(false);
     onContextMenuCloseRef.current?.();
-    setDeleteLocalFiles(false);
-    setDeleteConfirmText("");
     setShowConfirm(true);
     setIsOpenWithOpen(false);
   };
@@ -354,43 +342,16 @@ export function WorkspaceDirectoryMenu({
     });
   };
 
-  // 删除回调只在确认词匹配后触发，避免勾选本地目录后误删。
   const finishDelete = (options?: WorkspaceDirectoryDeleteOptions): void => {
     onDelete(options);
     setIsButtonOpen(false);
     onContextMenuCloseRef.current?.();
     setShowConfirm(false);
-    setDeleteLocalFiles(false);
-    setDeleteConfirmText("");
     setIsOpenWithOpen(false);
-  };
-
-  const handleDeleteConfirm = (): void => {
-    if (deleteLocalFiles && canDeleteLocalFiles) {
-      if (!deleteConfirmMatched) {
-        return;
-      }
-      finishDelete({ deleteLocalFiles: true });
-      return;
-    }
-    finishDelete();
-  };
-
-  const handleDeleteConfirmKeyDown = (
-    event: React.KeyboardEvent<HTMLInputElement>,
-  ): void => {
-    // 中文输入法回车用于选词，不能当作提交。
-    if (event.nativeEvent.isComposing || event.key !== "Enter") {
-      return;
-    }
-    event.preventDefault();
-    handleDeleteConfirm();
   };
 
   const handleDeleteCancel = (): void => {
     setShowConfirm(false);
-    setDeleteLocalFiles(false);
-    setDeleteConfirmText("");
   };
 
   const handleOpenWithToggle = (event: React.SyntheticEvent): void => {
@@ -782,85 +743,13 @@ export function WorkspaceDirectoryMenu({
             )
           : null}
       </span>
-      <ConfirmDialog
-        cancelLabel={t("common.cancel", { defaultValue: "Cancel" })}
-        confirmDisabled={
-          deleteLocalFiles && canDeleteLocalFiles && !deleteConfirmMatched
-        }
-        confirmLabel={
-          deleteLocalFiles && canDeleteLocalFiles
-            ? t("sidebar.deleteDirectoryLocalFilesConfirm", {
-                defaultValue: "Delete permanently",
-              })
-            : t("sidebar.deleteDirectory", { defaultValue: "Delete" })
-        }
-        message={t("sidebar.directoryDeleteConfirm", {
-          defaultValue: "Are you sure you want to delete this directory?",
-        })}
+      <DirectoryDeleteConfirmDialog
+        canDeleteLocalFiles={canDeleteLocalFiles}
+        directoryPath={directoryPath}
         onCancel={handleDeleteCancel}
-        onConfirm={handleDeleteConfirm}
+        onConfirm={finishDelete}
         open={showConfirm}
-        title={t("sidebar.deleteDirectoryTitle", {
-          defaultValue: "Delete directory",
-        })}
-        variant="danger"
-      >
-        {canDeleteLocalFiles ? (
-          <>
-            <label className="confirm-dialog-check danger">
-              <input
-                checked={deleteLocalFiles}
-                onChange={(event) => {
-                  const checked = event.target.checked;
-                  setDeleteLocalFiles(checked);
-                  if (!checked) {
-                    setDeleteConfirmText("");
-                  }
-                }}
-                type="checkbox"
-              />
-              <span>
-                {t("sidebar.deleteDirectoryLocalFiles", {
-                  defaultValue: "Also delete the local folder",
-                })}
-                <span className="confirm-dialog-check-hint">
-                  {t("sidebar.deleteDirectoryLocalFilesHint", {
-                    defaultValue:
-                      "Deletes the project files on disk. This cannot be undone.",
-                  })}
-                </span>
-              </span>
-            </label>
-            {deleteLocalFiles ? (
-              <div className="confirm-dialog-confirm-input">
-                <p>
-                  {t("sidebar.deleteDirectoryLocalFilesMessage", {
-                    defaultValue:
-                      "This permanently deletes {{path}} and everything inside it, and cannot be undone.",
-                    values: { path: directoryPath ?? "" },
-                  })}
-                </p>
-                <input
-                  autoFocus
-                  onChange={(event) => setDeleteConfirmText(event.target.value)}
-                  onKeyDown={handleDeleteConfirmKeyDown}
-                  placeholder={deleteConfirmKeyword}
-                  spellCheck={false}
-                  type="text"
-                  value={deleteConfirmText}
-                />
-                <span className="confirm-dialog-check-hint">
-                  {t("sidebar.deleteDirectoryLocalFilesInputHint", {
-                    defaultValue:
-                      'Type "{{keyword}}" to confirm permanent deletion',
-                    values: { keyword: deleteConfirmKeyword },
-                  })}
-                </span>
-              </div>
-            ) : null}
-          </>
-        ) : null}
-      </ConfirmDialog>
+      />
     </>
   );
 }

@@ -1,23 +1,38 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Archive,
   ArchiveRestore,
+  BookOpen,
   CheckCircle2,
   ChevronRight,
   CircleAlert,
+  Code2,
   ExternalLink,
+  FileSearch,
   FolderInput,
+  FolderMinus,
+  FolderSymlink,
+  Link2,
+  Loader2,
+  Pencil,
   Pin,
   PinOff,
   Plus,
-  Server,
+  ServerCog,
+  Terminal,
+  Trash2,
 } from "lucide-react";
 
 import type {
   ProjectCollectionRecord,
+  WorkspaceDirectoryDeleteOptions,
   WorkspaceDirectoryRecord,
 } from "../../../../../preload";
 import { useI18n } from "../../../../i18n";
+import {
+  getFileManagerLabelKey,
+  useOpenWithApps,
+} from "../../../../hooks/useOpenWithApps";
 import {
   WORKING_SET_FILTER,
   isProjectArchived,
@@ -31,6 +46,11 @@ import { workspaceCommands } from "../../../../workspace/workspaceCommands";
 import { ContextMenu, type ContextMenuItem } from "../../../common/ContextMenu";
 import { CustomSelect } from "../../../common/CustomSelect";
 import { Tooltip } from "../../../common/Tooltip";
+import { FileManagerIcon } from "../../../icons/fileManagerIcons";
+import { IdeIcon } from "../../../icons/ideIcons";
+import { requestOpenRepoWiki } from "../../../repoWiki/repoWikiNavigation";
+import { rightPanelEvents } from "../../../rightPanel/rightPanelEvents";
+import { DirectoryDeleteConfirmDialog } from "../DirectoryDeleteConfirmDialog";
 import "./workspaceSidebar.css";
 
 type WorkingSetSectionProps = {
@@ -50,6 +70,26 @@ type WorkingSetSectionProps = {
   ) => void | Promise<void>;
   onArchiveProject: (directoryId: string) => void | Promise<void>;
   onRestoreProject: (directoryId: string) => void | Promise<void>;
+  onRenameProject: (directoryId: string, newName: string) => Promise<void>;
+  onDeleteProject: (
+    directoryId: string,
+    options?: WorkspaceDirectoryDeleteOptions,
+  ) => void | Promise<void>;
+  /** 在项目资源管理器中浏览文件 */
+  onShowDetails?: (directoryId: string) => void;
+  /** 查看项目的迁移记录（含撤销入口） */
+  onShowRelinkHistory?: (directoryId: string) => void;
+  /** 切换合集成员是否参与关联：断连后仍留在合集里 */
+  onToggleMemberLinked?: (
+    collectionId: string,
+    directoryId: string,
+    linked: boolean,
+  ) => void;
+  /** 从合集移出（非合集成员不展示） */
+  onRemoveFromCollection?: (
+    collectionId: string,
+    directoryId: string,
+  ) => void;
   isLibraryView?: boolean;
 };
 
@@ -58,6 +98,16 @@ type MenuState = {
   x: number;
   y: number;
 };
+
+type EditingState = {
+  directoryId: string;
+  value: string;
+};
+
+const getRepoWikiName = (directory: WorkspaceDirectoryRecord): string =>
+  directory.name.trim() ||
+  directory.path.split(/[\\/]/).filter(Boolean).pop() ||
+  directory.path;
 
 export function WorkingSetSection({
   activeDirectory,
@@ -73,12 +123,33 @@ export function WorkingSetSection({
   onMoveToCollection,
   onArchiveProject,
   onRestoreProject,
+  onRenameProject,
+  onDeleteProject,
+  onShowDetails,
+  onShowRelinkHistory,
+  onToggleMemberLinked,
+  onRemoveFromCollection,
   isLibraryView,
 }: WorkingSetSectionProps): React.JSX.Element {
   const { t } = useI18n();
   const { archivedProjectIds, pinnedProjectIds, spaceFilter } =
     useProjectWorkspaceStore();
   const [menu, setMenu] = useState<MenuState | null>(null);
+  const [editing, setEditing] = useState<EditingState | null>(null);
+  const [pendingDelete, setPendingDelete] =
+    useState<WorkspaceDirectoryRecord | null>(null);
+  // 打开方式（系统文件管理器 / IDE）的共用数据源与错误通道。
+  const {
+    ides,
+    isLoadingIdes,
+    error: openWithError,
+    setError: setOpenWithError,
+    ensureIdesLoaded,
+  } = useOpenWithApps();
+
+  const editInputRef = useRef<HTMLInputElement>(null);
+  const isSubmittingRef = useRef(false);
+  const cancelledRef = useRef(false);
 
   const directoryById = useMemo(() => {
     const map = new Map<string, WorkspaceDirectoryRecord>();
@@ -129,6 +200,29 @@ export function WorkingSetSection({
       setSpaceFilter(WORKING_SET_FILTER);
     }
   }, [collectionById, spaceFilter]);
+
+  // 行内重命名只在进入编辑态时聚焦并全选一次（输入过程中不重复选中）
+  const editingDirectoryId = editing?.directoryId ?? null;
+  useEffect(() => {
+    if (editingDirectoryId && editInputRef.current) {
+      editInputRef.current.focus();
+      editInputRef.current.select();
+    }
+  }, [editingDirectoryId]);
+
+  const menuDirectory = menu
+    ? (directoryById.get(menu.directoryId) ?? null)
+    : null;
+  const canOpenWith =
+    menuDirectory !== null &&
+    menuDirectory.kind !== "ssh" &&
+    Boolean(menuDirectory.path);
+
+  useEffect(() => {
+    if (canOpenWith) {
+      ensureIdesLoaded();
+    }
+  }, [canOpenWith, ensureIdesLoaded]);
 
   const spaceOptions = useMemo(
     () => [
@@ -238,6 +332,154 @@ export function WorkingSetSection({
     workspaceCommands.openProject({ directoryId, mode: "new-tab" });
   }, []);
 
+  const startRename = useCallback(
+    (directory: WorkspaceDirectoryRecord): void => {
+      isSubmittingRef.current = false;
+      cancelledRef.current = false;
+      setMenu(null);
+      setEditing({
+        directoryId: directory.directoryId,
+        value: directory.name,
+      });
+    },
+    [],
+  );
+
+  const submitRename = (): void => {
+    if (!editing || isSubmittingRef.current || cancelledRef.current) {
+      return;
+    }
+    const { directoryId } = editing;
+    const trimmed = editing.value.trim();
+    const current = directoryById.get(directoryId);
+    if (!trimmed || (current && trimmed === current.name)) {
+      setEditing(null);
+      return;
+    }
+
+    isSubmittingRef.current = true;
+    void (async (): Promise<void> => {
+      try {
+        await onRenameProject(directoryId, trimmed);
+      } catch {
+        void 0;
+      } finally {
+        isSubmittingRef.current = false;
+        setEditing(null);
+      }
+    })();
+  };
+
+  const cancelRename = (): void => {
+    cancelledRef.current = true;
+    setEditing(null);
+  };
+
+  const handleOpenInFileManager = (path: string): void => {
+    setOpenWithError(null);
+    void window.snow
+      .showItemInFolder(path)
+      .then(() => setMenu(null))
+      .catch((error: unknown) => {
+        setOpenWithError(
+          error instanceof Error
+            ? error.message
+            : t("sidebar.openInFileManagerError", {
+                defaultValue: "Failed to open in file manager",
+              }),
+        );
+      });
+  };
+
+  const handleOpenInIde = (ideId: string, path: string): void => {
+    setOpenWithError(null);
+    void window.snow
+      .openInIde(ideId, path)
+      .then(() => setMenu(null))
+      .catch((error: unknown) => {
+        setOpenWithError(
+          error instanceof Error
+            ? error.message
+            : t("sidebar.openInIdeError", {
+                defaultValue: "Failed to open project in IDE",
+              }),
+        );
+      });
+  };
+
+  const handleOpenTerminal = (path: string): void => {
+    // 空命令只新建终端 tab；SSH 目录的 ssh:// 路径由 ptyManager 解析
+    rightPanelEvents.emit("open-terminal-command", { cwd: path, command: "" });
+    setMenu(null);
+  };
+
+  const handleOpenWiki = (directory: WorkspaceDirectoryRecord): void => {
+    requestOpenRepoWiki({
+      directoryId: directory.directoryId,
+      path: directory.path,
+      name: getRepoWikiName(directory),
+    });
+    setMenu(null);
+  };
+
+  const fileManagerLabelKey = getFileManagerLabelKey();
+
+  const buildOpenWithItems = (
+    path: string,
+    canUseOpenWith: boolean,
+  ): ContextMenuItem[] => {
+    if (!canUseOpenWith) {
+      return [];
+    }
+    const items: ContextMenuItem[] = [
+      {
+        id: "file-manager",
+        label: t(fileManagerLabelKey, { defaultValue: "Open in Explorer" }),
+        icon: <FileManagerIcon size={13} />,
+        onClick: () => handleOpenInFileManager(path),
+      },
+    ];
+    if (isLoadingIdes) {
+      items.push({
+        id: "ides-loading",
+        label: t("sidebar.openWithLoading", {
+          defaultValue: "Detecting installed IDEs...",
+        }),
+        icon: <Loader2 className="spin" size={13} />,
+        disabled: true,
+      });
+    } else if (ides.length === 0) {
+      items.push({
+        id: "ides-empty",
+        label: t("sidebar.openWithEmpty", {
+          defaultValue: "No installed IDEs detected",
+        }),
+        disabled: true,
+      });
+    } else {
+      items.push(
+        ...ides.map(
+          (ide): ContextMenuItem => ({
+            id: `ide-${ide.id}`,
+            label: ide.name,
+            icon: <IdeIcon ideId={ide.id} size={13} />,
+            onClick: () => handleOpenInIde(ide.id, path),
+          }),
+        ),
+      );
+    }
+    if (openWithError) {
+      items.push({
+        id: "open-with-error",
+        label: openWithError,
+        icon: <CircleAlert size={13} />,
+        disabled: true,
+        danger: true,
+      });
+    }
+    return items;
+  };
+
   const menuItems: ContextMenuItem[] = [];
   if (menu) {
     const { directoryId } = menu;
@@ -247,6 +489,12 @@ export function WorkingSetSection({
       const archived = isProjectArchived(directoryId);
       const currentCollection =
         collectionByDirectoryId.get(directoryId) ?? null;
+      const isLocal = directory.kind !== "ssh";
+      const openWithItems = buildOpenWithItems(directory.path, isLocal);
+      // 内置默认目录由 Rust 端拒绝删除；有会话在跑时不提供删除入口
+      const canDelete =
+        directory.source !== "builtin" &&
+        !activeSessionDirectoryIds.has(directoryId);
 
       menuItems.push({
         id: "pin",
@@ -274,13 +522,77 @@ export function WorkingSetSection({
         },
       });
 
+      if (openWithItems.length > 0) {
+        menuItems.push({
+          id: "open-with",
+          label: t("sidebar.openWith", { defaultValue: "Open with" }),
+          icon: <Code2 size={13} />,
+          children: openWithItems,
+          separator: true,
+        });
+      }
+
+      if (onShowDetails) {
+        menuItems.push({
+          id: "show-details",
+          label: t("sidebar.directoryDetails", {
+            defaultValue: "Browse files",
+          }),
+          icon: <FileSearch size={13} />,
+          separator: openWithItems.length === 0,
+          onClick: () => {
+            onShowDetails(directoryId);
+            setMenu(null);
+          },
+        });
+      }
+
+      menuItems.push({
+        id: "open-terminal",
+        label: t("sidebar.explorerOpenInTerminal", {
+          defaultValue: "Open in Terminal",
+        }),
+        icon: <Terminal size={13} />,
+        onClick: () => handleOpenTerminal(directory.path),
+      });
+
+      if (isLocal) {
+        menuItems.push({
+          id: "repo-wiki",
+          label: t("sidebar.repoWiki", { defaultValue: "Repo Wiki" }),
+          icon: <BookOpen size={13} />,
+          onClick: () => handleOpenWiki(directory),
+        });
+      }
+
+      if (onShowRelinkHistory) {
+        menuItems.push({
+          id: "migrate",
+          label: t("sidebar.directoryMigrate", { defaultValue: "Migrate" }),
+          icon: <FolderSymlink size={13} />,
+          onClick: () => {
+            onShowRelinkHistory(directoryId);
+            setMenu(null);
+          },
+        });
+      }
+
+      menuItems.push({
+        id: "rename",
+        label: t("sidebar.directoryActionRename", {
+          defaultValue: "Rename",
+        }),
+        icon: <Pencil size={13} />,
+        onClick: () => startRename(directory),
+      });
+
       if (directory.kind === "ssh" && onEditSshConnection) {
         menuItems.push({
           id: "edit-connection",
           label: t("sidebar.directoryActionEditConnection", {
             defaultValue: "Edit connection",
           }),
-          icon: <Server size={13} />,
+          icon: <ServerCog size={13} />,
           onClick: () => {
             onEditSshConnection(directory);
             setMenu(null);
@@ -288,14 +600,41 @@ export function WorkingSetSection({
         });
       }
 
-      const moveChildren: ContextMenuItem[] = collections.map((collection) => ({
-        id: `move-${collection.collectionId}`,
-        label: collection.name,
-        onClick: () => {
-          void onMoveToCollection(directoryId, collection.collectionId);
-          setMenu(null);
-        },
-      }));
+      if (currentCollection && onToggleMemberLinked) {
+        const linked = currentCollection.linkedDirectoryIds.includes(
+          directoryId,
+        );
+        menuItems.push({
+          id: "member-link",
+          label: linked
+            ? t("sidebar.memberUnlink", {
+                defaultValue: "Unlink (keep in collection)",
+              })
+            : t("sidebar.memberLink", {
+                defaultValue: "Link to the project group",
+              }),
+          icon: linked ? undefined : <Link2 size={13} />,
+          onClick: () => {
+            onToggleMemberLinked(
+              currentCollection.collectionId,
+              directoryId,
+              !linked,
+            );
+            setMenu(null);
+          },
+        });
+      }
+
+      const moveChildren: ContextMenuItem[] = collections.map(
+        (collection) => ({
+          id: `move-${collection.collectionId}`,
+          label: collection.name,
+          onClick: () => {
+            void onMoveToCollection(directoryId, collection.collectionId);
+            setMenu(null);
+          },
+        }),
+      );
       if (currentCollection) {
         moveChildren.push({
           id: "move-none",
@@ -312,6 +651,23 @@ export function WorkingSetSection({
           label: t("sidebar.projectMenuMoveToCollection"),
           icon: <FolderInput size={13} />,
           children: moveChildren,
+        });
+      }
+
+      if (currentCollection && onRemoveFromCollection) {
+        menuItems.push({
+          id: "remove-from-collection",
+          label: t("sidebar.removeFromCollection", {
+            defaultValue: "Remove from collection",
+          }),
+          icon: <FolderMinus size={13} />,
+          onClick: () => {
+            onRemoveFromCollection(
+              currentCollection.collectionId,
+              directoryId,
+            );
+            setMenu(null);
+          },
         });
       }
 
@@ -332,6 +688,20 @@ export function WorkingSetSection({
           setMenu(null);
         },
       });
+
+      if (canDelete) {
+        menuItems.push({
+          id: "delete",
+          label: t("sidebar.deleteDirectory", { defaultValue: "Delete" }),
+          icon: <Trash2 size={13} />,
+          danger: true,
+          separator: true,
+          onClick: () => {
+            setPendingDelete(directory);
+            setMenu(null);
+          },
+        });
+      }
     }
   }
 
@@ -375,18 +745,33 @@ export function WorkingSetSection({
             const running = runningCountByProject[directoryId] ?? 0;
             const attention = attentionCountByProject[directoryId] ?? 0;
             const completed = completedCountByProject[directoryId] ?? 0;
+            // 参与关联的合集成员在行内显示链路标识（与经典模式一致）
+            const linked =
+              collection?.linkedDirectoryIds.includes(directoryId) ?? false;
             const isActive =
               !isLibraryView && activeDirectory?.directoryId === directoryId;
+            // 编辑值只在当前行处于重命名态时存在（用于类型收窄）
+            const editValue =
+              editing?.directoryId === directoryId ? editing.value : null;
 
             return (
               <div
                 key={directoryId}
                 role="button"
                 tabIndex={0}
-                className={`ws-project-row${isActive ? " is-active" : ""}`}
-                onClick={() => openCurrent(directoryId)}
+                className={`ws-project-row${isActive ? " is-active" : ""}${
+                  editValue !== null ? " editing" : ""
+                }`}
+                onClick={() => {
+                  if (editValue === null) {
+                    openCurrent(directoryId);
+                  }
+                }}
                 onKeyDown={(event) => {
-                  if (event.target !== event.currentTarget) {
+                  if (
+                    editValue !== null ||
+                    event.target !== event.currentTarget
+                  ) {
                     return;
                   }
                   if (event.key === "Enter" || event.key === " ") {
@@ -395,6 +780,9 @@ export function WorkingSetSection({
                   }
                 }}
                 onContextMenu={(event) => {
+                  if (editValue !== null) {
+                    return;
+                  }
                   event.preventDefault();
                   setMenu({
                     directoryId,
@@ -403,72 +791,120 @@ export function WorkingSetSection({
                   });
                 }}
               >
-                <span
-                  aria-hidden="true"
-                  className="ws-project-dot"
-                  style={
-                    collection ? { background: collection.color } : undefined
-                  }
-                />
-                <span className="ws-project-name" title={directory.name}>
-                  {directory.name}
-                </span>
-                {pinned ? (
-                  <Pin
-                    size={10}
-                    className="ws-project-pin"
-                    aria-hidden="true"
+                {editValue !== null ? (
+                  <input
+                    ref={editInputRef}
+                    className="workspace-directory-rename-input"
+                    type="text"
+                    value={editValue}
+                    onChange={(event) =>
+                      setEditing({ directoryId, value: event.target.value })
+                    }
+                    onClick={(event) => event.stopPropagation()}
+                    onKeyDown={(event) => {
+                      event.stopPropagation();
+                      if (event.key === "Enter") {
+                        event.preventDefault();
+                        submitRename();
+                      } else if (event.key === "Escape") {
+                        event.preventDefault();
+                        cancelRename();
+                      }
+                    }}
+                    onBlur={submitRename}
+                    placeholder={t("sidebar.directoryRenamePlaceholder", {
+                      defaultValue: "Enter new name",
+                    })}
                   />
-                ) : null}
-                <span className="ws-project-trailing">
-                  {running > 0 ? (
+                ) : (
+                  <>
                     <span
-                      className="ws-project-running"
-                      aria-label={`${t("sidebar.globalRunning")} ${running}`}
-                    >
-                      {running > 99 ? "99+" : running}
-                    </span>
-                  ) : null}
-                  {attention > 0 ? (
-                    <CircleAlert
-                      size={12}
-                      className="ws-project-attention"
-                      aria-label={t("sidebar.globalRunningAttention")}
+                      aria-hidden="true"
+                      className="ws-project-dot"
+                      style={
+                        collection
+                          ? { background: collection.color }
+                          : undefined
+                      }
                     />
-                  ) : null}
-                  {completed > 0 && running === 0 && attention === 0 ? (
-                    <Tooltip
-                      content={t("sidebar.globalRunningCompleted")}
-                      placement="top"
-                    >
-                      <CheckCircle2
-                        size={12}
-                        className="ws-project-completed"
-                        aria-label={t("sidebar.globalRunningCompleted")}
+                    <span className="ws-project-name" title={directory.name}>
+                      {directory.name}
+                    </span>
+                    {collection && linked ? (
+                      <Tooltip
+                        content={t("sidebar.collectionLinkTitle", {
+                          values: { name: collection.name },
+                          defaultValue: "Linked project group: {{name}}",
+                        })}
+                        placement="top"
+                      >
+                        <span
+                          aria-hidden="true"
+                          className="workspace-directory-collection-mark"
+                          style={{ color: collection.color }}
+                        >
+                          <Link2 size={12} />
+                        </span>
+                      </Tooltip>
+                    ) : null}
+                    {pinned ? (
+                      <Pin
+                        size={10}
+                        className="ws-project-pin"
+                        aria-hidden="true"
                       />
-                    </Tooltip>
-                  ) : null}
-                  <Tooltip
-                    content={t("sidebar.projectMenuOpenNewTab")}
-                    placement="top"
-                  >
-                    <button
-                      type="button"
-                      className="ws-project-open-tab"
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        openNewTab(directoryId);
-                      }}
-                      onKeyDown={(event) => {
-                        event.stopPropagation();
-                      }}
-                      title={t("sidebar.projectMenuOpenNewTab")}
-                      aria-label={t("sidebar.projectMenuOpenNewTab")}
-                    >
-                      <ExternalLink size={12} aria-hidden="true" />
-                    </button>
-                  </Tooltip>
-                </span>
+                    ) : null}
+                    <span className="ws-project-trailing">
+                      {running > 0 ? (
+                        <span
+                          className="ws-project-running"
+                          aria-label={`${t("sidebar.globalRunning")} ${running}`}
+                        >
+                          {running > 99 ? "99+" : running}
+                        </span>
+                      ) : null}
+                      {attention > 0 ? (
+                        <CircleAlert
+                          size={12}
+                          className="ws-project-attention"
+                          aria-label={t("sidebar.globalRunningAttention")}
+                        />
+                      ) : null}
+                      {completed > 0 && running === 0 && attention === 0 ? (
+                        <Tooltip
+                          content={t("sidebar.globalRunningCompleted")}
+                          placement="top"
+                        >
+                          <CheckCircle2
+                            size={12}
+                            className="ws-project-completed"
+                            aria-label={t("sidebar.globalRunningCompleted")}
+                          />
+                        </Tooltip>
+                      ) : null}
+                      <Tooltip
+                        content={t("sidebar.projectMenuOpenNewTab")}
+                        placement="top"
+                      >
+                        <button
+                          type="button"
+                          className="ws-project-open-tab"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            openNewTab(directoryId);
+                          }}
+                          onKeyDown={(event) => {
+                            event.stopPropagation();
+                          }}
+                          title={t("sidebar.projectMenuOpenNewTab")}
+                          aria-label={t("sidebar.projectMenuOpenNewTab")}
+                        >
+                          <ExternalLink size={12} aria-hidden="true" />
+                        </button>
+                      </Tooltip>
+                    </span>
+                  </>
+                )}
               </div>
             );
           })}
@@ -500,6 +936,23 @@ export function WorkingSetSection({
           onClose={() => setMenu(null)}
         />
       ) : null}
+
+      <DirectoryDeleteConfirmDialog
+        canDeleteLocalFiles={
+          pendingDelete !== null &&
+          pendingDelete.kind !== "ssh" &&
+          Boolean(pendingDelete.path)
+        }
+        directoryPath={pendingDelete?.path}
+        onCancel={() => setPendingDelete(null)}
+        onConfirm={(options) => {
+          if (pendingDelete) {
+            void onDeleteProject(pendingDelete.directoryId, options);
+          }
+          setPendingDelete(null);
+        }}
+        open={pendingDelete !== null}
+      />
     </div>
   );
 }

@@ -40,7 +40,7 @@ From top to bottom:
 4. **Current-project conversations**: titled **Chats · project name**, grouped into Today / Earlier, with pinning, archiving, multi-select, import, and local scrolling. Running conversations are shown in the global section instead of being duplicated here.
 5. **Tool dock**: Memos, Memory, Scheduled tasks, and Plugins, with numeric badges.
 
-A project context menu supports pin/unpin, open in a new tab, move to a collection, archive/restore, and edit SSH connection. The project library is the complete create/read/update/delete surface; Workspace mode does not show the old project-grid modal.
+A project context menu matches classic mode: pin/unpin, open in a new tab, open with, browse files, open in terminal, repo wiki, migrate, rename, edit SSH connection, unlink/link a collection member, move to a collection, remove from collection, archive/restore, and delete. Linking stays inside the owning collection: a member row only offers unlink/link and never opens a picker. The project library is the complete create/read/update/delete surface; Workspace mode does not show the old project-grid modal.
 
 ### 2.3 Project Library
 

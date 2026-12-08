@@ -11,6 +11,7 @@ import {
   Plus,
   Search,
   Settings,
+  X,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
@@ -506,7 +507,15 @@ function QuickSwitchPalettePanel({
             autoComplete="off"
             spellCheck={false}
           />
-          <kbd className="quick-switch-keycap">{keyToDisplay("escape")}</kbd>
+          <button
+            type="button"
+            className="icon-btn ghost quick-switch-close"
+            aria-label={t("quickSwitch.hintClose")}
+            title={t("quickSwitch.hintClose")}
+            onClick={closeQuickSwitch}
+          >
+            <X size={16} strokeWidth={1.9} aria-hidden="true" />
+          </button>
         </div>
         <div
           className="quick-switch-filters"
@@ -750,12 +759,6 @@ function QuickSwitchPalettePanel({
                 {isMacOS() ? "Cmd" : "Ctrl"}+{keyToDisplay("enter")}
               </kbd>
               {t("quickSwitch.hintOpenNewTab")}
-            </span>
-            <span className="quick-switch-hint quick-switch-hint-close">
-              <kbd className="quick-switch-keycap">
-                {keyToDisplay("escape")}
-              </kbd>
-              {t("quickSwitch.hintClose")}
             </span>
           </div>
           <div className="quick-switch-frecency-hint">

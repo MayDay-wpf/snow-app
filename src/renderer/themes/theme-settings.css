@@ -46,15 +46,9 @@
   text-align: center;
 }
 
-.theme-mode-option-desc {
-  max-width: 100%;
+.theme-mode-selector-stretch .theme-mode-option {
+  flex: 1 1 0;
   min-width: 0;
-  color: var(--text-tertiary);
-  font-size: 11.5px;
-  line-height: 1.5;
-  text-align: center;
-  white-space: normal;
-  overflow-wrap: anywhere;
 }
 
 .theme-preset-grid {

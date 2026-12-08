@@ -232,6 +232,9 @@ body.is-panel-resizing * {
 .top-bar {
   position: relative;
   z-index: 50;
+  /* DOM 顺序位于 .app-layout 之后（窗口拖拽区域按 DOM 顺序收集，避免被聊天内容
+     滚出视口后残留的 no-drag 区域覆盖），用 order 把它放回顶部 */
+  order: -1;
   display: grid;
   grid-template-columns: var(--sidebar-width) minmax(0, 1fr) var(
       --right-panel-width

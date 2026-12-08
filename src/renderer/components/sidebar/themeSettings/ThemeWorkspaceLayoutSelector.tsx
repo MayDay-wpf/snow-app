@@ -11,27 +11,19 @@ const LAYOUT_OPTIONS: {
   value: WorkspaceLayoutMode;
   labelKey: string;
   defaultLabel: string;
-  descriptionKey: string;
-  defaultDescription: string;
   Icon: LucideIcon;
 }[] = [
-  {
-    value: "workspace",
-    labelKey: "settings.workspaceLayoutWorkspace",
-    defaultLabel: "Workspace",
-    descriptionKey: "settings.workspaceLayoutWorkspaceDesc",
-    defaultDescription:
-      "Multi-project tabs, working set, tool dock and project library",
-    Icon: PanelsTopLeft,
-  },
   {
     value: "classic",
     labelKey: "settings.workspaceLayoutClassic",
     defaultLabel: "Classic",
-    descriptionKey: "settings.workspaceLayoutClassicDesc",
-    defaultDescription:
-      "Collection tree, More menu, running group and single-session top bar",
     Icon: PanelLeft,
+  },
+  {
+    value: "workspace",
+    labelKey: "settings.workspaceLayoutWorkspace",
+    defaultLabel: "Workspace",
+    Icon: PanelsTopLeft,
   },
 ];
 
@@ -42,7 +34,10 @@ export function ThemeWorkspaceLayoutSelector({
   const { t } = useI18n();
 
   return (
-    <div className="theme-mode-selector" role="radiogroup">
+    <div
+      className="theme-mode-selector theme-mode-selector-stretch"
+      role="radiogroup"
+    >
       {LAYOUT_OPTIONS.map((option) => {
         const isActive = mode === option.value;
         const Icon = option.Icon;
@@ -58,11 +53,6 @@ export function ThemeWorkspaceLayoutSelector({
             <Icon size={18} strokeWidth={1.9} aria-hidden="true" />
             <span className="theme-mode-option-label">
               {t(option.labelKey, { defaultValue: option.defaultLabel })}
-            </span>
-            <span className="theme-mode-option-desc">
-              {t(option.descriptionKey, {
-                defaultValue: option.defaultDescription,
-              })}
             </span>
           </button>
         );

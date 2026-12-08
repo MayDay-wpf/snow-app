@@ -4,7 +4,6 @@ import {
   Download,
   Keyboard,
   LoaderCircle,
-  Plus,
   Search,
   ScrollText,
   Settings,
@@ -27,6 +26,7 @@ import {
 import { useChatConversationContext } from "../mainContent/chatMessages";
 import { HelpSkillDisabledDialog } from "../common/HelpSkillDisabledDialog";
 import { Tooltip } from "../common/Tooltip";
+import { AnimatedNewChatIcon } from "../icons/AnimatedNewChatIcon";
 import {
   isHelpSkillDisabled,
   markHelpGuideUsed,
@@ -91,11 +91,13 @@ export function WorkspaceSidebarContent({
   onActiveDirectoryChange,
   onSelectMainView,
   onSwitchContent,
+  onSwitchToExplorer,
   onOpenSshWizard,
   onEditSshConnection,
 }: SidebarContentProps): React.JSX.Element {
   const { t } = useI18n();
-  const { handleNewChat, prefillComposer } = useChatConversationContext();
+  const { handleNewChat, prefillComposer, activeConversationId } =
+    useChatConversationContext();
   const shortcutLabel = useShortcutLabel("newChat");
   const [isSwitchingDirectory, setIsSwitchingDirectory] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
@@ -497,16 +499,13 @@ export function WorkspaceSidebarContent({
               defaultValue: "New chat",
             })}
             onClick={handleNewChatFromSidebar}
-            title={
-              sshGate.blocked
-                ? sshGateLabel
-                : `${t("sidebar.newChatShort", {
-                    defaultValue: "New chat",
-                  })} (${shortcutLabel})`
-            }
             type="button"
           >
-            <Plus size={16} strokeWidth={1.9} aria-hidden="true" />
+            <AnimatedNewChatIcon
+              size={16}
+              strokeWidth={1.8}
+              hoverScope=".sidebar-new-chat-square"
+            />
           </button>
         </Tooltip>
         <div
@@ -523,12 +522,14 @@ export function WorkspaceSidebarContent({
         onSwitchingDirectoryChange={setIsSwitchingDirectory}
         onOpenSshWizard={onOpenSshWizard}
         onEditSshConnection={onEditSshConnection}
+        onSwitchToExplorer={onSwitchToExplorer}
         onOpenAllProjects={() => onSelectMainView("project-library")}
         isLibraryView={activeMainView === "project-library"}
       />
 
       <GlobalRunningSection
         groups={allGroups}
+        activeConversationId={activeConversationId}
         onOpenNotification={handleOpenNotification}
       />
 

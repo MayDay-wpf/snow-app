@@ -14,6 +14,7 @@ import "./workspaceSidebar.css";
 
 type GlobalRunningSectionProps = {
   groups: CrossProjectNotificationGroup[];
+  activeConversationId?: string;
   onOpenNotification: (
     group: CrossProjectNotificationGroup,
     notification: CrossProjectNotification,
@@ -53,6 +54,7 @@ const statusClassOf = (notification: CrossProjectNotification): string => {
 
 export function GlobalRunningSection({
   groups,
+  activeConversationId,
   onOpenNotification,
 }: GlobalRunningSectionProps): React.JSX.Element | null {
   const { t } = useI18n();
@@ -118,7 +120,11 @@ export function GlobalRunningSection({
             <button
               key={`${group.directoryId}:${conversation.conversationId}`}
               type="button"
-              className="ws-running-row"
+              className={`ws-running-row${
+                conversation.conversationId === activeConversationId
+                  ? " is-active"
+                  : ""
+              }`}
               onClick={() => onOpenNotification(group, notification)}
               title={openTitle}
               aria-label={openTitle}
@@ -127,9 +133,6 @@ export function GlobalRunningSection({
                 aria-hidden="true"
                 className={`ws-running-dot ${statusClassOf(notification)}`}
               />
-              <span className="ws-running-project">
-                [{group.directoryName}]
-              </span>
               <span className="ws-running-title">{displayName}</span>
               {timeLabel ? (
                 <span className="ws-running-time">{timeLabel}</span>

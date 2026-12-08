@@ -222,3 +222,15 @@ export const groupConversationsByTime = (
 
   return groups;
 };
+
+/**
+ * 列表尾部的时间分组是否收起。收起后新加载的分页全部落进隐藏的分组，
+ * 末尾哨兵始终留在视口内，无限滚动会一直翻到最后一页，此时应停止续页。
+ */
+export const isLastTimeGroupCollapsed = (
+  groups: TimeGroup[],
+  collapsedGroupKeys: Record<string, boolean>,
+): boolean => {
+  const last = groups[groups.length - 1];
+  return last !== undefined && collapsedGroupKeys[last.key] === true;
+};

@@ -988,7 +988,7 @@ export function ThemeSettingsPanel(): React.JSX.Element {
                 <ApiSettingsHintIcon
                   hint={t("settings.workspaceLayoutInfo", {
                     defaultValue:
-                      "Workspace keeps multi-project tabs, the compact working set and the project library. Classic restores the full collection tree, More menu and single-session top bar. Switching preserves tabs, pins, tags and usage history.",
+                      "Classic restores the full collection tree, More menu and single-session top bar. Workspace keeps multi-project tabs, the compact working set and the project library. Switching preserves tabs, pins, tags and usage history.",
                   })}
                 />
               </strong>

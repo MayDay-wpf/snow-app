@@ -1628,33 +1628,6 @@ export const App = (): React.JSX.Element => {
         >
           <ThemeBackgroundImageLayer />
           <ThemeBackgroundPetLayer background={themeSettings.background} />
-          <TopBar
-            activeView={activeMainView}
-            isSidebarCollapsed={isSidebarCollapsed}
-            isRightPanelCollapsed={isRightPanelCollapsed}
-            activeDirectory={activeDirectory}
-            onToggleSidebar={() => {
-              // 手动切换视为用户接管，清除自动恢复标记（手动收起的不再自动展开）
-              clearAutoCollapsed("sidebar");
-              setIsSidebarCollapsed((isCollapsed) => !isCollapsed);
-            }}
-            onToggleRightPanel={() => {
-              clearAutoCollapsed("rightPanel");
-              setIsRightPanelCollapsed((isCollapsed) => !isCollapsed);
-            }}
-            isRightPanelFullscreen={isRightPanelFullscreen}
-            onToggleRightPanelFullscreen={() =>
-              setIsRightPanelFullscreen((isFullscreen) => !isFullscreen)
-            }
-            onSelectView={setActiveMainView}
-            onOpenTerminal={handleOpenTerminal}
-            onOpenBrowser={handleOpenBrowser}
-            onOpenCodebase={handleOpenCodebase}
-            onOpenProjectExplorer={handleOpenProjectExplorer}
-            onOpenDrawing={handleOpenDrawing}
-            onOpenTaskManager={handleOpenTaskManager}
-            onOpenPluginPanel={handleOpenPluginPanel}
-          />
           <div className="app-layout">
             <Sidebar
               activeDirectory={activeDirectory}
@@ -1711,6 +1684,35 @@ export const App = (): React.JSX.Element => {
               }
             />
           </div>
+          {/* 顶栏必须排在 app-layout 之后：Blink 按 DOM 顺序收集窗口拖拽区域，
+              聊天内容滚出视口后残留的 no-drag 区域会盖住先出现的顶栏拖拽区。 */}
+          <TopBar
+            activeView={activeMainView}
+            isSidebarCollapsed={isSidebarCollapsed}
+            isRightPanelCollapsed={isRightPanelCollapsed}
+            activeDirectory={activeDirectory}
+            onToggleSidebar={() => {
+              // 手动切换视为用户接管，清除自动恢复标记（手动收起的不再自动展开）
+              clearAutoCollapsed("sidebar");
+              setIsSidebarCollapsed((isCollapsed) => !isCollapsed);
+            }}
+            onToggleRightPanel={() => {
+              clearAutoCollapsed("rightPanel");
+              setIsRightPanelCollapsed((isCollapsed) => !isCollapsed);
+            }}
+            isRightPanelFullscreen={isRightPanelFullscreen}
+            onToggleRightPanelFullscreen={() =>
+              setIsRightPanelFullscreen((isFullscreen) => !isFullscreen)
+            }
+            onSelectView={setActiveMainView}
+            onOpenTerminal={handleOpenTerminal}
+            onOpenBrowser={handleOpenBrowser}
+            onOpenCodebase={handleOpenCodebase}
+            onOpenProjectExplorer={handleOpenProjectExplorer}
+            onOpenDrawing={handleOpenDrawing}
+            onOpenTaskManager={handleOpenTaskManager}
+            onOpenPluginPanel={handleOpenPluginPanel}
+          />
           {showSshWizard ? (
             <SshConnectWizard
               onCancel={handleSshWizardCancel}

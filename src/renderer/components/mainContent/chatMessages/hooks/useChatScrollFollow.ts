@@ -237,6 +237,13 @@ export const useChatScrollFollow = ({
   const hasMessages = messages.length > 0;
 
   const scrollRef = useRef<HTMLDivElement>(null);
+  // 最近一次真实滚动的会话与位置：chat-area 以 chatRenderKey 为 key，切换会话
+  // 时 DOM 已整体替换，切换 effect 里读到的是新容器的 0，只能靠滚动过程中的
+  // 快照保存旧会话的位置。
+  const scrollSnapshotRef = useRef<{ conversationId: string; scrollTop: number }>({
+    conversationId: "",
+    scrollTop: 0,
+  });
   const activeConversationIdRef = useRef(activeConversationId);
   const previousActiveConversationIdRef = useRef(activeConversationId);
   const previousChatRenderKeyRef = useRef(chatRenderKey);
@@ -738,9 +745,12 @@ export const useChatScrollFollow = ({
     }
 
     const previousConversationId = previousActiveConversationIdRef.current;
-    const previousContainer = scrollRef.current;
-    if (previousConversationId && previousContainer) {
-      saveScrollPosition(previousConversationId, previousContainer.scrollTop);
+    const snapshot = scrollSnapshotRef.current;
+    if (
+      previousConversationId &&
+      snapshot.conversationId === previousConversationId
+    ) {
+      saveScrollPosition(previousConversationId, snapshot.scrollTop);
     }
 
     previousActiveConversationIdRef.current = activeConversationId;
@@ -824,7 +834,9 @@ export const useChatScrollFollow = ({
     let rafId3 = 0;
 
     const savedScrollTop = readScrollPosition(activeConversationId);
-    if (savedScrollTop !== null) {
+    // 0 只是「没真正滚动过」的默认值，恢复它会让会话停在顶部；当作无记录处理，
+    // 照常走首屏滚到底。
+    if (savedScrollTop !== null && savedScrollTop > 0) {
       isInitialBottomPositioningRef.current = false;
       isUserScrollIntentRef.current = true;
       shouldStickToBottomRef.current = false;
@@ -1754,6 +1766,11 @@ export const useChatScrollFollow = ({
     }
     sample.top = container.scrollTop;
     sample.at = sampledAt;
+
+    scrollSnapshotRef.current = {
+      conversationId: activeConversationIdRef.current ?? "",
+      scrollTop: container.scrollTop,
+    };
 
     deriveFollowStateFromScroll(container);
 

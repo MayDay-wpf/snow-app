@@ -468,6 +468,40 @@ export const closeProjectTab = (tabId: string): ProjectTab | null => {
   return nextTab;
 };
 
+/**
+ * 把标签移动到目标标签的另一侧：源在目标左侧则落到目标之后，反之落到目标之前。
+ * 拖拽经过目标时即调用，等价于就地换位；返回顺序是否真的发生了变化。
+ */
+export const moveProjectTab = (
+  tabId: string,
+  targetTabId: string,
+): boolean => {
+  const sourceIndex = state.tabs.findIndex((tab) => tab.tabId === tabId);
+  const targetIndex = state.tabs.findIndex((tab) => tab.tabId === targetTabId);
+  if (
+    tabId === targetTabId ||
+    sourceIndex < 0 ||
+    targetIndex < 0 ||
+    sourceIndex === targetIndex
+  ) {
+    return false;
+  }
+  const source = state.tabs[sourceIndex];
+  const remaining = state.tabs.filter((tab) => tab.tabId !== tabId);
+  const anchorIndex = remaining.findIndex((tab) => tab.tabId === targetTabId);
+  const insertIndex = sourceIndex < targetIndex ? anchorIndex + 1 : anchorIndex;
+  const tabs = [
+    ...remaining.slice(0, insertIndex),
+    source,
+    ...remaining.slice(insertIndex),
+  ];
+  if (tabs.every((tab, index) => tab === state.tabs[index])) {
+    return false;
+  }
+  commit({ ...state, tabs });
+  return true;
+};
+
 export const updateProjectTab = (
   tabId: string,
   patch: Partial<Omit<ProjectTab, "tabId" | "projectId">>,

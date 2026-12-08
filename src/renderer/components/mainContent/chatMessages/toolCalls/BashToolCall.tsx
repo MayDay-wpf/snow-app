@@ -7,8 +7,8 @@ import {
   CornerDownLeft,
   FileText,
   Info,
-  Minimize2,
   Send,
+  SendToBack,
   ShieldAlert,
   ShieldCheck,
   Square,
@@ -920,7 +920,7 @@ export const BashToolCall = ({
                 }}
                 type="button"
               >
-                <Minimize2 size={11} aria-hidden="true" />
+                <SendToBack size={11} aria-hidden="true" />
                 {isDetaching
                   ? t("toolCall.bash.movingToBackground")
                   : t("toolCall.bash.moveToBackground")}

@@ -7,17 +7,21 @@
   height: 32px;
   overflow: hidden;
   box-sizing: border-box;
-  -webkit-app-region: no-drag;
+  /* 标签右侧留白是窗口拖拽区域；标签与滚动容器各自 no-drag。 */
+  -webkit-app-region: drag;
 }
 
 .project-tabs-scroll {
   display: flex;
   align-items: center;
   gap: 4px;
-  flex: 1 1 auto;
+  /* 只占标签自身宽度，剩余空间留给外层拖拽区域；标签过多时收缩滚动。 */
+  flex: 0 1 auto;
   min-width: 0;
   height: 100%;
   padding: 1px 0;
+  /* 作为标签的 offsetParent，拖拽排序按布局坐标定位落点。 */
+  position: relative;
   overflow-x: auto;
   overflow-y: hidden;
   overscroll-behavior-x: contain;
@@ -25,6 +29,7 @@
   box-sizing: border-box;
   scrollbar-width: none;
   -ms-overflow-style: none;
+  -webkit-app-region: no-drag;
 }
 
 .project-tabs-scroll::-webkit-scrollbar {
@@ -57,7 +62,8 @@
     background-color 0.12s ease,
     border-color 0.12s ease,
     box-shadow 0.12s ease,
-    color 0.12s ease;
+    color 0.12s ease,
+    transform 0.16s cubic-bezier(0.25, 0.8, 0.25, 1);
 }
 
 .project-tabs-tab:hover {
@@ -79,6 +85,12 @@
 .project-tabs-tab:focus-visible {
   border-color: var(--accent-color);
   box-shadow: inset 0 0 0 1px var(--accent-color);
+}
+
+/* 拖拽排序：被拖的标签原样浮在上层，直接跟随指针。 */
+.project-tabs-tab.project-tabs-tab-dragging {
+  z-index: 2;
+  cursor: grabbing;
 }
 
 .project-tabs-dot {

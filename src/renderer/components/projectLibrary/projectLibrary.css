@@ -346,12 +346,12 @@
 }
 
 .project-library-card.is-current {
-  border-color: var(--accent-blue);
+  border-color: var(--text-tertiary);
 }
 
 .project-library-card.is-selected {
-  border-color: var(--accent-blue);
-  background: var(--accent-blue-bg);
+  border-color: var(--text-tertiary);
+  background: var(--bg-active);
 }
 
 .project-library-card.is-archived {
@@ -775,11 +775,11 @@
 }
 
 .project-library-row.is-current {
-  box-shadow: inset 2px 0 0 var(--accent-blue);
+  background: var(--bg-active);
 }
 
 .project-library-row.is-selected {
-  background: var(--accent-blue-bg);
+  background: var(--bg-active);
 }
 
 .project-library-row.is-archived {

@@ -22,6 +22,8 @@ type ProjectsSectionProps = {
   onSwitchingDirectoryChange: (isSwitchingDirectory: boolean) => void;
   onOpenSshWizard?: () => void;
   onEditSshConnection?: (directory: WorkspaceDirectoryRecord) => void;
+  /** 在项目资源管理器中浏览文件 */
+  onSwitchToExplorer?: (directoryId: string) => void;
   onOpenAllProjects: () => void;
   isLibraryView?: boolean;
 };
@@ -34,6 +36,7 @@ export function WorkspaceProjectsSection({
   onSwitchingDirectoryChange,
   onOpenSshWizard,
   onEditSshConnection,
+  onSwitchToExplorer,
   onOpenAllProjects,
   isLibraryView,
 }: ProjectsSectionProps): React.JSX.Element {
@@ -50,6 +53,11 @@ export function WorkspaceProjectsSection({
     addFlow,
     removeProjectFromAllCollections,
     loadProjectCollections,
+    handleDeleteDirectory,
+    handleRenameDirectory,
+    handleShowRelinkHistory,
+    setMemberLinked,
+    removeProjectFromCollection,
   } = workspace;
 
   const counts = useMemo(() => {
@@ -137,6 +145,12 @@ export function WorkspaceProjectsSection({
         onMoveToCollection={handleMoveToCollection}
         onArchiveProject={handleArchiveProject}
         onRestoreProject={handleRestoreProject}
+        onRenameProject={handleRenameDirectory}
+        onDeleteProject={handleDeleteDirectory}
+        onShowDetails={onSwitchToExplorer}
+        onShowRelinkHistory={handleShowRelinkHistory}
+        onToggleMemberLinked={setMemberLinked}
+        onRemoveFromCollection={removeProjectFromCollection}
         isLibraryView={isLibraryView}
       />
     </div>
