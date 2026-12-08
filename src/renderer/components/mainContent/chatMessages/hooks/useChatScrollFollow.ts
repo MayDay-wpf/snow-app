@@ -14,6 +14,7 @@ import {
   type StreamGrowthSmoother,
 } from "../components/streamGrowthSmoother";
 import { registerMessageWindowViewGate } from "../utils/messageWindow";
+import { readScrollPosition, saveScrollPosition } from "../utils/scrollMemory";
 import { getToolCardStyle } from "../../../../utils/toolCardStyle";
 
 type PendingScrollRestore = {
@@ -366,7 +367,12 @@ export const useChatScrollFollow = ({
           break;
         }
       }
-      if (!tail || tail.role !== "assistant" || !tail.thinking || tail.isThinkingActive) {
+      if (
+        !tail ||
+        tail.role !== "assistant" ||
+        !tail.thinking ||
+        tail.isThinkingActive
+      ) {
         outputTopBelowViewTopRef.current = false;
         heldOutputTopMessageIdRef.current = null;
         return false;
@@ -731,6 +737,12 @@ export const useChatScrollFollow = ({
       return;
     }
 
+    const previousConversationId = previousActiveConversationIdRef.current;
+    const previousContainer = scrollRef.current;
+    if (previousConversationId && previousContainer) {
+      saveScrollPosition(previousConversationId, previousContainer.scrollTop);
+    }
+
     previousActiveConversationIdRef.current = activeConversationId;
     previousChatRenderKeyRef.current = chatRenderKey;
     scrollRestoreRequestIdRef.current += 1;
@@ -810,6 +822,42 @@ export const useChatScrollFollow = ({
     let rafId1 = 0;
     let rafId2 = 0;
     let rafId3 = 0;
+
+    const savedScrollTop = readScrollPosition(activeConversationId);
+    if (savedScrollTop !== null) {
+      isInitialBottomPositioningRef.current = false;
+      isUserScrollIntentRef.current = true;
+      shouldStickToBottomRef.current = false;
+      positionedConversationIdsRef.current.add(activeConversationId);
+
+      const restoreSavedScroll = (): void => {
+        if (scrollRef.current !== container) {
+          return;
+        }
+        const maxTop = Math.max(
+          0,
+          container.scrollHeight - container.clientHeight,
+        );
+        container.scrollTop = Math.min(savedScrollTop, maxTop);
+        lastScrollTopRef.current = container.scrollTop;
+        lastScrollHeightRef.current = container.scrollHeight;
+        lastClientHeightRef.current = container.clientHeight;
+        setShowScrollToBottom(
+          maxTop - container.scrollTop > SHOW_SCROLL_TO_BOTTOM_THRESHOLD,
+        );
+      };
+
+      restoreSavedScroll();
+      rafId1 = requestAnimationFrame(() => {
+        restoreSavedScroll();
+        rafId2 = requestAnimationFrame(restoreSavedScroll);
+      });
+
+      return (): void => {
+        cancelAnimationFrame(rafId1);
+        cancelAnimationFrame(rafId2);
+      };
+    }
 
     const scrollToBottom = (): void => {
       // 首屏的延后校正仅用于内容初次落地；用户开始阅读后不能再抢视口。

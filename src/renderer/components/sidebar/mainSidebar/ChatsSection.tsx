@@ -24,7 +24,6 @@ import { ChatTimeGroupList } from "./chats/ChatTimeGroupList";
 import { ChatImportProgress } from "./chats/ChatImportProgress";
 import { ChatsSectionDialogs } from "./chats/ChatsSectionDialogs";
 import { ChatsSectionHeader } from "./chats/ChatsSectionHeader";
-import { CrossProjectNotificationList } from "./chats/CrossProjectNotificationList";
 import { useArchivedConversations } from "./chats/useArchivedConversations";
 import { useChatConversationList } from "./chats/useChatConversationList";
 import { useChatImport } from "./chats/useChatImport";
@@ -40,21 +39,16 @@ import { useConversationWorktreeBindings } from "./chats/useConversationWorktree
 import { usePausedConversationIds } from "./chats/usePausedConversationIds";
 import { usePinnedConversations } from "./chats/usePinnedConversations";
 import { useChatsSectionInteractions } from "./chats/useChatsSectionInteractions";
-import type { CrossProjectNotificationGroup } from "./useCrossProjectNotifications";
 
 type ChatsSectionProps = {
   isSwitchingDirectory: boolean;
   activeDirectory?: WorkspaceDirectoryRecord | null;
-  /** 跨项目通知（其他项目的运行中/需关注/已完成会话分组） */
-  crossProjectNotifications: CrossProjectNotificationGroup[];
-  /** 收起状态变化时上报父组件（收起后剩余高度让给项目区域） */
   onCollapsedChange?: (collapsed: boolean) => void;
 };
 
 export function ChatsSection({
   isSwitchingDirectory,
   activeDirectory,
-  crossProjectNotifications,
   onCollapsedChange,
 }: ChatsSectionProps): React.JSX.Element {
   const { t } = useI18n();
@@ -128,7 +122,7 @@ export function ChatsSection({
     directoryId,
     conversations: list.conversations,
     getOrderedConversationIds: () =>
-      timeGroups
+      orderedGroups
         .filter((group) => layout.collapsedGroupKeys[group.key] !== true)
         .flatMap((group) =>
           group.conversations.map(
@@ -196,7 +190,6 @@ export function ChatsSection({
     handleSelectConversation,
   });
   const {
-    handleOpenCrossProjectNotification,
     handleDragOver,
     handleDragLeave,
     handleDrop,
@@ -213,9 +206,23 @@ export function ChatsSection({
     new Date(),
     tree.surfacedConversationIds,
   );
-  // 运行中会话分组排在最前，随列表一起滚动（不再固定在列表头部）
-  const runningGroup = timeGroups.find((group) => group.key === "running");
-  const contentGroups = timeGroups.filter((group) => group.key !== "running");
+  const rawContentGroups = timeGroups.filter(
+    (group) => group.key !== "running",
+  );
+  const todayConversations = rawContentGroups
+    .filter((group) => group.key === "today")
+    .flatMap((group) => group.conversations);
+  const earlierConversations = rawContentGroups
+    .filter((group) => group.key !== "today")
+    .flatMap((group) => group.conversations);
+  const contentGroups: TimeGroup[] = [];
+  if (todayConversations.length > 0) {
+    contentGroups.push({ key: "today", conversations: todayConversations });
+  }
+  if (earlierConversations.length > 0) {
+    contentGroups.push({ key: "earlier", conversations: earlierConversations });
+  }
+  const orderedGroups: TimeGroup[] = contentGroups;
   // 置顶会话在会话列表内单独成组（随列表滚动），行内以 Pin 图标标注
   const pinnedGroups: TimeGroup[] =
     pinned.pinnedConversations.length > 0
@@ -421,6 +428,7 @@ export function ChatsSection({
           isArchiveMode={archived.isArchiveMode}
           isCollapsed={collapse.isCollapsed}
           isImportingConversations={chatImport.isImporting}
+          projectName={activeDirectory?.name ?? ""}
           onImportConversations={() =>
             void chatImport.handleImportConversations()
           }
@@ -506,32 +514,12 @@ export function ChatsSection({
           </span>
         ) : list.error ? (
           <span className="empty-text error">{list.error}</span>
-        ) : list.conversations.length === 0 &&
-          crossProjectNotifications.length === 0 &&
-          pinnedGroups.length === 0 ? (
+        ) : contentGroups.length === 0 && pinnedGroups.length === 0 ? (
           <span className="empty-text">
             {t("sidebar.noChats", { defaultValue: "No chats" })}
           </span>
         ) : (
           <>
-            {/* 运行中会话分组：排在列表最前，随列表滚动（不固定） */}
-            {runningGroup ? (
-              <div className="chats-running-group">
-                <ChatTimeGroupList
-                  collapsedGroupKeys={layout.collapsedGroupKeys}
-                  getGroupLabel={layout.getGroupLabel}
-                  getConversationKey={list.getConversationKey}
-                  groups={[runningGroup]}
-                  isMultiSelectable={selection.isMultiSelectable}
-                  isMultiSelectMode={selection.isMultiSelectMode}
-                  onToggleGroupCollapsed={layout.toggleGroupCollapsed}
-                  onToggleGroupSelect={selection.handleToggleGroupSelect}
-                  renderRow={renderConversationRow}
-                  selectedIds={selection.selectedIds}
-                />
-              </div>
-            ) : null}
-            {/* 置顶会话分组：随列表滚动；拖入该分组=置顶，拖到普通列表区=取消置顶 */}
             {showPinnedGroup && (
               <div
                 className={`chat-pinned-group${
@@ -554,18 +542,6 @@ export function ChatsSection({
                   selectedIds={selection.selectedIds}
                 />
               </div>
-            )}
-            {/* 跨项目通知：其他项目运行中/需关注/已完成的会话，
-                  点击自动切换项目并打开对应会话 */}
-            {crossProjectNotifications.length > 0 && (
-              <CrossProjectNotificationList
-                groups={crossProjectNotifications}
-                isCollapsed={layout.isCrossProjectCollapsed}
-                onOpenNotification={(group, notification) =>
-                  void handleOpenCrossProjectNotification(group, notification)
-                }
-                onToggleCollapsed={layout.toggleCrossProjectCollapsed}
-              />
             )}
             <ChatTimeGroupList
               collapsedGroupKeys={layout.collapsedGroupKeys}

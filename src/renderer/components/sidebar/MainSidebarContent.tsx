@@ -1,25 +1,17 @@
 import {
-  AppWindow,
   BookOpen,
-  ChevronDown,
-  CircleArrowUp,
   CircleHelp,
   Download,
-  Ellipsis,
   Keyboard,
   LoaderCircle,
+  Plus,
+  Search,
   ScrollText,
   Settings,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { useI18n } from "../../i18n";
-import { AnimatedMemoIcon } from "../icons/AnimatedMemoIcon";
-import { AnimatedNewChatIcon } from "../icons/AnimatedNewChatIcon";
-import { AnimatedPluginsIcon } from "../icons/AnimatedPluginsIcon";
-import { AnimatedProjectMemoryIcon } from "../icons/AnimatedProjectMemoryIcon";
-import { AnimatedScheduledTasksIcon } from "../icons/AnimatedScheduledTasksIcon";
-import { AnimatedSearchIcon } from "../icons/AnimatedSearchIcon";
 import { pluginStore, usePluginStore } from "../../plugins/pluginStore";
 import { hasMarketUpdate, isMarketEntryTooNew } from "../../plugins/market";
 import {
@@ -51,22 +43,29 @@ import { isFeaturePageView, type FeaturePageView } from "../featurePages";
 import { emitNewChatRequested } from "../newChatEvents";
 import { SETTINGS_VIEW_IDS } from "./settingsItems";
 import { ChatsSection } from "./mainSidebar/ChatsSection";
-import { openNewChatInNewWindow } from "./mainSidebar/openConversationInNewWindow";
 import { ProjectsSection } from "./mainSidebar/ProjectsSection";
-import { useSidebarDisplayMode } from "./mainSidebar/sidebarDisplayMode";
-import { SidebarProjectTree } from "./mainSidebar/tree/SidebarProjectTree";
 import { TeamEntry } from "./mainSidebar/TeamEntry";
 import {
   TEAM_ENABLED_CHANGED_EVENT,
   useTeamSummary,
 } from "../mainContent/team/useTeamData";
-import { useCrossProjectNotifications } from "./mainSidebar/useCrossProjectNotifications";
+import {
+  useCrossProjectNotifications,
+  type CrossProjectNotification,
+  type CrossProjectNotificationGroup,
+} from "./mainSidebar/useCrossProjectNotifications";
 import { GlobalSearchModal } from "./GlobalSearchModal";
 import { requestGeneralSettingsTab } from "./generalSettingsNavigation";
 import { MEMOS_CHANGED_EVENT } from "./memoEvents";
 import { OPEN_PROJECT_MEMORY_PANEL_EVENT } from "./projectMemoryNavigation";
 import { UpdateDialog, OPEN_UPDATE_DIALOG_EVENT } from "./UpdateDialog";
 import { BackupTaskHost } from "./BackupTaskHost";
+import { GlobalRunningSection } from "./mainSidebar/workspace/GlobalRunningSection";
+import { SidebarToolDock } from "./mainSidebar/workspace/SidebarToolDock";
+import { openQuickSwitch } from "../../workspace/quickSwitchStore";
+import { workspaceCommands } from "../../workspace/workspaceCommands";
+import { isMacOS } from "../../utils/shortcutUtils";
+import "./mainSidebar/workspace/sidebarTop.css";
 import type { SidebarContentProps } from "./types";
 import type {
   ConversationSearchResult,
@@ -92,24 +91,15 @@ export function MainSidebarContent({
   onActiveDirectoryChange,
   onSelectMainView,
   onSwitchContent,
-  onSwitchToExplorer,
   onOpenSshWizard,
   onEditSshConnection,
 }: SidebarContentProps): React.JSX.Element {
   const { t } = useI18n();
-  const { mode: sidebarDisplayMode } = useSidebarDisplayMode();
-  const {
-    handleSelectConversation,
-    handleNewChat,
-    activeConversationId,
-    prefillComposer,
-  } = useChatConversationContext();
+  const { handleNewChat, prefillComposer } = useChatConversationContext();
   const shortcutLabel = useShortcutLabel("newChat");
   const [isSwitchingDirectory, setIsSwitchingDirectory] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isUpdateDialogOpen, setIsUpdateDialogOpen] = useState(false);
-  const [isChatsCollapsed, setIsChatsCollapsed] = useState(false);
-  const [isMoreExpanded, setIsMoreExpanded] = useState(false);
   const [pendingMemoCount, setPendingMemoCount] = useState(0);
   const [memoryCount, setMemoryCount] = useState(0);
   const [updateStatus, setUpdateStatus] = useState<UpdateStatus>(
@@ -117,20 +107,10 @@ export function MainSidebarContent({
   );
 
   const activeDirectoryId = activeDirectory?.directoryId ?? "";
-  // 活动 SSH 项目的连接门禁：未连接时新建会话入口只触发显式重连
   const sshGate = useSshWorkspaceGate(activeDirectory);
   const sshGateLabel = sshGate.status
     ? getSshConnectionStatusLabel(t, sshGate.status)
     : "";
-
-  const handleNewChatInNewWindow = useCallback((): void => {
-    openNewChatInNewWindow(
-      activeDirectory ?? null,
-      t("sidebar.newChat", { defaultValue: "New Chat" }),
-    ).catch((error: unknown) => {
-      console.error("Failed to open new chat in new window", error);
-    });
-  }, [activeDirectory, t]);
 
   const pluginState = usePluginStore();
   const clientScriptState = useClientScriptStore();
@@ -138,8 +118,6 @@ export function MainSidebarContent({
     pluginState.plugins.filter((item) => item.enabled).length +
     clientScriptState.scripts.filter((item) => item.enabled).length;
 
-  // 插件市场更新提示：已安装的面板插件 / 脚本插件在市场中存在更高版本时，
-  // 在插件入口（或收起的「更多」入口）显示向上箭头，用户无需进入页面即可感知。
   const marketState = useMarketStore();
   const pluginUpdateCount = useMemo(() => {
     let count = 0;
@@ -173,8 +151,6 @@ export function MainSidebarContent({
     void marketStore.ensureLoaded();
   }, []);
 
-  // 团队协作入口：当前项目已关联团队（且团队协作开关开启）时展示；
-  // 徽标汇总未读动态 / 我的任务 / 待我评审 / 加入申请，直接显示累计数量。
   const [teamRefreshKey, setTeamRefreshKey] = useState(0);
   const {
     team: teamInfo,
@@ -186,7 +162,6 @@ export function MainSidebarContent({
     teamRefreshKey,
   );
 
-  // 团队协作开关变化（通用设置面板）：立即重新解析，入口即时显隐
   useEffect(() => {
     const handler = () => setTeamRefreshKey((key) => key + 1);
     window.addEventListener(TEAM_ENABLED_CHANGED_EVENT, handler);
@@ -195,10 +170,12 @@ export function MainSidebarContent({
     };
   }, []);
 
-  // 跨项目通知：聚合其他项目运行中/需关注/已完成的会话，供项目列表
-  // 徽标与对话区域「跨项目通知」区块共同消费（单次查询、共享数据）。
-  const { groups: crossProjectNotifications, activeSessionDirectoryIds } =
-    useCrossProjectNotifications(activeDirectoryId);
+  const { allGroups, activeSessionDirectoryIds } = useCrossProjectNotifications(
+    activeDirectoryId,
+    {
+      includeActiveDirectory: true,
+    },
+  );
 
   useEffect(() => {
     runtimeSnapshot.patch({
@@ -206,26 +183,15 @@ export function MainSidebarContent({
     });
   }, [activeSessionDirectoryIds]);
 
-  // Scheduled tasks: the hook registers buildFromContent as the AI Loop
-  // executor and subscribes to the in-memory store. Mounted here (always
-  // rendered inside ChatConversationProvider) so the executor is available
-  // for the whole app lifetime. Tasks only live while the process is alive.
-  // Project isolation: tasks are scoped to the active directory, mirroring
-  // the memo project-isolation model.
   const { tasks: scheduledTasks } = useScheduledTasks(
     activeDirectoryId,
     activeDirectory?.path ?? "",
   );
-  // 徽标只统计仍会执行的任务，已完成的单次任务不计入
   const activeScheduledTaskCount = useMemo(
     () => scheduledTasks.filter((task) => task.status !== "completed").length,
     [scheduledTasks],
   );
 
-  // Load the pending memo count for the sidebar badge. Sidebar badges come with
-  // the first screen; the memo page itself loads its own list only when opened.
-  // Refreshed on mount, whenever the active project changes (memos are scoped per
-  // directory) and whenever the memo page reports a change.
   const refreshPendingMemoCount = useCallback(() => {
     if (!activeDirectoryId) {
       setPendingMemoCount(0);
@@ -253,9 +219,6 @@ export function MainSidebarContent({
     };
   }, [refreshPendingMemoCount]);
 
-  // 加载当前项目的记忆总条数，用于侧边栏徽标：挂载、切换项目时刷新
-  // （AI 记忆写工具成功后主进程会广播，命中当前项目时同样刷新）。
-  // 无激活项目时仍刷新：全局（跨项目）记忆也会计入徽标。
   const refreshMemoryCount = useCallback(() => {
     window.snow
       .getProjectMemoryStats(activeDirectoryId)
@@ -267,8 +230,6 @@ export function MainSidebarContent({
     refreshMemoryCount();
   }, [refreshMemoryCount]);
 
-  // /memory 面板「在项目记忆中定位」：切到项目记忆页面，
-  // 检索词由记忆页面自行从导航模块取走（事件先于页面挂载到达也不丢失）。
   useEffect(() => {
     const handler = () => {
       onSelectMainView("memory");
@@ -279,8 +240,6 @@ export function MainSidebarContent({
     };
   }, [onSelectMainView]);
 
-  // 订阅 AI 记忆写工具的变更广播：memory-manage 的写动作成功后，
-  // 主进程带项目 ID 广播，命中当前项目时刷新徽标。
   useEffect(() => {
     const unsubscribe = window.snow.onMemoriesChanged((directoryId) => {
       if (!directoryId || directoryId === activeDirectoryId) {
@@ -292,8 +251,6 @@ export function MainSidebarContent({
     };
   }, [activeDirectoryId, refreshMemoryCount]);
 
-  // 订阅自动更新状态：autoUpdater 在启动后自动检测更新，发现新版本时
-  // 通过 onUpdateStatusChanged 推送，此处据此在设置按钮旁显示更新入口。
   useEffect(() => {
     window.snow
       .getUpdateStatus()
@@ -307,7 +264,6 @@ export function MainSidebarContent({
     };
   }, []);
 
-  // 订阅更新弹窗打开请求：设置面板等入口 dispatch 事件后此处打开弹窗
   useEffect(() => {
     const handler = () => {
       setIsUpdateDialogOpen(true);
@@ -318,8 +274,6 @@ export function MainSidebarContent({
     };
   }, []);
 
-  // 独立页面（备忘录 / 项目记忆 / 定时任务 / 插件）的开关：再次点击同一入口
-  // 收回聊天视图；当前是设置等其他视图时也可直接切换过去。
   const toggleFeaturePage = useCallback(
     (view: FeaturePageView): void => {
       onSelectMainView(activeMainView === view ? "chat" : view);
@@ -327,23 +281,13 @@ export function MainSidebarContent({
     [activeMainView, onSelectMainView],
   );
 
-  // 独立页面入口收纳在「更多」折叠区内：页面打开时自动展开，
-  // 保证当前页面的入口可见、选中态可被看到。
-  useEffect(() => {
-    if (isFeaturePageView(activeMainView) && activeMainView !== "repo-wiki") {
-      setIsMoreExpanded(true);
-    }
-  }, [activeMainView]);
-
-  // 新建会话前收回独立页面与设置页：新会话在聊天视图里创建，页面不应继续占用主区域。
-  // 侧栏回到主内容由 Sidebar 监听新建会话事件统一处理。
   const handleNewChatFromSidebar = useCallback((): void => {
-    // SSH 项目未连接：拦下入口（不创建 pending 会话），点击即显式重连
     if (sshGate.blocked) {
       sshGate.requestConnection();
       return;
     }
     if (
+      activeMainView === "project-library" ||
       isFeaturePageView(activeMainView) ||
       SETTINGS_VIEW_IDS.has(activeMainView)
     ) {
@@ -361,7 +305,6 @@ export function MainSidebarContent({
 
   const [isHelpSkillDialogOpen, setIsHelpSkillDialogOpen] = useState(false);
 
-  // 「使用指南」：新建会话并预填提问（不自动发送）；非聊天视图先切回聊天。
   const handleOpenUserGuide = useCallback((): void => {
     void isHelpSkillDisabled(activeDirectoryId || undefined).then(
       (disabled) => {
@@ -378,8 +321,6 @@ export function MainSidebarContent({
     );
   }, [activeDirectoryId, activeMainView, onSelectMainView, prefillComposer, t]);
 
-  // 「使用指南」浮层菜单：菜单挂在页脚（页脚行 overflow: hidden 会裁掉绝对定位子元素），
-  // 按钮与菜单分处两处，点击外部判定同时排除二者。
   const [isHelpMenuOpen, setIsHelpMenuOpen] = useState(false);
   const helpMenuRef = useRef<HTMLDivElement>(null);
   const helpButtonRef = useRef<HTMLButtonElement>(null);
@@ -408,8 +349,6 @@ export function MainSidebarContent({
     };
   }, [isHelpMenuOpen]);
 
-  // 菜单打开期间接管 cancelSession（默认 ESC）：只关闭菜单，
-  // 绝不冒泡到全局「中断会话」处理器误停 AI 会话。
   useEffect(() => {
     if (!isHelpMenuOpen) {
       return undefined;
@@ -421,19 +360,16 @@ export function MainSidebarContent({
     );
   }, [isHelpMenuOpen, registerScopedHandler]);
 
-  /** 打开使用指南（原有行为），并收起菜单。 */
   const handleOpenUserGuideFromMenu = useCallback((): void => {
     setIsHelpMenuOpen(false);
     handleOpenUserGuide();
   }, [handleOpenUserGuide]);
 
-  /** 打开快捷键帮助浮层（与 mod+/ 快捷键同一事件）。 */
   const handleOpenShortcutHelp = useCallback((): void => {
     setIsHelpMenuOpen(false);
     shortcutEvents.emit("show-shortcut-help");
   }, []);
 
-  /** 打开更新日志：切到设置内容页的「通用设置 - 更新日志」tab。 */
   const handleOpenChangelog = useCallback((): void => {
     setIsHelpMenuOpen(false);
     requestGeneralSettingsTab("changelog");
@@ -441,8 +377,6 @@ export function MainSidebarContent({
     onSwitchContent("settings");
   }, [onSelectMainView, onSwitchContent]);
 
-  // 订阅快捷键事件：Ctrl/Cmd+F 切换搜索面板，Ctrl/Cmd+B 切换备忘录页面。
-  // 快捷键引擎通过 shortcutEvents 总线触发，页面切换状态由父级持有。
   useEffect(() => {
     const unsubSearch = shortcutEvents.on("toggle-search", () => {
       setIsSearchOpen((prev) => !prev);
@@ -454,12 +388,6 @@ export function MainSidebarContent({
     const unsubNewChat = shortcutEvents.on("new-chat", () => {
       handleNewChatFromSidebar();
     });
-    const unsubNewChatInNewWindow = shortcutEvents.on(
-      "new-chat-in-new-window",
-      () => {
-        handleNewChatInNewWindow();
-      },
-    );
     const unsubMemory = shortcutEvents.on("toggle-project-memory", () => {
       toggleFeaturePage("memory");
     });
@@ -476,46 +404,56 @@ export function MainSidebarContent({
       unsubSearch();
       unsubMemo();
       unsubNewChat();
-      unsubNewChatInNewWindow();
       unsubMemory();
       unsubScheduledTasks();
       unsubPlugins();
     };
-  }, [
-    activeDirectoryId,
-    toggleFeaturePage,
-    handleNewChatFromSidebar,
-    handleNewChatInNewWindow,
-  ]);
+  }, [activeDirectoryId, toggleFeaturePage, handleNewChatFromSidebar]);
 
   const handleSearchSelectConversation = (
     conversation: ConversationSearchResult,
   ): void => {
-    void handleSelectConversation(
-      conversation.conversationId,
-      conversation.summary || conversation.title,
-      {
-        inputTokens: conversation.inputTokens,
-        outputTokens: conversation.outputTokens,
-        cacheCreationInputTokens: conversation.cacheCreationInputTokens,
-        cacheReadInputTokens: conversation.cacheReadInputTokens,
-      },
-      conversation.directoryId,
-    );
+    workspaceCommands.openProject({
+      directoryId: conversation.directoryId,
+      sessionId: conversation.conversationId,
+      sessionTitle: conversation.summary || conversation.title,
+      mode: "current",
+    });
   };
 
   const handleSearchSelectDirectory = useCallback(
     (directory: WorkspaceDirectoryRecord): void => {
-      onActiveDirectoryChange?.(directory);
+      workspaceCommands.openProject({
+        directoryId: directory.directoryId,
+        projectName: directory.name,
+        mode: "current",
+      });
       onSwitchContent?.("main");
     },
-    [onActiveDirectoryChange, onSwitchContent],
+    [onSwitchContent],
   );
+
+  const handleOpenNotification = useCallback(
+    (
+      group: CrossProjectNotificationGroup,
+      notification: CrossProjectNotification,
+    ): void => {
+      workspaceCommands.openProject({
+        directoryId: group.directoryId,
+        sessionId: notification.conversation.conversationId,
+        sessionTitle:
+          notification.conversation.summary || notification.conversation.title,
+        projectName: group.directoryName,
+        mode: "current",
+      });
+    },
+    [],
+  );
+
+  const isMac = isMacOS();
 
   return (
     <>
-      {/* 团队协作入口（数据库 + WebSocket，置于侧边栏顶部）：开关开启且已打开项目即展示，
-          未关联团队时进入面板即可创建或加入 */}
       {teamEnabled && activeDirectory ? (
         <div className="sidebar-team-entry">
           <TeamEntry
@@ -528,303 +466,87 @@ export function MainSidebarContent({
           />
         </div>
       ) : null}
-      <div className="sidebar-search-bar" data-snow-anchor="sidebar.nav">
+      <div className="sidebar-top-actions" data-snow-anchor="sidebar.nav">
         <button
-          className="nav-item sidebar-search-btn"
-          onClick={() => setIsSearchOpen(true)}
+          className="sidebar-command-trigger"
+          onClick={() => openQuickSwitch()}
+          title={t("sidebar.workspaceSearchHint", {
+            defaultValue:
+              "Search by project name, path, tag or pinyin initials",
+          })}
           type="button"
         >
-          <AnimatedSearchIcon size={16} strokeWidth={1.8} />
-          <span>
-            {t("sidebar.search", {
-              defaultValue: "Search",
+          <Search size={14} strokeWidth={1.8} aria-hidden="true" />
+          <span className="sidebar-command-label">
+            {t("sidebar.workspaceSearch", {
+              defaultValue: "Search / switch project",
             })}
           </span>
-          <ShortcutHint action="openSearch" />
+          <kbd className="sidebar-command-kbd">{isMac ? "⌘ K" : "Ctrl K"}</kbd>
         </button>
-        <div className="sidebar-new-chat-row">
+        <Tooltip
+          content={`${t("sidebar.newChatShort", {
+            defaultValue: "New chat",
+          })} (${shortcutLabel})`}
+          placement="bottom"
+        >
           <button
-            className="nav-item sidebar-new-chat-btn"
+            className="sidebar-new-chat-square"
             aria-disabled={sshGate.blocked}
+            aria-label={t("sidebar.newChatShort", {
+              defaultValue: "New chat",
+            })}
             onClick={handleNewChatFromSidebar}
             title={
               sshGate.blocked
                 ? sshGateLabel
-                : `${t("sidebar.newChat", { defaultValue: "New Chat" })} (${shortcutLabel})`
+                : `${t("sidebar.newChatShort", {
+                    defaultValue: "New chat",
+                  })} (${shortcutLabel})`
             }
             type="button"
           >
-            <AnimatedNewChatIcon size={16} strokeWidth={1.8} />
-            <span>{t("sidebar.newChat", { defaultValue: "New Chat" })}</span>
-            <ShortcutHint
-              action="newChat"
-              className="sidebar-new-chat-shortcut"
-            />
+            <Plus size={16} strokeWidth={1.9} aria-hidden="true" />
           </button>
-          <button
-            className="sidebar-new-chat-window-btn"
-            onClick={handleNewChatInNewWindow}
-            title={t("rightPanel.openInNewWindow", {
-              defaultValue: "Open in new window",
-            })}
-            aria-label={t("rightPanel.openInNewWindow", {
-              defaultValue: "Open in new window",
-            })}
-            type="button"
-          >
-            <AppWindow size={14} strokeWidth={1.8} />
-          </button>
-        </div>
-        <div className="sidebar-more-row">
-          <button
-            className={`nav-item sidebar-more-btn${
-              isMoreExpanded ? " expanded" : ""
-            }${
-              isFeaturePageView(activeMainView) &&
-              activeMainView !== "repo-wiki"
-                ? " active"
-                : ""
-            }`}
-            aria-expanded={isMoreExpanded}
-            onClick={() => setIsMoreExpanded((prev) => !prev)}
-            title={t("sidebar.more", { defaultValue: "More" })}
-            type="button"
-          >
-            <Ellipsis size={16} strokeWidth={1.8} />
-            <span>{t("sidebar.more", { defaultValue: "More" })}</span>
-            <ChevronDown
-              className="sidebar-more-chevron"
-              size={14}
-              strokeWidth={1.8}
-            />
-          </button>
-          {/* 插件更新提示常亮：不参与悬停淡入，有更新即常显，点击直达插件页 */}
-          {!isMoreExpanded && pluginUpdateCount > 0 && (
-            <span className="sidebar-more-update">
-              <Tooltip
-                content={t("plugins.updateAvailable", {
-                  values: { count: pluginUpdateCount },
-                  defaultValue: "{{count}} plugin updates available",
-                })}
-              >
-                <button
-                  className="sidebar-more-update-btn"
-                  onClick={() => onSelectMainView("plugins")}
-                  type="button"
-                >
-                  <CircleArrowUp size={14} strokeWidth={2} />
-                </button>
-              </Tooltip>
-            </span>
-          )}
-          {/* 收起时数值徽章常驻显示：悬停可见含义，点击直达对应面板 */}
-          {!isMoreExpanded &&
-            (pendingMemoCount > 0 ||
-              memoryCount > 0 ||
-              activeScheduledTaskCount > 0 ||
-              enabledPluginCount > 0) && (
-              <span
-                className={`sidebar-more-summary${
-                  pluginUpdateCount > 0 ? " is-shifted" : ""
-                }`}
-              >
-                {pendingMemoCount > 0 && (
-                  <Tooltip
-                    content={t("sidebar.morePendingMemos", {
-                      values: { count: pendingMemoCount },
-                      defaultValue: "{{count}} pending memos",
-                    })}
-                  >
-                    <button
-                      className="sidebar-more-badge is-pending"
-                      onClick={() => onSelectMainView("memo")}
-                      type="button"
-                    >
-                      {pendingMemoCount}
-                    </button>
-                  </Tooltip>
-                )}
-                {memoryCount > 0 && (
-                  <Tooltip
-                    content={t("sidebar.moreMemories", {
-                      values: { count: memoryCount },
-                      defaultValue: "{{count}} memory entries",
-                    })}
-                  >
-                    <button
-                      className="sidebar-more-badge"
-                      onClick={() => onSelectMainView("memory")}
-                      type="button"
-                    >
-                      {memoryCount}
-                    </button>
-                  </Tooltip>
-                )}
-                {activeScheduledTaskCount > 0 && (
-                  <Tooltip
-                    content={t("sidebar.moreScheduledTasks", {
-                      values: { count: activeScheduledTaskCount },
-                      defaultValue: "{{count}} active scheduled tasks",
-                    })}
-                  >
-                    <button
-                      className="sidebar-more-badge is-tasks"
-                      onClick={() => onSelectMainView("scheduled-tasks")}
-                      type="button"
-                    >
-                      {activeScheduledTaskCount}
-                    </button>
-                  </Tooltip>
-                )}
-                {enabledPluginCount > 0 && (
-                  <Tooltip
-                    content={t("sidebar.morePlugins", {
-                      values: { count: enabledPluginCount },
-                      defaultValue: "{{count}} enabled plugins / scripts",
-                    })}
-                  >
-                    <button
-                      className="sidebar-more-badge is-plugins"
-                      onClick={() => onSelectMainView("plugins")}
-                      type="button"
-                    >
-                      {enabledPluginCount}
-                    </button>
-                  </Tooltip>
-                )}
-              </span>
-            )}
-        </div>
-        <div
-          aria-hidden={!isMoreExpanded}
-          className={`sidebar-more-items${isMoreExpanded ? " expanded" : ""}`}
-        >
-          <div className="sidebar-more-items-inner">
-            <button
-              className={`nav-item sidebar-memo-btn${
-                activeMainView === "memo" ? " active" : ""
-              }`}
-              disabled={!activeDirectoryId}
-              onClick={() => toggleFeaturePage("memo")}
-              title={t("memo.sidebarEntry", { defaultValue: "Memos" })}
-              type="button"
-            >
-              <AnimatedMemoIcon size={16} strokeWidth={1.8} />
-              <span>{t("memo.sidebarEntry", { defaultValue: "Memos" })}</span>
-              {pendingMemoCount > 0 && (
-                <span className="sidebar-memo-badge">{pendingMemoCount}</span>
-              )}
-            </button>
-            <button
-              className={`nav-item sidebar-memory-btn${
-                activeMainView === "memory" ? " active" : ""
-              }`}
-              onClick={() => toggleFeaturePage("memory")}
-              title={t("memory.sidebarEntry", {
-                defaultValue: "Memory",
-              })}
-              type="button"
-            >
-              <AnimatedProjectMemoryIcon size={16} strokeWidth={1.8} />
-              <span>
-                {t("memory.sidebarEntry", { defaultValue: "Memory" })}
-              </span>
-              {memoryCount > 0 && (
-                <span className="sidebar-memory-badge">{memoryCount}</span>
-              )}
-            </button>
-            <button
-              className={`nav-item sidebar-scheduled-tasks-btn${
-                activeMainView === "scheduled-tasks" ? " active" : ""
-              }`}
-              onClick={() => toggleFeaturePage("scheduled-tasks")}
-              title={t("scheduledTask.sidebarEntry", {
-                defaultValue: "Scheduled Tasks",
-              })}
-              type="button"
-            >
-              <AnimatedScheduledTasksIcon size={16} strokeWidth={1.8} />
-              <span>
-                {t("scheduledTask.sidebarEntry", {
-                  defaultValue: "Scheduled Tasks",
-                })}
-              </span>
-              {activeScheduledTaskCount > 0 && (
-                <span className="sidebar-memo-badge">
-                  {activeScheduledTaskCount}
-                </span>
-              )}
-            </button>
-            <button
-              className={`nav-item sidebar-plugins-btn${
-                activeMainView === "plugins" ? " active" : ""
-              }`}
-              onClick={() => toggleFeaturePage("plugins")}
-              title={t("plugins.sidebarEntry", { defaultValue: "Plugins" })}
-              type="button"
-            >
-              <AnimatedPluginsIcon size={16} strokeWidth={1.8} />
-              <span>
-                {t("plugins.sidebarEntry", { defaultValue: "Plugins" })}
-              </span>
-              {pluginUpdateCount > 0 && (
-                <span
-                  className="sidebar-update-icon"
-                  title={t("plugins.updateAvailable", {
-                    values: { count: pluginUpdateCount },
-                    defaultValue: "{{count}} plugin updates available",
-                  })}
-                >
-                  <CircleArrowUp size={14} strokeWidth={2} />
-                </span>
-              )}
-              {enabledPluginCount > 0 && (
-                <span className="sidebar-memory-badge">
-                  {enabledPluginCount}
-                </span>
-              )}
-            </button>
-          </div>
-        </div>
+        </Tooltip>
         <div
           className="snow-client-slot"
           data-snow-slot="sidebar.nav.actions"
         />
       </div>
-      {sidebarDisplayMode === "tree" ? (
-        <SidebarProjectTree
-          activeDirectory={activeDirectory}
-          activeSessionDirectoryIds={activeSessionDirectoryIds}
-          notificationGroups={crossProjectNotifications}
-          onActiveDirectoryChange={onActiveDirectoryChange}
-          onEditSshConnection={onEditSshConnection}
-          onOpenSshWizard={onOpenSshWizard}
-          onSwitchToExplorer={onSwitchToExplorer}
-          onSwitchingDirectoryChange={setIsSwitchingDirectory}
+
+      <ProjectsSection
+        activeDirectory={activeDirectory}
+        activeSessionDirectoryIds={activeSessionDirectoryIds}
+        notificationGroups={allGroups}
+        onActiveDirectoryChange={onActiveDirectoryChange}
+        onSwitchingDirectoryChange={setIsSwitchingDirectory}
+        onOpenSshWizard={onOpenSshWizard}
+        onEditSshConnection={onEditSshConnection}
+        onOpenAllProjects={() => onSelectMainView("project-library")}
+      />
+
+      <GlobalRunningSection
+        groups={allGroups}
+        onOpenNotification={handleOpenNotification}
+      />
+
+      <ChatsSection
+        activeDirectory={activeDirectory}
+        isSwitchingDirectory={isSwitchingDirectory}
+      />
+
+      <div className="sidebar-tool-dock-shell">
+        <SidebarToolDock
+          activeMainView={activeMainView}
+          pendingMemoCount={pendingMemoCount}
+          memoryCount={memoryCount}
+          activeScheduledTaskCount={activeScheduledTaskCount}
+          enabledPluginCount={enabledPluginCount}
+          pluginUpdateCount={pluginUpdateCount}
+          onSelectView={toggleFeaturePage}
         />
-      ) : (
-        <>
-          <ProjectsSection
-            activeDirectory={activeDirectory}
-            activeConversationId={activeConversationId}
-            activeSessionDirectoryIds={activeSessionDirectoryIds}
-            notificationGroups={crossProjectNotifications}
-            onActiveDirectoryChange={onActiveDirectoryChange}
-            onSwitchingDirectoryChange={setIsSwitchingDirectory}
-            onSwitchContent={onSwitchContent}
-            onSwitchToExplorer={onSwitchToExplorer}
-            onEditSshConnection={onEditSshConnection}
-            onOpenSshWizard={onOpenSshWizard}
-            isChatsCollapsed={isChatsCollapsed}
-          />
-          <ChatsSection
-            activeDirectory={activeDirectory}
-            crossProjectNotifications={crossProjectNotifications}
-            isSwitchingDirectory={isSwitchingDirectory}
-            onCollapsedChange={setIsChatsCollapsed}
-          />
-        </>
-      )}
+      </div>
 
       <div className="sidebar-footer" data-snow-anchor="sidebar.footer">
         <div
@@ -841,7 +563,6 @@ export function MainSidebarContent({
             <span>{t("sidebar.settings", { defaultValue: "Settings" })}</span>
           </button>
 
-          {/* 自动检测到新版本时显示更新入口，点击打开更新弹窗 */}
           {updateStatus.available &&
             !updateStatus.downloading &&
             !updateStatus.downloaded && (
@@ -863,7 +584,6 @@ export function MainSidebarContent({
               </button>
             )}
 
-          {/* 下载中：点击可重新打开弹窗查看进度 */}
           {updateStatus.available && updateStatus.downloading && (
             <button
               className="nav-item update-downloading"
@@ -879,7 +599,6 @@ export function MainSidebarContent({
             </button>
           )}
 
-          {/* 下载完成 → 直接重启安装（无需再确认） */}
           {updateStatus.downloaded && (
             <button
               className="nav-item update-ready-btn"
@@ -917,7 +636,6 @@ export function MainSidebarContent({
             </button>
           </Tooltip>
         </div>
-        {/* 使用指南浮层菜单：用户指南 / 快捷键指南 / 更新日志 */}
         {isHelpMenuOpen && (
           <div
             ref={helpMenuRef}

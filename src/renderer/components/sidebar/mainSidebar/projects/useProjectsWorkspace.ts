@@ -74,6 +74,7 @@ export function useProjectsWorkspace({
     renameCollection,
     confirmDeleteCollection,
     removeProjectFromCollection,
+    removeProjectFromAllCollections,
   } = collectionsApi;
 
   const addFlow = useProjectAddFlow({
@@ -202,6 +203,7 @@ export function useProjectsWorkspace({
     renameCollection,
     confirmDeleteCollection,
     removeProjectFromCollection,
+    removeProjectFromAllCollections,
     addFlow,
     dragAndDrop,
     topLevelDirectories,

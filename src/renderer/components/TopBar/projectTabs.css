@@ -1,0 +1,296 @@
+.project-tabs-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 32px;
+  overflow: hidden;
+  box-sizing: border-box;
+  -webkit-app-region: no-drag;
+}
+
+.project-tabs-scroll {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  padding: 1px 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  box-sizing: border-box;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.project-tabs-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.project-tabs-tab {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  min-width: 120px;
+  max-width: 220px;
+  height: 28px;
+  padding: 0 4px 0 8px;
+  overflow: hidden;
+  box-sizing: border-box;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: var(--surface-island-muted);
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  outline: none;
+  -webkit-app-region: no-drag;
+  transition:
+    background-color 0.12s ease,
+    border-color 0.12s ease,
+    box-shadow 0.12s ease,
+    color 0.12s ease;
+}
+
+.project-tabs-tab:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.project-tabs-tab.project-tabs-tab-active {
+  background: var(--bg-active);
+  border-color: var(--border-color);
+  box-shadow: var(--shadow-sm);
+  color: var(--text-primary);
+}
+
+.project-tabs-tab.project-tabs-tab-active:hover {
+  background: var(--bg-active);
+}
+
+.project-tabs-tab:focus-visible {
+  border-color: var(--accent-color);
+  box-shadow: inset 0 0 0 1px var(--accent-color);
+}
+
+.project-tabs-dot {
+  display: block;
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: var(--radius-pill);
+  background: var(--project-tabs-dot-color, var(--text-muted));
+}
+
+.project-tabs-dot-attention {
+  background: var(--accent-amber-text);
+  box-shadow:
+    0 0 0 2px var(--accent-amber-bg),
+    0 0 6px var(--accent-amber-bg);
+}
+
+.project-tabs-dot-running {
+  background: var(--accent-blue);
+  animation: project-tabs-breathe 2s ease-in-out infinite;
+}
+
+.project-tabs-dot-completed {
+  background: var(--accent-green);
+}
+
+.project-tabs-dot-idle {
+  background: var(--project-tabs-dot-color, var(--text-muted));
+}
+
+@keyframes project-tabs-breathe {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+
+  50% {
+    opacity: 0.45;
+    transform: scale(0.75);
+  }
+}
+
+.project-tabs-label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.project-tabs-project,
+.project-tabs-session {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project-tabs-project {
+  flex: 0 1 auto;
+  max-width: 50%;
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+
+.project-tabs-session {
+  flex: 1 1 auto;
+  color: var(--text-muted);
+}
+
+.project-tabs-separator {
+  flex: none;
+  color: var(--text-tertiary);
+  font-size: 11px;
+}
+
+.project-tabs-tab:hover .project-tabs-project,
+.project-tabs-tab.project-tabs-tab-active .project-tabs-project {
+  color: var(--text-primary);
+}
+
+.project-tabs-tab.project-tabs-tab-active .project-tabs-session {
+  color: var(--text-secondary);
+}
+
+.project-tabs-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-tertiary);
+  opacity: 0;
+  pointer-events: none;
+  cursor: pointer;
+  outline: none;
+  transition:
+    background-color 0.12s ease,
+    color 0.12s ease,
+    opacity 0.12s ease;
+}
+
+.project-tabs-tab:hover .project-tabs-close,
+.project-tabs-tab.project-tabs-tab-active .project-tabs-close,
+.project-tabs-tab:focus-within .project-tabs-close,
+.project-tabs-close:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.project-tabs-close:hover {
+  background: var(--bg-active);
+  color: var(--text-primary);
+}
+
+.project-tabs-close:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--accent-color);
+}
+
+.project-tabs-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: 0 0 auto;
+  padding-left: 2px;
+  -webkit-app-region: no-drag;
+}
+
+.project-tabs-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  outline: none;
+  transition:
+    background-color 0.12s ease,
+    color 0.12s ease;
+}
+
+.project-tabs-icon-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.project-tabs-icon-btn:active {
+  background: var(--bg-active);
+}
+
+.project-tabs-icon-btn:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--accent-color);
+}
+
+.project-tabs-library-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 180px;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+  background: var(--surface-island-muted);
+  color: var(--text-secondary);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+  outline: none;
+  transition:
+    background-color 0.12s ease,
+    border-color 0.12s ease,
+    color 0.12s ease;
+}
+
+.project-tabs-library-btn:hover {
+  background: var(--bg-hover);
+  border-color: var(--border-color);
+  color: var(--text-primary);
+}
+
+.project-tabs-library-btn:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--accent-color);
+}
+
+.project-tabs-library-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .project-tabs-dot-running {
+    animation: none;
+  }
+
+  .project-tabs-tab,
+  .project-tabs-close,
+  .project-tabs-icon-btn,
+  .project-tabs-library-btn {
+    transition: none;
+  }
+}

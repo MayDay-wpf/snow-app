@@ -16,6 +16,7 @@ type ChatsSectionHeaderProps = {
   isArchiveMode: boolean;
   archivedTotal: number;
   isImportingConversations: boolean;
+  projectName: string;
   onToggleCollapsed: () => void;
   onToggleArchiveMode: () => void;
   onImportConversations: () => void;
@@ -27,11 +28,20 @@ export function ChatsSectionHeader({
   isArchiveMode,
   archivedTotal,
   isImportingConversations,
+  projectName,
   onToggleCollapsed,
   onToggleArchiveMode,
   onImportConversations,
 }: ChatsSectionHeaderProps): React.JSX.Element {
   const { t } = useI18n();
+  const title = isArchiveMode
+    ? t("sidebar.archivedChats", { defaultValue: "Archived" })
+    : projectName
+      ? t("sidebar.sessionsOfProject", {
+          values: { name: projectName },
+          defaultValue: "Chats · {{name}}",
+        })
+      : t("sidebar.chats", { defaultValue: "Chats" });
 
   return (
     <div className="section-header" ref={headerRef}>
@@ -48,10 +58,8 @@ export function ChatsSectionHeader({
           className={isCollapsed ? "" : "section-toggle-chevron--open"}
           size={12}
         />
-        <span className="section-title">
-          {isArchiveMode
-            ? t("sidebar.archivedChats", { defaultValue: "Archived" })
-            : t("sidebar.chats", { defaultValue: "Chats" })}
+        <span className="section-title" title={title}>
+          {title}
         </span>
         {isArchiveMode && archivedTotal > 0 ? (
           <span className="chats-archive-count">{archivedTotal}</span>

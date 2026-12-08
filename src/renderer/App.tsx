@@ -14,6 +14,8 @@ import { TopBar } from "./components/TopBar";
 import { isFeaturePageView } from "./components/featurePages";
 import { SETTINGS_VIEW_IDS } from "./components/sidebar/settingsItems";
 import { NotificationNavigationBridge } from "./components/NotificationNavigationBridge";
+import { ProjectWorkspaceBridge } from "./workspace/ProjectWorkspaceBridge";
+import { QuickSwitchPalette } from "./components/quickSwitch/QuickSwitchPalette";
 import { RemoteControlBridge } from "./components/RemoteControlBridge";
 import { PluginBackgroundBridge } from "./plugins/PluginBackgroundBridge";
 import { PluginRuntimeBridge } from "./plugins/PluginRuntimeBridge";
@@ -747,6 +749,7 @@ export const App = (): React.JSX.Element => {
   useEffect(() => {
     if (
       (isFeaturePageView(activeMainView) ||
+        activeMainView === "project-library" ||
         SETTINGS_VIEW_IDS.has(activeMainView)) &&
       isRightPanelFullscreen
     ) {
@@ -1577,6 +1580,15 @@ export const App = (): React.JSX.Element => {
           activeDirectory={activeDirectory}
           onActiveDirectoryChange={handleActiveDirectoryChange}
           onSelectMainView={setActiveMainView}
+        />
+        <ProjectWorkspaceBridge
+          activeDirectory={activeDirectory}
+          onActiveDirectoryChange={handleActiveDirectoryChange}
+          onSelectMainView={setActiveMainView}
+        />
+        <QuickSwitchPalette
+          activeDirectory={activeDirectory}
+          onSelectView={setActiveMainView}
         />
         <RemoteControlBridge
           activeDirectory={activeDirectory}

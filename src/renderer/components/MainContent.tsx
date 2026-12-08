@@ -164,6 +164,11 @@ const ScriptEditorOverlay = lazy(() =>
     default: m.ScriptEditorOverlay,
   })),
 );
+const ProjectLibraryView = lazy(() =>
+  import("./projectLibrary/ProjectLibraryView").then((m) => ({
+    default: m.ProjectLibraryView,
+  })),
+);
 
 type MainContentProps = {
   activeDirectory?: WorkspaceDirectoryRecord | null;
@@ -241,7 +246,12 @@ export const MainContent = ({
         />
       ) : (
         <Suspense fallback={<LazyPanelFallback />}>
-          {activeView === "memo" ? (
+          {activeView === "project-library" ? (
+            <ProjectLibraryView
+              activeDirectory={activeDirectory ?? null}
+              onSelectView={onSelectView}
+            />
+          ) : activeView === "memo" ? (
             <MemoPanel directoryId={activeDirectoryId} onClose={closePanel} />
           ) : activeView === "memory" ? (
             <ProjectMemoryPanel

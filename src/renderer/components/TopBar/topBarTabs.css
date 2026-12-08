@@ -1,0 +1,11 @@
+.top-bar-main-tabs {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+}
+
+.top-bar-main-tabs > * {
+  flex: 1;
+  min-width: 0;
+}

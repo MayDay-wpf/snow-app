@@ -25,7 +25,9 @@ import { SettingsPageTopBarActions } from "./TopBar/SettingsPageTopBarActions";
 import { TeamTopBarActions } from "./TopBar/TeamTopBarActions";
 import { TodoPanelButton } from "./TopBar/TodoPanelButton";
 import { CheckpointTimelineButton } from "./TopBar/CheckpointTimelineButton";
+import { ProjectTabsBar } from "./TopBar/ProjectTabsBar";
 import { TopBarBranchSelector } from "./TopBar/TopBarBranchSelector";
+import "./TopBar/topBarTabs.css";
 import { codebaseSyncStore } from "./TopBar/codebaseSyncStore";
 import { useTeamTopBarSnapshot } from "./TopBar/teamTopBarStore";
 import { ContextMenu, type ContextMenuItem } from "./common/ContextMenu";
@@ -536,6 +538,8 @@ export const TopBar = ({
     : activeDirectory?.name;
 
   const isTeamView = activeView === "team";
+  const showProjectTabs =
+    activeView === "chat" || activeView === "project-library";
 
   // Sub-agent conversations: the header shows the activation summary as the
   // title and the launching parent conversation as the subtitle — the project
@@ -862,6 +866,7 @@ export const TopBar = ({
           // 新建会话时收回独立页面（备忘录 / 记忆 / 定时任务 / 插件）、
           // 团队协作视图与设置页，让新会话在聊天视图里立即可见。
           if (
+            activeView === "project-library" ||
             isFeaturePageView(activeView) ||
             isTeamView ||
             SETTINGS_VIEW_IDS.has(activeView)
@@ -970,26 +975,32 @@ export const TopBar = ({
             {sidebarActions}
           </div>
         ) : null}
-        <div
-          className={`header-title-group${settingsPage ? " is-settings-page" : ""}${isTeamView ? " is-team-page" : ""}`}
-        >
-          <h2
-            className="header-title"
-            title={typeof pageTitle === "string" ? pageTitle : undefined}
+        {showProjectTabs ? (
+          <div className="top-bar-main-tabs">
+            <ProjectTabsBar onSelectView={onSelectView} />
+          </div>
+        ) : (
+          <div
+            className={`header-title-group${settingsPage ? " is-settings-page" : ""}${isTeamView ? " is-team-page" : ""}`}
           >
-            {pageTitle}
-          </h2>
-          {pageSubtitle ? (
-            <span
-              className="header-subtitle"
-              title={
-                typeof pageSubtitle === "string" ? pageSubtitle : undefined
-              }
+            <h2
+              className="header-title"
+              title={typeof pageTitle === "string" ? pageTitle : undefined}
             >
-              {pageSubtitle}
-            </span>
-          ) : null}
-        </div>
+              {pageTitle}
+            </h2>
+            {pageSubtitle ? (
+              <span
+                className="header-subtitle"
+                title={
+                  typeof pageSubtitle === "string" ? pageSubtitle : undefined
+                }
+              >
+                {pageSubtitle}
+              </span>
+            ) : null}
+          </div>
+        )}
         {featurePage ? (
           <button
             className="icon-btn ghost feature-page-close-btn"
@@ -1007,7 +1018,7 @@ export const TopBar = ({
           />
         ) : isTeamView ? (
           <TeamTopBarActions onClose={() => onSelectView("chat")} />
-        ) : (
+        ) : activeView === "project-library" ? null : (
           <>
             {!isSubAgentConversation ? (
               <CheckpointTimelineButton onOpenChange={setIsTimelineOpen} />
