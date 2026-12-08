@@ -41,6 +41,9 @@ Thumbs.db
 .snow/
 ROLE.md
 
+# Local archive
+/archive/
+
 # Local scratch / investigation files
 .issue-body-cn-v2.md
 scripts/investigate_abort.py
