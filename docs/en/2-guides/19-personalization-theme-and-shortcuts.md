@@ -115,6 +115,15 @@ Header values support the `{{session_id}}` template placeholder: when a request 
 
 ## Theme Settings
 
+### Interface Layout
+
+**Theme Settings → Interface layout** provides two layouts:
+
+- **Workspace (default)**: multi-project work tabs, a compact working set, global running sessions, current-project conversations, a bottom tool dock, and the project library on the main canvas;
+- **Classic**: the full collection/project tree, an expandable **More** menu, cross-project notification/running groups, and a single-session top bar.
+
+The change applies immediately with no restart. The layout mode is stored in localStorage `snow.workspace.layoutMode.v1`, not SQLite; switching never clears or rewrites tabs, pins, archive state, tags, or Frecency. In Classic, the new tab-only shortcuts are silent and the project library falls back to chat; switching back to Workspace restores them. See [Workspace Layout and Project Library](27-workspace-layout-and-project-library.md) for the complete behavior, project library, and shortcut reference.
+
 ### Modes, Presets, and Custom Colors
 
 Theme mode supports `system`, `light`, and `dark`. You can select a built-in preset or maintain separate light and dark palettes. Changes are previewed immediately and automatically saved with a 1,000 ms debounce; restoring defaults and applying AI-generated colors persist immediately.
@@ -226,6 +235,19 @@ the Rust backend and never blocks the main process.
 
 These shortcuts are enabled by default with `foregroundOnly=true`. Their JSON configuration is stored in the `keyboard_shortcuts` record in SQLite `system_settings`.
 
+### Workspace Layout Shortcuts
+
+The workspace layout handles the following shortcuts directly; they are not part of the rebindable shortcut list:
+
+| Action                           | Shortcut                      |
+| -------------------------------- | ----------------------------- |
+| Open the quick-switch palette    | `Ctrl+K` / `Cmd+K`            |
+| Activate work tab 1–9            | `Ctrl+1` – `Ctrl+9`           |
+| Cycle through recently used tabs | `Ctrl+Tab` / `Ctrl+Shift+Tab` |
+| Close the active work tab        | `Ctrl+W` / `Cmd+W`            |
+
+They work in Workspace mode even when focus is in the chat composer, a search field, or a dialog, and do not fire during IME composition. `Ctrl+W` closes only the work tab, never the whole window. Classic mode silences these shortcuts and keeps the original search on `Ctrl+F`. See [Workspace Layout and Project Library](27-workspace-layout-and-project-library.md).
+
 ### Rebinding, Conflicts, and Scope
 
 Each shortcut can be enabled independently, rebound, and reset. The page can also restore all default keys. While recording a normal action, `Esc` cancels recording; while recording “Cancel the current session,” `Esc` is a valid binding. Recording supports the **Shift modifier key** (for example `Cmd/Ctrl+Shift+P`), which is recognized and saved through event conversion, display, and matching logic.
@@ -242,6 +264,7 @@ The “Foreground only” value is persisted, but the current engine is based on
 | Project ROLE and switch           | `<workspace>/ROLE.md`, `<workspace>/.snow/settings.json` | Retained with workspace files                                                                   | Limited to the current project; SSH content uses the remote-access path  |
 | System prompts and header schemes | `~/.snowapp/snowapp.db`                                  | Retained until UI deletion, database migration, or recovery                                     | May contain instructions and secrets; database backups are sensitive too |
 | Theme, language, and shortcuts    | SQLite `system_settings`                                 | Retained until changed, reset, or the database is replaced                                      | localStorage is only a startup cache, not a replacement source of truth  |
+| Interface layout mode             | localStorage `snow.workspace.layoutMode.v1`              | Retained until changed in Settings or cleared manually                                          | Renderer layout only; does not change SQLite or workspace data           |
 | Backgrounds and cursor SVGs       | `~/.snowapp/backgrounds/`, `~/.snowapp/stream-cursors/`  | Managed copies survive list removals and theme resets; only image-history deletion removes them | `theme-bg://` exposes only controlled local resources                    |
 
 For the full directory, backup, and restore boundaries, see [Data Storage Locations](../3-reference/4-data-storage-locations.md).

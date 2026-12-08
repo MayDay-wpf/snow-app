@@ -1,0 +1,74 @@
+.chat-empty-recent-section {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  max-width: 420px;
+  margin-top: 36px;
+  text-align: left;
+}
+
+.chat-empty-recent-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  color: var(--text-tertiary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.chat-empty-recent-title-icon {
+  flex-shrink: 0;
+}
+
+.chat-empty-recent-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.chat-empty-recent-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.45;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease;
+}
+
+.chat-empty-recent-item:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.chat-empty-recent-item:focus-visible {
+  outline: 2px solid var(--text-tertiary);
+  outline-offset: -2px;
+}
+
+.chat-empty-recent-item-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-empty-recent-item-time {
+  flex-shrink: 0;
+  color: var(--text-tertiary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}

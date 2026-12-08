@@ -11,7 +11,6 @@ import {
   Pin,
   SidebarClose,
   SidebarOpen,
-  SquarePen,
   Terminal,
   X,
 } from "lucide-react";
@@ -25,7 +24,9 @@ import { SettingsPageTopBarActions } from "./TopBar/SettingsPageTopBarActions";
 import { TeamTopBarActions } from "./TopBar/TeamTopBarActions";
 import { TodoPanelButton } from "./TopBar/TodoPanelButton";
 import { CheckpointTimelineButton } from "./TopBar/CheckpointTimelineButton";
+import { ProjectTabsBar } from "./TopBar/ProjectTabsBar";
 import { TopBarBranchSelector } from "./TopBar/TopBarBranchSelector";
+import "./TopBar/topBarTabs.css";
 import { codebaseSyncStore } from "./TopBar/codebaseSyncStore";
 import { useTeamTopBarSnapshot } from "./TopBar/teamTopBarStore";
 import { ContextMenu, type ContextMenuItem } from "./common/ContextMenu";
@@ -35,17 +36,14 @@ import { PluginIcon } from "./common/PluginIcon";
 import { SnowLogo } from "./common/SnowLogo";
 import { Gauge, Puzzle } from "lucide-react";
 import { resolveLocalized } from "../plugins/manifest";
-import { pluginStore, usePluginStore } from "../plugins/pluginStore";
+import { usePluginStore } from "../plugins/pluginStore";
 import { WindowControlsButtons } from "./WindowControls";
 import { useCodebaseWatcher } from "../hooks/useCodebaseWatcher";
 import { FEATURE_PAGE_TITLES, isFeaturePageView } from "./featurePages";
-import { emitNewChatRequested } from "./newChatEvents";
 import { getSettingsPageMeta } from "./settingsPages";
-import { SETTINGS_VIEW_IDS } from "./sidebar/settingsItems";
 import type { MainContentView } from "./mainContent/types";
 import { hasCustomWindowFrame } from "../utils/platform";
-import { useSshWorkspaceGate } from "../ssh/sshConnectionStore";
-import { getSshConnectionStatusLabel } from "../ssh/sshConnectionStatus";
+import { useWorkspaceLayoutMode } from "../workspace/workspaceLayoutStore";
 
 type TopBarProps = {
   activeView: MainContentView;
@@ -87,11 +85,7 @@ export const TopBar = ({
   const hasCustomFrame = hasCustomWindowFrame();
   const isMacOS = navigator.userAgent.includes("Mac");
   const { t, locale } = useI18n();
-  // 活动 SSH 项目未连接时，顶栏新建会话入口只触发显式重连
-  const sshGate = useSshWorkspaceGate(activeDirectory);
-  const sshGateLabel = sshGate.status
-    ? getSshConnectionStatusLabel(t, sshGate.status)
-    : "";
+  const workspaceLayoutMode = useWorkspaceLayoutMode();
   // 资源管理器显示位置偏好：仅“右侧面板”方案下提供 Plus 菜单入口。
   const [explorerPlacement, setExplorerPlacement] = useState(() =>
     explorerPlacementStore.get(),
@@ -106,7 +100,6 @@ export const TopBar = ({
       : [],
   );
   const {
-    handleNewChat,
     summary,
     conversationDirectoryId,
     activeConversationId,
@@ -529,13 +522,15 @@ export const TopBar = ({
   const alwaysOnTopLabel = isAlwaysOnTop
     ? t("topBar.disableAlwaysOnTop", { defaultValue: "Disable Always on Top" })
     : t("topBar.alwaysOnTop", { defaultValue: "Always on Top" });
-  const newChatLabel = t("topBar.newChat", { defaultValue: "New chat" });
 
   const displayDirectoryName = conversationDirectoryId
     ? conversationDirectoryName
     : activeDirectory?.name;
 
   const isTeamView = activeView === "team";
+  const showProjectTabs =
+    workspaceLayoutMode === "workspace" &&
+    (activeView === "chat" || activeView === "project-library");
 
   // Sub-agent conversations: the header shows the activation summary as the
   // title and the launching parent conversation as the subtitle — the project
@@ -847,34 +842,6 @@ export const TopBar = ({
       >
         <Pin size={16} strokeWidth={1.8} />
       </button>
-      <button
-        className="icon-btn new-chat-btn"
-        type="button"
-        aria-label={newChatLabel}
-        aria-disabled={sshGate.blocked}
-        title={sshGate.blocked ? sshGateLabel : newChatLabel}
-        onClick={() => {
-          // SSH 项目未连接：拦下入口，点击即显式重连
-          if (sshGate.blocked) {
-            sshGate.requestConnection();
-            return;
-          }
-          // 新建会话时收回独立页面（备忘录 / 记忆 / 定时任务 / 插件）、
-          // 团队协作视图与设置页，让新会话在聊天视图里立即可见。
-          if (
-            isFeaturePageView(activeView) ||
-            isTeamView ||
-            SETTINGS_VIEW_IDS.has(activeView)
-          ) {
-            onSelectView("chat");
-          }
-          // 同时通知侧栏收回设置内容（与设置页是否打开无关）。
-          emitNewChatRequested();
-          handleNewChat();
-        }}
-      >
-        <SquarePen size={16} strokeWidth={1.8} />
-      </button>
     </div>
   );
 
@@ -892,7 +859,9 @@ export const TopBar = ({
       <TopBarBranchSelector
         repoPath={activeDirectory?.path ?? null}
         directoryId={activeDirectory?.directoryId}
-        fallbackName={activeDirectory?.name}
+        fallbackName={
+          workspaceLayoutMode === "classic" ? activeDirectory?.name : undefined
+        }
         showChangesTab={isRightPanelCollapsed && !isRightPanelFullscreen}
       />
     </div>
@@ -900,7 +869,6 @@ export const TopBar = ({
 
   const rightCardActions = (
     <div className="top-bar-right-actions">
-      <div className="snow-client-slot" data-snow-slot="topbar.actions" />
       {!hasCustomFrame && !isRightPanelCollapsed && (
         <PlusMenuButton
           items={plusMenuItems}
@@ -970,26 +938,32 @@ export const TopBar = ({
             {sidebarActions}
           </div>
         ) : null}
-        <div
-          className={`header-title-group${settingsPage ? " is-settings-page" : ""}${isTeamView ? " is-team-page" : ""}`}
-        >
-          <h2
-            className="header-title"
-            title={typeof pageTitle === "string" ? pageTitle : undefined}
+        {showProjectTabs ? (
+          <div className="top-bar-main-tabs">
+            <ProjectTabsBar />
+          </div>
+        ) : (
+          <div
+            className={`header-title-group${settingsPage ? " is-settings-page" : ""}${isTeamView ? " is-team-page" : ""}`}
           >
-            {pageTitle}
-          </h2>
-          {pageSubtitle ? (
-            <span
-              className="header-subtitle"
-              title={
-                typeof pageSubtitle === "string" ? pageSubtitle : undefined
-              }
+            <h2
+              className="header-title"
+              title={typeof pageTitle === "string" ? pageTitle : undefined}
             >
-              {pageSubtitle}
-            </span>
-          ) : null}
-        </div>
+              {pageTitle}
+            </h2>
+            {pageSubtitle ? (
+              <span
+                className="header-subtitle"
+                title={
+                  typeof pageSubtitle === "string" ? pageSubtitle : undefined
+                }
+              >
+                {pageSubtitle}
+              </span>
+            ) : null}
+          </div>
+        )}
         {featurePage ? (
           <button
             className="icon-btn ghost feature-page-close-btn"
@@ -1007,7 +981,7 @@ export const TopBar = ({
           />
         ) : isTeamView ? (
           <TeamTopBarActions onClose={() => onSelectView("chat")} />
-        ) : (
+        ) : activeView === "project-library" ? null : (
           <>
             {!isSubAgentConversation ? (
               <CheckpointTimelineButton onOpenChange={setIsTimelineOpen} />
@@ -1037,15 +1011,20 @@ export const TopBar = ({
             />
           </>
         )}
-        {isRightCardMerged ? (
-          <div
-            className="top-bar-main-trailing"
-            onContextMenu={openBranchContextMenu}
-          >
-            {branchInfo}
-            {rightCardActions}
+        <div
+          className="top-bar-main-trailing"
+          onContextMenu={openBranchContextMenu}
+        >
+          <div className="top-bar-global-actions">
+            <div className="snow-client-slot" data-snow-slot="topbar.actions" />
           </div>
-        ) : null}
+          {isRightCardMerged ? (
+            <>
+              {branchInfo}
+              {rightCardActions}
+            </>
+          ) : null}
+        </div>
       </div>
 
       {isRightCardMerged ? null : (

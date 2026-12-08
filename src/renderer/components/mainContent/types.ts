@@ -1,5 +1,6 @@
 export type MainContentView =
   | "chat"
+  | "project-library"
   | "team"
   | "memo"
   | "memory"

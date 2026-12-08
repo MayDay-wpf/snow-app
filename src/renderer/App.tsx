@@ -14,6 +14,10 @@ import { TopBar } from "./components/TopBar";
 import { isFeaturePageView } from "./components/featurePages";
 import { SETTINGS_VIEW_IDS } from "./components/sidebar/settingsItems";
 import { NotificationNavigationBridge } from "./components/NotificationNavigationBridge";
+import { ProjectWorkspaceBridge } from "./workspace/ProjectWorkspaceBridge";
+import { QuickSwitchPalette } from "./components/quickSwitch/QuickSwitchPalette";
+import { closeQuickSwitch } from "./workspace/quickSwitchStore";
+import { useWorkspaceLayoutMode } from "./workspace/workspaceLayoutStore";
 import { RemoteControlBridge } from "./components/RemoteControlBridge";
 import { PluginBackgroundBridge } from "./plugins/PluginBackgroundBridge";
 import { PluginRuntimeBridge } from "./plugins/PluginRuntimeBridge";
@@ -535,6 +539,17 @@ export const App = (): React.JSX.Element => {
   // 避免高频 setState 触发整棵组件树（含 GitDiffView 等重组件）重渲染。
   const appShellRef = useRef<HTMLDivElement | null>(null);
   const [activeMainView, setActiveMainView] = useState<MainContentView>("chat");
+  const workspaceLayoutMode = useWorkspaceLayoutMode();
+
+  useEffect(() => {
+    if (workspaceLayoutMode !== "classic") {
+      return;
+    }
+    closeQuickSwitch();
+    if (activeMainView === "project-library") {
+      setActiveMainView("chat");
+    }
+  }, [activeMainView, workspaceLayoutMode]);
   const [activeDirectory, setActiveDirectory] =
     useState<WorkspaceDirectoryRecord | null>(null);
 
@@ -747,6 +762,7 @@ export const App = (): React.JSX.Element => {
   useEffect(() => {
     if (
       (isFeaturePageView(activeMainView) ||
+        activeMainView === "project-library" ||
         SETTINGS_VIEW_IDS.has(activeMainView)) &&
       isRightPanelFullscreen
     ) {
@@ -1578,6 +1594,17 @@ export const App = (): React.JSX.Element => {
           onActiveDirectoryChange={handleActiveDirectoryChange}
           onSelectMainView={setActiveMainView}
         />
+        <ProjectWorkspaceBridge
+          activeDirectory={activeDirectory}
+          onActiveDirectoryChange={handleActiveDirectoryChange}
+          onSelectMainView={setActiveMainView}
+        />
+        {workspaceLayoutMode === "workspace" ? (
+          <QuickSwitchPalette
+            activeDirectory={activeDirectory}
+            onSelectView={setActiveMainView}
+          />
+        ) : null}
         <RemoteControlBridge
           activeDirectory={activeDirectory}
           onActiveDirectoryChange={handleActiveDirectoryChange}

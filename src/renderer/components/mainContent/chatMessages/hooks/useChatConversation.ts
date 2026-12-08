@@ -451,8 +451,8 @@ export const useChatConversation = (
   );
   const inputDraftKeyFor = useCallback(
     (conversationId: string | undefined): string =>
-      conversationId ?? PENDING_SESSION_KEY,
-    [],
+      conversationId ?? `${PENDING_SESSION_KEY}::${directoryId ?? ""}`,
+    [directoryId],
   );
   const saveInputDraft = useCallback(
     (conversationId: string | undefined, content: string): void => {

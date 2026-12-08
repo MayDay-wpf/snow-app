@@ -8,6 +8,7 @@ import {
   FolderGit2,
   FolderPlus,
   GitBranch,
+  History,
   Loader2,
   Palette,
   Plug,
@@ -17,6 +18,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import type { MainContentView } from "./types";
 import type {
+  ChatConversationRecord,
   GitWorktreeInfo,
   WorkspaceDirectoryRecord,
 } from "../../../preload";
@@ -25,6 +27,7 @@ import {
   formatDisplayPath,
   normalizePathForCompare,
 } from "../../utils/formatDisplayPath";
+import { parseDbTimestamp } from "../sidebar/mainSidebar/chatTimeGroup";
 import { HelpSkillDisabledDialog } from "../common/HelpSkillDisabledDialog";
 import { PixelLogo } from "../common/PixelLogo";
 import { useChatConversationContext } from "./chatMessages";
@@ -35,6 +38,36 @@ import {
   markHelpGuideUsed,
   useHelpGuideHint,
 } from "../../constants/helpGuide";
+import "./emptyChatGreeting.css";
+
+const RECENT_CONVERSATION_LIMIT = 3;
+
+const formatRecentConversationTime = (
+  value: string,
+  locale: string,
+): string => {
+  const date = parseDbTimestamp(value);
+  const time = date.getTime();
+  if (!Number.isFinite(time) || time <= 0) {
+    return "";
+  }
+  const now = new Date();
+  const sameDay =
+    date.getFullYear() === now.getFullYear() &&
+    date.getMonth() === now.getMonth() &&
+    date.getDate() === now.getDate();
+  if (sameDay) {
+    return new Intl.DateTimeFormat(locale, {
+      hour: "2-digit",
+      minute: "2-digit",
+    }).format(date);
+  }
+  return new Intl.DateTimeFormat(locale, {
+    month: "short",
+    day: "numeric",
+    year: date.getFullYear() === now.getFullYear() ? undefined : "numeric",
+  }).format(date);
+};
 
 /** 提取末级工作树文件夹名称。 */
 const getFolderName = (p: string): string => {
@@ -51,19 +84,29 @@ export function EmptyChatGreeting({
   activeDirectory,
   onNavigateToView,
 }: EmptyChatGreetingProps): React.JSX.Element {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const {
     pendingWorktreeId,
     setPendingWorktreeId,
     prefillComposer,
     isDetachedWindow,
+    handleSelectConversation,
   } = useChatConversationContext();
   const showHelpHint = useHelpGuideHint();
   const [isAddingProject, setIsAddingProject] = useState(false);
   const [addProjectError, setAddProjectError] = useState<string | null>(null);
+  const [hasApiConfig, setHasApiConfig] = useState<boolean | null>(null);
+  const [recentConversations, setRecentConversations] = useState<
+    ChatConversationRecord[]
+  >([]);
 
   const [worktrees, setWorktrees] = useState<GitWorktreeInfo[]>([]);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  const directoryId = activeDirectory?.directoryId;
+  const hasProject = Boolean(directoryId);
+  const showRecentConversations =
+    hasProject && hasApiConfig === true && !isDetachedWindow;
 
   useEffect(() => {
     const dirId = activeDirectory?.directoryId;
@@ -89,6 +132,61 @@ export function EmptyChatGreeting({
       window.removeEventListener("snow:worktrees-changed", load);
     };
   }, [activeDirectory?.directoryId]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const check = (): void => {
+      window.snow
+        .listApiConfigs()
+        .then((configs) => {
+          if (cancelled) {
+            return;
+          }
+          setHasApiConfig(
+            configs.some(
+              (config) =>
+                config.isActive &&
+                Boolean(config.baseUrl.trim() || config.apiKey.trim()),
+            ),
+          );
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setHasApiConfig(false);
+          }
+        });
+    };
+    check();
+    window.addEventListener("focus", check);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("focus", check);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!showRecentConversations || !directoryId) {
+      setRecentConversations([]);
+      return;
+    }
+    let cancelled = false;
+    setRecentConversations([]);
+    window.snow
+      .listChatConversationsPaginated(directoryId, RECENT_CONVERSATION_LIMIT, 0)
+      .then((page) => {
+        if (!cancelled) {
+          setRecentConversations(page.items);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setRecentConversations([]);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [directoryId, showRecentConversations]);
 
   const handleToggleWorktree = useCallback(
     (worktreeId: string): void => {
@@ -121,6 +219,25 @@ export function EmptyChatGreeting({
       title: getFolderName(formatDisplayPath(cwd)),
     });
   }, []);
+
+  const handleSelectRecent = useCallback(
+    (record: ChatConversationRecord): void => {
+      void handleSelectConversation(
+        record.conversationId,
+        record.summary || record.title,
+        {
+          inputTokens: record.inputTokens,
+          outputTokens: record.outputTokens,
+          cacheCreationInputTokens: record.cacheCreationInputTokens,
+          cacheReadInputTokens: record.cacheReadInputTokens,
+        },
+        record.directoryId,
+      ).catch((error) => {
+        console.warn("Failed to open recent conversation", error);
+      });
+    },
+    [handleSelectConversation],
+  );
 
   const handleAddProject = useCallback(async (): Promise<void> => {
     if (isAddingProject) {
@@ -361,78 +478,116 @@ export function EmptyChatGreeting({
           </div>
         </div>
       )}
-      {!isDetachedWindow && (
-        <div className="chat-empty-quick-actions">
-          <button
-            className="chat-empty-quick-card"
-            type="button"
-            disabled={isAddingProject}
-            onClick={() => void handleAddProject()}
-          >
-            <span className="chat-empty-quick-card-icon">
-              {isAddingProject ? (
-                <Loader2 size={15} strokeWidth={1.8} className="spin" />
-              ) : (
-                <FolderPlus size={15} strokeWidth={1.8} />
-              )}
+      {showRecentConversations && recentConversations.length > 0 && (
+        <div className="chat-empty-recent-section">
+          <div className="chat-empty-recent-header">
+            <History size={13} className="chat-empty-recent-title-icon" />
+            <span>
+              {t("chat.recentConversations", { defaultValue: "Recent chats" })}
             </span>
-            <span className="chat-empty-quick-card-text">
-              <span className="chat-empty-quick-card-title">
-                {t("chat.quickActionAddProject", {
-                  defaultValue: "Add a project",
-                })}
-              </span>
-              <span className="chat-empty-quick-card-desc">
-                {t("chat.quickActionAddProjectDesc", {
-                  defaultValue: "Open a local workspace directory",
-                })}
-              </span>
-            </span>
-          </button>
-          <button
-            className="chat-empty-quick-card is-api"
-            type="button"
-            onClick={() => onNavigateToView?.("api-settings")}
-          >
-            <span className="chat-empty-quick-card-icon">
-              <Plug size={15} strokeWidth={1.8} />
-            </span>
-            <span className="chat-empty-quick-card-text">
-              <span className="chat-empty-quick-card-title">
-                {t("chat.quickActionConfigApi", {
-                  defaultValue: "Configure AI API",
-                })}
-              </span>
-              <span className="chat-empty-quick-card-desc">
-                {t("chat.quickActionConfigApiDesc", {
-                  defaultValue: "Set up providers, models and credentials",
-                })}
-              </span>
-            </span>
-          </button>
-          <button
-            className="chat-empty-quick-card is-theme"
-            type="button"
-            onClick={() => onNavigateToView?.("theme-settings")}
-          >
-            <span className="chat-empty-quick-card-icon">
-              <Palette size={15} strokeWidth={1.8} />
-            </span>
-            <span className="chat-empty-quick-card-text">
-              <span className="chat-empty-quick-card-title">
-                {t("chat.quickActionCustomizeTheme", {
-                  defaultValue: "Customize appearance",
-                })}
-              </span>
-              <span className="chat-empty-quick-card-desc">
-                {t("chat.quickActionCustomizeThemeDesc", {
-                  defaultValue: "Choose theme, light or dark mode",
-                })}
-              </span>
-            </span>
-          </button>
+          </div>
+          <div className="chat-empty-recent-list">
+            {recentConversations.map((record) => {
+              const title =
+                record.summary ||
+                record.title ||
+                t("sidebar.untitledChat", { defaultValue: "Untitled chat" });
+              const time = formatRecentConversationTime(
+                record.updatedAt,
+                locale,
+              );
+              return (
+                <button
+                  key={record.conversationId}
+                  className="chat-empty-recent-item"
+                  type="button"
+                  title={title}
+                  onClick={() => handleSelectRecent(record)}
+                >
+                  <span className="chat-empty-recent-item-title">{title}</span>
+                  {time ? (
+                    <span className="chat-empty-recent-item-time">{time}</span>
+                  ) : null}
+                </button>
+              );
+            })}
+          </div>
         </div>
       )}
+      {!isDetachedWindow &&
+        hasApiConfig !== null &&
+        !showRecentConversations && (
+          <div className="chat-empty-quick-actions">
+            <button
+              className="chat-empty-quick-card"
+              type="button"
+              disabled={isAddingProject}
+              onClick={() => void handleAddProject()}
+            >
+              <span className="chat-empty-quick-card-icon">
+                {isAddingProject ? (
+                  <Loader2 size={15} strokeWidth={1.8} className="spin" />
+                ) : (
+                  <FolderPlus size={15} strokeWidth={1.8} />
+                )}
+              </span>
+              <span className="chat-empty-quick-card-text">
+                <span className="chat-empty-quick-card-title">
+                  {t("chat.quickActionAddProject", {
+                    defaultValue: "Add a project",
+                  })}
+                </span>
+                <span className="chat-empty-quick-card-desc">
+                  {t("chat.quickActionAddProjectDesc", {
+                    defaultValue: "Open a local workspace directory",
+                  })}
+                </span>
+              </span>
+            </button>
+            <button
+              className="chat-empty-quick-card is-api"
+              type="button"
+              onClick={() => onNavigateToView?.("api-settings")}
+            >
+              <span className="chat-empty-quick-card-icon">
+                <Plug size={15} strokeWidth={1.8} />
+              </span>
+              <span className="chat-empty-quick-card-text">
+                <span className="chat-empty-quick-card-title">
+                  {t("chat.quickActionConfigApi", {
+                    defaultValue: "Configure AI API",
+                  })}
+                </span>
+                <span className="chat-empty-quick-card-desc">
+                  {t("chat.quickActionConfigApiDesc", {
+                    defaultValue: "Set up providers, models and credentials",
+                  })}
+                </span>
+              </span>
+            </button>
+            <button
+              className="chat-empty-quick-card is-theme"
+              type="button"
+              onClick={() => onNavigateToView?.("theme-settings")}
+            >
+              <span className="chat-empty-quick-card-icon">
+                <Palette size={15} strokeWidth={1.8} />
+              </span>
+              <span className="chat-empty-quick-card-text">
+                <span className="chat-empty-quick-card-title">
+                  {t("chat.quickActionCustomizeTheme", {
+                    defaultValue: "Customize appearance",
+                  })}
+                </span>
+                <span className="chat-empty-quick-card-desc">
+                  {t("chat.quickActionCustomizeThemeDesc", {
+                    defaultValue: "Choose theme, light or dark mode",
+                  })}
+                </span>
+              </span>
+            </button>
+          </div>
+        )}
       {addProjectError ? (
         <p className="chat-empty-quick-error">{addProjectError}</p>
       ) : null}

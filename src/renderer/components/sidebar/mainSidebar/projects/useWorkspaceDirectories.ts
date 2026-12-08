@@ -12,6 +12,10 @@ import {
   parseUnavailableState,
   toPersistableDirectoryInput,
 } from "./directoryInputs";
+import {
+  dropProjectFromTabs,
+  renameProjectInTabs,
+} from "../../../../workspace/projectWorkspaceStore";
 
 type UseWorkspaceDirectoriesOptions = {
   externalActiveDirectory?: WorkspaceDirectoryRecord | null;
@@ -349,6 +353,7 @@ export function useWorkspaceDirectories({
         options,
       );
       setWorkspaceDirectories(directories);
+      dropProjectFromTabs(directoryId);
     } catch (error) {
       setDirectoryError(
         error instanceof Error
@@ -389,6 +394,7 @@ export function useWorkspaceDirectories({
         source: directory.source,
       });
       setWorkspaceDirectories(directories);
+      renameProjectInTabs(directory.directoryId, newName);
     } catch (error) {
       setDirectoryError(
         error instanceof Error

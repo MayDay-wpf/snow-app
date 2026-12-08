@@ -36,6 +36,7 @@ export type CrossProjectNotificationGroup = {
 
 export type CrossProjectNotificationState = {
   groups: CrossProjectNotificationGroup[];
+  allGroups: CrossProjectNotificationGroup[];
   activeSessionDirectoryIds: Set<string>;
 };
 
@@ -51,6 +52,7 @@ const fallbackDirectoryName = (directoryId: string): string => {
 
 export const useCrossProjectNotifications = (
   activeDirectoryId: string,
+  options?: { includeActiveDirectory?: boolean },
 ): CrossProjectNotificationState => {
   const {
     streamingConversationIds,
@@ -300,8 +302,7 @@ export const useCrossProjectNotifications = (
       if (flag !== "isCompleted") {
         activeSessionDirectoryIds.add(directoryId);
       }
-      // 当前项目的动态由对话列表自身展示，这里只聚合其他项目的通知
-      if (!conversation || directoryId === activeDirectoryId) {
+      if (!conversation) {
         return;
       }
       let group = groups.get(directoryId);
@@ -339,17 +340,22 @@ export const useCrossProjectNotifications = (
       visit(id, "isCompleted");
     }
 
+    const allGroups = [...groups.values()]
+      .map((group) => ({
+        ...group,
+        notifications: group.notifications.sort(
+          (a, b) =>
+            parseDbTimestamp(b.conversation.updatedAt).getTime() -
+            parseDbTimestamp(a.conversation.updatedAt).getTime(),
+        ),
+      }))
+      .sort((a, b) => a.directoryName.localeCompare(b.directoryName));
+
     return {
-      groups: [...groups.values()]
-        .map((group) => ({
-          ...group,
-          notifications: group.notifications.sort(
-            (a, b) =>
-              parseDbTimestamp(b.conversation.updatedAt).getTime() -
-              parseDbTimestamp(a.conversation.updatedAt).getTime(),
-          ),
-        }))
-        .sort((a, b) => a.directoryName.localeCompare(b.directoryName)),
+      groups: options?.includeActiveDirectory
+        ? allGroups
+        : allGroups.filter((group) => group.directoryId !== activeDirectoryId),
+      allGroups,
       activeSessionDirectoryIds,
     };
   }, [
@@ -359,5 +365,6 @@ export const useCrossProjectNotifications = (
     attentionRequiredConversationIds,
     completedConversationIds,
     activeDirectoryId,
+    options?.includeActiveDirectory,
   ]);
 };
