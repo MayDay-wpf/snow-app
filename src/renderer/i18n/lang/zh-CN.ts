@@ -6357,6 +6357,7 @@ export const zhCN = {
   "git.noWorkspaceDirectory": "未选择工作区目录",
   "git.loadingStatus": "加载 Git 状态中...",
   "git.notARepo": "不是 Git 仓库",
+  "git.currentRemote": "当前",
   "git.scanningRepos": "正在扫描 Git 仓库...",
   "git.noReposFound": "未发现 Git 仓库",
   "git.repoScanFailed": "扫描 Git 仓库失败",

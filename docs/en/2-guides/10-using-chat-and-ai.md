@@ -18,12 +18,12 @@ Layout is defined only in the shared `src/renderer/styles.css`. At the final sta
 
 Preview denies network requests, external scripts/styles/fonts, forms, objects, nested frames, and host APIs; inline scripts/styles and data/blob images are allowed. CDN dependencies and JSX compilation are unavailable. The fixed viewport scrolls internally. It provides no CPU/memory quotas and does not promise to prevent self-navigation. Preview only code you trust.
 
-| Area              | Contents                                                                                                                |
-| ----------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| Sidebar           | Local/SSH projects, conversations, memos, scheduled tasks, and settings                                                 |
-| Main area         | AI chat, terminal, Git, browser, codebase, image library, and other views                                               |
-| Right panel       | File reader, Markdown/Office/image previews, diffs, and Git panels in multiple tabs                                     |
-| Top bar and input | Switch views/API profiles, choose a model and reasoning effort, enter `/` commands, mention `@` files, or attach images |
+| Area              | Contents                                                                                                                                                   |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Sidebar           | Workspace: working set, global running, current-project conversations and tool dock; Classic: full project tree, More menu and cross-project notifications |
+| Main area         | AI chat, terminal, Git, browser, codebase, image library, and other views                                                                                  |
+| Right panel       | File reader, Markdown/Office/image previews, diffs, and Git panels in multiple tabs                                                                        |
+| Top bar and input | Switch views/API profiles, choose a model and reasoning effort, enter `/` commands, mention `@` files, or attach images                                    |
 
 1. Select a project, then create or open a conversation;
 2. Enter a task and send it; use `Shift+Enter` for a newline;
@@ -42,15 +42,22 @@ See [Configure API Keys and Models](3-configure-api-keys.md) for profile and mod
 
 ### 1.1 Manage Local Projects and Workspaces
 
-The **Projects** area in the left sidebar can either create a new directory on disk or register an existing one. These operations have different boundaries:
+Project entry points depend on the layout: **Workspace** uses the compact working set and the **All projects** library; **Classic** keeps the full project tree and project grid. The steps below apply to both; see [1.2 Workspace Layout and Project Library](#12-workspace-layout-and-project-library) for the differences.
 
-1. **Create a project**: select **Create project** from the plus menu, enter a name, and choose its parent directory. The main process creates the real project directory, registers it as a local workspace, and makes it active;
-2. **Add an existing local directory**: select **Add local directory**, then use the directory picker or drop **exactly one folder** onto the dialog. Snow registers the existing path without copying its contents and makes the new entry active;
-3. **Activate and reorder**: click a workspace, or choose **Set as active** from its ellipsis/context menu. Drag workspace rows to reorder them; the resulting `sortOrder` values are persisted;
-4. **Rename and remove**: **Rename** changes only the display name inside Snow while preserving the `directoryId` and disk path. Confirming **Delete** removes the registration from the workspace list; it is distinct from deleting files or directories in the project explorer;
-5. **Open details**: **Details** opens that workspace in the project explorer, even when it is not currently active. See [Git Panel and Code Browsing](12-git-and-code-browsing.md) for explorer operations.
+1. **Create a project**: in Workspace, use the project-area `+` or **+ Add project** in the library; in Classic, choose **Create project** from the plus menu. Enter a name and choose a parent directory; the main process creates the real directory, registers it as a local workspace, and makes it active;
+2. **Add an existing local directory**: in Workspace, use the project-area `+` or **+ Add project**; in Classic, choose **Add local directory**. Use the directory picker or drop **exactly one folder** onto the dialog; Snow registers the path without copying contents;
+3. **Activate**: in Workspace, click a working-set project or a library card; in Classic, click a tree entry or choose **Set as active** from its ellipsis/context menu. Workspace ordering follows pins, activity, and Frecency; Classic supports drag reordering and persists `sortOrder`;
+4. **Rename, remove, and details**: the Workspace library More/context menu provides tags, collections, archive/restore, and delete record. For rename and explorer details, switch to Classic and use the project tree or project grid. Classic **Rename** changes only the display name inside Snow while preserving `directoryId` and the disk path; **Delete** removes only the workspace registration, not files on disk;
+5. **SSH workspaces**: these do not use the local picker/drop flow. Select **Add SSH directory** to open the separate connection wizard; see [Terminal and SSH](11-terminal-and-ssh.md) for credentials, remote paths, and reconnection behavior.
 
-SSH workspaces do not use the local picker/drop flow. Select **Add SSH directory** to open the separate connection wizard; see [Terminal and SSH](11-terminal-and-ssh.md) for credentials, remote paths, and reconnection behavior.
+### 1.2 Workspace Layout and Project Library
+
+Snow App provides two interface layouts and defaults to **Workspace**:
+
+- **Workspace**: multi-project work tabs, a compact working-set sidebar, cross-project **Global running**, current-project conversations, a bottom tool dock, and the project library on the main canvas;
+- **Classic**: the full collection/project tree, an expandable **More** menu, cross-project notification/running groups, and a single-session top bar.
+
+Switch under **Settings → Theme Settings → Interface layout**; the change applies immediately with no restart. The layout mode is stored in localStorage `snow.workspace.layoutMode.v1`, not SQLite; switching never clears tabs, pins, archive state, tags, or Frecency. Classic silences the new tab shortcuts and falls back from the project library to chat; switching back to Workspace restores them. See [Workspace Layout and Project Library](27-workspace-layout-and-project-library.md) for tabs, library filters/batch/add project, shortcuts, and recovery.
 
 ## 2. Conversations and Input
 
@@ -75,14 +82,21 @@ Single and batch deletion both require confirmation. Deleting a conversation als
 - Injection budgets are configurable in settings: single-conversation budget defaults to `40000` characters, total budget to `60000` characters (range `1000–200000`); overflow is truncated;
 - Dragging onto a composer that already has a draft works the same way; after a successful send the attachments are consumed and do not linger into later messages.
 
-### 2.2 Cross-Project Notification Aggregation
+### 2.2 Cross-Project Activity
 
-The sidebar **Conversations** section normally shows only the **current project's** conversations. When conversations in **other projects** become active, they are aggregated into a **cross-project notification** block below the list, so background session state is not lost after switching projects:
+The sidebar conversation area shows only the **current project's** conversations. Background activity from other projects appears differently by layout:
 
-- **Aggregated content**: conversations in other projects that are **streaming**, **need attention** (e.g. awaiting approval or a question), or **completed**, grouped by their project, newest update first within each group;
+- **Workspace**: aggregated in the sidebar's **Global running** section, ordered as attention required > running > just finished. Clicking an entry opens the corresponding project conversation; the current-project list does not duplicate running groups;
+- **Classic**: aggregated into a **cross-project notification** block below the list, grouped by project, newest update first within each group.
+
+Both layouts follow the same rules:
+
+- **Aggregated content**: conversations in other projects that are **streaming**, **need attention** (e.g. awaiting approval or a question), or **completed**;
 - **Status badges**: streaming conversations show an in-progress animation; conversations needing attention get an **attention-required** emphasis badge (the same indicator appears on entries in the conversation list);
-- **Quick jump**: clicking a notification switches to that project and opens the conversation; it then appears in the current project's list as usual;
+- **Quick jump**: clicking a notification/running entry switches to that project and opens the conversation; it then appears in the current project's list as usual;
 - **Name fallback**: when a project display name cannot be resolved, the last segment of its directory path is used.
+
+See [Workspace Layout and Project Library](27-workspace-layout-and-project-library.md) for the complete layout differences.
 
 ### 2.3 Files and Images
 
@@ -162,20 +176,20 @@ Both end up on the same workflow card and the same execution pipeline: both wait
 
 Type `/` to open the command palette. The current version has exactly twelve commands:
 
-| Command               | Behavior and availability                                                                                                                                                                                                                                                              |
-| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/clear`              | Creates a new conversation; it is not `/new` and does not erase history inside the existing conversation                                                                                                                                                                               |
-| `/help`               | Puts an "ask how to use Snow" prompt into the input (not sent automatically); add your question and send it, and the AI checks the built-in docs to answer. Always available, no project required                                                                                      |
-| `/file-changes`       | Shows file changes and diffs for the current conversation; disabled until the conversation has been persisted                                                                                                                                                                          |
+| Command               | Behavior and availability                                                                                                                                                                                                                                                                                                                                                               |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/clear`              | Creates a new conversation; it is not `/new` and does not erase history inside the existing conversation                                                                                                                                                                                                                                                                                |
+| `/help`               | Puts an "ask how to use Snow" prompt into the input (not sent automatically); add your question and send it, and the AI checks the built-in docs to answer. Always available, no project required                                                                                                                                                                                       |
+| `/file-changes`       | Shows file changes and diffs for the current conversation; disabled until the conversation has been persisted                                                                                                                                                                                                                                                                           |
 | `/memory`             | Shows the memories saved or merged by the current conversation (including its sub-agents and WorkFlow nodes; cross-project entries are marked with their scope), with per-entry detail, a "locate in memory library" jump and an option to delete this conversation's project-layer entries (cross-project memories are unaffected); disabled until the conversation has been persisted |
-| `/mcp`                | Manages MCP servers for the current project; requires a selected project                                                                                                                                                                                                               |
-| `/role`               | Edits the current project's `ROLE.md`; requires a selected project                                                                                                                                                                                                                     |
-| `/sensitive-commands` | Configures sensitive-command rules for the current project; requires a selected project                                                                                                                                                                                                |
-| `/permissions`        | Views/deletes the permanently authorized tools of the current project; requires a selected project, disabled in YOLO mode                                                                                                                                                              |
-| `/skills`             | Manages Skills for the current project; requires a selected project                                                                                                                                                                                                                    |
-| `/codebase`           | Manages the current project's codebase index; requires a selected project                                                                                                                                                                                                              |
-| `/review`             | Asks the AI to review Git changes in the current project; available only in a new conversation with a project directory                                                                                                                                                                |
-| `/compact`            | Compacts the current conversation; disabled when there are no messages or compaction is already running                                                                                                                                                                                |
+| `/mcp`                | Manages MCP servers for the current project; requires a selected project                                                                                                                                                                                                                                                                                                                |
+| `/role`               | Edits the current project's `ROLE.md`; requires a selected project                                                                                                                                                                                                                                                                                                                      |
+| `/sensitive-commands` | Configures sensitive-command rules for the current project; requires a selected project                                                                                                                                                                                                                                                                                                 |
+| `/permissions`        | Views/deletes the permanently authorized tools of the current project; requires a selected project, disabled in YOLO mode                                                                                                                                                                                                                                                               |
+| `/skills`             | Manages Skills for the current project; requires a selected project                                                                                                                                                                                                                                                                                                                     |
+| `/codebase`           | Manages the current project's codebase index; requires a selected project                                                                                                                                                                                                                                                                                                               |
+| `/review`             | Asks the AI to review Git changes in the current project; available only in a new conversation with a project directory                                                                                                                                                                                                                                                                 |
+| `/compact`            | Compacts the current conversation; disabled when there are no messages or compaction is already running                                                                                                                                                                                                                                                                                 |
 
 While the AI is running, `/compact`, `/role`, `/sensitive-commands`, `/skills`, `/codebase`, `/mcp`, and `/review` are disabled. `/file-changes`, `/memory` and `/clear` are not in that running-disabled set, but their own conditions still apply.
 

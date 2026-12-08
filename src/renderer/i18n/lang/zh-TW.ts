@@ -6299,6 +6299,7 @@ export const zhTW = {
   "git.noWorkspaceDirectory": "未選擇工作區目錄",
   "git.loadingStatus": "載入 Git 狀態中...",
   "git.notARepo": "不是 Git 儲存庫",
+  "git.currentRemote": "目前",
   "git.scanningRepos": "正在掃描 Git 儲存庫...",
   "git.noReposFound": "未發現 Git 儲存庫",
   "git.repoScanFailed": "掃描 Git 儲存庫失敗",
