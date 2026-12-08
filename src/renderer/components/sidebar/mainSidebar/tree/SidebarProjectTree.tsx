@@ -572,8 +572,8 @@ export function SidebarProjectTree({
                     addFlow.handleCollectionAddProjectOpen
                   }
                   onDeleteCollection={setDeleteCollectionTarget}
-                  onDeleteDirectory={(directoryId) =>
-                    void handleDeleteDirectory(directoryId)
+                  onDeleteDirectory={(directoryId, options) =>
+                    void handleDeleteDirectory(directoryId, options)
                   }
                   onRemoveFromCollection={(collectionId, directoryId) =>
                     void removeProjectFromCollection(collectionId, directoryId)
@@ -610,8 +610,8 @@ export function SidebarProjectTree({
                   notificationCountByDirectory[directory.directoryId] ?? 0
                 }
                 onActivate={handleActivate}
-                onDelete={(directoryId) =>
-                  void handleDeleteDirectory(directoryId)
+                onDelete={(directoryId, options) =>
+                  void handleDeleteDirectory(directoryId, options)
                 }
                 onLinkProjects={openLinkProjects}
                 onRename={handleRenameDirectory}

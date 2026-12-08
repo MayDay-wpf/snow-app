@@ -13,6 +13,7 @@ import { useI18n } from "../../../i18n";
 import { ContextMenu } from "../../common/ContextMenu";
 import type {
   ProjectCollectionRecord,
+  WorkspaceDirectoryDeleteOptions,
   WorkspaceDirectoryRecord,
 } from "../../../../preload";
 import { SidebarCollapse } from "./SidebarCollapse";
@@ -61,7 +62,10 @@ type WorkspaceDirectoryListProps = {
     directoryId: string,
     dataTransfer: DataTransfer,
   ) => void;
-  onDelete: (directoryId: string) => void;
+  onDelete: (
+    directoryId: string,
+    options?: WorkspaceDirectoryDeleteOptions,
+  ) => void;
   onDeleteCollection: (collection: ProjectCollectionRecord) => void;
   onDragEnd: () => void;
   onDragOver: (directoryId: string) => void;

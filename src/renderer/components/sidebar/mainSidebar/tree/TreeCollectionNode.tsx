@@ -10,6 +10,7 @@ import type { RefObject } from "react";
 
 import type {
   ProjectCollectionRecord,
+  WorkspaceDirectoryDeleteOptions,
   WorkspaceDirectoryRecord,
 } from "../../../../../preload";
 import { useI18n } from "../../../../i18n";
@@ -44,7 +45,10 @@ type TreeCollectionNodeProps = {
   onDeleteCollection: (collection: ProjectCollectionRecord) => void;
   onActivateDirectory: (directoryId: string) => void;
   onToggleDirectory: (directoryId: string) => void;
-  onDeleteDirectory: (directoryId: string) => void;
+  onDeleteDirectory: (
+    directoryId: string,
+    options?: WorkspaceDirectoryDeleteOptions,
+  ) => void;
   onRenameDirectory: (directoryId: string, newName: string) => Promise<void>;
   /** 编辑远程目录的连接信息（登录信息 / 端口 / 远程目录） */
   onEditConnection?: (directory: WorkspaceDirectoryRecord) => void;

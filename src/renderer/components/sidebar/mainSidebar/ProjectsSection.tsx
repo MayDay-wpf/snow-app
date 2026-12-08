@@ -254,7 +254,9 @@ export function ProjectsSection({
             onCollectionDrop={dragAndDrop.handleCollectionDrop}
             onCollectionMemberDrop={dragAndDrop.handleCollectionMemberDrop}
             onCollectionReorderDrop={dragAndDrop.handleCollectionReorderDrop}
-            onDelete={(directoryId) => void handleDeleteDirectory(directoryId)}
+            onDelete={(directoryId, options) =>
+              void handleDeleteDirectory(directoryId, options)
+            }
             onDeleteCollection={setDeleteCollectionTarget}
             onDragEnd={dragAndDrop.handleDirectoryDragEnd}
             onDragOver={dragAndDrop.handleDirectoryDragOver}

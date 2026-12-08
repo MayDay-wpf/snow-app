@@ -57,6 +57,7 @@ pub use snow_team::store as team;
 pub mod theme_settings;
 pub use snow_storage::usage_records;
 pub use snow_storage::workspace_directories;
+pub mod workspace_delete;
 pub mod workspace_directory_health;
 pub mod workspace_relink;
 pub mod yolo_settings;

@@ -12,6 +12,7 @@ import {
 import { Tooltip } from "../../common/Tooltip";
 import type {
   SshConnectionStatus,
+  WorkspaceDirectoryDeleteOptions,
   WorkspaceDirectoryRecord,
 } from "../../../../preload";
 import { DirectoryPathBadge } from "./DirectoryPathBadge";
@@ -51,7 +52,10 @@ type WorkspaceDirectoryRowProps = {
   onRenameSubmit: () => void;
   onRenameCancel: () => void;
   onActivate: (directoryId: string) => void;
-  onDelete: (directoryId: string) => void;
+  onDelete: (
+    directoryId: string,
+    options?: WorkspaceDirectoryDeleteOptions,
+  ) => void;
   onDragEnd: () => void;
   onDragOver: (directoryId: string) => void;
   onDragStart: (directoryId: string) => void;
@@ -314,7 +318,7 @@ export function WorkspaceDirectoryRow({
         kind={directory.kind}
         onActivate={() => onActivate(directory.directoryId)}
         onContextMenuClose={() => setContextMenuAnchor(null)}
-        onDelete={() => onDelete(directory.directoryId)}
+        onDelete={(options) => onDelete(directory.directoryId, options)}
         memberLinked={memberLinked}
         onLinkProjects={onLinkProjects ? () => onLinkProjects() : undefined}
         onToggleMemberLinked={

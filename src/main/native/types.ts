@@ -3039,7 +3039,10 @@ export type NativeBridge = ImageGenerationNativeApi & {
   reorderWorkspaceDirectories: (
     items: WorkspaceDirectoryInput[],
   ) => Promise<void>;
-  deleteWorkspaceDirectory: (directoryId: string) => Promise<void>;
+  deleteWorkspaceDirectory: (
+    directoryId: string,
+    deleteLocalFiles?: boolean,
+  ) => Promise<void>;
   getWorkspaceGitState: (path: string) => Promise<WorkspaceGitState>;
   initWorkspaceGitRepository: (path: string) => Promise<void>;
   verifyWorkspaceDirectory: (

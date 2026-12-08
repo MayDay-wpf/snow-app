@@ -272,6 +272,15 @@ export const zhTW = {
   "sidebar.deleteDirectory": "刪除",
   "sidebar.deleteDirectoryTitle": "刪除目錄",
   "sidebar.deleteDirectoryError": "刪除工作區目錄失敗",
+  "sidebar.deleteDirectoryLocalFiles": "同時刪除本機目錄",
+  "sidebar.deleteDirectoryLocalFilesHint":
+    "將永久刪除磁碟上的專案檔案，無法復原",
+  "sidebar.deleteDirectoryLocalFilesConfirm": "永久刪除",
+  "sidebar.deleteDirectoryLocalFilesKeyword": "永久刪除",
+  "sidebar.deleteDirectoryLocalFilesInputHint":
+    "輸入「{{keyword}}」以確認永久刪除",
+  "sidebar.deleteDirectoryLocalFilesMessage":
+    "將永久刪除 {{path}} 及其全部內容，此操作無法復原。",
   "sidebar.directoryContextMenu": "目錄操作",
   "sidebar.directoryDeleteConfirm": "確定要刪除此目錄嗎？",
   "sidebar.dragDirectory": "拖曳排序",

@@ -43473,6 +43473,60 @@ body.is-git-pane-resizing :is(.git-panel-changes, .git-panel-graph) {
   cursor: pointer;
 }
 
+/* 「同时删除本地目录」勾选：危险语义，复选框跟随主题危险色 */
+.confirm-dialog-check.danger {
+  align-items: flex-start;
+  color: var(--accent-red-text);
+}
+
+.confirm-dialog-check.danger input[type="checkbox"] {
+  margin-top: 1px;
+  accent-color: var(--accent-red-text);
+}
+
+.confirm-dialog-check-hint {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
+/* 勾选删除本地目录后的确认词输入区 */
+.confirm-dialog-confirm-input {
+  display: grid;
+  gap: 7px;
+  margin-top: 10px;
+  padding: 10px 11px;
+  border: 1px solid var(--accent-red-bg);
+  border-radius: var(--radius-sm);
+  background: var(--bg-secondary);
+}
+
+.confirm-dialog-confirm-input p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+  word-break: break-word;
+}
+
+.confirm-dialog-confirm-input input {
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-family: inherit;
+}
+
+.confirm-dialog-confirm-input input:focus {
+  outline: none;
+  border-color: var(--accent-red-text);
+}
+
 /* Danger variant is used for operation error alerts (git push/pull
    failures). The message is raw git output: multi-line, long paths —
    preserve line breaks, wrap long words, and cap the height. */

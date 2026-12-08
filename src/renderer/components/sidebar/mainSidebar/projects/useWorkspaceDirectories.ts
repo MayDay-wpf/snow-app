@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type {
+  WorkspaceDirectoryDeleteOptions,
   WorkspaceDirectoryInput,
   WorkspaceDirectoryRecord,
 } from "../../../../../preload";
@@ -331,7 +332,10 @@ export function useWorkspaceDirectories({
     }
   };
 
-  const handleDeleteDirectory = async (directoryId: string): Promise<void> => {
+  const handleDeleteDirectory = async (
+    directoryId: string,
+    options?: WorkspaceDirectoryDeleteOptions,
+  ): Promise<void> => {
     if (!directoryId) {
       return;
     }
@@ -340,8 +344,10 @@ export function useWorkspaceDirectories({
     setDirectoryError(null);
 
     try {
-      const directories =
-        await window.snow.deleteWorkspaceDirectory(directoryId);
+      const directories = await window.snow.deleteWorkspaceDirectory(
+        directoryId,
+        options,
+      );
       setWorkspaceDirectories(directories);
     } catch (error) {
       setDirectoryError(

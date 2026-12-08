@@ -272,6 +272,15 @@ export const zhCN = {
   "sidebar.deleteDirectory": "删除",
   "sidebar.deleteDirectoryTitle": "删除目录",
   "sidebar.deleteDirectoryError": "删除工作区目录失败",
+  "sidebar.deleteDirectoryLocalFiles": "同时删除本地目录",
+  "sidebar.deleteDirectoryLocalFilesHint":
+    "将永久删除磁盘上的项目文件，无法恢复",
+  "sidebar.deleteDirectoryLocalFilesConfirm": "永久删除",
+  "sidebar.deleteDirectoryLocalFilesKeyword": "永久删除",
+  "sidebar.deleteDirectoryLocalFilesInputHint":
+    "输入「{{keyword}}」以确认永久删除",
+  "sidebar.deleteDirectoryLocalFilesMessage":
+    "将永久删除 {{path}} 及其全部内容，此操作无法撤销。",
   "sidebar.directoryContextMenu": "目录操作",
   "sidebar.directoryDeleteConfirm": "确定要删除此目录吗？",
   "sidebar.dragDirectory": "拖拽排序",

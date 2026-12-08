@@ -163,6 +163,51 @@ pub fn get_workspace_directory_path(
         })
 }
 
+/// 删除前需要的目录归属信息：决定能否连同磁盘目录一起清理。
+pub struct WorkspaceDirectoryDeleteFields {
+    pub kind: String,
+    pub source: String,
+    pub path: String,
+}
+
+/// 读取删除所需的 kind / source / path；目录不存在时返回 `Ok(None)`。
+pub fn get_workspace_directory_delete_fields(
+    database_path: &Path,
+    directory_id: &str,
+) -> Result<Option<WorkspaceDirectoryDeleteFields>> {
+    let trimmed = directory_id.trim();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+
+    database::open_connection(database_path)
+        .and_then(|connection| {
+            connection
+                .query_row(
+                    "SELECT kind, source, path
+                       FROM workspace_directories
+                      WHERE directory_id = ?1
+                      LIMIT 1",
+                    [trimmed],
+                    |row| {
+                        Ok(WorkspaceDirectoryDeleteFields {
+                            kind: row.get(0)?,
+                            source: row.get(1)?,
+                            path: row.get(2)?,
+                        })
+                    },
+                )
+                .optional()
+        })
+        .map_err(|error| {
+            database::database_error(
+                database_path,
+                "get workspace directory delete fields",
+                error,
+            )
+        })
+}
+
 pub fn activate_workspace_directory(database_path: &Path, directory_id: &str) -> Result<()> {
     // 写锁串行化同进程写事务，忙等重试兜底外部进程短暂持锁，
     // 避免切换工作区时与其他写操作竞争触发 "database is locked"。
@@ -392,7 +437,7 @@ fn upsert_workspace_directory_with_connection(
 
 const DEFAULT_WORKSPACE_DIR_NAME: &str = "workspace";
 const DEFAULT_WORKSPACE_DISPLAY_NAME: &str = "Default";
-const DEFAULT_WORKSPACE_SOURCE: &str = "builtin";
+pub const DEFAULT_WORKSPACE_SOURCE: &str = "builtin";
 
 /// 在 `~/.snowapp/workspace` 下创建内置默认工作目录，并在数据库中幂等插入一条
 /// `source = "builtin"` 的 local 工作目录记录。确保即便用户未手动添加任何目录，

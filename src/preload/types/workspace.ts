@@ -19,6 +19,11 @@ export type WorkspaceDirectoryRecord = WorkspaceDirectoryInput & {
   lastKnownPath: string;
 };
 
+/** 删除项目时的副作用选项：清理磁盘目录是破坏性操作，必须显式开启。 */
+export type WorkspaceDirectoryDeleteOptions = {
+  deleteLocalFiles?: boolean;
+};
+
 /** 目录路径健康状态：ok/remote 可用，其余表示路径已不可达。 */
 export type WorkspaceDirectoryPathState =
   | "unknown"
@@ -214,11 +219,7 @@ export type PreviewGrid = {
  * xlsx / docx / pptx = Office 编辑器打开的 OOXML 文档。
  */
 export type FilePreviewKind =
-  | "spreadsheet"
-  | "database"
-  | "xlsx"
-  | "docx"
-  | "pptx";
+  "spreadsheet" | "database" | "xlsx" | "docx" | "pptx";
 
 /** 不可预览的原因枚举（渲染层据此本地化，不解析原始错误文本）。 */
 export type FilePreviewReason =

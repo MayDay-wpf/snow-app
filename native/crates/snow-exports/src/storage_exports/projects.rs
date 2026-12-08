@@ -112,10 +112,16 @@ pub async fn reorder_workspace_directories(
 }
 
 #[napi]
-pub async fn delete_workspace_directory(directory_id: String) -> napi::Result<()> {
-    tokio::task::spawn_blocking(move || crate::storage::delete_workspace_directory(directory_id))
-        .await
-        .map_err(map_spawn_error)?
+pub async fn delete_workspace_directory(
+    directory_id: String,
+    delete_local_files: Option<bool>,
+) -> napi::Result<()> {
+    let delete_local_files = delete_local_files.unwrap_or(false);
+    tokio::task::spawn_blocking(move || {
+        crate::storage::delete_workspace_directory(directory_id, delete_local_files)
+    })
+    .await
+    .map_err(map_spawn_error)?
 }
 
 #[napi]

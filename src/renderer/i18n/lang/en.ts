@@ -295,6 +295,15 @@ export const en = {
   "sidebar.deleteDirectory": "Delete",
   "sidebar.deleteDirectoryTitle": "Delete directory",
   "sidebar.deleteDirectoryError": "Failed to delete workspace directory",
+  "sidebar.deleteDirectoryLocalFiles": "Also delete the local folder",
+  "sidebar.deleteDirectoryLocalFilesHint":
+    "Permanently deletes the project files on disk; cannot be undone",
+  "sidebar.deleteDirectoryLocalFilesConfirm": "Delete permanently",
+  "sidebar.deleteDirectoryLocalFilesKeyword": "delete permanently",
+  "sidebar.deleteDirectoryLocalFilesInputHint":
+    'Type "{{keyword}}" to confirm permanent deletion',
+  "sidebar.deleteDirectoryLocalFilesMessage":
+    "This permanently deletes {{path}} and everything inside it. This cannot be undone.",
   "sidebar.directoryContextMenu": "Directory actions",
   "sidebar.directoryDeleteConfirm":
     "Are you sure you want to delete this directory?",

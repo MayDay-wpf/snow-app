@@ -8,6 +8,7 @@
 - **Multiple Proxy Profiles**: keep several proxy profiles with one active and HTTP/HTTPS/SOCKS5 authentication, and bind API profiles, image generation, embeddings, reranking and decision models to their own proxy; the exit is probed before saving and existing single-proxy settings migrate automatically.
 - **AI Scheduled Task Creation**: describe the task in one sentence and an AI conversation fills in the name, prompt and schedule, then creates it.
 - **Recursive Folder Upload**: the explorer uploads folders recursively with conflict detection, on local and SSH workspaces alike.
+- **Delete Local Project Folders**: deleting a project can also remove its folder on disk; the option is off by default and requires typing a confirmation phrase, and the Rust backend refuses symlinks, the home directory and system paths.
 
 ### Improvements
 

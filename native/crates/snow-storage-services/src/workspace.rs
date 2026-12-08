@@ -25,8 +25,32 @@ pub fn reorder_workspace_directories(items: Vec<WorkspaceDirectoryInput>) -> Res
     let database_path = ensure_database_file()?;
     services::workspace_directories::reorder_workspace_directories(&database_path, &items)
 }
-pub fn delete_workspace_directory(directory_id: String) -> Result<()> {
+/// 删除工作区目录；`delete_local_files` 为 true 时连同项目在磁盘上的目录一起清理。
+pub fn delete_workspace_directory(directory_id: String, delete_local_files: bool) -> Result<()> {
     let database_path = ensure_database_file()?;
+
+    if delete_local_files {
+        let entry = services::workspace_directories::get_workspace_directory_delete_fields(
+            &database_path,
+            &directory_id,
+        )?
+        .ok_or_else(|| Error::from_reason("Workspace directory does not exist".to_string()))?;
+
+        if entry.kind != "local" {
+            return Err(Error::from_reason(
+                "Only local workspace directories can be deleted from disk".to_string(),
+            ));
+        }
+        if entry.source == services::workspace_directories::DEFAULT_WORKSPACE_SOURCE {
+            return Err(Error::from_reason(
+                "Cannot delete the built-in default workspace directory".to_string(),
+            ));
+        }
+
+        // 先删磁盘再删记录：磁盘失败时保留记录，避免用户失去可重试的入口。
+        services::workspace_delete::remove_project_directory(&entry.path)?;
+    }
+
     services::workspace_directories::delete_workspace_directory(&database_path, &directory_id)
 }
 

@@ -16,6 +16,8 @@ type ConfirmDialogProps = {
   onCancel: () => void;
   /** 确认操作进行中（如删除会话）：禁用按钮并显示 loading */
   isConfirming?: boolean;
+  /** 追加禁用确认按钮（例如要求用户输入确认词时才允许提交） */
+  confirmDisabled?: boolean;
   variant?: "default" | "warning" | "danger";
   /** 确认按钮配色：默认危险色；非破坏性操作（继续、安装等）用 primary 主题色 */
   confirmTone?: "danger" | "primary";
@@ -34,6 +36,7 @@ export const ConfirmDialog = ({
   onConfirm,
   onCancel,
   isConfirming = false,
+  confirmDisabled = false,
   variant = "default",
   confirmTone = "danger",
   className,
@@ -63,7 +66,7 @@ export const ConfirmDialog = ({
           }
           if (e.key === "Enter" && e.target === dialogRef.current) {
             e.preventDefault();
-            if (!isConfirming) {
+            if (!isConfirming && !confirmDisabled) {
               onConfirm();
             }
           }
@@ -111,7 +114,7 @@ export const ConfirmDialog = ({
                 confirmTone === "primary" ? "primary" : "confirm"
               }`}
               onClick={onConfirm}
-              disabled={isConfirming}
+              disabled={isConfirming || confirmDisabled}
             >
               {isConfirming ? (
                 <Loader2 size={14} className="spin" aria-hidden="true" />

@@ -12,6 +12,7 @@ import type {
   ProjectCollectionRecord,
   ResolvedFileLink,
   WorkspaceDirectoryInput,
+  WorkspaceDirectoryDeleteOptions,
   WorkspaceDirectoryRecord,
   WorkspaceDirectoryVerifyReport,
   WorkspaceGitState,
@@ -92,8 +93,9 @@ export const workspaceApi = {
     ipcRenderer.invoke("workspace-directories:reorder", items),
   deleteWorkspaceDirectory: (
     directoryId: string,
+    options?: WorkspaceDirectoryDeleteOptions,
   ): Promise<WorkspaceDirectoryRecord[]> =>
-    ipcRenderer.invoke("workspace-directories:delete", directoryId),
+    ipcRenderer.invoke("workspace-directories:delete", directoryId, options),
   verifyWorkspaceDirectory: (
     directoryId: string,
   ): Promise<WorkspaceDirectoryVerifyReport> =>
