@@ -839,6 +839,12 @@ export type WorkspaceDirectoryVerifyReport = {
   lastKnownPath: string;
 };
 
+/** 添加本地目录前的 Git 环境探测结果。 */
+export type WorkspaceGitState = {
+  gitAvailable: boolean;
+  isRepository: boolean;
+};
+
 export type WorkspaceRelinkRecord = {
   relinkId: string;
   oldDirectoryId: string;
@@ -3034,6 +3040,8 @@ export type NativeBridge = ImageGenerationNativeApi & {
     items: WorkspaceDirectoryInput[],
   ) => Promise<void>;
   deleteWorkspaceDirectory: (directoryId: string) => Promise<void>;
+  getWorkspaceGitState: (path: string) => Promise<WorkspaceGitState>;
+  initWorkspaceGitRepository: (path: string) => Promise<void>;
   verifyWorkspaceDirectory: (
     directoryId: string,
   ) => Promise<WorkspaceDirectoryVerifyReport>;

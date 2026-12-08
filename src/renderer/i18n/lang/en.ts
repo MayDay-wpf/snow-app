@@ -251,6 +251,9 @@ export const en = {
   "sidebar.localDirectoryDropHint": "Or use Select folder below",
   "sidebar.localDirectoryDropSingleError": "Drop exactly one folder.",
   "sidebar.localDirectoryDropTypeError": "Only folders can be added here.",
+  "sidebar.localDirectoryGitInit":
+    "This folder is not a Git repository yet; check to run git init when adding it",
+  "sidebar.initGitRepositoryError": "Failed to initialize git repository",
   "sidebar.createProjectError": "Failed to create project",
   "sidebar.selectCreateProjectParentTitle":
     "Choose a folder to save the new project",

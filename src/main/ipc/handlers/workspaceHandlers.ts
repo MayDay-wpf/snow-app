@@ -450,6 +450,24 @@ export const registerWorkspaceHandlers = (native: NativeBridge): void => {
     },
   );
   ipcMain.handle(
+    "workspace-directories:git-state",
+    async (_event, dirPath: unknown) => {
+      if (typeof dirPath !== "string" || !dirPath.trim()) {
+        throw new Error("Directory path is required");
+      }
+      return native.getWorkspaceGitState(dirPath.trim());
+    },
+  );
+  ipcMain.handle(
+    "workspace-directories:init-git",
+    async (_event, dirPath: unknown) => {
+      if (typeof dirPath !== "string" || !dirPath.trim()) {
+        throw new Error("Directory path is required");
+      }
+      await native.initWorkspaceGitRepository(dirPath.trim());
+    },
+  );
+  ipcMain.handle(
     "workspace-directories:create-project",
     async (_event, parentPath: unknown, projectName: unknown) => {
       if (typeof parentPath !== "string" || !parentPath.trim()) {

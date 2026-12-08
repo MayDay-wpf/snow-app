@@ -5,6 +5,7 @@ import type {
   WorkspaceDirectoryInput,
   WorkspaceDirectoryKind,
   WorkspaceDirectoryRecord,
+  WorkspaceGitState,
 } from "../../../../../preload";
 import { useI18n } from "../../../../i18n";
 import { isCloneCanceledError, type CloneTask } from "./cloneTasks";
@@ -62,6 +63,9 @@ export function useProjectAddFlow({
   const [projectNameInput, setProjectNameInput] = useState("");
   const [isAddLocalDialogOpen, setIsAddLocalDialogOpen] = useState(false);
   const [selectedLocalPath, setSelectedLocalPath] = useState("");
+  // 选中目录后的 Git 探测结果：未安装 Git 或已是仓库时不展示初始化提示。
+  const [gitState, setGitState] = useState<WorkspaceGitState | null>(null);
+  const [shouldInitGit, setShouldInitGit] = useState(false);
   const [isDraggingLocalDirectory, setIsDraggingLocalDirectory] =
     useState(false);
   const [isCloneRepoOpen, setIsCloneRepoOpen] = useState(false);
@@ -104,6 +108,37 @@ export function useProjectAddFlow({
   const collectionAddKnownIdsRef = useRef<Set<string> | null>(null);
   const collectionAddTargetIdRef = useRef<string | null>(null);
   collectionAddTargetIdRef.current = collectionAddTargetId;
+
+  // 选中文件夹后探测 Git 环境：仅当已安装 Git 且目录尚未初始化时提示。
+  useEffect(() => {
+    const targetPath = isAddLocalDialogOpen ? selectedLocalPath.trim() : "";
+    setGitState(null);
+    setShouldInitGit(false);
+    if (!targetPath) {
+      return;
+    }
+
+    let cancelled = false;
+    void window.snow
+      .getWorkspaceGitState(targetPath)
+      .then((state) => {
+        if (cancelled) {
+          return;
+        }
+        setGitState(state);
+      })
+      .catch(() => {
+        // 探测失败不阻塞添加，按无 Git 环境处理。
+        if (!cancelled) {
+          setGitState(null);
+          setShouldInitGit(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isAddLocalDialogOpen, selectedLocalPath]);
 
   // 克隆的最终目录预览：所选保存位置 + 从仓库地址推导出的项目名。
   const cloneTargetPreview = useMemo(() => {
@@ -291,6 +326,26 @@ export function useProjectAddFlow({
   const handleAddLocalDirectoryConfirm = async (): Promise<void> => {
     const selectedPath = selectedLocalPath.trim();
     if (!selectedPath) return;
+
+    // 勾选初始化且探测结果仍有效时先执行 git init；失败则留在弹窗内提示。
+    if (shouldInitGit && gitState?.gitAvailable && !gitState.isRepository) {
+      setIsSavingDirectory(true);
+      setDirectoryError(null);
+      try {
+        await window.snow.initWorkspaceGitRepository(selectedPath);
+        setGitState({ gitAvailable: true, isRepository: true });
+      } catch (error) {
+        setDirectoryError(
+          error instanceof Error
+            ? error.message
+            : t("sidebar.initGitRepositoryError", {
+                defaultValue: "Failed to initialize Git repository",
+              }),
+        );
+        setIsSavingDirectory(false);
+        return;
+      }
+    }
 
     const directories = await persistWorkspaceDirectory(
       toWorkspaceDirectoryInput(
@@ -702,6 +757,9 @@ export function useProjectAddFlow({
     handleCreateProjectConfirm,
     isAddLocalDialogOpen,
     selectedLocalPath,
+    gitState,
+    shouldInitGit,
+    setShouldInitGit,
     isDraggingLocalDirectory,
     setIsDraggingLocalDirectory,
     handleSelectLocalDirectory,

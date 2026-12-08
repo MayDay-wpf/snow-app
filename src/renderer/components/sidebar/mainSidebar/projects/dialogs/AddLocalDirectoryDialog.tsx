@@ -1,18 +1,22 @@
 import { FolderPlus } from "lucide-react";
 import { useRef } from "react";
 
+import type { WorkspaceGitState } from "../../../../../../preload";
 import { useI18n } from "../../../../../i18n";
 import { FormDialog } from "../../../../common/FormDialog";
 
 type AddLocalDirectoryDialogProps = {
   open: boolean;
   path: string;
+  gitState: WorkspaceGitState | null;
+  shouldInitGit: boolean;
   isDragging: boolean;
   isSubmitting: boolean;
   error: string | null;
   onDragStateChange: (isDragging: boolean) => void;
   onDropFiles: (files: File[]) => void;
   onSelectFolder: () => void;
+  onShouldInitGitChange: (shouldInit: boolean) => void;
   onCancel: () => void;
   onConfirm: () => void;
 };
@@ -20,12 +24,15 @@ type AddLocalDirectoryDialogProps = {
 export function AddLocalDirectoryDialog({
   open,
   path,
+  gitState,
+  shouldInitGit,
   isDragging,
   isSubmitting,
   error,
   onDragStateChange,
   onDropFiles,
   onSelectFolder,
+  onShouldInitGitChange,
   onCancel,
   onConfirm,
 }: AddLocalDirectoryDialogProps): React.JSX.Element {
@@ -115,6 +122,21 @@ export function AddLocalDirectoryDialog({
           </button>
         </div>
       </label>
+      {gitState?.gitAvailable && !gitState.isRepository ? (
+        <label className="confirm-dialog-check">
+          <input
+            checked={shouldInitGit}
+            disabled={isSubmitting}
+            onChange={(event) => onShouldInitGitChange(event.target.checked)}
+            type="checkbox"
+          />
+          <span>
+            {t("sidebar.localDirectoryGitInit", {
+              defaultValue: "Run git init when adding this folder",
+            })}
+          </span>
+        </label>
+      ) : null}
       {error ? <span className="form-dialog-error">{error}</span> : null}
     </FormDialog>
   );

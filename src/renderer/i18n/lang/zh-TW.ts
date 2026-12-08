@@ -230,6 +230,9 @@ export const zhTW = {
   "sidebar.localDirectoryDropHint": "也可以使用下方的「選擇資料夾」",
   "sidebar.localDirectoryDropSingleError": "請一次只拖放一個資料夾。",
   "sidebar.localDirectoryDropTypeError": "這裡只能新增資料夾。",
+  "sidebar.localDirectoryGitInit":
+    "此資料夾還不是 Git 倉庫，勾選後新增時執行 git init 初始化",
+  "sidebar.initGitRepositoryError": "初始化 Git 倉庫失敗",
   "sidebar.createProjectError": "建立專案失敗",
   "sidebar.selectCreateProjectParentTitle": "選擇儲存新專案的資料夾",
   "sidebar.cloneGitRepository": "複製 Git 倉庫",

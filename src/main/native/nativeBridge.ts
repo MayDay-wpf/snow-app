@@ -39,6 +39,8 @@ const STORAGE_INDEPENDENT_METHODS = new Set<string>([
   // Git（本地仓库子进程操作）
   "getGitStatus",
   "getGitHead",
+  "getWorkspaceGitState",
+  "initWorkspaceGitRepository",
   "getGitBranches",
   "getGitIdentity",
   "gitStageFiles",

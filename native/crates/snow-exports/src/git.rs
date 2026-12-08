@@ -11,7 +11,7 @@ use crate::api::responses::{ResponsesApiResult, ResponsesApiStreamCallback};
 use crate::storage::services::git::{
     ConversationWorktreeInfo, GitBranch, GitCheckoutResult, GitCommitFile, GitCommitResult,
     GitDiffResult, GitHeadInfo, GitIdentity, GitLogEntry, GitPushPullResult, GitRemoteInfo,
-    GitRepoInfo, GitStageResult, GitStatusResult, GitWorktree, GitWorktreeInfo,
+    GitRepoInfo, GitStageResult, GitStatusResult, GitWorktree, GitWorktreeInfo, WorkspaceGitState,
 };
 use crate::storage::services::git_watcher::GitChangeCallback;
 use crate::utils::process::{kill_process_tree, poll_child_exit};
@@ -34,6 +34,28 @@ pub async fn get_git_head(repo_path: String) -> napi::Result<GitHeadInfo> {
         .map_err(|join_error| {
             napi::Error::from_reason(format!("Failed to get git head: {join_error}"))
         })?
+}
+
+#[napi]
+pub async fn get_workspace_git_state(path: String) -> napi::Result<WorkspaceGitState> {
+    tokio::task::spawn_blocking(move || {
+        crate::storage::services::git::inspect_workspace_git(&path)
+    })
+    .await
+    .map_err(|join_error| {
+        napi::Error::from_reason(format!("Failed to inspect workspace git state: {join_error}"))
+    })?
+}
+
+#[napi]
+pub async fn init_workspace_git_repository(path: String) -> napi::Result<()> {
+    tokio::task::spawn_blocking(move || {
+        crate::storage::services::git::init_workspace_git_repository(&path)
+    })
+    .await
+    .map_err(|join_error| {
+        napi::Error::from_reason(format!("Failed to initialize git repository: {join_error}"))
+    })?
 }
 
 #[napi]

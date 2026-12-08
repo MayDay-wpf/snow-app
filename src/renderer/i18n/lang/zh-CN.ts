@@ -230,6 +230,9 @@ export const zhCN = {
   "sidebar.localDirectoryDropHint": "也可以使用下方的“选择文件夹”",
   "sidebar.localDirectoryDropSingleError": "请一次只拖放一个文件夹。",
   "sidebar.localDirectoryDropTypeError": "这里只能添加文件夹。",
+  "sidebar.localDirectoryGitInit":
+    "该文件夹还不是 Git 仓库，勾选后添加时执行 git init 初始化",
+  "sidebar.initGitRepositoryError": "初始化 Git 仓库失败",
   "sidebar.createProjectError": "创建项目失败",
   "sidebar.selectCreateProjectParentTitle": "选择保存新项目的文件夹",
   "sidebar.cloneGitRepository": "克隆 Git 仓库",

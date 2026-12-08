@@ -141,6 +141,7 @@ export function ProjectsDialogs({
 
       <AddLocalDirectoryDialog
         error={directoryError}
+        gitState={addFlow.gitState}
         isDragging={addFlow.isDraggingLocalDirectory}
         isSubmitting={isSavingDirectory}
         onCancel={addFlow.handleAddLocalDirectoryCancel}
@@ -148,8 +149,10 @@ export function ProjectsDialogs({
         onDragStateChange={addFlow.setIsDraggingLocalDirectory}
         onDropFiles={(files) => void addFlow.handleLocalDirectoryDrop(files)}
         onSelectFolder={() => void addFlow.handleSelectLocalDirectory()}
+        onShouldInitGitChange={addFlow.setShouldInitGit}
         open={addFlow.isAddLocalDialogOpen}
         path={addFlow.selectedLocalPath}
+        shouldInitGit={addFlow.shouldInitGit}
       />
 
       <CloneRepositoryDialog

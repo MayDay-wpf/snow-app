@@ -37,6 +37,12 @@ export type WorkspaceDirectoryVerifyReport = {
   lastKnownPath: string;
 };
 
+/** 添加本地目录前的 Git 环境探测结果。 */
+export type WorkspaceGitState = {
+  gitAvailable: boolean;
+  isRepository: boolean;
+};
+
 /** 项目位置迁移记录：用于查看历史并撤销。 */
 export type WorkspaceRelinkRecord = {
   relinkId: string;
