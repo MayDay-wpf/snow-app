@@ -286,6 +286,21 @@
   color: var(--text-primary);
 }
 
+.ws-all-projects.is-active {
+  background: var(--accent-blue-bg);
+  box-shadow: inset 2px 0 0 var(--accent-blue);
+  color: var(--accent-blue);
+}
+
+.ws-all-projects.is-active .ws-all-projects-count {
+  background: transparent;
+  color: var(--accent-blue);
+}
+
+.ws-all-projects.is-active svg {
+  color: var(--accent-blue);
+}
+
 .ws-all-projects:focus-visible {
   outline: 1px solid var(--accent-color);
   outline-offset: -1px;

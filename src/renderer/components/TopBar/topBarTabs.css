@@ -9,3 +9,17 @@
   flex: 1;
   min-width: 0;
 }
+
+.top-bar-main .top-bar-main-trailing {
+  flex: 0 1 auto;
+  justify-content: flex-end;
+  margin-left: auto;
+}
+
+.top-bar-global-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  min-width: 0;
+}

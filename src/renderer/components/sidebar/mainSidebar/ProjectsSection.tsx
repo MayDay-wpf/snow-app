@@ -23,6 +23,7 @@ type ProjectsSectionProps = {
   onOpenSshWizard?: () => void;
   onEditSshConnection?: (directory: WorkspaceDirectoryRecord) => void;
   onOpenAllProjects: () => void;
+  isLibraryView?: boolean;
 };
 
 export function ProjectsSection({
@@ -34,6 +35,7 @@ export function ProjectsSection({
   onOpenSshWizard,
   onEditSshConnection,
   onOpenAllProjects,
+  isLibraryView,
 }: ProjectsSectionProps): React.JSX.Element {
   const workspace = useProjectsWorkspace({
     externalActiveDirectory,
@@ -136,6 +138,7 @@ export function ProjectsSection({
         onMoveToCollection={handleMoveToCollection}
         onArchiveProject={handleArchiveProject}
         onRestoreProject={handleRestoreProject}
+        isLibraryView={isLibraryView}
       />
     </div>
   );

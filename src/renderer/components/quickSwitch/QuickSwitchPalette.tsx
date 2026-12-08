@@ -23,6 +23,7 @@ import { isMacOS, keyToDisplay } from "../../utils/shortcutUtils";
 import {
   closeQuickSwitch,
   useQuickSwitchOpen,
+  useQuickSwitchPreferNewTab,
 } from "../../workspace/quickSwitchStore";
 import { useWorkspaceCatalog } from "../../workspace/workspaceCatalog";
 import {
@@ -98,6 +99,7 @@ function QuickSwitchPalettePanel({
   onSelectView,
 }: QuickSwitchPaletteProps): React.JSX.Element {
   const { t } = useI18n();
+  const defaultNewTab = useQuickSwitchPreferNewTab();
   const catalog = useWorkspaceCatalog();
   const workspace = useProjectWorkspaceStore();
   const notifications = useCrossProjectNotifications(
@@ -428,7 +430,8 @@ function QuickSwitchPalettePanel({
       if (!selectedEntry) {
         return;
       }
-      const newTab = isMacOS() ? event.metaKey : event.ctrlKey;
+      const newTab =
+        defaultNewTab || (isMacOS() ? event.metaKey : event.ctrlKey);
       activateEntry(selectedEntry, newTab);
     }
   };
@@ -437,7 +440,7 @@ function QuickSwitchPalettePanel({
     entry: QuickSwitchEntry,
     event: React.MouseEvent<HTMLButtonElement>,
   ): void => {
-    const newTab = isMacOS() ? event.metaKey : event.ctrlKey;
+    const newTab = defaultNewTab || (isMacOS() ? event.metaKey : event.ctrlKey);
     activateEntry(entry, newTab);
   };
 

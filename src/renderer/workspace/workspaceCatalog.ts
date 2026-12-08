@@ -4,7 +4,10 @@ import type {
   ProjectCollectionRecord,
   WorkspaceDirectoryRecord,
 } from "../../preload";
-import { pruneUnknownProjects } from "./projectWorkspaceStore";
+import {
+  applyLegacyArchiveCollections,
+  pruneUnknownProjects,
+} from "./projectWorkspaceStore";
 
 export type WorkspaceCatalogState = {
   directories: WorkspaceDirectoryRecord[];
@@ -66,10 +69,11 @@ export const reloadWorkspaceCatalog = (): Promise<void> => {
   }
   const task = (async () => {
     try {
-      const [directories, collections] = await Promise.all([
+      const [directories, loadedCollections] = await Promise.all([
         window.snow.listWorkspaceDirectories(),
-        window.snow.listProjectCollections().catch(() => []),
+        window.snow.listProjectCollections().catch(() => null),
       ]);
+      const collections = loadedCollections ?? [];
       commit({
         directories,
         collections,
@@ -77,6 +81,9 @@ export const reloadWorkspaceCatalog = (): Promise<void> => {
         error: null,
         loadedAt: Date.now(),
       });
+      if (loadedCollections) {
+        applyLegacyArchiveCollections(loadedCollections);
+      }
       pruneUnknownProjects(
         new Set(directories.map((directory) => directory.directoryId)),
       );

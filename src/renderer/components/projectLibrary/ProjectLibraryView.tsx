@@ -3,21 +3,25 @@ import {
   ArchiveRestore,
   ArrowLeft,
   Check,
+  ChevronDown,
   CircleAlert,
   ExternalLink,
   Folder,
   FolderInput,
-  FolderOpen,
   HardDrive,
+  Layers,
   LayoutGrid,
   List,
+  ListChecks,
   Loader2,
+  MoreHorizontal,
   Pin,
   PinOff,
   RefreshCw,
   Search,
   Server,
   Tag,
+  Terminal,
   Trash2,
   X,
 } from "lucide-react";
@@ -37,6 +41,7 @@ import {
   archiveProject,
   dropProjectFromTabs,
   getAllProjectTags,
+  isProjectArchived,
   pinProject,
   restoreProject,
   setProjectTags,
@@ -48,6 +53,7 @@ import {
   useWorkspaceCatalog,
 } from "../../workspace/workspaceCatalog";
 import { workspaceCommands } from "../../workspace/workspaceCommands";
+import { ContextMenu, type ContextMenuItem } from "../common/ContextMenu";
 import { CustomSelect } from "../common/CustomSelect";
 import { Modal } from "../common/Modal";
 import { Tooltip } from "../common/Tooltip";
@@ -57,20 +63,43 @@ import { ProjectTagDialog } from "./ProjectTagDialog";
 import {
   buildCollectionByProject,
   buildNotificationStats,
+  formatProjectRelativeTime,
   formatProjectTimestamp,
-  MAX_VISIBLE_PROJECT_TAGS,
+  resolveProjectEnvironmentKind,
   resolveProjectUpdatedAtMs,
+  type ProjectEnvironmentKind,
   type ProjectLibraryItem,
 } from "./projectLibraryUtils";
 import "./projectLibrary.css";
 
-type ProjectLibraryViewMode = "grid" | "list";
+type ProjectLibraryViewMode = "grid" | "list" | "grouped";
 
-type ProjectStatusFilter = "all" | "active" | "working-set" | "archived";
+type ProjectStatusFilter = "active" | "archived" | "all";
 
 type MoveTarget =
   | { kind: "single"; directoryId: string; name: string }
   | { kind: "batch"; directoryIds: string[] };
+
+type ProjectActionMenu = {
+  projectId: string;
+  x: number;
+  y: number;
+  returnFocusTo: HTMLElement | null;
+};
+
+type ProjectGroupSection = {
+  key: string;
+  name: string;
+  color: string;
+  items: ProjectLibraryItem[];
+};
+
+const UNGROUPED_GROUP_KEY = "__ungrouped__";
+
+const summarizeTags = (tags: string[]): string =>
+  tags.length > 3
+    ? `${tags.slice(0, 3).join(" · ")} +${tags.length - 3}`
+    : tags.join(" · ");
 
 export function ProjectLibraryView({
   activeDirectory,
@@ -90,8 +119,14 @@ export function ProjectLibraryView({
   const [searchQuery, setSearchQuery] = useState("");
   const [collectionFilter, setCollectionFilter] = useState("all");
   const [tagFilter, setTagFilter] = useState("all");
-  const [statusFilter, setStatusFilter] = useState<ProjectStatusFilter>("all");
+  const [statusFilter, setStatusFilter] =
+    useState<ProjectStatusFilter>("active");
   const [viewMode, setViewMode] = useState<ProjectLibraryViewMode>("grid");
+  const [batchMode, setBatchMode] = useState(false);
+  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(
+    () => new Set<string>(),
+  );
+  const [actionMenu, setActionMenu] = useState<ProjectActionMenu | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(
     () => new Set<string>(),
   );
@@ -104,6 +139,12 @@ export function ProjectLibraryView({
   const [moveTarget, setMoveTarget] = useState<MoveTarget | null>(null);
   const [moveCollectionId, setMoveCollectionId] = useState("");
   const [isMutating, setIsMutating] = useState(false);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const notificationStats = useMemo(
     () => buildNotificationStats(notifications.allGroups),
@@ -163,10 +204,9 @@ export function ProjectLibraryView({
 
   const statusOptions = useMemo(
     () => [
-      { value: "all", label: t("projectLibrary.statusAll") },
       { value: "active", label: t("projectLibrary.statusActive") },
-      { value: "working-set", label: t("projectLibrary.statusWorkingSet") },
       { value: "archived", label: t("projectLibrary.statusArchived") },
+      { value: "all", label: t("projectLibrary.statusAll") },
     ],
     [t],
   );
@@ -180,7 +220,7 @@ export function ProjectLibraryView({
       const collection = collectionByProject.get(directoryId) ?? null;
       const tags = workspace.tagsByProject[directoryId] ?? [];
       const pinned = workspace.pinnedProjectIds.includes(directoryId);
-      const archived = workspace.archivedProjectIds.includes(directoryId);
+      const archived = isProjectArchived(directoryId);
       const stat = notificationStats.get(directoryId);
       const runningCount = stat?.runningCount ?? 0;
       const hasAttention = stat?.hasAttention ?? false;
@@ -197,16 +237,7 @@ export function ProjectLibraryView({
       if (statusFilter === "archived" && !archived) {
         continue;
       }
-      if (
-        statusFilter === "active" &&
-        (archived || !(directory.isActive || runningCount > 0))
-      ) {
-        continue;
-      }
-      if (
-        statusFilter === "working-set" &&
-        (archived || !(pinned || runningCount > 0 || directory.isActive))
-      ) {
+      if (statusFilter === "active" && archived) {
         continue;
       }
       if (
@@ -256,6 +287,42 @@ export function ProjectLibraryView({
     statusFilter,
   ]);
 
+  const groupedSections = useMemo<ProjectGroupSection[]>(() => {
+    const grouped = new Map<string, ProjectLibraryItem[]>();
+    for (const item of items) {
+      const key = item.collection?.collectionId ?? UNGROUPED_GROUP_KEY;
+      const bucket = grouped.get(key);
+      if (bucket) {
+        bucket.push(item);
+      } else {
+        grouped.set(key, [item]);
+      }
+    }
+    const sections: ProjectGroupSection[] = [];
+    for (const collection of orderedCollections) {
+      const bucket = grouped.get(collection.collectionId);
+      if (!bucket || bucket.length === 0) {
+        continue;
+      }
+      sections.push({
+        key: collection.collectionId,
+        name: collection.name,
+        color: collection.color,
+        items: bucket,
+      });
+    }
+    const ungrouped = grouped.get(UNGROUPED_GROUP_KEY);
+    if (ungrouped && ungrouped.length > 0) {
+      sections.push({
+        key: UNGROUPED_GROUP_KEY,
+        name: t("projectLibrary.noCollection"),
+        color: "",
+        items: ungrouped,
+      });
+    }
+    return sections;
+  }, [items, orderedCollections, t]);
+
   const selectedDirectories = useMemo(
     () =>
       catalog.directories.filter((directory) =>
@@ -265,6 +332,21 @@ export function ProjectLibraryView({
   );
 
   const selectedCount = selectedDirectories.length;
+
+  const hasActiveFilters =
+    searchQuery.trim().length > 0 ||
+    collectionFilter !== "all" ||
+    tagFilter !== "all" ||
+    statusFilter !== "active";
+
+  useEffect(() => {
+    if (batchMode) {
+      return;
+    }
+    setSelectedIds((previous) =>
+      previous.size === 0 ? previous : new Set<string>(),
+    );
+  }, [batchMode]);
 
   useEffect(() => {
     setSelectedIds((previous) => {
@@ -330,6 +412,13 @@ export function ProjectLibraryView({
       }
       return next;
     });
+  };
+
+  const handleSelect = (directoryId: string): void => {
+    if (!batchMode) {
+      setBatchMode(true);
+    }
+    toggleSelection(directoryId);
   };
 
   const togglePin = (item: ProjectLibraryItem): void => {
@@ -483,20 +572,24 @@ export function ProjectLibraryView({
 
   const handleCardClick = (
     event: MouseEvent<HTMLElement>,
-    directory: WorkspaceDirectoryRecord,
+    item: ProjectLibraryItem,
   ): void => {
     if (event.defaultPrevented) {
       return;
     }
+    if (batchMode) {
+      toggleSelection(item.projectId);
+      return;
+    }
     openDirectory(
-      directory,
+      item.directory,
       event.metaKey || event.ctrlKey ? "new-tab" : "current",
     );
   };
 
   const handleCardKeyDown = (
     event: KeyboardEvent<HTMLElement>,
-    directory: WorkspaceDirectoryRecord,
+    item: ProjectLibraryItem,
   ): void => {
     if (event.key !== "Enter" && event.key !== " ") {
       return;
@@ -505,10 +598,28 @@ export function ProjectLibraryView({
       return;
     }
     event.preventDefault();
+    if (batchMode) {
+      toggleSelection(item.projectId);
+      return;
+    }
     openDirectory(
-      directory,
+      item.directory,
       event.metaKey || event.ctrlKey ? "new-tab" : "current",
     );
+  };
+
+  const handleCardContextMenu = (
+    event: MouseEvent<HTMLElement>,
+    item: ProjectLibraryItem,
+  ): void => {
+    event.preventDefault();
+    event.stopPropagation();
+    setActionMenu({
+      projectId: item.projectId,
+      x: event.clientX,
+      y: event.clientY,
+      returnFocusTo: null,
+    });
   };
 
   const renderAction = (
@@ -520,8 +631,8 @@ export function ProjectLibraryView({
     <Tooltip content={label}>
       <button
         type="button"
-        className={`project-library-icon-btn${
-          options?.danger ? " project-library-icon-btn-danger" : ""
+        className={`project-library-action-btn${
+          options?.danger ? " project-library-action-btn-danger" : ""
         }`}
         title={label}
         aria-label={label}
@@ -539,67 +650,144 @@ export function ProjectLibraryView({
     </Tooltip>
   );
 
-  const renderActions = (item: ProjectLibraryItem): React.JSX.Element => (
+  const renderQuickActions = (item: ProjectLibraryItem): React.JSX.Element => (
     <div
-      className="project-library-actions"
+      className="project-library-quick-actions"
       onClick={(event) => event.stopPropagation()}
       onKeyDown={(event) => event.stopPropagation()}
     >
-      {renderAction(t("projectLibrary.open"), <FolderOpen size={14} />, () =>
-        openDirectory(item.directory, "current"),
-      )}
-      {renderAction(
-        t("projectLibrary.openNewTab"),
-        <ExternalLink size={14} />,
-        () => openDirectory(item.directory, "new-tab"),
-      )}
       {renderAction(
         item.pinned ? t("projectLibrary.unpin") : t("projectLibrary.pin"),
         item.pinned ? <PinOff size={14} /> : <Pin size={14} />,
         () => togglePin(item),
       )}
       {renderAction(
-        item.archived
-          ? t("projectLibrary.restore")
-          : t("projectLibrary.archive"),
-        item.archived ? <ArchiveRestore size={14} /> : <Archive size={14} />,
-        () => toggleArchive(item),
+        t("projectLibrary.openNewTab"),
+        <ExternalLink size={14} />,
+        () => openDirectory(item.directory, "new-tab"),
       )}
-      {renderAction(t("projectLibrary.editTags"), <Tag size={14} />, () =>
-        setTagTarget(item.directory),
-      )}
-      {renderAction(
-        t("projectLibrary.moveToCollection"),
-        <FolderInput size={14} />,
-        () => openMoveDialog(item),
-      )}
-      {renderAction(
-        t("projectLibrary.delete"),
-        <Trash2 size={14} />,
-        () => setPendingDelete(item.directory),
-        { danger: true },
-      )}
+      <Tooltip content={t("projectLibrary.moreActions")}>
+        <button
+          type="button"
+          className="project-library-action-btn"
+          title={t("projectLibrary.moreActions")}
+          aria-label={t("projectLibrary.moreActions")}
+          aria-haspopup="menu"
+          onClick={(event) => {
+            event.stopPropagation();
+            const rect = event.currentTarget.getBoundingClientRect();
+            setActionMenu({
+              projectId: item.projectId,
+              x: rect.left,
+              y: rect.bottom + 4,
+              returnFocusTo: event.currentTarget,
+            });
+          }}
+          onKeyDown={(event) => event.stopPropagation()}
+        >
+          <MoreHorizontal size={14} />
+        </button>
+      </Tooltip>
     </div>
   );
 
-  const renderBadges = (item: ProjectLibraryItem): React.JSX.Element | null => {
-    if (!item.pinned && !item.archived) {
+  const buildActionMenuItems = (
+    item: ProjectLibraryItem,
+  ): ContextMenuItem[] => {
+    const menuItems: ContextMenuItem[] = [
+      {
+        id: "edit-tags",
+        label: t("projectLibrary.editTags"),
+        icon: <Tag size={13} />,
+        onClick: () => {
+          setTagTarget(item.directory);
+          setActionMenu(null);
+        },
+      },
+      {
+        id: "move",
+        label: t("projectLibrary.moveToCollection"),
+        icon: <FolderInput size={13} />,
+        onClick: () => {
+          openMoveDialog(item);
+          setActionMenu(null);
+        },
+      },
+      {
+        id: "archive",
+        label: item.archived
+          ? t("projectLibrary.restore")
+          : t("projectLibrary.archive"),
+        icon: item.archived ? (
+          <ArchiveRestore size={13} />
+        ) : (
+          <Archive size={13} />
+        ),
+        separator: true,
+        onClick: () => {
+          toggleArchive(item);
+          setActionMenu(null);
+        },
+      },
+      {
+        id: "delete",
+        label: t("projectLibrary.delete"),
+        icon: <Trash2 size={13} />,
+        danger: true,
+        separator: true,
+        onClick: () => {
+          setPendingDelete(item.directory);
+          setActionMenu(null);
+        },
+      },
+    ];
+    if (item.tags.length > 0) {
+      menuItems.push({
+        id: "tag-values",
+        label: summarizeTags(item.tags),
+        title: item.tags.join(", "),
+        separator: true,
+        disabled: true,
+      });
+    }
+    return menuItems;
+  };
+
+  const renderStatusDot = (
+    item: ProjectLibraryItem,
+  ): React.JSX.Element | null => {
+    if (item.hasAttention) {
+      return (
+        <span
+          className="project-library-status-dot is-attention"
+          title={t("projectLibrary.activeSessions")}
+          aria-label={t("projectLibrary.activeSessions")}
+        />
+      );
+    }
+    if (item.runningCount > 0) {
+      return (
+        <span
+          className="project-library-status-dot is-running"
+          title={t("projectLibrary.activeSessions")}
+          aria-label={t("projectLibrary.activeSessions")}
+        />
+      );
+    }
+    return null;
+  };
+
+  const renderSessions = (
+    item: ProjectLibraryItem,
+  ): React.JSX.Element | null => {
+    if (item.runningCount <= 0) {
       return null;
     }
     return (
-      <span className="project-library-badges">
-        {item.pinned ? (
-          <span className="project-library-badge is-pinned">
-            <Pin size={10} />
-            <span>{t("projectLibrary.pinned")}</span>
-          </span>
-        ) : null}
-        {item.archived ? (
-          <span className="project-library-badge is-archived">
-            <Archive size={10} />
-            <span>{t("projectLibrary.archived")}</span>
-          </span>
-        ) : null}
+      <span className="project-library-session-pill">
+        {t("projectLibrary.activeSessionsShort", {
+          values: { count: item.runningCount },
+        })}
       </span>
     );
   };
@@ -607,15 +795,30 @@ export function ProjectLibraryView({
   const renderKind = (
     directory: WorkspaceDirectoryRecord,
   ): React.JSX.Element => {
-    const remote = directory.kind === "ssh";
-    const label = remote ? t("projectLibrary.ssh") : t("projectLibrary.local");
+    const kind: ProjectEnvironmentKind =
+      resolveProjectEnvironmentKind(directory);
+    const label =
+      kind === "ssh"
+        ? t("projectLibrary.ssh")
+        : kind === "wsl"
+          ? "WSL"
+          : t("projectLibrary.local");
+    const icon =
+      kind === "ssh" ? (
+        <Server size={10} />
+      ) : kind === "wsl" ? (
+        <Terminal size={10} />
+      ) : (
+        <HardDrive size={10} />
+      );
     return (
       <span
-        className={`project-library-kind${remote ? " is-ssh" : ""}`}
+        className={`project-library-kind is-${kind}`}
         title={label}
+        aria-label={label}
       >
-        {remote ? <Server size={11} /> : <HardDrive size={11} />}
-        <span>{label}</span>
+        {icon}
+        <span className="project-library-kind-label">{label}</span>
       </span>
     );
   };
@@ -649,50 +852,13 @@ export function ProjectLibraryView({
     );
   };
 
-  const renderTags = (tags: string[], limit: number): React.JSX.Element => {
-    if (tags.length === 0) {
-      return <span className="project-library-tag-empty">-</span>;
-    }
-    const visible = tags.slice(0, limit);
-    const hiddenCount = tags.length - visible.length;
-    return (
-      <span className="project-library-tags" title={tags.join(", ")}>
-        {visible.map((tag) => (
-          <span key={tag} className="project-library-tag" title={tag}>
-            {tag}
-          </span>
-        ))}
-        {hiddenCount > 0 ? (
-          <span className="project-library-tag is-more">{`+${hiddenCount}`}</span>
-        ) : null}
-      </span>
-    );
-  };
-
-  const renderMeta = (item: ProjectLibraryItem): React.JSX.Element => (
-    <div className="project-library-card-meta">
-      <span className="project-library-meta-item">
-        <span className="project-library-meta-label">
-          {t("projectLibrary.lastActive")}
-        </span>
-        <span>{formatProjectTimestamp(item.updatedAtMs, dateFormatter)}</span>
-      </span>
-      <span className="project-library-meta-item">
-        <span className="project-library-meta-label">
-          {t("projectLibrary.activeSessions")}
-        </span>
-        <span>{item.runningCount}</span>
-        {item.hasAttention ? (
-          <span
-            className="project-library-attention"
-            title={t("projectLibrary.activeSessions")}
-            aria-label={t("projectLibrary.activeSessions")}
-          >
-            <CircleAlert size={13} />
-          </span>
-        ) : null}
-      </span>
-    </div>
+  const renderRelativeTime = (item: ProjectLibraryItem): React.JSX.Element => (
+    <span
+      className="project-library-time"
+      title={formatProjectTimestamp(item.updatedAtMs, dateFormatter)}
+    >
+      {formatProjectRelativeTime(item.updatedAtMs, nowMs, t)}
+    </span>
   );
 
   const renderCheckbox = (item: ProjectLibraryItem): React.JSX.Element => (
@@ -701,7 +867,7 @@ export function ProjectLibraryView({
       type="checkbox"
       checked={selectedIds.has(item.projectId)}
       aria-label={t("projectLibrary.select")}
-      onChange={() => toggleSelection(item.projectId)}
+      onChange={() => handleSelect(item.projectId)}
       onClick={(event) => event.stopPropagation()}
       onKeyDown={(event) => event.stopPropagation()}
     />
@@ -725,18 +891,20 @@ export function ProjectLibraryView({
         role="button"
         tabIndex={0}
         aria-label={item.name}
-        onClick={(event) => handleCardClick(event, item.directory)}
-        onKeyDown={(event) => handleCardKeyDown(event, item.directory)}
+        onClick={(event) => handleCardClick(event, item)}
+        onKeyDown={(event) => handleCardKeyDown(event, item)}
+        onContextMenu={(event) => handleCardContextMenu(event, item)}
       >
         <div className="project-library-card-head">
           {renderCheckbox(item)}
-          <div className="project-library-card-title">
-            <span className="project-library-card-name" title={item.name}>
-              {item.name}
-            </span>
-            {renderBadges(item)}
+          <span className="project-library-card-name" title={item.name}>
+            {item.name}
+          </span>
+          {renderStatusDot(item)}
+          <div className="project-library-card-slot">
+            {renderKind(item.directory)}
+            {renderQuickActions(item)}
           </div>
-          {renderKind(item.directory)}
         </div>
         <div
           className="project-library-card-path"
@@ -745,12 +913,13 @@ export function ProjectLibraryView({
           <Folder size={12} />
           <span>{item.path || "-"}</span>
         </div>
-        <div className="project-library-card-info">
+        <div className="project-library-card-foot">
           {renderCollection(item.collection)}
-          {renderTags(item.tags, MAX_VISIBLE_PROJECT_TAGS)}
+          <span className="project-library-card-foot-meta">
+            {renderRelativeTime(item)}
+            {renderSessions(item)}
+          </span>
         </div>
-        {renderMeta(item)}
-        {renderActions(item)}
       </article>
     );
   };
@@ -773,15 +942,16 @@ export function ProjectLibraryView({
         role="button"
         tabIndex={0}
         aria-label={item.name}
-        onClick={(event) => handleCardClick(event, item.directory)}
-        onKeyDown={(event) => handleCardKeyDown(event, item.directory)}
+        onClick={(event) => handleCardClick(event, item)}
+        onKeyDown={(event) => handleCardKeyDown(event, item)}
+        onContextMenu={(event) => handleCardContextMenu(event, item)}
       >
         {renderCheckbox(item)}
         <div className="project-library-row-name">
           <span className="project-library-row-title" title={item.name}>
             {item.name}
           </span>
-          {renderBadges(item)}
+          {renderStatusDot(item)}
           {renderKind(item.directory)}
         </div>
         <div
@@ -793,25 +963,15 @@ export function ProjectLibraryView({
         <div className="project-library-row-collection">
           {renderCollection(item.collection)}
         </div>
-        <div className="project-library-row-tags">
-          {renderTags(item.tags, MAX_VISIBLE_PROJECT_TAGS)}
-        </div>
         <div className="project-library-row-time">
-          {formatProjectTimestamp(item.updatedAtMs, dateFormatter)}
+          {renderRelativeTime(item)}
         </div>
         <div className="project-library-row-sessions">
-          <span>{item.runningCount}</span>
-          {item.hasAttention ? (
-            <span
-              className="project-library-attention"
-              title={t("projectLibrary.activeSessions")}
-              aria-label={t("projectLibrary.activeSessions")}
-            >
-              <CircleAlert size={13} />
-            </span>
-          ) : null}
+          {renderSessions(item)}
         </div>
-        {renderActions(item)}
+        <div className="project-library-row-actions">
+          {renderQuickActions(item)}
+        </div>
       </div>
     );
   };
@@ -852,28 +1012,53 @@ export function ProjectLibraryView({
     </span>
   );
 
+  const toggleGroup = (key: string): void => {
+    setCollapsedGroups((previous) => {
+      const next = new Set(previous);
+      if (next.has(key)) {
+        next.delete(key);
+      } else {
+        next.add(key);
+      }
+      return next;
+    });
+  };
+
+  const clearFilters = (): void => {
+    setSearchQuery("");
+    setCollectionFilter("all");
+    setTagFilter("all");
+    setStatusFilter("active");
+  };
+
   const isMoveBatch = moveTarget?.kind === "batch";
   const moveConfirmDisabled =
     isMutating || (isMoveBatch && moveCollectionId === "");
+  const clearLabel = t("common.clear", { defaultValue: "Clear" });
+  const menuItem = actionMenu
+    ? items.find((item) => item.projectId === actionMenu.projectId)
+    : undefined;
 
   return (
-    <div className="project-library-page">
+    <div className={`project-library-page${batchMode ? " is-batch" : ""}`}>
       <header className="project-library-header">
-        <div className="project-library-header-top">
-          <button
-            type="button"
-            className="project-library-back"
-            onClick={() => onSelectView("chat")}
-            title={t("projectLibrary.backToChat")}
-            aria-label={t("projectLibrary.backToChat")}
-          >
-            <ArrowLeft size={15} />
-            <span>{t("projectLibrary.backToChat")}</span>
-          </button>
-          <div className="project-library-header-actions">
+        <div className="project-library-header-bar">
+          <div className="project-library-header-left">
+            <button
+              type="button"
+              className="project-library-back"
+              onClick={() => onSelectView("chat")}
+              title={t("projectLibrary.backToChat")}
+              aria-label={t("projectLibrary.backToChat")}
+            >
+              <ArrowLeft size={15} />
+              <span>{t("projectLibrary.backToChat")}</span>
+            </button>
             <span className="project-library-count">
               {t("projectLibrary.count", { values: { count: items.length } })}
             </span>
+          </div>
+          <div className="project-library-header-right">
             <div
               className="project-library-view-switch"
               role="group"
@@ -907,75 +1092,110 @@ export function ProjectLibraryView({
                   <List size={14} />
                 </button>
               </Tooltip>
+              <Tooltip content={t("projectLibrary.viewGrouped")}>
+                <button
+                  type="button"
+                  className={`project-library-view-btn${
+                    viewMode === "grouped" ? " is-active" : ""
+                  }`}
+                  title={t("projectLibrary.viewGrouped")}
+                  aria-label={t("projectLibrary.viewGrouped")}
+                  aria-pressed={viewMode === "grouped"}
+                  onClick={() => setViewMode("grouped")}
+                >
+                  <Layers size={14} />
+                </button>
+              </Tooltip>
             </div>
-          </div>
-        </div>
-        <div className="project-library-heading">
-          <h1>{t("projectLibrary.title")}</h1>
-          <p>{t("projectLibrary.subtitle")}</p>
-        </div>
-      </header>
-
-      <div className="project-library-toolbar">
-        <div className="project-library-search">
-          <Search size={14} aria-hidden="true" />
-          <input
-            value={searchQuery}
-            placeholder={t("projectLibrary.searchPlaceholder")}
-            aria-label={t("projectLibrary.searchPlaceholder")}
-            onChange={(event) => setSearchQuery(event.target.value)}
-          />
-          {searchQuery ? (
             <button
               type="button"
-              className="project-library-search-clear"
-              onClick={() => setSearchQuery("")}
-              title={t("common.clear", { defaultValue: "Clear" })}
-              aria-label={t("common.clear", { defaultValue: "Clear" })}
+              className={`project-library-batch-toggle${
+                batchMode ? " is-active" : ""
+              }`}
+              aria-pressed={batchMode}
+              onClick={() => setBatchMode((previous) => !previous)}
+              title={t("projectLibrary.batchMode")}
+              aria-label={t("projectLibrary.batchMode")}
             >
-              <X size={13} />
+              <ListChecks size={14} />
+              <span>{t("projectLibrary.batchMode")}</span>
             </button>
-          ) : null}
-        </div>
-        <div className="project-library-filters">
-          <div className="project-library-filter">
-            <CustomSelect
-              ariaLabel={t("projectLibrary.filterCollection")}
-              options={collectionOptions}
-              value={collectionFilter}
-              onChange={setCollectionFilter}
-              renderOption={renderCollectionOption}
-              renderLabel={renderCollectionOption}
-              dropdownMinWidth={190}
-            />
-          </div>
-          <div className="project-library-filter">
-            <CustomSelect
-              ariaLabel={t("projectLibrary.filterTag")}
-              options={tagOptions}
-              value={tagFilter}
-              onChange={setTagFilter}
-              renderOption={renderTagOption}
-              renderLabel={renderTagOption}
-              filterable={allTags.length > 8}
-              filterPlaceholder={t("projectLibrary.filterTag")}
-              noMatchText={t("projectLibrary.empty")}
-              dropdownMinWidth={180}
-            />
-          </div>
-          <div className="project-library-filter">
-            <CustomSelect
-              ariaLabel={t("projectLibrary.filterStatus")}
-              options={statusOptions}
-              value={statusFilter}
-              onChange={(value) =>
-                setStatusFilter(value as ProjectStatusFilter)
-              }
-              dropdownMinWidth={160}
-            />
           </div>
         </div>
-      </div>
+
+        <div className="project-library-toolbar">
+          <div className="project-library-search">
+            <Search size={14} aria-hidden="true" />
+            <input
+              value={searchQuery}
+              placeholder={t("projectLibrary.searchPlaceholder")}
+              aria-label={t("projectLibrary.searchPlaceholder")}
+              onChange={(event) => setSearchQuery(event.target.value)}
+            />
+            {searchQuery ? (
+              <button
+                type="button"
+                className="project-library-search-clear"
+                onClick={() => setSearchQuery("")}
+                title={clearLabel}
+                aria-label={clearLabel}
+              >
+                <X size={13} />
+              </button>
+            ) : null}
+          </div>
+          <div className="project-library-filters">
+            <div className="project-library-filter">
+              <CustomSelect
+                ariaLabel={t("projectLibrary.filterCollection")}
+                options={collectionOptions}
+                value={collectionFilter}
+                onChange={setCollectionFilter}
+                renderOption={renderCollectionOption}
+                renderLabel={renderCollectionOption}
+                dropdownMinWidth={190}
+              />
+            </div>
+            <div className="project-library-filter">
+              <CustomSelect
+                ariaLabel={t("projectLibrary.filterTag")}
+                options={tagOptions}
+                value={tagFilter}
+                onChange={setTagFilter}
+                renderOption={renderTagOption}
+                renderLabel={renderTagOption}
+                filterable={allTags.length > 8}
+                filterPlaceholder={t("projectLibrary.filterTag")}
+                noMatchText={t("projectLibrary.empty")}
+                dropdownMinWidth={180}
+              />
+            </div>
+            <div className="project-library-filter">
+              <CustomSelect
+                ariaLabel={t("projectLibrary.filterStatus")}
+                options={statusOptions}
+                value={statusFilter}
+                onChange={(value) =>
+                  setStatusFilter(value as ProjectStatusFilter)
+                }
+                dropdownMinWidth={160}
+              />
+            </div>
+            {hasActiveFilters ? (
+              <button
+                type="button"
+                className="project-library-filter-clear"
+                onClick={clearFilters}
+                title={clearLabel}
+                aria-label={clearLabel}
+              >
+                <X size={12} />
+                <span>{clearLabel}</span>
+              </button>
+            ) : null}
+          </div>
+        </div>
+      </header>
 
       {catalog.error || errorMessage ? (
         <div className="project-library-error" role="alert">
@@ -1029,7 +1249,7 @@ export function ProjectLibraryView({
           <div className="project-library-grid">
             {items.map((item) => renderCard(item))}
           </div>
-        ) : (
+        ) : viewMode === "list" ? (
           <div className="project-library-list">
             <div className="project-library-list-header" aria-hidden="true">
               <span className="project-library-col-check" />
@@ -1042,9 +1262,6 @@ export function ProjectLibraryView({
               <span className="project-library-col-collection">
                 {t("projectLibrary.collection")}
               </span>
-              <span className="project-library-col-tags">
-                {t("projectLibrary.filterTag")}
-              </span>
               <span className="project-library-col-time">
                 {t("projectLibrary.lastActive")}
               </span>
@@ -1056,6 +1273,53 @@ export function ProjectLibraryView({
             <div className="project-library-list-rows">
               {items.map((item) => renderListRow(item))}
             </div>
+          </div>
+        ) : (
+          <div className="project-library-groups">
+            {groupedSections.map((section) => {
+              const collapsed = collapsedGroups.has(section.key);
+              return (
+                <section key={section.key} className="project-library-group">
+                  <button
+                    type="button"
+                    className="project-library-group-header"
+                    aria-expanded={!collapsed}
+                    onClick={() => toggleGroup(section.key)}
+                  >
+                    <ChevronDown
+                      size={14}
+                      className={`project-library-group-chevron${
+                        collapsed ? " is-collapsed" : ""
+                      }`}
+                    />
+                    {section.color ? (
+                      <span
+                        className="project-library-color-dot"
+                        style={{ background: section.color }}
+                      />
+                    ) : (
+                      <span className="project-library-color-dot is-empty" />
+                    )}
+                    <span
+                      className="project-library-group-name"
+                      title={section.name}
+                    >
+                      {section.name}
+                    </span>
+                    <span className="project-library-group-count">
+                      {t("projectLibrary.groupCount", {
+                        values: { count: section.items.length },
+                      })}
+                    </span>
+                  </button>
+                  {collapsed ? null : (
+                    <div className="project-library-grid">
+                      {section.items.map((item) => renderCard(item))}
+                    </div>
+                  )}
+                </section>
+              );
+            })}
           </div>
         )}
       </div>
@@ -1132,6 +1396,18 @@ export function ProjectLibraryView({
             </button>
           </div>
         </div>
+      ) : null}
+
+      {actionMenu && menuItem ? (
+        <ContextMenu
+          x={actionMenu.x}
+          y={actionMenu.y}
+          items={buildActionMenuItems(menuItem)}
+          onClose={() => setActionMenu(null)}
+          keyboardNavigation
+          returnFocusTo={actionMenu.returnFocusTo}
+          ariaLabel={t("projectLibrary.moreActions")}
+        />
       ) : null}
 
       <ProjectTagDialog

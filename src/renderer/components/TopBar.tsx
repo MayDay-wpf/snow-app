@@ -11,7 +11,6 @@ import {
   Pin,
   SidebarClose,
   SidebarOpen,
-  SquarePen,
   Terminal,
   X,
 } from "lucide-react";
@@ -37,17 +36,13 @@ import { PluginIcon } from "./common/PluginIcon";
 import { SnowLogo } from "./common/SnowLogo";
 import { Gauge, Puzzle } from "lucide-react";
 import { resolveLocalized } from "../plugins/manifest";
-import { pluginStore, usePluginStore } from "../plugins/pluginStore";
+import { usePluginStore } from "../plugins/pluginStore";
 import { WindowControlsButtons } from "./WindowControls";
 import { useCodebaseWatcher } from "../hooks/useCodebaseWatcher";
 import { FEATURE_PAGE_TITLES, isFeaturePageView } from "./featurePages";
-import { emitNewChatRequested } from "./newChatEvents";
 import { getSettingsPageMeta } from "./settingsPages";
-import { SETTINGS_VIEW_IDS } from "./sidebar/settingsItems";
 import type { MainContentView } from "./mainContent/types";
 import { hasCustomWindowFrame } from "../utils/platform";
-import { useSshWorkspaceGate } from "../ssh/sshConnectionStore";
-import { getSshConnectionStatusLabel } from "../ssh/sshConnectionStatus";
 
 type TopBarProps = {
   activeView: MainContentView;
@@ -89,11 +84,6 @@ export const TopBar = ({
   const hasCustomFrame = hasCustomWindowFrame();
   const isMacOS = navigator.userAgent.includes("Mac");
   const { t, locale } = useI18n();
-  // 活动 SSH 项目未连接时，顶栏新建会话入口只触发显式重连
-  const sshGate = useSshWorkspaceGate(activeDirectory);
-  const sshGateLabel = sshGate.status
-    ? getSshConnectionStatusLabel(t, sshGate.status)
-    : "";
   // 资源管理器显示位置偏好：仅“右侧面板”方案下提供 Plus 菜单入口。
   const [explorerPlacement, setExplorerPlacement] = useState(() =>
     explorerPlacementStore.get(),
@@ -108,7 +98,6 @@ export const TopBar = ({
       : [],
   );
   const {
-    handleNewChat,
     summary,
     conversationDirectoryId,
     activeConversationId,
@@ -531,7 +520,6 @@ export const TopBar = ({
   const alwaysOnTopLabel = isAlwaysOnTop
     ? t("topBar.disableAlwaysOnTop", { defaultValue: "Disable Always on Top" })
     : t("topBar.alwaysOnTop", { defaultValue: "Always on Top" });
-  const newChatLabel = t("topBar.newChat", { defaultValue: "New chat" });
 
   const displayDirectoryName = conversationDirectoryId
     ? conversationDirectoryName
@@ -851,35 +839,6 @@ export const TopBar = ({
       >
         <Pin size={16} strokeWidth={1.8} />
       </button>
-      <button
-        className="icon-btn new-chat-btn"
-        type="button"
-        aria-label={newChatLabel}
-        aria-disabled={sshGate.blocked}
-        title={sshGate.blocked ? sshGateLabel : newChatLabel}
-        onClick={() => {
-          // SSH 项目未连接：拦下入口，点击即显式重连
-          if (sshGate.blocked) {
-            sshGate.requestConnection();
-            return;
-          }
-          // 新建会话时收回独立页面（备忘录 / 记忆 / 定时任务 / 插件）、
-          // 团队协作视图与设置页，让新会话在聊天视图里立即可见。
-          if (
-            activeView === "project-library" ||
-            isFeaturePageView(activeView) ||
-            isTeamView ||
-            SETTINGS_VIEW_IDS.has(activeView)
-          ) {
-            onSelectView("chat");
-          }
-          // 同时通知侧栏收回设置内容（与设置页是否打开无关）。
-          emitNewChatRequested();
-          handleNewChat();
-        }}
-      >
-        <SquarePen size={16} strokeWidth={1.8} />
-      </button>
     </div>
   );
 
@@ -905,7 +864,6 @@ export const TopBar = ({
 
   const rightCardActions = (
     <div className="top-bar-right-actions">
-      <div className="snow-client-slot" data-snow-slot="topbar.actions" />
       {!hasCustomFrame && !isRightPanelCollapsed && (
         <PlusMenuButton
           items={plusMenuItems}
@@ -977,7 +935,7 @@ export const TopBar = ({
         ) : null}
         {showProjectTabs ? (
           <div className="top-bar-main-tabs">
-            <ProjectTabsBar onSelectView={onSelectView} />
+            <ProjectTabsBar />
           </div>
         ) : (
           <div
@@ -1048,15 +1006,20 @@ export const TopBar = ({
             />
           </>
         )}
-        {isRightCardMerged ? (
-          <div
-            className="top-bar-main-trailing"
-            onContextMenu={openBranchContextMenu}
-          >
-            {branchInfo}
-            {rightCardActions}
+        <div
+          className="top-bar-main-trailing"
+          onContextMenu={openBranchContextMenu}
+        >
+          <div className="top-bar-global-actions">
+            <div className="snow-client-slot" data-snow-slot="topbar.actions" />
           </div>
-        ) : null}
+          {isRightCardMerged ? (
+            <>
+              {branchInfo}
+              {rightCardActions}
+            </>
+          ) : null}
+        </div>
       </div>
 
       {isRightCardMerged ? null : (

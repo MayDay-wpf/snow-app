@@ -2,11 +2,13 @@ import type {
   ProjectCollectionRecord,
   WorkspaceDirectoryRecord,
 } from "../../../preload";
+import type { TranslateOptions } from "../../i18n/translate";
 import { parseDbTimestamp } from "../sidebar/mainSidebar/chatTimeGroup";
 
 export const MAX_PROJECT_TAGS = 12;
 export const MAX_PROJECT_TAG_LENGTH = 24;
-export const MAX_VISIBLE_PROJECT_TAGS = 3;
+
+export type ProjectEnvironmentKind = "local" | "ssh" | "wsl";
 
 export type ProjectNotificationStat = {
   runningCount: number;
@@ -105,4 +107,50 @@ export const formatProjectTimestamp = (
   } catch {
     return "-";
   }
+};
+
+export const resolveProjectEnvironmentKind = (
+  directory: Pick<WorkspaceDirectoryRecord, "kind" | "path">,
+): ProjectEnvironmentKind => {
+  if (directory.kind === "ssh") {
+    return "ssh";
+  }
+  const path = (directory.path ?? "").trim().toLowerCase();
+  if (
+    path.startsWith("\\\\wsl$") ||
+    path.startsWith("\\\\wsl.localhost") ||
+    path.startsWith("//wsl$") ||
+    path.startsWith("//wsl.localhost")
+  ) {
+    return "wsl";
+  }
+  return "local";
+};
+
+export const formatProjectRelativeTime = (
+  value: number,
+  now: number,
+  t: (key: string, options?: TranslateOptions) => string,
+): string => {
+  if (!Number.isFinite(value) || value <= 0) {
+    return "-";
+  }
+  const reference = Number.isFinite(now) ? now : Date.now();
+  const diff = Math.max(0, reference - value);
+  if (diff < 60_000) {
+    return t("projectLibrary.relativeJustNow");
+  }
+  if (diff < 3_600_000) {
+    return t("projectLibrary.relativeMinutes", {
+      values: { count: Math.max(1, Math.floor(diff / 60_000)) },
+    });
+  }
+  if (diff < 86_400_000) {
+    return t("projectLibrary.relativeHours", {
+      values: { count: Math.floor(diff / 3_600_000) },
+    });
+  }
+  return t("projectLibrary.relativeDays", {
+    values: { count: Math.floor(diff / 86_400_000) },
+  });
 };

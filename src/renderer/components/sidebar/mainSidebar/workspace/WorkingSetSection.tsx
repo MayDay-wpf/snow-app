@@ -52,6 +52,7 @@ type WorkingSetSectionProps = {
   ) => void | Promise<void>;
   onArchiveProject: (directoryId: string) => void | Promise<void>;
   onRestoreProject: (directoryId: string) => void | Promise<void>;
+  isLibraryView?: boolean;
 };
 
 type MenuState = {
@@ -75,6 +76,7 @@ export function WorkingSetSection({
   onMoveToCollection,
   onArchiveProject,
   onRestoreProject,
+  isLibraryView,
 }: WorkingSetSectionProps): React.JSX.Element {
   const { t } = useI18n();
   const { archivedProjectIds, pinnedProjectIds, spaceFilter } =
@@ -398,7 +400,8 @@ export function WorkingSetSection({
             const running = runningCountByProject[directoryId] ?? 0;
             const attention = attentionCountByProject[directoryId] ?? 0;
             const completed = completedCountByProject[directoryId] ?? 0;
-            const isActive = activeDirectory?.directoryId === directoryId;
+            const isActive =
+              !isLibraryView && activeDirectory?.directoryId === directoryId;
 
             return (
               <div
@@ -499,10 +502,11 @@ export function WorkingSetSection({
 
       <button
         type="button"
-        className="ws-all-projects"
+        className={`ws-all-projects${isLibraryView ? " is-active" : ""}`}
         onClick={onOpenAllProjects}
         title={t("sidebar.openAllProjects")}
         aria-label={t("sidebar.openAllProjects")}
+        aria-current={isLibraryView ? "page" : undefined}
       >
         <span className="ws-all-projects-label">
           {t("sidebar.allProjects")}

@@ -524,6 +524,7 @@ export function MainSidebarContent({
         onOpenSshWizard={onOpenSshWizard}
         onEditSshConnection={onEditSshConnection}
         onOpenAllProjects={() => onSelectMainView("project-library")}
+        isLibraryView={activeMainView === "project-library"}
       />
 
       <GlobalRunningSection

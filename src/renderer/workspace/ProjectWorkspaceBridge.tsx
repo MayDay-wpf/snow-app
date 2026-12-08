@@ -39,9 +39,6 @@ const useProjectTabShortcuts = (): void => {
       if (getQuickSwitchOpen()) {
         return;
       }
-      if (document.querySelector(".app-modal-overlay")) {
-        return;
-      }
       const isMac = isMacOS();
       const primary = event.ctrlKey || (isMac && event.metaKey);
       if (!primary || event.altKey) {
@@ -51,6 +48,10 @@ const useProjectTabShortcuts = (): void => {
       if (event.repeat && (key === "w" || key === "tab")) {
         return;
       }
+      const isModalOpen =
+        document.querySelector(
+          ".app-modal-overlay, .confirm-dialog-overlay",
+        ) !== null;
       if (key === "k" && !event.shiftKey) {
         event.preventDefault();
         event.stopPropagation();
@@ -64,6 +65,9 @@ const useProjectTabShortcuts = (): void => {
         return;
       }
       if (key === "w" && !event.shiftKey) {
+        if (isModalOpen) {
+          return;
+        }
         event.preventDefault();
         event.stopPropagation();
         workspaceCommands.closeActiveTab();

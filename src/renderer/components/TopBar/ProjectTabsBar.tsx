@@ -1,4 +1,4 @@
-import { LayoutGrid, Plus, X } from "lucide-react";
+import { Plus, X } from "lucide-react";
 import {
   useCallback,
   useEffect,
@@ -9,7 +9,9 @@ import {
 } from "react";
 
 import { useI18n } from "../../i18n";
+import { resolveProjectTabLabel } from "../../workspace/projectTabLabel";
 import { useProjectWorkspaceStore } from "../../workspace/projectWorkspaceStore";
+import { openQuickSwitch } from "../../workspace/quickSwitchStore";
 import { workspaceCommands } from "../../workspace/workspaceCommands";
 import {
   findCollectionForProject,
@@ -18,13 +20,8 @@ import {
 import { Tooltip } from "../common/Tooltip";
 import { useChatConversationContext } from "../mainContent/chatMessages";
 import { useCrossProjectNotifications } from "../sidebar/mainSidebar/useCrossProjectNotifications";
-import type { MainContentView } from "../mainContent/types";
 
 import "./projectTabs.css";
-
-type ProjectTabsBarProps = {
-  onSelectView: (view: MainContentView) => void;
-};
 
 type TabStatusKind = "attention" | "running" | "completed" | "idle";
 
@@ -33,9 +30,7 @@ type TabStatus = {
   label: string;
 };
 
-export function ProjectTabsBar({
-  onSelectView,
-}: ProjectTabsBarProps): React.JSX.Element {
+export function ProjectTabsBar(): React.JSX.Element {
   const { t } = useI18n();
   const { tabs, activeTabId } = useProjectWorkspaceStore();
   const { collections } = useWorkspaceCatalog();
@@ -73,6 +68,14 @@ export function ProjectTabsBar({
     }
     return map;
   }, [notifications.allGroups]);
+
+  const projectTabCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const tab of tabs) {
+      counts.set(tab.projectId, (counts.get(tab.projectId) ?? 0) + 1);
+    }
+    return counts;
+  }, [tabs]);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const tabRefs = useRef(new Map<string, HTMLDivElement>());
@@ -231,13 +234,7 @@ export function ProjectTabsBar({
   const newChatLabel = t("projectTabs.newChat", { defaultValue: "New chat" });
   const closeLabel = t("projectTabs.close", { defaultValue: "Close tab" });
   const newTabLabel = t("projectTabs.newTab", {
-    defaultValue: "New work tab",
-  });
-  const libraryLabel = t("projectTabs.openLibrary", {
-    defaultValue: "Open project library",
-  });
-  const allProjectsLabel = t("projectTabs.library", {
-    defaultValue: "All projects",
+    defaultValue: "Open project in new tab",
   });
   const tabsLabel = t("projectTabs.label", { defaultValue: "Project tabs" });
   const shortcutHint = t("projectTabs.shortcutHint", {
@@ -263,9 +260,15 @@ export function ProjectTabsBar({
             tab.projectId,
           );
           const idleColor = collection?.color?.trim() || "var(--text-muted)";
-          const projectLabel = tab.projectName.trim() || tab.projectId;
-          const sessionLabel = tab.sessionTitle.trim() || newChatLabel;
-          const fullTitle = `${projectLabel} · ${sessionLabel}`;
+          const { projectLabel, sessionLabel, showSession, fullTitle } =
+            resolveProjectTabLabel(
+              {
+                projectName: tab.projectName.trim() || tab.projectId,
+                sessionTitle: tab.sessionTitle,
+                projectTabCount: projectTabCounts.get(tab.projectId) ?? 1,
+              },
+              newChatLabel,
+            );
           const isActive = tab.tabId === activeTabId;
           const dotStyle =
             status.kind === "idle"
@@ -306,10 +309,14 @@ export function ProjectTabsBar({
               </Tooltip>
               <span className="project-tabs-label">
                 <span className="project-tabs-project">{projectLabel}</span>
-                <span className="project-tabs-separator" aria-hidden="true">
-                  ·
-                </span>
-                <span className="project-tabs-session">{sessionLabel}</span>
+                {showSession ? (
+                  <>
+                    <span className="project-tabs-separator" aria-hidden="true">
+                      ·
+                    </span>
+                    <span className="project-tabs-session">{sessionLabel}</span>
+                  </>
+                ) : null}
               </span>
               <Tooltip content={closeLabel} placement="bottom">
                 <button
@@ -328,48 +335,17 @@ export function ProjectTabsBar({
             </div>
           );
         })}
-      </div>
-      <div className="project-tabs-actions">
-        {tabs.length === 0 ? (
-          <Tooltip content={allProjectsLabel} placement="bottom">
-            <button
-              className="project-tabs-library-btn"
-              type="button"
-              aria-label={allProjectsLabel}
-              title={allProjectsLabel}
-              onClick={() => onSelectView("project-library")}
-            >
-              <LayoutGrid size={14} strokeWidth={1.9} />
-              <span className="project-tabs-library-label">
-                {allProjectsLabel}
-              </span>
-            </button>
-          </Tooltip>
-        ) : null}
         <Tooltip content={newTabLabel} placement="bottom">
           <button
-            className="project-tabs-icon-btn"
+            className="project-tabs-icon-btn project-tabs-new-btn"
             type="button"
             aria-label={newTabLabel}
             title={newTabLabel}
-            onClick={() => workspaceCommands.newTab()}
+            onClick={() => openQuickSwitch({ preferNewTab: true })}
           >
             <Plus size={16} strokeWidth={2} />
           </button>
         </Tooltip>
-        {tabs.length > 0 ? (
-          <Tooltip content={libraryLabel} placement="bottom">
-            <button
-              className="project-tabs-icon-btn"
-              type="button"
-              aria-label={libraryLabel}
-              title={libraryLabel}
-              onClick={() => onSelectView("project-library")}
-            >
-              <LayoutGrid size={15} strokeWidth={1.9} />
-            </button>
-          </Tooltip>
-        ) : null}
       </div>
     </div>
   );

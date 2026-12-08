@@ -34,6 +34,7 @@ export type ProjectWorkspaceState = {
   tagsByProject: Record<string, string[]>;
   frecency: Record<string, ProjectFrecencyEntry>;
   spaceFilter: string;
+  legacyArchiveMigrated: boolean;
 };
 
 export type OpenTabInput = {
@@ -56,6 +57,7 @@ const emptyState: ProjectWorkspaceState = {
   tagsByProject: {},
   frecency: {},
   spaceFilter: WORKING_SET_FILTER,
+  legacyArchiveMigrated: false,
 };
 
 const readJson = (key: string): unknown => {
@@ -218,6 +220,7 @@ const loadState = (): ProjectWorkspaceState => {
     tagsByProject: normalizeTags(projectsRecord.tagsByProject),
     frecency: normalizeFrecency(frecencyRecord),
     spaceFilter,
+    legacyArchiveMigrated: projectsRecord.legacyArchiveMigrated === true,
   };
 };
 
@@ -235,6 +238,7 @@ const persist = (): void => {
     archivedProjectIds: state.archivedProjectIds,
     tagsByProject: state.tagsByProject,
     spaceFilter: state.spaceFilter,
+    legacyArchiveMigrated: state.legacyArchiveMigrated,
   });
   writeJson(FRECENCY_STORAGE_KEY, state.frecency);
 };
@@ -269,6 +273,57 @@ export const useProjectWorkspaceStore = (): ProjectWorkspaceState =>
     getProjectWorkspaceState,
     getProjectWorkspaceState,
   );
+
+export type LegacyArchiveCollection = {
+  name: string;
+  memberDirectoryIds: string[];
+};
+
+const LEGACY_ARCHIVE_COLLECTION_NAMES = new Set([
+  "归档项目",
+  "已归档",
+  "archived",
+]);
+
+const isLegacyArchiveCollection = (name: string): boolean =>
+  LEGACY_ARCHIVE_COLLECTION_NAMES.has(name.trim().toLowerCase());
+
+export const resolveLegacyArchivedProjectIds = (
+  collections: LegacyArchiveCollection[],
+): string[] => {
+  const ids = new Set<string>();
+  for (const collection of collections) {
+    if (!isLegacyArchiveCollection(collection.name)) {
+      continue;
+    }
+    for (const directoryId of collection.memberDirectoryIds) {
+      const trimmed = directoryId.trim();
+      if (trimmed) {
+        ids.add(trimmed);
+      }
+    }
+  }
+  return [...ids];
+};
+
+export const applyLegacyArchiveCollections = (
+  collections: LegacyArchiveCollection[],
+): void => {
+  if (state.legacyArchiveMigrated) {
+    return;
+  }
+  const legacyIds = resolveLegacyArchivedProjectIds(collections);
+  const archived = new Set([...state.archivedProjectIds, ...legacyIds]);
+  const pinnedProjectIds = state.pinnedProjectIds.filter(
+    (id) => !archived.has(id),
+  );
+  commit({
+    ...state,
+    archivedProjectIds: [...archived],
+    pinnedProjectIds,
+    legacyArchiveMigrated: true,
+  });
+};
 
 const createTabId = (): string => {
   const cryptoObject = globalThis.crypto;
