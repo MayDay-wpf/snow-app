@@ -6,6 +6,10 @@ import { Modal } from "../common/Modal";
 import { ApiSettingsHintIcon } from "./apiSettings/ApiSettingsFieldLabel";
 import { useI18n } from "../../i18n";
 import { useDebouncedAutoSave } from "../../hooks/useDebouncedAutoSave";
+import {
+  setWorkspaceLayoutMode,
+  useWorkspaceLayoutMode,
+} from "../../workspace/workspaceLayoutStore";
 import { getPresetById } from "./themeSettings/themePresets";
 import {
   BACKGROUND_IMAGE_LIMIT,
@@ -54,6 +58,7 @@ import { ThemeRadiusSection } from "./themeSettings/ThemeRadiusSection";
 import { ThemeModeSelector } from "./themeSettings/ThemeModeSelector";
 import { ThemeLayoutStyleSelector } from "./themeSettings/ThemeLayoutStyleSelector";
 import { ThemeTranscriptStyleSelector } from "./themeSettings/ThemeTranscriptStyleSelector";
+import { ThemeWorkspaceLayoutSelector } from "./themeSettings/ThemeWorkspaceLayoutSelector";
 import { TOOL_CARD_STYLE_SHORTCUT_KEY } from "../../utils/toolCardStyle";
 import { ThemePresetGrid } from "./themeSettings/ThemePresetGrid";
 import { ThemePreview } from "./themeSettings/ThemePreview";
@@ -113,6 +118,7 @@ function appendBackgroundImages(
 
 export function ThemeSettingsPanel(): React.JSX.Element {
   const { t } = useI18n();
+  const workspaceLayoutMode = useWorkspaceLayoutMode();
   // 初始值优先取 localStorage 主题缓存，避免加载完成前表单回退到默认主题导致预览闪烁。
   // isLoading 初始为 true：挂载必然要异步加载一次真实设置，期间跳过预览 useEffect，
   // 保留 useTheme 在进入面板前已应用到 document 的主题，避免出现"默认主题→真实主题"的切换。
@@ -970,6 +976,26 @@ export function ThemeSettingsPanel(): React.JSX.Element {
               layoutStyle={form.layoutStyle}
               disabled={busy}
               onChange={handleLayoutStyleChange}
+            />
+          </div>
+
+          <div className="api-settings-form-section">
+            <div className="api-settings-form-section-header">
+              <strong className="api-settings-form-section-title">
+                {t("settings.workspaceLayout", {
+                  defaultValue: "Interface layout",
+                })}
+                <ApiSettingsHintIcon
+                  hint={t("settings.workspaceLayoutInfo", {
+                    defaultValue:
+                      "Workspace keeps multi-project tabs, the compact working set and the project library. Classic restores the full collection tree, More menu and single-session top bar. Switching preserves tabs, pins, tags and usage history.",
+                  })}
+                />
+              </strong>
+            </div>
+            <ThemeWorkspaceLayoutSelector
+              mode={workspaceLayoutMode}
+              onChange={setWorkspaceLayoutMode}
             />
           </div>
 

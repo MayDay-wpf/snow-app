@@ -11,7 +11,6 @@ import {
   PinOff,
   Plus,
   Server,
-  Settings2,
 } from "lucide-react";
 
 import type {
@@ -44,7 +43,6 @@ type WorkingSetSectionProps = {
   completedCountByProject?: Record<string, number>;
   onOpenAllProjects: () => void;
   onAddProject: () => void;
-  onManageProjects?: () => void;
   onEditSshConnection?: (directory: WorkspaceDirectoryRecord) => void;
   onMoveToCollection: (
     directoryId: string,
@@ -71,7 +69,6 @@ export function WorkingSetSection({
   completedCountByProject = {},
   onOpenAllProjects,
   onAddProject,
-  onManageProjects,
   onEditSshConnection,
   onMoveToCollection,
   onArchiveProject,
@@ -362,28 +359,6 @@ export function WorkingSetSection({
             <Plus size={14} aria-hidden="true" />
           </button>
         </Tooltip>
-        {onManageProjects ? (
-          <Tooltip
-            content={t("sidebar.openProjectGrid", {
-              defaultValue: "Project grid",
-            })}
-            placement="top"
-          >
-            <button
-              type="button"
-              className="ws-icon-btn"
-              onClick={onManageProjects}
-              title={t("sidebar.openProjectGrid", {
-                defaultValue: "Project grid",
-              })}
-              aria-label={t("sidebar.openProjectGrid", {
-                defaultValue: "Project grid",
-              })}
-            >
-              <Settings2 size={14} aria-hidden="true" />
-            </button>
-          </Tooltip>
-        ) : null}
       </div>
 
       {rows.length === 0 ? (

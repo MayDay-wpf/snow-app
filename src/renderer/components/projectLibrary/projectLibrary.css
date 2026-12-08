@@ -35,6 +35,7 @@
 .project-library-header-right {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
@@ -115,6 +116,7 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  flex-shrink: 0;
   height: 30px;
   padding: 0 10px;
   border: 1px solid var(--border-subtle);
@@ -141,6 +143,16 @@
 .project-library-batch-toggle:focus-visible {
   outline: 2px solid var(--accent-color);
   outline-offset: 1px;
+}
+
+.project-library-add-project:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.project-library-add-project:disabled:hover {
+  background: var(--surface-island-muted);
+  color: var(--text-secondary);
 }
 
 .project-library-toolbar {
@@ -377,6 +389,24 @@
 .project-library-card:focus-within .project-library-checkbox,
 .project-library-row:hover .project-library-checkbox,
 .project-library-row:focus-within .project-library-checkbox {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.project-library-checkbox-overlay {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--surface-island-strong) 90%, transparent);
+}
+
+.project-library-checkbox-overlay .project-library-checkbox {
   opacity: 1;
   pointer-events: auto;
 }

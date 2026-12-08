@@ -8,6 +8,10 @@ import { isMacOS } from "../utils/shortcutUtils";
 import { isImeComposing } from "../../shared/imeKeyboard";
 import { getQuickSwitchOpen, openQuickSwitch } from "./quickSwitchStore";
 import {
+  getWorkspaceLayoutMode,
+  useWorkspaceLayoutMode,
+} from "./workspaceLayoutStore";
+import {
   activateProjectTab,
   closeProjectTab,
   findMruTabForProject,
@@ -37,6 +41,10 @@ const useProjectTabShortcuts = (): void => {
         return;
       }
       if (getQuickSwitchOpen()) {
+        return;
+      }
+      const layoutMode = getWorkspaceLayoutMode();
+      if (layoutMode === "classic") {
         return;
       }
       const isMac = isMacOS();
@@ -101,6 +109,7 @@ export const ProjectWorkspaceBridge = ({
     upsertedConversation,
     sessionsForList,
   } = useChatConversationContext();
+  const layoutMode = useWorkspaceLayoutMode();
 
   const navigationRef = useRef(0);
   const activeDirectoryRef = useRef(activeDirectory);
@@ -230,6 +239,9 @@ export const ProjectWorkspaceBridge = ({
   const didRestoreRef = useRef(false);
 
   useEffect(() => {
+    if (layoutMode === "classic") {
+      return;
+    }
     if (didRestoreRef.current) {
       return;
     }
@@ -254,7 +266,7 @@ export const ProjectWorkspaceBridge = ({
     }
     const requestId = ++navigationRef.current;
     void navigateToTab(activeTab, requestId);
-  }, [activeDirectory]);
+  }, [activeDirectory, layoutMode]);
 
   const openProject = async (request: OpenProjectRequest): Promise<void> => {
     const directoryId = request.directoryId.trim();
@@ -267,6 +279,31 @@ export const ProjectWorkspaceBridge = ({
     const mode = request.mode ?? "current";
     const sessionId = request.sessionId?.trim() || null;
     const sessionTitle = request.sessionTitle?.trim() ?? "";
+    if (getWorkspaceLayoutMode() === "classic") {
+      if (!directory) {
+        return;
+      }
+      const activated = await activateDirectory(directoryId);
+      if (!activated) {
+        return;
+      }
+      onSelectMainViewRef.current("chat");
+      if (sessionId) {
+        try {
+          await handleSelectConversationRef.current(
+            sessionId,
+            sessionTitle,
+            undefined,
+            directoryId,
+          );
+        } catch (error) {
+          console.warn("Failed to open project in classic layout", error);
+        }
+      } else {
+        handleNewChatRef.current();
+      }
+      return;
+    }
     const requestId = ++navigationRef.current;
 
     if (mode === "current") {
@@ -318,6 +355,9 @@ export const ProjectWorkspaceBridge = ({
   };
 
   const activateTab = async (tabId: string): Promise<void> => {
+    if (getWorkspaceLayoutMode() === "classic") {
+      return;
+    }
     const tab = activateProjectTab(tabId);
     if (!tab) {
       return;
@@ -327,6 +367,9 @@ export const ProjectWorkspaceBridge = ({
   };
 
   const closeTabById = async (tabId: string): Promise<void> => {
+    if (getWorkspaceLayoutMode() === "classic") {
+      return;
+    }
     const activeBefore = getProjectWorkspaceState().activeTabId === tabId;
     const nextTab = closeProjectTab(tabId);
     if (!activeBefore) {
@@ -341,6 +384,9 @@ export const ProjectWorkspaceBridge = ({
   };
 
   const closeActiveTab = async (): Promise<void> => {
+    if (getWorkspaceLayoutMode() === "classic") {
+      return;
+    }
     const activeTabId = getProjectWorkspaceState().activeTabId;
     if (!activeTabId) {
       return;
@@ -349,6 +395,9 @@ export const ProjectWorkspaceBridge = ({
   };
 
   const openNewTab = async (): Promise<void> => {
+    if (getWorkspaceLayoutMode() === "classic") {
+      return;
+    }
     const directory = activeDirectoryRef.current;
     if (!directory) {
       onSelectMainViewRef.current("project-library");
@@ -370,6 +419,9 @@ export const ProjectWorkspaceBridge = ({
   };
 
   const cycleTab = async (reverse: boolean): Promise<void> => {
+    if (getWorkspaceLayoutMode() === "classic") {
+      return;
+    }
     const current = getProjectWorkspaceState();
     if (current.tabs.length < 2) {
       return;
@@ -398,6 +450,9 @@ export const ProjectWorkspaceBridge = ({
   };
 
   const activateTabIndex = async (index: number): Promise<void> => {
+    if (getWorkspaceLayoutMode() === "classic") {
+      return;
+    }
     const tab = getProjectWorkspaceState().tabs[index];
     if (tab) {
       await activateTab(tab.tabId);
@@ -441,6 +496,9 @@ export const ProjectWorkspaceBridge = ({
   }, []);
 
   useEffect(() => {
+    if (layoutMode === "classic") {
+      return;
+    }
     const directory = activeDirectory;
     if (!directory) {
       return;
@@ -473,9 +531,18 @@ export const ProjectWorkspaceBridge = ({
       sessionId,
       sessionTitle: sessionId ? summary : "",
     });
-  }, [activeDirectory, activeConversationId, conversationDirectoryId, summary]);
+  }, [
+    activeDirectory,
+    activeConversationId,
+    conversationDirectoryId,
+    layoutMode,
+    summary,
+  ]);
 
   useEffect(() => {
+    if (layoutMode === "classic") {
+      return;
+    }
     const directory = activeDirectory;
     if (!directory) {
       return;
@@ -487,6 +554,7 @@ export const ProjectWorkspaceBridge = ({
     if (!activeTab || activeTab.projectId !== directory.directoryId) {
       return;
     }
+
     if (
       conversationDirectoryId &&
       conversationDirectoryId !== directory.directoryId
@@ -500,9 +568,18 @@ export const ProjectWorkspaceBridge = ({
       sessionId,
       sessionId ? summary : "",
     );
-  }, [activeDirectory, activeConversationId, conversationDirectoryId, summary]);
+  }, [
+    activeDirectory,
+    activeConversationId,
+    conversationDirectoryId,
+    layoutMode,
+    summary,
+  ]);
 
   useEffect(() => {
+    if (layoutMode === "classic") {
+      return;
+    }
     if (!upsertedConversation) {
       return;
     }
@@ -517,7 +594,7 @@ export const ProjectWorkspaceBridge = ({
     if (tab && tab.sessionTitle !== title) {
       updateProjectTab(tab.tabId, { sessionTitle: title });
     }
-  }, [upsertedConversation]);
+  }, [layoutMode, upsertedConversation]);
 
   useProjectTabShortcuts();
 

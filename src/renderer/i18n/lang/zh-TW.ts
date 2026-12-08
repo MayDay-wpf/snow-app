@@ -4329,6 +4329,14 @@ export const zhTW = {
   "settings.themePresetWenjie": "問界",
   "settings.themePresetRococo": "洛可可玫瑰",
   "settings.themeLayoutStyle": "風格",
+  "settings.workspaceLayout": "介面佈局",
+  "settings.workspaceLayoutInfo":
+    "工作台模式保留多專案 Tab、精簡工作集與全部專案庫；原版經典恢復完整合集樹、更多選單與單會話頂欄。切換不影響 Tab、置頂、標籤或使用記錄。",
+  "settings.workspaceLayoutWorkspace": "工作台模式",
+  "settings.workspaceLayoutClassic": "原版經典",
+  "settings.workspaceLayoutWorkspaceDesc": "多專案 Tab、工作集、工具塢與專案庫",
+  "settings.workspaceLayoutClassicDesc":
+    "合集專案樹、更多選單、執行中分組與單會話頂欄",
   "settings.themeLayoutStyleInfo":
     "孤島為三段獨立卡片（預設）；層疊讓側欄融入背景，主區與右側面板逐層覆蓋；平鋪為貼邊鋪滿、細線分隔的 IDE 式佈局。",
   "settings.themeLayoutStyleIsland": "孤島",
@@ -8029,6 +8037,7 @@ export const zhTW = {
   "projectLibrary.viewGrid": "卡片檢視",
   "projectLibrary.viewList": "緊湊清單",
   "projectLibrary.viewGrouped": "依合集分組",
+  "projectLibrary.addProject": "新增專案",
   "projectLibrary.batchMode": "批次管理",
   "projectLibrary.moreActions": "更多操作",
   "projectLibrary.relativeJustNow": "剛剛",
@@ -8088,6 +8097,7 @@ export const zhTW = {
   "quickSwitch.hintNavigate": "選擇",
   "quickSwitch.hintOpen": "目前 Tab 開啟",
   "quickSwitch.hintOpenNewTab": "新 Tab 開啟",
+  "quickSwitch.opened": "已開啟",
   "quickSwitch.hintClose": "關閉",
   "quickSwitch.groupProjects": "專案",
   "quickSwitch.groupCommands": "命令",

@@ -4590,6 +4590,15 @@ export const en = {
   "settings.themePresetWenjie": "Wenjie",
   "settings.themePresetRococo": "Rose Rococo",
   "settings.themeLayoutStyle": "Layout style",
+  "settings.workspaceLayout": "Interface layout",
+  "settings.workspaceLayoutInfo":
+    "Workspace keeps multi-project tabs, the compact working set and the project library. Classic restores the full collection tree, More menu and single-session top bar. Switching preserves tabs, pins, tags and usage history.",
+  "settings.workspaceLayoutWorkspace": "Workspace",
+  "settings.workspaceLayoutClassic": "Classic",
+  "settings.workspaceLayoutWorkspaceDesc":
+    "Multi-project tabs, working set, tool dock and project library",
+  "settings.workspaceLayoutClassicDesc":
+    "Collection tree, More menu, running group and single-session top bar",
   "settings.themeLayoutStyleInfo":
     "Island keeps three separate cards (default); Layered blends the sidebar into the background and stacks the main area and right panel over each other; Flush fills the window edge to edge with hairline dividers, IDE style.",
   "settings.themeLayoutStyleIsland": "Island",
@@ -8554,6 +8563,7 @@ export const en = {
   "projectLibrary.viewGrid": "Card view",
   "projectLibrary.viewList": "Compact list",
   "projectLibrary.viewGrouped": "Group by collection",
+  "projectLibrary.addProject": "Add project",
   "projectLibrary.batchMode": "Batch manage",
   "projectLibrary.moreActions": "More actions",
   "projectLibrary.relativeJustNow": "just now",
@@ -8613,6 +8623,7 @@ export const en = {
   "quickSwitch.hintNavigate": "Select",
   "quickSwitch.hintOpen": "Open in current tab",
   "quickSwitch.hintOpenNewTab": "Open in new tab",
+  "quickSwitch.opened": "Open",
   "quickSwitch.hintClose": "Close",
   "quickSwitch.groupProjects": "Projects",
   "quickSwitch.groupCommands": "Commands",

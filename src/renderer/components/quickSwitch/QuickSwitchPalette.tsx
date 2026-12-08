@@ -166,6 +166,10 @@ function QuickSwitchPalettePanel({
     return ids;
   }, [notifications.allGroups]);
 
+  const openProjectIds = useMemo(() => {
+    return new Set(workspace.tabs.map((tab) => tab.projectId));
+  }, [workspace.tabs]);
+
   const collectionByProject = useMemo(() => {
     const map = new Map<string, ProjectCollectionRecord>();
     for (const collection of catalog.collections) {
@@ -670,6 +674,11 @@ function QuickSwitchPalettePanel({
                       ))}
                     </span>
                   </span>
+                  {openProjectIds.has(project.projectId) ? (
+                    <span className="quick-switch-open-badge">
+                      {t("quickSwitch.opened", { defaultValue: "Open" })}
+                    </span>
+                  ) : null}
                   {project.frecencyCount > 0 ? (
                     <span
                       className="quick-switch-row-meta"
@@ -736,13 +745,13 @@ function QuickSwitchPalettePanel({
               <kbd className="quick-switch-keycap">{keyToDisplay("enter")}</kbd>
               {t("quickSwitch.hintOpen")}
             </span>
-            <span className="quick-switch-hint">
+            <span className="quick-switch-hint quick-switch-hint-newtab">
               <kbd className="quick-switch-keycap">
                 {isMacOS() ? "Cmd" : "Ctrl"}+{keyToDisplay("enter")}
               </kbd>
               {t("quickSwitch.hintOpenNewTab")}
             </span>
-            <span className="quick-switch-hint">
+            <span className="quick-switch-hint quick-switch-hint-close">
               <kbd className="quick-switch-keycap">
                 {keyToDisplay("escape")}
               </kbd>

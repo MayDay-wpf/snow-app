@@ -17,6 +17,7 @@ import {
   MoreHorizontal,
   Pin,
   PinOff,
+  Plus,
   RefreshCw,
   Search,
   Server,
@@ -123,6 +124,8 @@ export function ProjectLibraryView({
     useState<ProjectStatusFilter>("active");
   const [viewMode, setViewMode] = useState<ProjectLibraryViewMode>("grid");
   const [batchMode, setBatchMode] = useState(false);
+  const [hoveredItemId, setHoveredItemId] = useState<string | null>(null);
+  const [isAddingProject, setIsAddingProject] = useState(false);
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(
     () => new Set<string>(),
   );
@@ -545,6 +548,40 @@ export function ProjectLibraryView({
     }
   };
 
+  const handleAddProject = async (): Promise<void> => {
+    if (isAddingProject) {
+      return;
+    }
+    setIsAddingProject(true);
+    setErrorMessage(null);
+    try {
+      const selectedPath = await window.snow.selectWorkspaceDirectory(
+        t("sidebar.selectLocalDirectoryTitle", {
+          defaultValue: "Select local workspace directory",
+        }),
+      );
+      const trimmedPath = selectedPath?.trim() ?? "";
+      if (trimmedPath) {
+        const name =
+          trimmedPath.split(/[\\/]/).filter(Boolean).pop() || trimmedPath;
+        await window.snow.upsertWorkspaceDirectory({
+          directoryId: `local:${trimmedPath}`,
+          name,
+          path: trimmedPath,
+          kind: "local",
+          isActive: true,
+          sortOrder: 0,
+          source: "manual",
+        });
+        await reloadWorkspaceCatalog();
+      }
+    } catch {
+      setErrorMessage(t("projectLibrary.actionFailed"));
+    } finally {
+      setIsAddingProject(false);
+    }
+  };
+
   const saveTags = (tags: string[]): void => {
     if (tagTarget) {
       setProjectTags(tagTarget.directoryId, tags);
@@ -894,9 +931,28 @@ export function ProjectLibraryView({
         onClick={(event) => handleCardClick(event, item)}
         onKeyDown={(event) => handleCardKeyDown(event, item)}
         onContextMenu={(event) => handleCardContextMenu(event, item)}
+        onMouseEnter={() => setHoveredItemId(item.projectId)}
+        onMouseLeave={() =>
+          setHoveredItemId((previous) =>
+            previous === item.projectId ? null : previous,
+          )
+        }
+        onFocus={() => setHoveredItemId(item.projectId)}
+        onBlur={(event) => {
+          const nextTarget = event.relatedTarget;
+          if (
+            nextTarget instanceof Node &&
+            event.currentTarget.contains(nextTarget)
+          ) {
+            return;
+          }
+          setHoveredItemId((previous) =>
+            previous === item.projectId ? null : previous,
+          );
+        }}
       >
         <div className="project-library-card-head">
-          {renderCheckbox(item)}
+          {batchMode ? renderCheckbox(item) : null}
           <span className="project-library-card-name" title={item.name}>
             {item.name}
           </span>
@@ -906,6 +962,11 @@ export function ProjectLibraryView({
             {renderQuickActions(item)}
           </div>
         </div>
+        {batchMode ? null : hoveredItemId === item.projectId ? (
+          <div className="project-library-checkbox-overlay">
+            {renderCheckbox(item)}
+          </div>
+        ) : null}
         <div
           className="project-library-card-path"
           title={item.path || undefined}
@@ -1119,6 +1180,23 @@ export function ProjectLibraryView({
             >
               <ListChecks size={14} />
               <span>{t("projectLibrary.batchMode")}</span>
+            </button>
+            <button
+              type="button"
+              className="project-library-batch-toggle project-library-add-project"
+              onClick={() => {
+                void handleAddProject();
+              }}
+              disabled={isAddingProject}
+              title={t("projectLibrary.addProject")}
+              aria-label={t("projectLibrary.addProject")}
+            >
+              {isAddingProject ? (
+                <Loader2 className="spin" size={14} />
+              ) : (
+                <Plus size={14} />
+              )}
+              <span>{t("projectLibrary.addProject")}</span>
             </button>
           </div>
         </div>

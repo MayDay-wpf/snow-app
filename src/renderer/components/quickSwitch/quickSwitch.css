@@ -14,6 +14,7 @@
   display: flex;
   flex-direction: column;
   width: min(720px, calc(100vw - 32px));
+  container: quick-switch / inline-size;
   max-height: calc(88vh - 24px);
   overflow: hidden;
   background: var(--surface-island-strong);
@@ -359,6 +360,18 @@
   white-space: nowrap;
 }
 
+.quick-switch-open-badge {
+  flex-shrink: 0;
+  padding: 1px 5px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+  color: var(--text-tertiary);
+  font-size: 10px;
+  line-height: 14px;
+  white-space: nowrap;
+}
+
 .quick-switch-command-icon {
   display: inline-flex;
   align-items: center;
@@ -417,19 +430,26 @@
 
 .quick-switch-footer {
   display: flex;
-  flex-direction: column;
-  gap: 5px;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: nowrap;
+  gap: 8px;
   flex-shrink: 0;
+  min-width: 0;
   padding: 8px 12px 9px;
   border-top: 1px solid var(--border-subtle);
   background: var(--surface-island-muted);
+  white-space: nowrap;
 }
 
 .quick-switch-hints {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 4px 10px;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
   color: var(--text-tertiary);
   font-size: 11px;
   line-height: 18px;
@@ -439,13 +459,19 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  flex: 0 0 auto;
   white-space: nowrap;
 }
 
 .quick-switch-frecency-hint {
+  flex: 0 100 auto;
+  min-width: 0;
+  overflow: hidden;
   color: var(--text-muted);
   font-size: 10px;
   line-height: 14px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 @keyframes quick-switch-overlay-in {
@@ -488,6 +514,30 @@
 
   to {
     transform: rotate(360deg);
+  }
+}
+
+@container quick-switch (max-width: 660px) {
+  .quick-switch-footer {
+    gap: 6px;
+    padding: 7px 10px 8px;
+  }
+
+  .quick-switch-hints {
+    gap: 3px 8px;
+    font-size: 10px;
+  }
+}
+
+@container quick-switch (max-width: 560px) {
+  .quick-switch-hint-newtab {
+    display: none;
+  }
+}
+
+@container quick-switch (max-width: 460px) {
+  .quick-switch-hint-close {
+    display: none;
   }
 }
 

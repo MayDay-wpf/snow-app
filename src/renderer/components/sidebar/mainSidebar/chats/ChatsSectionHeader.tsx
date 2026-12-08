@@ -16,7 +16,7 @@ type ChatsSectionHeaderProps = {
   isArchiveMode: boolean;
   archivedTotal: number;
   isImportingConversations: boolean;
-  projectName: string;
+  projectName?: string;
   onToggleCollapsed: () => void;
   onToggleArchiveMode: () => void;
   onImportConversations: () => void;

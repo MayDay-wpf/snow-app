@@ -43,6 +43,7 @@ import { FEATURE_PAGE_TITLES, isFeaturePageView } from "./featurePages";
 import { getSettingsPageMeta } from "./settingsPages";
 import type { MainContentView } from "./mainContent/types";
 import { hasCustomWindowFrame } from "../utils/platform";
+import { useWorkspaceLayoutMode } from "../workspace/workspaceLayoutStore";
 
 type TopBarProps = {
   activeView: MainContentView;
@@ -84,6 +85,7 @@ export const TopBar = ({
   const hasCustomFrame = hasCustomWindowFrame();
   const isMacOS = navigator.userAgent.includes("Mac");
   const { t, locale } = useI18n();
+  const workspaceLayoutMode = useWorkspaceLayoutMode();
   // 资源管理器显示位置偏好：仅“右侧面板”方案下提供 Plus 菜单入口。
   const [explorerPlacement, setExplorerPlacement] = useState(() =>
     explorerPlacementStore.get(),
@@ -527,7 +529,8 @@ export const TopBar = ({
 
   const isTeamView = activeView === "team";
   const showProjectTabs =
-    activeView === "chat" || activeView === "project-library";
+    workspaceLayoutMode === "workspace" &&
+    (activeView === "chat" || activeView === "project-library");
 
   // Sub-agent conversations: the header shows the activation summary as the
   // title and the launching parent conversation as the subtitle — the project
@@ -856,7 +859,9 @@ export const TopBar = ({
       <TopBarBranchSelector
         repoPath={activeDirectory?.path ?? null}
         directoryId={activeDirectory?.directoryId}
-        fallbackName={activeDirectory?.name}
+        fallbackName={
+          workspaceLayoutMode === "classic" ? activeDirectory?.name : undefined
+        }
         showChangesTab={isRightPanelCollapsed && !isRightPanelFullscreen}
       />
     </div>
