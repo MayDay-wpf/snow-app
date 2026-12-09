@@ -482,15 +482,11 @@
   font-size: 10px;
 }
 
+/* 工具坞：无外框，当前项用底部短线标记 */
 .ws-tool-dock {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 2px;
-  padding: 3px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  background: var(--surface-island-muted);
-  box-shadow: var(--shadow-sm);
+  gap: 4px;
 }
 
 .ws-tool-dock-item {
@@ -521,8 +517,18 @@
 }
 
 .ws-tool-dock-item.is-active {
-  background: color-mix(in srgb, var(--accent-color) 14%, transparent);
-  color: var(--accent-color);
+  color: var(--text-primary);
+}
+
+.ws-tool-dock-item.is-active::after {
+  content: "";
+  position: absolute;
+  right: 22%;
+  bottom: 0;
+  left: 22%;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--accent-color);
 }
 
 .ws-tool-dock-item:focus-visible {

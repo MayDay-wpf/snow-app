@@ -75,6 +75,12 @@ const getFolderName = (p: string): string => {
   return parts[parts.length - 1] || p;
 };
 
+// 模块级缓存：空会话页随新建会话整块重建，重建时先用上次结果铺首帧、
+// 再静默刷新，避免快捷入口 / 最近会话在重建瞬间消失又出现。
+let cachedHasApiConfig: boolean | null = null;
+const cachedWorktrees = new Map<string, GitWorktreeInfo[]>();
+const cachedRecentConversations = new Map<string, ChatConversationRecord[]>();
+
 type EmptyChatGreetingProps = {
   activeDirectory?: WorkspaceDirectoryRecord | null;
   onNavigateToView?: (view: MainContentView) => void;
@@ -93,18 +99,24 @@ export function EmptyChatGreeting({
     handleSelectConversation,
   } = useChatConversationContext();
   const showHelpHint = useHelpGuideHint();
+  const directoryId = activeDirectory?.directoryId;
   const [isAddingProject, setIsAddingProject] = useState(false);
   const [addProjectError, setAddProjectError] = useState<string | null>(null);
-  const [hasApiConfig, setHasApiConfig] = useState<boolean | null>(null);
+  const [hasApiConfig, setHasApiConfig] = useState<boolean | null>(
+    cachedHasApiConfig,
+  );
   const [recentConversations, setRecentConversations] = useState<
     ChatConversationRecord[]
-  >([]);
+  >(() =>
+    directoryId ? (cachedRecentConversations.get(directoryId) ?? []) : [],
+  );
   const [isLoadingRecent, setIsLoadingRecent] = useState(false);
 
-  const [worktrees, setWorktrees] = useState<GitWorktreeInfo[]>([]);
+  const [worktrees, setWorktrees] = useState<GitWorktreeInfo[]>(() =>
+    directoryId ? (cachedWorktrees.get(directoryId) ?? []) : [],
+  );
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  const directoryId = activeDirectory?.directoryId;
   const hasProject = Boolean(directoryId);
   const showRecentConversations =
     hasProject && hasApiConfig === true && !isDetachedWindow;
@@ -128,9 +140,11 @@ export function EmptyChatGreeting({
       window.snow
         .gitListWorktrees(dirId)
         .then((items) => {
+          cachedWorktrees.set(dirId, items);
           setWorktrees(items);
         })
         .catch(() => {
+          cachedWorktrees.set(dirId, []);
           setWorktrees([]);
         });
     };
@@ -151,16 +165,17 @@ export function EmptyChatGreeting({
           if (cancelled) {
             return;
           }
-          setHasApiConfig(
-            configs.some(
-              (config) =>
-                config.isActive &&
-                Boolean(config.baseUrl.trim() || config.apiKey.trim()),
-            ),
+          const hasConfig = configs.some(
+            (config) =>
+              config.isActive &&
+              Boolean(config.baseUrl.trim() || config.apiKey.trim()),
           );
+          cachedHasApiConfig = hasConfig;
+          setHasApiConfig(hasConfig);
         })
         .catch(() => {
           if (!cancelled) {
+            cachedHasApiConfig = false;
             setHasApiConfig(false);
           }
         });
@@ -180,12 +195,19 @@ export function EmptyChatGreeting({
       return;
     }
     let cancelled = false;
-    setRecentConversations([]);
-    setIsLoadingRecent(true);
+    // 有缓存就先渲染缓存，刷新期间保持可见：重建（新建会话）时列表不闪。
+    if (cachedRecentConversations.has(directoryId)) {
+      setRecentConversations(cachedRecentConversations.get(directoryId) ?? []);
+      setIsLoadingRecent(false);
+    } else {
+      setRecentConversations([]);
+      setIsLoadingRecent(true);
+    }
     window.snow
       .listChatConversationsPaginated(directoryId, RECENT_CONVERSATION_LIMIT, 0)
       .then((page) => {
         if (!cancelled) {
+          cachedRecentConversations.set(directoryId, page.items);
           setRecentConversations(page.items);
         }
       })

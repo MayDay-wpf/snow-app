@@ -50,6 +50,7 @@ import {
   ScheduledTaskWorkflowCanvas,
   type ScheduledTaskWorkflowCanvasHandle,
 } from "./scheduledTasks/ScheduledTaskWorkflowCanvas";
+import { ScheduledTasksAiIllustration } from "./scheduledTasks/ScheduledTasksAiIllustration";
 import { AutoDismissNotice } from "../AutoDismissNotice";
 import { ConfirmDialog } from "../common/ConfirmDialog";
 import { CustomSelect } from "../common/CustomSelect";
@@ -3106,6 +3107,7 @@ export function ScheduledTasksPanel({
       className={`scheduled-tasks-ai${isAiTransitioning ? " is-leaving" : ""}`}
     >
       <div className="scheduled-tasks-ai-inner">
+        <ScheduledTasksAiIllustration />
         <h2>
           {t("scheduledTask.ai.title", {
             defaultValue: "Describe the scheduled task you want",
@@ -3256,133 +3258,135 @@ export function ScheduledTasksPanel({
           ) : (
             <>
               <aside className="scheduled-tasks-sidebar">
-          <div className="scheduled-tasks-sidebar-header">
-            <div
-              aria-label={t("scheduledTask.taskListLabel", {
-                defaultValue: "Scheduled task list",
-              })}
-              className="segmented-tabs"
-              role="group"
-            >
-              {filterOptions.map((option) => (
-                <button
-                  aria-pressed={filter === option.key}
-                  className={`segmented-tab${
-                    filter === option.key ? " active" : ""
-                  }`}
-                  disabled={option.disabled}
-                  key={option.key}
-                  onClick={() => setFilter(option.key)}
-                  type="button"
-                >
-                  <span>{option.label}</span>
-                  <small
-                    aria-label={t("scheduledTask.taskCount", {
-                      values: { count: option.count },
-                      defaultValue: `${option.count} tasks`,
+                <div className="scheduled-tasks-sidebar-header">
+                  <div
+                    aria-label={t("scheduledTask.taskListLabel", {
+                      defaultValue: "Scheduled task list",
                     })}
-                    className="scheduled-tasks-count"
+                    className="segmented-tabs"
+                    role="group"
                   >
-                    {option.count}
-                  </small>
-                </button>
-              ))}
-            </div>
-            <button
-              className="scheduled-tasks-new-btn"
-              onClick={openCreatePanel}
-              type="button"
-            >
-              <Plus size={14} strokeWidth={2.2} />
-              {t("scheduledTask.newTask", { defaultValue: "New task" })}
-            </button>
-          </div>
-
-          <div
-            aria-label={t("scheduledTask.taskListLabel", {
-              defaultValue: "Scheduled task list",
-            })}
-            className="scheduled-tasks-list-scroll"
-            role="list"
-          >
-            {visibleTasks.length === 0 ? (
-              <div className="scheduled-tasks-empty">
-                <Clock size={28} strokeWidth={1.4} />
-                <span>
-                  {tasks.length === 0
-                    ? t("scheduledTask.emptyHint", {
-                        defaultValue:
-                          "No scheduled tasks yet. Create one on the right.",
-                      })
-                    : t("scheduledTask.emptyFiltered", {
-                        defaultValue: "No tasks match this filter.",
-                      })}
-                </span>
-              </div>
-            ) : (
-              visibleTasks.map(renderTaskItem)
-            )}
-          </div>
-
-          <div className="scheduled-tasks-sidebar-footer">
-            {!isExecutorReady && (
-              <div className="scheduled-tasks-warning">
-                <AlertCircle size={13} strokeWidth={1.8} />
-                <span>
-                  {t("scheduledTask.executorUnavailable", {
-                    defaultValue:
-                      "AI Loop unavailable — tasks will not run until the chat is ready.",
-                  })}
-                </span>
-              </div>
-            )}
-            {(filter !== "global" && directoryId && projectTasks.length > 0) ||
-            (filter !== "project" && globalTasks.length > 0) ? (
-              <div className="scheduled-tasks-scope-actions">
-                {filter !== "global" &&
-                  directoryId &&
-                  projectTasks.length > 0 && (
-                    <button
-                      className="scheduled-tasks-clear-btn"
-                      onClick={() => setClearOpen(true)}
-                      type="button"
-                    >
-                      <Trash2 size={13} strokeWidth={1.8} />
-                      {t("scheduledTask.clearProject", {
-                        defaultValue: "Clear current project tasks",
-                      })}
-                    </button>
-                  )}
-                {filter !== "project" && globalTasks.length > 0 && (
+                    {filterOptions.map((option) => (
+                      <button
+                        aria-pressed={filter === option.key}
+                        className={`segmented-tab${
+                          filter === option.key ? " active" : ""
+                        }`}
+                        disabled={option.disabled}
+                        key={option.key}
+                        onClick={() => setFilter(option.key)}
+                        type="button"
+                      >
+                        <span>{option.label}</span>
+                        <small
+                          aria-label={t("scheduledTask.taskCount", {
+                            values: { count: option.count },
+                            defaultValue: `${option.count} tasks`,
+                          })}
+                          className="scheduled-tasks-count"
+                        >
+                          {option.count}
+                        </small>
+                      </button>
+                    ))}
+                  </div>
                   <button
-                    className="scheduled-tasks-clear-btn"
-                    onClick={() => setClearGlobalOpen(true)}
+                    className="scheduled-tasks-new-btn"
+                    onClick={openCreatePanel}
                     type="button"
                   >
-                    <Trash2 size={13} strokeWidth={1.8} />
-                    {t("scheduledTask.clearGlobal", {
-                      defaultValue: "Clear global tasks",
-                    })}
+                    <Plus size={14} strokeWidth={2.2} />
+                    {t("scheduledTask.newTask", { defaultValue: "New task" })}
                   </button>
-                )}
-              </div>
-            ) : null}
-          </div>
-        </aside>
+                </div>
 
-        <div
-          className="panel-resizer layout-resizer split-resizer scheduled-tasks-split-resizer"
-          role="separator"
-          aria-label={t("scheduledTask.resizeSidebar", {
-            defaultValue: "Resize list panel",
-          })}
-          aria-orientation="vertical"
-          onPointerDown={handleResizeStart}
-        />
+                <div
+                  aria-label={t("scheduledTask.taskListLabel", {
+                    defaultValue: "Scheduled task list",
+                  })}
+                  className="scheduled-tasks-list-scroll"
+                  role="list"
+                >
+                  {visibleTasks.length === 0 ? (
+                    <div className="scheduled-tasks-empty">
+                      <Clock size={28} strokeWidth={1.4} />
+                      <span>
+                        {tasks.length === 0
+                          ? t("scheduledTask.emptyHint", {
+                              defaultValue:
+                                "No scheduled tasks yet. Create one on the right.",
+                            })
+                          : t("scheduledTask.emptyFiltered", {
+                              defaultValue: "No tasks match this filter.",
+                            })}
+                      </span>
+                    </div>
+                  ) : (
+                    visibleTasks.map(renderTaskItem)
+                  )}
+                </div>
 
-        <main className="scheduled-tasks-content">
-          {panelMode === "details" ? renderDetails() : renderCreateForm()}
-        </main>
+                <div className="scheduled-tasks-sidebar-footer">
+                  {!isExecutorReady && (
+                    <div className="scheduled-tasks-warning">
+                      <AlertCircle size={13} strokeWidth={1.8} />
+                      <span>
+                        {t("scheduledTask.executorUnavailable", {
+                          defaultValue:
+                            "AI Loop unavailable — tasks will not run until the chat is ready.",
+                        })}
+                      </span>
+                    </div>
+                  )}
+                  {(filter !== "global" &&
+                    directoryId &&
+                    projectTasks.length > 0) ||
+                  (filter !== "project" && globalTasks.length > 0) ? (
+                    <div className="scheduled-tasks-scope-actions">
+                      {filter !== "global" &&
+                        directoryId &&
+                        projectTasks.length > 0 && (
+                          <button
+                            className="scheduled-tasks-clear-btn"
+                            onClick={() => setClearOpen(true)}
+                            type="button"
+                          >
+                            <Trash2 size={13} strokeWidth={1.8} />
+                            {t("scheduledTask.clearProject", {
+                              defaultValue: "Clear current project tasks",
+                            })}
+                          </button>
+                        )}
+                      {filter !== "project" && globalTasks.length > 0 && (
+                        <button
+                          className="scheduled-tasks-clear-btn"
+                          onClick={() => setClearGlobalOpen(true)}
+                          type="button"
+                        >
+                          <Trash2 size={13} strokeWidth={1.8} />
+                          {t("scheduledTask.clearGlobal", {
+                            defaultValue: "Clear global tasks",
+                          })}
+                        </button>
+                      )}
+                    </div>
+                  ) : null}
+                </div>
+              </aside>
+
+              <div
+                className="panel-resizer layout-resizer split-resizer scheduled-tasks-split-resizer"
+                role="separator"
+                aria-label={t("scheduledTask.resizeSidebar", {
+                  defaultValue: "Resize list panel",
+                })}
+                aria-orientation="vertical"
+                onPointerDown={handleResizeStart}
+              />
+
+              <main className="scheduled-tasks-content">
+                {panelMode === "details" ? renderDetails() : renderCreateForm()}
+              </main>
             </>
           )}
         </div>

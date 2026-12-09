@@ -1,6 +1,7 @@
 import { Brain, CircleArrowUp, Clock3, Puzzle, StickyNote } from "lucide-react";
 
 import { useI18n } from "../../../../i18n";
+import { formatBadgeCount } from "../../../../utils/formatBadgeCount";
 import type { FeaturePageView } from "../../../featurePages";
 import type { MainContentView } from "../../../mainContent/types";
 import "./workspaceSidebar.css";
@@ -25,9 +26,6 @@ type DockItem = {
 
 const normalizeCount = (value: number): number =>
   Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
-
-const formatCount = (value: number): string =>
-  value > 99 ? "99+" : `${value}`;
 
 export function SidebarToolDock({
   activeMainView,
@@ -80,7 +78,6 @@ export function SidebarToolDock({
             type="button"
             className={`ws-tool-dock-item${isActive ? " is-active" : ""}`}
             onClick={() => onSelectView(item.view)}
-            title={item.label}
             aria-label={accessibleLabel}
             aria-pressed={isActive}
           >
@@ -88,7 +85,7 @@ export function SidebarToolDock({
               {item.icon}
               {item.count > 0 ? (
                 <span className="ws-tool-dock-badge" aria-hidden="true">
-                  {formatCount(item.count)}
+                  {formatBadgeCount(item.count)}
                 </span>
               ) : null}
             </span>

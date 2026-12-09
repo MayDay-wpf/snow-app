@@ -32,6 +32,7 @@ import {
   clientScriptStore,
   useClientScriptStore,
 } from "../../userscripts/clientScriptStore";
+import { formatBadgeCount } from "../../utils/formatBadgeCount";
 import { useChatConversationContext } from "../mainContent/chatMessages";
 import { HelpSkillDisabledDialog } from "../common/HelpSkillDisabledDialog";
 import { Tooltip } from "../common/Tooltip";
@@ -255,11 +256,22 @@ export function ClassicSidebarContent({
 
   // 加载当前项目的记忆总条数，用于侧边栏徽标：挂载、切换项目时刷新
   // （AI 记忆写工具成功后主进程会广播，命中当前项目时同样刷新）。
-  // 无激活项目时仍刷新：全局（跨项目）记忆也会计入徽标。
+  // 项目 ID 就绪前不查询：空目录只会返回跨项目记忆数，不能当作项目总数；
+  // 序号用来丢弃过期响应，避免旧请求覆盖当前项目统计。
+  const memoryStatsRequestRef = useRef(0);
   const refreshMemoryCount = useCallback(() => {
+    const requestId = ++memoryStatsRequestRef.current;
+    if (!activeDirectoryId) {
+      setMemoryCount(0);
+      return;
+    }
     window.snow
       .getProjectMemoryStats(activeDirectoryId)
-      .then((stats) => setMemoryCount(stats.total))
+      .then((stats) => {
+        if (requestId === memoryStatsRequestRef.current) {
+          setMemoryCount(stats.total);
+        }
+      })
       .catch(() => undefined);
   }, [activeDirectoryId]);
 
@@ -640,7 +652,7 @@ export function ClassicSidebarContent({
                       onClick={() => onSelectMainView("memo")}
                       type="button"
                     >
-                      {pendingMemoCount}
+                      {formatBadgeCount(pendingMemoCount)}
                     </button>
                   </Tooltip>
                 )}
@@ -656,7 +668,7 @@ export function ClassicSidebarContent({
                       onClick={() => onSelectMainView("memory")}
                       type="button"
                     >
-                      {memoryCount}
+                      {formatBadgeCount(memoryCount)}
                     </button>
                   </Tooltip>
                 )}
@@ -672,7 +684,7 @@ export function ClassicSidebarContent({
                       onClick={() => onSelectMainView("scheduled-tasks")}
                       type="button"
                     >
-                      {activeScheduledTaskCount}
+                      {formatBadgeCount(activeScheduledTaskCount)}
                     </button>
                   </Tooltip>
                 )}
@@ -688,7 +700,7 @@ export function ClassicSidebarContent({
                       onClick={() => onSelectMainView("plugins")}
                       type="button"
                     >
-                      {enabledPluginCount}
+                      {formatBadgeCount(enabledPluginCount)}
                     </button>
                   </Tooltip>
                 )}
@@ -712,7 +724,9 @@ export function ClassicSidebarContent({
               <AnimatedMemoIcon size={16} strokeWidth={1.8} />
               <span>{t("memo.sidebarEntry", { defaultValue: "Memos" })}</span>
               {pendingMemoCount > 0 && (
-                <span className="sidebar-memo-badge">{pendingMemoCount}</span>
+                <span className="sidebar-memo-badge">
+                  {formatBadgeCount(pendingMemoCount)}
+                </span>
               )}
             </button>
             <button
@@ -730,7 +744,9 @@ export function ClassicSidebarContent({
                 {t("memory.sidebarEntry", { defaultValue: "Memory" })}
               </span>
               {memoryCount > 0 && (
-                <span className="sidebar-memory-badge">{memoryCount}</span>
+                <span className="sidebar-memory-badge">
+                  {formatBadgeCount(memoryCount)}
+                </span>
               )}
             </button>
             <button
@@ -751,7 +767,7 @@ export function ClassicSidebarContent({
               </span>
               {activeScheduledTaskCount > 0 && (
                 <span className="sidebar-memo-badge">
-                  {activeScheduledTaskCount}
+                  {formatBadgeCount(activeScheduledTaskCount)}
                 </span>
               )}
             </button>
@@ -780,7 +796,7 @@ export function ClassicSidebarContent({
               )}
               {enabledPluginCount > 0 && (
                 <span className="sidebar-memory-badge">
-                  {enabledPluginCount}
+                  {formatBadgeCount(enabledPluginCount)}
                 </span>
               )}
             </button>

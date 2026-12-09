@@ -80,6 +80,23 @@ type UseChatInputControllerParams = {
 
 type UseChatInputControllerResult = ChatInputState & ChatInputActions;
 
+/**
+ * 输入区模型选择器的最近一次已解析状态：新建会话 / 切换会话会让输入区实例
+ * 重建，重建时先用它渲染首帧、再由 hydration 结果原地覆盖，避免触发按钮与
+ * 菜单整块闪一次 loading（模型名、思考强度、渠道名都会跳一下）。
+ */
+type SelectorSnapshot = {
+  projectKey: string;
+  apiConfigs: ApiConfigRecord[];
+  selectedApiProfile: string;
+  runtimeApiConfig: ApiConfigRecord | null;
+  selectedModel: string;
+  thinkingOverride: string;
+  responsesFastModeOverride: string | null;
+};
+
+let selectorSnapshot: SelectorSnapshot | null = null;
+
 /** 聚焦可编辑元素并把光标落到内容末尾 */
 const focusEditableAtEnd = (element: HTMLElement | null): void => {
   if (!element) {
@@ -111,6 +128,15 @@ export const useChatInputController = ({
   const { t } = useI18n();
   const { sendKeyMode, setSendKeyMode } = useSendKeyMode();
   const { behavior: busySendBehavior } = useBusySendBehavior();
+  const projectKey = projectId ?? "";
+  // hydration 目标 key：真实 conversationId，或新会话视图的统一标识。
+  const targetKey = conversationId ?? "new-chat";
+  // 快照只在同一项目内复用（渠道/模型可能完全不同）。
+  const seededRef = useRef<SelectorSnapshot | null>(
+    selectorSnapshot && selectorSnapshot.projectKey === projectKey
+      ? selectorSnapshot
+      : null,
+  );
   const [value, setInputValue] = useState("");
   const textareaRef = useRef<HTMLDivElement>(null);
   const setValue = useCallback((content: string): void => {
@@ -123,29 +149,47 @@ export const useChatInputController = ({
   latestValueRef.current = value;
 
   const [models, setModels] = useState<Model[]>([]);
-  const [selectedModel, setSelectedModel] = useState<string>("");
+  const [selectedModel, setSelectedModel] = useState<string>(
+    seededRef.current?.selectedModel ?? "",
+  );
   const [isLoadingModels, setIsLoadingModels] = useState(false);
   const [modelError, setModelError] = useState<string | null>(null);
   const [isModelMenuOpen, setIsModelMenuOpen] = useState(false);
   const [isManualMode, setIsManualMode] = useState(false);
   const [manualValue, setManualValue] = useState("");
   const [runtimeApiConfig, setRuntimeApiConfig] =
-    useState<ApiConfigRecord | null>(null);
+    useState<ApiConfigRecord | null>(
+      seededRef.current?.runtimeApiConfig ?? null,
+    );
   // All available API config profiles. The selected one is conversation-
   // scoped: switching it here never mutates the global profile settings.
-  const [apiConfigs, setApiConfigs] = useState<ApiConfigRecord[]>([]);
-  const [selectedApiProfile, setSelectedApiProfile] = useState<string>("");
+  const [apiConfigs, setApiConfigs] = useState<ApiConfigRecord[]>(
+    seededRef.current?.apiConfigs ?? [],
+  );
+  const [selectedApiProfile, setSelectedApiProfile] = useState<string>(
+    seededRef.current?.selectedApiProfile ?? "",
+  );
   const [modelMenuView, setModelMenuView] = useState<ModelMenuView>("root");
   const [isSubAgentConversation, setIsSubAgentConversation] = useState(false);
-  const [isLoadingApiConfig, setIsLoadingApiConfig] = useState(true);
+  // 有快照时首帧就能渲染选择器，不再从 loading 态起步。
+  const [isLoadingApiConfig, setIsLoadingApiConfig] = useState(
+    seededRef.current === null,
+  );
+  // 已完成 hydration 的目标 key：写入内存态选择前必须匹配当前目标，
+  // 否则会把快照（上一个目标）的选择写到新目标名下。
+  const [hydratedTargetKey, setHydratedTargetKey] = useState<string | null>(
+    null,
+  );
   // `thinkingOverride` is the nullable conversation-level value represented
   // by an empty string in the menu; effectiveThinkingValue is derived below
   // from the selected profile when this is empty.
-  const [thinkingOverride, setThinkingOverride] = useState("");
+  const [thinkingOverride, setThinkingOverride] = useState(
+    seededRef.current?.thinkingOverride ?? "",
+  );
   const [thinkingError, setThinkingError] = useState<string | null>(null);
   const [responsesFastModeOverride, setResponsesFastModeOverride] = useState<
     string | null
-  >(null);
+  >(seededRef.current?.responsesFastModeOverride ?? null);
   const [fastModeError, setFastModeError] = useState<string | null>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
   // Hydration/model requests are scoped to the current project + conversation.
@@ -228,17 +272,10 @@ export const useChatInputController = ({
     const isCurrentRequest = (): boolean =>
       !cancelled && hydrationRequestTokenRef.current === requestToken;
 
-    // Clear every conversation-bound value before starting asynchronous work.
-    // This prevents the previous target from being displayed during hydration.
-    setApiConfigs([]);
-    setSelectedApiProfile("");
-    setRuntimeApiConfig(null);
-    setSelectedModel("");
-    setModels([]);
+    // 交互态（菜单/手动输入/错误提示）每次切换目标都复位：它们不是已解析
+    // 数据，复位不会造成可见闪烁。
     setIsLoadingModels(false);
     setModelError(null);
-    setThinkingOverride("");
-    setResponsesFastModeOverride(null);
     setThinkingError(null);
     setFastModeError(null);
     setIsModelMenuOpen(false);
@@ -246,7 +283,18 @@ export const useChatInputController = ({
     setManualValue("");
     setModelMenuView("root");
     setIsSubAgentConversation(false);
-    setIsLoadingApiConfig(true);
+    // 已解析的渠道/模型只在没有快照时才清空：有快照就沿用已渲染内容，由
+    // 本次结果原地覆盖，避免输入区重建（新建会话）时整块闪一次 loading。
+    if (seededRef.current === null) {
+      setApiConfigs([]);
+      setSelectedApiProfile("");
+      setRuntimeApiConfig(null);
+      setSelectedModel("");
+      setModels([]);
+      setThinkingOverride("");
+      setResponsesFastModeOverride(null);
+      setIsLoadingApiConfig(true);
+    }
 
     const loadRuntimeApiConfig = async (): Promise<void> => {
       try {
@@ -351,6 +399,7 @@ export const useChatInputController = ({
       } finally {
         if (isCurrentRequest()) {
           setIsLoadingApiConfig(false);
+          setHydratedTargetKey(targetKey);
         }
       }
     };
@@ -365,6 +414,7 @@ export const useChatInputController = ({
     };
   }, [
     conversationId,
+    targetKey,
     projectId,
     labels,
     rollbackInputState,
@@ -376,6 +426,11 @@ export const useChatInputController = ({
     if (isLoadingApiConfig || !onRuntimeInputStateChange) {
       return;
     }
+    // 当前目标还没 hydration 完成时不能回写：快照里的选择属于上一个目标，
+    // 写过去会把新会话/新会话的内存态污染成旧值。
+    if (hydratedTargetKey !== targetKey) {
+      return;
+    }
     onRuntimeInputStateChange({
       model: selectedModel,
       apiProfile: selectedApiProfile,
@@ -384,11 +439,39 @@ export const useChatInputController = ({
     });
   }, [
     isLoadingApiConfig,
+    hydratedTargetKey,
+    targetKey,
     onRuntimeInputStateChange,
     responsesFastModeOverride,
     selectedApiProfile,
     selectedModel,
     thinkingOverride,
+  ]);
+
+  // 保持快照最新：输入区实例重建（新建会话 / 切换会话 / 项目切换）时
+  // 直接按它渲染首帧，数据随后由 hydration 原地覆盖。
+  useEffect(() => {
+    if (isLoadingApiConfig) {
+      return;
+    }
+    selectorSnapshot = {
+      projectKey,
+      apiConfigs,
+      selectedApiProfile,
+      runtimeApiConfig,
+      selectedModel,
+      thinkingOverride,
+      responsesFastModeOverride,
+    };
+  }, [
+    projectKey,
+    isLoadingApiConfig,
+    apiConfigs,
+    selectedApiProfile,
+    runtimeApiConfig,
+    selectedModel,
+    thinkingOverride,
+    responsesFastModeOverride,
   ]);
 
   const loadModels = useCallback(

@@ -29242,6 +29242,46 @@ button.user-message-source:hover {
   animation: st-ai-enter 0.28s ease both;
 }
 
+/* AI 生成页插画：表盘 + 循环轨道 + AI 星芒，动画只做缓速流转 */
+.scheduled-tasks-ai-figure {
+  width: min(300px, 100%);
+  height: auto;
+  margin-bottom: 2px;
+}
+
+.st-ai-figure-orbit,
+.st-ai-figure-hand {
+  transform-box: view-box;
+  transform-origin: 176px 90px;
+}
+
+.st-ai-figure-orbit {
+  animation: st-ai-orbit 44s linear infinite;
+}
+
+.st-ai-figure-hand-minute {
+  transform: rotate(-64deg);
+  animation: st-ai-hand-minute 28s linear infinite;
+}
+
+.st-ai-figure-hand-hour {
+  transform: rotate(-152deg);
+  animation: st-ai-hand-hour 168s linear infinite;
+}
+
+.st-ai-figure-star {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: st-ai-star-breathe 5.2s ease-in-out infinite;
+}
+
+.st-ai-figure-node-pulse {
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: st-ai-node-pulse 3.2s ease-out infinite;
+}
+
 .scheduled-tasks-ai-inner h2 {
   margin: 0;
   color: var(--text-primary);
@@ -29344,6 +29384,68 @@ button.user-message-source:hover {
 
   to {
     opacity: 1;
+  }
+}
+
+@keyframes st-ai-orbit {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes st-ai-hand-minute {
+  from {
+    transform: rotate(-64deg);
+  }
+
+  to {
+    transform: rotate(296deg);
+  }
+}
+
+@keyframes st-ai-hand-hour {
+  from {
+    transform: rotate(-152deg);
+  }
+
+  to {
+    transform: rotate(208deg);
+  }
+}
+
+@keyframes st-ai-star-breathe {
+  0%,
+  100% {
+    opacity: 0.78;
+    transform: scale(0.94);
+  }
+
+  50% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+}
+
+@keyframes st-ai-node-pulse {
+  0% {
+    opacity: 0.55;
+    transform: scale(1);
+  }
+
+  70%,
+  100% {
+    opacity: 0;
+    transform: scale(2.5);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .st-ai-figure-orbit,
+  .st-ai-figure-hand-minute,
+  .st-ai-figure-hand-hour,
+  .st-ai-figure-star,
+  .st-ai-figure-node-pulse {
+    animation: none;
   }
 }
 

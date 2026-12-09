@@ -221,10 +221,21 @@ export function WorkspaceSidebarContent({
     };
   }, [refreshPendingMemoCount]);
 
+  // 项目 ID 就绪前不查询（空目录只返回跨项目记忆数）；序号丢弃过期响应
+  const memoryStatsRequestRef = useRef(0);
   const refreshMemoryCount = useCallback(() => {
+    const requestId = ++memoryStatsRequestRef.current;
+    if (!activeDirectoryId) {
+      setMemoryCount(0);
+      return;
+    }
     window.snow
       .getProjectMemoryStats(activeDirectoryId)
-      .then((stats) => setMemoryCount(stats.total))
+      .then((stats) => {
+        if (requestId === memoryStatsRequestRef.current) {
+          setMemoryCount(stats.total);
+        }
+      })
       .catch(() => undefined);
   }, [activeDirectoryId]);
 

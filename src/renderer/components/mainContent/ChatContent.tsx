@@ -476,6 +476,26 @@ const ChatContentBody = ({
   // 整体重挂载、新容器 scrollTop 归零，但 activeConversationId 不变——
   // 滚动状态的复位与初始定位必须据此判断，否则新容器停在顶部。
   const chatRenderKey = `${activeDirectory?.directoryId ?? "no-project"}:${sessionViewKey}:${newChatGeneration}`;
+  // DOM 身份 key 不含 newChatGeneration：点「新建会话」时空会话页与输入区原地
+  // 复用、只更新数据，不再整块重挂载（否则工作树 / 快捷入口 / 最近会话都要
+  // 重新加载，模型选择器也会重新 hydration，视觉上闪一下）。
+  // 滚动与消息栏复位仍按 chatRenderKey（含代次）判断。
+  const chatViewKey = `${activeDirectory?.directoryId ?? "no-project"}:${sessionViewKey}`;
+
+  // 新建会话不再重建输入区：同视图内再次点击时按老行为把焦点还给输入框。
+  const contentRootRef = useRef<HTMLDivElement | null>(null);
+  const lastNewChatGenerationRef = useRef(newChatGeneration);
+  useEffect(() => {
+    if (lastNewChatGenerationRef.current === newChatGeneration) {
+      return;
+    }
+    lastNewChatGenerationRef.current = newChatGeneration;
+    requestAnimationFrame(() => {
+      contentRootRef.current
+        ?.querySelector<HTMLElement>(".chat-input-textarea")
+        ?.focus();
+    });
+  }, [newChatGeneration]);
 
   // 滚动跟随控制器（钉底资格推导、即时钉底、翻页恢复、滚动事件 handlers）。
   const {
@@ -619,7 +639,7 @@ const ChatContentBody = ({
     .join(" ");
 
   return (
-    <div className={chatContentClasses}>
+    <div className={chatContentClasses} ref={contentRootRef}>
       {isFloating && isFloatDismissed ? (
         <ChatFloatIsland onReopen={() => setIsFloatDismissed(false)} />
       ) : (
@@ -648,7 +668,7 @@ const ChatContentBody = ({
             </div>
           ) : null}
           <div
-            key={chatRenderKey}
+            key={chatViewKey}
             className={`chat-area ${isLoadingInitialHistory ? "is-loading-history" : ""}`}
             data-snow-anchor="chat.messages"
             ref={scrollRef}
@@ -764,7 +784,7 @@ const ChatContentBody = ({
               />
             ) : (
               <ChatInput
-                key={chatRenderKey}
+                key={chatViewKey}
                 projectId={activeDirectory?.directoryId}
                 projectName={activeDirectory?.name}
                 surface={surface}
