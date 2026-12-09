@@ -1555,7 +1555,7 @@ export function ProjectLibraryView({
           <>
             <button
               type="button"
-              className="project-library-btn"
+              className="api-settings-form-btn secondary"
               onClick={() => setMoveTarget(null)}
               disabled={isMutating}
             >
@@ -1563,11 +1563,11 @@ export function ProjectLibraryView({
             </button>
             <button
               type="button"
-              className="project-library-btn project-library-btn-primary"
+              className="api-settings-form-btn primary"
               onClick={confirmMove}
               disabled={moveConfirmDisabled}
             >
-              {isMutating ? <Loader2 className="spin" size={13} /> : null}
+              {isMutating ? <Loader2 className="spin" size={15} /> : null}
               <span>
                 {isMoveBatch
                   ? t("projectLibrary.batchMove")

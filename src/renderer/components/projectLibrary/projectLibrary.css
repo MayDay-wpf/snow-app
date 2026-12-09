@@ -917,17 +917,6 @@
   cursor: default;
 }
 
-.project-library-btn-primary {
-  border-color: var(--accent-blue);
-  background: var(--accent-blue-bg);
-  color: var(--accent-blue-text);
-}
-
-.project-library-btn-primary:hover:not(:disabled) {
-  background: var(--accent-blue-bg);
-  color: var(--accent-blue-text);
-}
-
 .project-library-btn-danger {
   border-color: var(--accent-red);
   background: var(--accent-red-bg);
@@ -1071,26 +1060,19 @@
 
 .project-library-tag-input-row {
   display: flex;
-  align-items: center;
+  align-items: stretch;
   gap: 6px;
   margin-top: 2px;
 }
 
+/* 复用 form-dialog-input 的表单外观，这里只管标签行的尺寸分配 */
 .project-library-tag-input {
   flex: 1;
   min-width: 0;
-  padding: 6px 9px;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  background: var(--bg-primary);
-  color: var(--text-primary);
-  font: inherit;
-  font-size: 12.5px;
 }
 
-.project-library-tag-input:focus {
-  outline: none;
-  border-color: var(--accent-color);
+.project-library-tag-input-row .api-settings-form-btn {
+  flex-shrink: 0;
 }
 
 .project-library-tag-input::placeholder {

@@ -77,14 +77,14 @@ export function ProjectTagDialog({
         <>
           <button
             type="button"
-            className="project-library-btn"
+            className="api-settings-form-btn secondary"
             onClick={onClose}
           >
             {t("projectLibrary.tagsCancel")}
           </button>
           <button
             type="button"
-            className="project-library-btn project-library-btn-primary"
+            className="api-settings-form-btn primary"
             onClick={() => onSave(draftTags)}
           >
             {t("projectLibrary.tagsSave")}
@@ -97,7 +97,7 @@ export function ProjectTagDialog({
       </div>
       <div className="project-library-tag-input-row">
         <input
-          className="project-library-tag-input"
+          className="form-dialog-input project-library-tag-input"
           value={inputValue}
           maxLength={MAX_PROJECT_TAG_LENGTH}
           placeholder={t("projectLibrary.tagsPlaceholder")}
@@ -109,7 +109,7 @@ export function ProjectTagDialog({
         />
         <button
           type="button"
-          className="project-library-btn project-library-btn-primary"
+          className="api-settings-form-btn primary"
           onClick={addTag}
           disabled={!canAdd}
           title={t("projectLibrary.tagsAdd")}
