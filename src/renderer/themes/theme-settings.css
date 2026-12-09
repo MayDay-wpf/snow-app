@@ -46,9 +46,9 @@
   text-align: center;
 }
 
-.theme-mode-selector-stretch .theme-mode-option {
-  flex: 1 1 0;
-  min-width: 0;
+.theme-mode-selector-even .theme-mode-option {
+  flex: 0 0 auto;
+  min-width: 96px;
 }
 
 .theme-preset-grid {

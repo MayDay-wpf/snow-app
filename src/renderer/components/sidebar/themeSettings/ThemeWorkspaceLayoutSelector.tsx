@@ -35,7 +35,7 @@ export function ThemeWorkspaceLayoutSelector({
 
   return (
     <div
-      className="theme-mode-selector theme-mode-selector-stretch"
+      className="theme-mode-selector theme-mode-selector-even"
       role="radiogroup"
     >
       {LAYOUT_OPTIONS.map((option) => {
