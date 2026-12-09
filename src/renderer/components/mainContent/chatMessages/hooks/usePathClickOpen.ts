@@ -51,13 +51,75 @@ const hasTextSelection = (): boolean => {
 const FILE_PATH_CODE_SELECTOR = "code.md-file-path[data-file-path]";
 const FILE_PATH_MISSING_CLASS = "md-file-path-missing";
 
-/** 「打开方式」右键菜单的目标：已解析到磁盘的真实条目与右键位置。 */
+/**
+ * 「未找到」标记：类名负责样式，title 给出原因，dataset 记录原 title 以便恢复。
+ * 路径恢复后再次操作会清掉标记与提示。
+ */
+const markPathMissing = (
+  element: HTMLElement,
+  missing: boolean,
+  message: string,
+): void => {
+  if (missing) {
+    if (element.dataset.fileLinkMissing !== "1") {
+      element.dataset.fileLinkMissing = "1";
+      const previousTitle = element.getAttribute("title");
+      if (previousTitle) {
+        element.dataset.fileLinkTitle = previousTitle;
+      }
+    }
+    element.classList.add(FILE_PATH_MISSING_CLASS);
+    element.title = message;
+    return;
+  }
+  if (element.dataset.fileLinkMissing !== "1") {
+    return;
+  }
+  delete element.dataset.fileLinkMissing;
+  element.classList.remove(FILE_PATH_MISSING_CLASS);
+  const previousTitle = element.dataset.fileLinkTitle;
+  delete element.dataset.fileLinkTitle;
+  if (previousTitle) {
+    element.title = previousTitle;
+  } else {
+    element.removeAttribute("title");
+  }
+};
+
+/** 右键目标对应的文件引用：非 http 文件链接优先，其次是 md-file-path 行内代码。 */
+const readPathReference = (
+  target: Element,
+): { element: HTMLElement; raw: string } | null => {
+  const anchor = target.closest<HTMLAnchorElement>("a[href]");
+  if (anchor) {
+    const href = anchor.getAttribute("href")?.trim() ?? "";
+    if (/^https?:\/\//i.test(href)) {
+      return null;
+    }
+    const decoded = /^file:/i.test(href) ? href : decodeHref(href);
+    return looksLikePath(decoded) ? { element: anchor, raw: decoded } : null;
+  }
+  const pathCode = target.closest<HTMLElement>(FILE_PATH_CODE_SELECTOR);
+  const raw = pathCode?.dataset.filePath?.trim() ?? "";
+  return pathCode && raw ? { element: pathCode, raw } : null;
+};
+
+/**
+ * 「打开方式」右键菜单的目标。
+ * resolved 为 false 时只提供复制路径（path 为引用原文），
+ * isRemote 为 true 表示 SSH 工作区路径，不做本机解析与打开。
+ */
 export type PathMenuTarget = {
   /** 右键位置（viewport 坐标）。 */
   x: number;
   y: number;
+  /** 复制路径：本地解析成功为绝对路径，未找到 / 远程为引用原文。 */
   path: string;
   isDirectory: boolean;
+  /** 是否解析到磁盘上真实存在的本地条目。 */
+  resolved: boolean;
+  /** 是否位于 SSH 远端的路径。 */
+  isRemote: boolean;
 };
 
 /** 路径是否为本地条目（其他 scheme 如 http / data / javascript 不参与打开方式）。 */
@@ -85,12 +147,13 @@ const isLocalEntryPath = (path: string): boolean =>
  * 媒体类文件交给系统默认应用，其余在右侧文件阅读器中打开；找不到时给触发元素
  * 打上「未找到」标记。
  *
- * 右键：命中同一批 inline code 时解析为绝对路径，返回「打开方式」菜单目标
- * （见 pathMenu），由调用方渲染 FilePathOpenMenu。
+ * 右键：命中文件链接或行内路径代码时解析为绝对路径，返回「打开方式」菜单目标
+ * （见 pathMenu），由调用方渲染 FilePathOpenMenu；未找到或远程路径仍返回目标，
+ * 以便复制引用路径。
  */
 export const usePathClickOpen = (
   directoryPath: string | undefined,
-  directoryId: string | undefined
+  directoryId: string | undefined,
 ): {
   onClick: (event: React.MouseEvent<HTMLDivElement>) => void;
   onAuxClick: (event: React.MouseEvent<HTMLDivElement>) => void;
@@ -161,8 +224,8 @@ export const usePathClickOpen = (
       const sshWorkspacePath = explicitSsh
         ? path
         : directoryPath?.startsWith("ssh://")
-        ? directoryPath
-        : null;
+          ? directoryPath
+          : null;
       const resolving = sshWorkspacePath
         ? window.snow.sshResolveFileLink(sshWorkspacePath, path)
         : window.snow.resolveFileLink(directoryPath ?? null, path);
@@ -171,16 +234,19 @@ export const usePathClickOpen = (
         .then((resolved) => {
           if (!resolved) {
             if (source) {
-              source.classList.add(FILE_PATH_MISSING_CLASS);
-              source.title = t("markdown.filePathNotFound");
+              markPathMissing(source, true, t("markdown.filePathNotFound"));
             }
             return;
+          }
+          // 文件已恢复：清掉旧的「未找到」标记。
+          if (source) {
+            markPathMissing(source, false, t("markdown.filePathNotFound"));
           }
           if (sshWorkspacePath) {
             openResolvedRemoteEntry(
               resolved,
               { workspacePath: sshWorkspacePath, directoryId },
-              focusLine
+              focusLine,
             );
             return;
           }
@@ -194,7 +260,7 @@ export const usePathClickOpen = (
           console.error("Failed to resolve file path from chat", error);
         });
     },
-    [directoryId, directoryPath, t]
+    [directoryId, directoryPath, t],
   );
 
   const handleClick = useCallback(
@@ -280,53 +346,89 @@ export const usePathClickOpen = (
         }
       }
     },
-    [openPath]
+    [openPath],
   );
 
-  // 右键正文里的文件路径：先解析为磁盘上的真实条目，再给出「打开方式」菜单目标。
-  // SSH 工作区的路径在远端，系统文件管理器与 IDE 都无法打开，保持默认行为。
+  // 右键正文里的文件引用（文件链接 / 行内路径代码）：本地路径先解析真实条目，
+  // 再给出「打开方式」菜单目标；未找到时仍打开菜单以支持复制引用路径。
+  // SSH 远端路径不解析，直接提供复制路径，避免本机打开远端文件。
   const handleContextMenu = useCallback(
     (event: React.MouseEvent<HTMLDivElement>): void => {
       const target = event.target;
       if (!(target instanceof Element)) {
         return;
       }
-      const pathCode = target.closest<HTMLElement>(FILE_PATH_CODE_SELECTOR);
-      if (!pathCode || pathCode.closest("a[href]")) {
+      const reference = readPathReference(target);
+      if (!reference) {
         return;
       }
-      if (directoryPath?.startsWith("ssh://")) {
+      const parsed = parsePathWithLine(reference.raw);
+      const isFileUrl = /^file:/i.test(parsed.path);
+      // A file URL is explicitly local, never reinterpret it as an SSH path.
+      if (isFileUrl && directoryPath?.startsWith("ssh://")) {
         return;
       }
-      const parsed = parsePathWithLine(pathCode.dataset.filePath ?? "");
-      const path = /^file:/i.test(parsed.path)
-        ? localFileUrlToPath(parsed.path)
-        : parsed.path;
-      if (!path || !isLocalEntryPath(path)) {
+      const path = isFileUrl ? localFileUrlToPath(parsed.path) : parsed.path;
+      if (!path) {
+        return;
+      }
+      const explicitSsh = /^ssh:\/\//i.test(path);
+      const sshWorkspacePath = explicitSsh
+        ? path
+        : directoryPath?.startsWith("ssh://")
+          ? directoryPath
+          : null;
+      if (!sshWorkspacePath && !isLocalEntryPath(path)) {
         return;
       }
       event.preventDefault();
       const { clientX: x, clientY: y } = event;
+      if (sshWorkspacePath) {
+        setPathMenu({
+          x,
+          y,
+          path,
+          isDirectory: false,
+          resolved: false,
+          isRemote: true,
+        });
+        return;
+      }
+      const missingText = t("markdown.filePathNotFound");
+      const showMissingMenu = (): void => {
+        markPathMissing(reference.element, true, missingText);
+        setPathMenu({
+          x,
+          y,
+          path,
+          isDirectory: false,
+          resolved: false,
+          isRemote: false,
+        });
+      };
       void window.snow
         .resolveFileLink(directoryPath ?? null, path)
         .then((resolved) => {
           if (!resolved) {
-            pathCode.classList.add(FILE_PATH_MISSING_CLASS);
-            pathCode.title = t("markdown.filePathNotFound");
+            showMissingMenu();
             return;
           }
+          markPathMissing(reference.element, false, missingText);
           setPathMenu({
             x,
             y,
             path: resolved.path,
             isDirectory: resolved.isDirectory,
+            resolved: true,
+            isRemote: false,
           });
         })
         .catch((error: unknown) => {
           console.error("Failed to resolve file path from chat", error);
+          showMissingMenu();
         });
     },
-    [directoryPath, t]
+    [directoryPath, t],
   );
 
   // auxclick 与 click 共用同一处理：Chromium 中 Ctrl/Cmd+点击或中键点击

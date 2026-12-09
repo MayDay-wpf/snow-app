@@ -833,7 +833,7 @@ const ChatContentBody = ({
         </>
       )}
 
-      {/* 正文文件路径（md-file-path）右键菜单：文件管理器 / 系统默认应用 / IDE。 */}
+      {/* 正文文件引用右键菜单：复制路径 / 文件管理器 / 系统默认应用 / IDE。 */}
       {pathClickOpenProps.pathMenu ? (
         <FilePathOpenMenu
           target={pathClickOpenProps.pathMenu}

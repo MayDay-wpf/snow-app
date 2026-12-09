@@ -18,6 +18,7 @@ import {
   useWorkspaceCatalog,
 } from "../../workspace/workspaceCatalog";
 import { Tooltip } from "../common/Tooltip";
+import { OverlayScrollbar } from "../common/OverlayScrollbar";
 import { useChatConversationContext } from "../mainContent/chatMessages";
 import { useCrossProjectNotifications } from "../sidebar/mainSidebar/useCrossProjectNotifications";
 
@@ -86,41 +87,6 @@ export function ProjectTabsBar(): React.JSX.Element {
   }, [tabs]);
 
   const tabRefs = useRef(new Map<string, HTMLDivElement>());
-
-  useEffect(() => {
-    const node = scrollRef.current;
-    if (!node) {
-      return;
-    }
-    const preventScrollChaining = (event: WheelEvent): void => {
-      if (node.scrollWidth <= node.clientWidth) {
-        return;
-      }
-      if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) {
-        return;
-      }
-      event.preventDefault();
-    };
-    node.addEventListener("wheel", preventScrollChaining, { passive: false });
-    return () => {
-      node.removeEventListener("wheel", preventScrollChaining);
-    };
-  }, []);
-
-  const handleWheel = (event: React.WheelEvent<HTMLDivElement>): void => {
-    const node = scrollRef.current;
-    if (!node) {
-      return;
-    }
-    if (node.scrollWidth <= node.clientWidth) {
-      return;
-    }
-    if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) {
-      return;
-    }
-    const delta = event.deltaMode === 1 ? event.deltaY * 16 : event.deltaY;
-    node.scrollLeft += delta;
-  };
 
   useEffect(() => {
     if (!activeTabId) {
@@ -255,7 +221,11 @@ export function ProjectTabsBar(): React.JSX.Element {
       aria-label={tabsLabel}
       title={shortcutHint}
     >
-      <div className="project-tabs-scroll" ref={scrollRef} onWheel={handleWheel}>
+      <OverlayScrollbar
+        className="project-tabs-scroll"
+        orientation="horizontal"
+        ref={scrollRef}
+      >
         {tabs.map((tab, index) => {
           const status = resolveStatus(tab);
           const collection = findCollectionForProject(
@@ -330,35 +300,32 @@ export function ProjectTabsBar(): React.JSX.Element {
                   </>
                 ) : null}
               </span>
-              <Tooltip content={closeLabel} placement="bottom">
-                <button
-                  className="project-tabs-close"
-                  type="button"
-                  aria-label={closeLabel}
-                  title={closeLabel}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    workspaceCommands.closeTab(tab.tabId);
-                  }}
-                >
-                  <X size={12} strokeWidth={2.2} />
-                </button>
-              </Tooltip>
+              <button
+                className="project-tabs-close"
+                type="button"
+                aria-label={closeLabel}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  workspaceCommands.closeTab(tab.tabId);
+                }}
+              >
+                <X size={12} strokeWidth={2.2} />
+              </button>
             </div>
           );
         })}
-        <Tooltip content={newTabLabel} placement="bottom">
-          <button
-            className="project-tabs-icon-btn project-tabs-new-btn"
-            type="button"
-            aria-label={newTabLabel}
-            title={newTabLabel}
-            onClick={() => openQuickSwitch({ preferNewTab: true })}
-          >
-            <Plus size={16} strokeWidth={2} />
-          </button>
-        </Tooltip>
-      </div>
+      </OverlayScrollbar>
+      <Tooltip content={newTabLabel} placement="bottom">
+        <button
+          className="project-tabs-icon-btn project-tabs-new-btn"
+          type="button"
+          aria-label={newTabLabel}
+          title={newTabLabel}
+          onClick={() => openQuickSwitch({ preferNewTab: true })}
+        >
+          <Plus size={16} strokeWidth={2} />
+        </button>
+      </Tooltip>
     </div>
   );
 }

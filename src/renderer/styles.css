@@ -15739,6 +15739,14 @@ body.is-panel-resizing * {
   filter: grayscale(1);
 }
 
+/* 文件链接（a[href]）同样支持「未找到」标记，与行内路径代码保持一致的降级样式。 */
+.chat-area a.md-file-path-missing {
+  cursor: default;
+  color: var(--text-muted);
+  text-decoration: none;
+  background: var(--bg-tertiary);
+}
+
 /* Handoff tag（工作流交接文档折叠块，由 markdown-it handoff_block 生成）：
    收起态是与来源徽章同语言的主题色胶囊（accent 淡底 + 主题色交接图标 +
    chevron），点击展开主题色引用面板（accent 左竖线 + 淡底）。 */
