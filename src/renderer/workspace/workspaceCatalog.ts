@@ -4,10 +4,7 @@ import type {
   ProjectCollectionRecord,
   WorkspaceDirectoryRecord,
 } from "../../preload";
-import {
-  applyLegacyArchiveCollections,
-  pruneUnknownProjects,
-} from "./projectWorkspaceStore";
+import { pruneUnknownProjects } from "./projectWorkspaceStore";
 
 export type WorkspaceCatalogState = {
   directories: WorkspaceDirectoryRecord[];
@@ -81,9 +78,6 @@ export const reloadWorkspaceCatalog = (): Promise<void> => {
         error: null,
         loadedAt: Date.now(),
       });
-      if (loadedCollections) {
-        applyLegacyArchiveCollections(loadedCollections);
-      }
       pruneUnknownProjects(
         new Set(directories.map((directory) => directory.directoryId)),
       );

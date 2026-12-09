@@ -362,6 +362,9 @@ textarea:focus-visible {
   min-width: 0;
   height: 100%;
   overflow-y: auto;
+  /* overflow-y:auto 会把横向轴也算成 auto：工具行里的 nowrap 长文本一旦溢出，
+     会话记录就能被左右拖动，这里明确只做纵向滚动。 */
+  overflow-x: hidden;
   overscroll-behavior: contain;
   /* 输入区已是 .stage 网格的独立一行，消息区不再为它预留底部空白。 */
   padding: 22px 14px;
@@ -5092,7 +5095,6 @@ html[data-theme="light"] .settings-option {
   border: 0;
   border-radius: 10px;
   background: transparent;
-  overflow: visible;
 }
 :root[data-tool-card-style="chips"] details.tool.tcn > summary.tc-summary {
   gap: 6px;
@@ -5212,7 +5214,6 @@ html[data-theme="light"][data-tool-card-style="chips"]
   border: 0;
   border-radius: 0;
   background: transparent;
-  overflow: visible;
 }
 :root[data-tool-card-style="minimal"] details.tool.tcn > summary.tc-summary {
   gap: 5px;

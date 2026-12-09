@@ -59,7 +59,7 @@ Each card has three rows:
 
 Hovering or focusing a card reveals Pin, New tab, and More actions at the top right. The More/context menu provides Edit tags, Move to collection, Archive/Restore, and Delete record. Delete record removes only the workspace registration, not files on disk. Batch mode supports pin, archive, restore, move to collection, and clear selection.
 
-Projects that historically lived in a collection named `归档项目` (or `已归档`) are treated as archived on first load and recorded in a local marker. They do not appear in the active list or inflate the unarchived count. Restoring one does not re-archive it merely because it remains in the old collection. The underlying SQLite collection data is unchanged.
+Archive state comes only from a project's own archive action and is never inferred from collection names: a collection named `归档项目` (or `已归档`) behaves like any other collection and keeps its members visible. Earlier builds treated members of such collections as archived; that behavior is gone, and records it wrongly wrote are not restored automatically — switch the status filter to Archived to restore them by hand. The underlying SQLite collection data is unchanged.
 
 ### 2.4 Workspace Shortcuts
 
@@ -111,13 +111,13 @@ The Workspace project library's More menu provides tags, collections, archive, a
 
 - Switch back to Workspace: Settings → Theme Settings → Interface layout → Workspace.
 - If Settings is unavailable, clear only `snow.workspace.layoutMode.v1` to return to the default Workspace layout. Do not clear `snow.workspace.tabs.v1`, `snow.workspace.projects.v1`, or `snow.workspace.frecency.v1`; doing so loses tabs, pins, archive state, tags, or usage history.
-- The legacy archive-collection migration runs once. A restored project is not automatically archived again.
+- Archive flags written by the removed name-based rule are left untouched. Restore them manually from the Archived status filter if needed.
 
 ### 4.3 Troubleshooting
 
 - **Tabs disappeared after switching to Classic?** The tab data is still there; switch back to Workspace to restore it.
 - **Workspace shortcuts do nothing?** Confirm that the current layout is Workspace; Classic intentionally disables them.
-- **An old project is missing from the library?** Check whether the status filter is Active, Archived, or All, and whether the project is in the legacy `归档项目` collection.
+- **An old project is missing from the library?** Check whether the status filter is Active, Archived, or All, and whether the search, collection, or tag filters exclude it.
 - **Project-name casing changed?** The conversation header uses the original project name. If it still looks capitalized, check for a custom theme or client script override.
 
 ## 5. Implementation Anchors
@@ -131,4 +131,3 @@ The Workspace project library's More menu provides tags, collections, archive, a
 - `src/renderer/components/TopBar/ProjectTabsBar.tsx::ProjectTabsBar`
 - `src/renderer/components/projectLibrary/ProjectLibraryView.tsx::ProjectLibraryView`
 - `src/renderer/components/quickSwitch/QuickSwitchPalette.tsx::QuickSwitchPalette`
-- `src/renderer/workspace/projectWorkspaceStore.ts::applyLegacyArchiveCollections`
