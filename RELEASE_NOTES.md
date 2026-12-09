@@ -1,5 +1,26 @@
 # Release Notes
 
+## v0.6.0
+
+### New Features
+
+- **Workspace Layout and Project Library**: a second interface layout with persistent multi-project tabs (drag to reorder, status dots, `Ctrl+1–9` / `Ctrl+Tab` / `Ctrl+W`), a `Ctrl+K` quick-switch palette, a sidebar working set with cross-project running sessions, and a project library with grid/list/collection views, tags, archive and batch actions; the layout selector shows thumbnails, and Classic remains the default.
+- **Move Running Commands to Background**: a foreground Bash call can be moved to the background without interrupting it; remaining output goes to its log and the call returns a detached result immediately.
+- **Initialize Git While Adding a Directory**: adding a local folder that is not a repository offers to run `git init` in place.
+
+### Improvements
+
+- File references gain "Copy path" in the context menu, and project tabs get an overlay scrollbar.
+- Hook execution groups collapse and expand.
+- New chats reuse the existing chat view instead of remounting, removing the flicker; the empty-chat quick actions stay hidden until recent conversations are loaded.
+- Chat scroll positions are restored when switching conversations, and the scheduled-task AI panel gains an illustration.
+
+### Bug Fixes
+
+- Windows overwrite upgrades no longer drop the taskbar pin.
+- The top bar drag region follows the correct order, and the quick-switch palette gains a close button.
+- Deferred tool search falls back to the server name when plugin metadata is missing instead of failing.
+
 ## v0.5.31
 
 ### New Features
