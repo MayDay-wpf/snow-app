@@ -4,20 +4,21 @@
 > This document governs Snow App's documentation architecture, bilingual maintenance, code evidence, diagram sources, and review gates. See the [feature coverage audit](FEATURE_COVERAGE.md) for the current coverage inventory.
 
 <a id="中文规范"></a>
+
 ## 中文规范
 
 ### 1. 信息架构
 
 文档采用 Diátaxis 思路，但以产品可维护性为最终判据：
 
-| 层级 | 目录或文件 | 读者问题 | 内容边界 |
-| --- | --- | --- | --- |
-| 总索引 | `docs/README.md` | “有哪些文档？” | 所有可发布 Markdown 的唯一导航入口；每个文档只能漏登为审计失败。 |
-| 快速开始 | `docs/zh-CN/1-*.md` | “怎样第一次成功运行？” | 最短成功路径、必要前置条件、首个可验证结果。 |
-| 使用指南 | `docs/zh-CN/2-使用指南/` | “怎样完成某个任务？” | 面向目标的步骤、前置条件、结果验证、失败恢复。 |
-| 参考手册 | `docs/zh-CN/3-参考手册/` | “准确的字段、工具或路径是什么？” | 枚举、默认值、约束、作用域、兼容性和安全语义。 |
-| 架构与开发 | `docs/zh-CN/4-架构与开发/` | “系统为何这样设计，如何安全修改？” | 分层、数据流、扩展链路、构建、测试和排障。 |
-| 治理产物 | `docs/FEATURE_COVERAGE.md`, `docs/DOCUMENTATION_GUIDE.md` | “覆盖是否完整，如何持续维护？” | 跨语言共享的双语审计与流程规范。 |
+| 层级       | 目录或文件                                                | 读者问题                           | 内容边界                                                         |
+| ---------- | --------------------------------------------------------- | ---------------------------------- | ---------------------------------------------------------------- |
+| 总索引     | `docs/README.md`                                          | “有哪些文档？”                     | 所有可发布 Markdown 的唯一导航入口；每个文档只能漏登为审计失败。 |
+| 快速开始   | `docs/zh-CN/1-*.md`                                       | “怎样第一次成功运行？”             | 最短成功路径、必要前置条件、首个可验证结果。                     |
+| 使用指南   | `docs/zh-CN/2-使用指南/`                                  | “怎样完成某个任务？”               | 面向目标的步骤、前置条件、结果验证、失败恢复。                   |
+| 参考手册   | `docs/zh-CN/3-参考手册/`                                  | “准确的字段、工具或路径是什么？”   | 枚举、默认值、约束、作用域、兼容性和安全语义。                   |
+| 架构与开发 | `docs/zh-CN/4-架构与开发/`                                | “系统为何这样设计，如何安全修改？” | 分层、数据流、扩展链路、构建、测试和排障。                       |
+| 治理产物   | `docs/FEATURE_COVERAGE.md`, `docs/DOCUMENTATION_GUIDE.md` | “覆盖是否完整，如何持续维护？”     | 跨语言共享的双语审计与流程规范。                                 |
 
 英文树 `docs/en/` 与中文树按“分类编号/文档编号”一一映射，例如中文 `2-使用指南/9-*` 对应英文 `2-guides/9-*`。文件名可按语言自然表达，但编号、主题、产品行为和示例必须实质对等。
 
@@ -42,7 +43,7 @@
 
 代码锚点使用仓库相对路径并放在反引号中：
 
-- 推荐：`native/src/mcp/tools.rs::collect_all_mcp_tools`
+- 推荐：`native/crates/snow-mcp/src/tools/mod.rs::collect_all_mcp_tools`
 - 推荐：`src/renderer/components/sidebar/settingsItems.ts` 中的 `SETTINGS_ITEMS`
 - 不推荐：只有文件名 `tools.rs`，因为无法唯一定位。
 - 不推荐：把易漂移的绝对行号作为唯一证据；行号可辅助，但必须同时给文件或符号。
@@ -71,24 +72,30 @@ Renderer UI
 > 适用版本、平台或作用域。
 
 ## 目标
+
 完成后用户能观察到的结果。
 
 ## 前置条件
+
 - 必需配置
 - 权限或平台限制
 
 ## 操作步骤
+
 1. 从真实 UI 入口开始。
 2. 给出必要输入和选择。
 3. 在副作用前标注确认与影响。
 
 ## 验证
+
 说明成功状态、可见反馈或查询方式。
 
 ## 常见问题与恢复
+
 列出稳定错误条件、无损恢复和需人工确认的破坏性操作。
 
 ## 实现锚点
+
 - `path/to/file.ts::symbol`
 ```
 
@@ -98,19 +105,24 @@ Renderer UI
 # <对象>参考
 
 ## 作用域与来源
+
 配置文件、数据库、项目级或全局级来源。
 
 ## 字段或命令
+
 | 名称 | 类型 | 必填 | 默认值 | 约束 | 生效时机 |
-| --- | --- | --- | --- | --- | --- |
+| ---- | ---- | ---- | ------ | ---- | -------- |
 
 ## 状态与错误
+
 稳定状态、错误码、回退行为。
 
 ## 安全与兼容性
+
 脱敏、确认、平台差异、弃用策略。
 
 ## 源码锚点
+
 - `path/to/implementation.rs::symbol`
 ```
 
@@ -120,12 +132,19 @@ Renderer UI
 # <子系统>架构
 
 ## 上下文与目标
+
 ## 职责与非职责
+
 ## 组件和边界
+
 ## 调用或数据流
+
 ## 状态、失败与恢复
+
 ## 安全、性能与平台权衡
+
 ## 扩展步骤与验证
+
 ## 源码锚点
 ```
 
@@ -152,12 +171,12 @@ Renderer UI
 
 Mermaid 源码必须保存在 Markdown 的 `mermaid` fence 中，允许的图类型为：
 
-| 类型 | 首行 | 用途 |
-| --- | --- | --- |
-| 流程图 | `flowchart TD` 或其他合法方向 | 用户步骤、决策、数据流。 |
-| 时序图 | `sequenceDiagram` | 跨进程、网络和异步交互。 |
-| 状态图 | `stateDiagram-v2` | 会话、任务、更新或迁移状态。 |
-| ER 图 | `erDiagram` | 持久化实体与关系。 |
+| 类型   | 首行                          | 用途                         |
+| ------ | ----------------------------- | ---------------------------- |
+| 流程图 | `flowchart TD` 或其他合法方向 | 用户步骤、决策、数据流。     |
+| 时序图 | `sequenceDiagram`             | 跨进程、网络和异步交互。     |
+| 状态图 | `stateDiagram-v2`             | 会话、任务、更新或迁移状态。 |
+| ER 图  | `erDiagram`                   | 持久化实体与关系。           |
 
 规则：
 
@@ -218,7 +237,7 @@ erDiagram
 - [ ] 新增文档已登记到 `docs/README.md`，相对链接均可解析。
 - [ ] Mermaid 保留可评审源码，未用二进制图片替代。
 - [ ] `node scripts/check-docs.cjs` 通过；若因并行集成阶段的索引尚未更新而失败，必须在交接中逐项列出，不得宣称检查通过。
-- [ ] 涉及 `src/` 时运行 TypeScript 检查；涉及 `native/src/` 时运行 Rust 构建/检查并重启应用验证；纯文档与检查脚本变更至少运行文档检查器和脚本语法检查。
+- [ ] 涉及 `src/` 时运行 TypeScript 检查；涉及 `native/crates/` 时运行 Rust 构建/检查并重启应用验证；纯文档与检查脚本变更至少运行文档检查器和脚本语法检查。
 
 ### 7. 评审流程
 
@@ -242,20 +261,21 @@ flowchart LR
 评审记录至少回答：改了什么用户行为、代码证据在哪里、两种语言如何同步、如何验证、还有哪些明确的非目标。发现事实冲突时，以当前可达代码行为为准并在同一变更中修正文档。
 
 <a id="english-guidelines"></a>
+
 ## English guidelines
 
 ### 1. Information architecture
 
 Snow App uses a Diátaxis-inspired structure with product maintainability as the deciding rule:
 
-| Layer | Directory or file | Reader question | Boundary |
-| --- | --- | --- | --- |
-| Master index | `docs/README.md` | “What documentation exists?” | The single navigation entry for every publishable Markdown file. An unlisted document is an audit failure. |
-| Tutorial | `docs/en/1-*.md` | “How do I succeed on the first run?” | Shortest successful path, prerequisites, and first verifiable result. |
-| How-to guides | `docs/en/2-guides/` | “How do I complete a task?” | Goal-oriented steps, prerequisites, verification, and recovery. |
-| Reference | `docs/en/3-reference/` | “What exactly is this field, tool, or path?” | Enumerations, defaults, constraints, scopes, compatibility, and security semantics. |
-| Architecture and development | `docs/en/4-architecture-and-development/` | “Why is the system designed this way, and how can it be changed safely?” | Layers, data flow, extension paths, builds, tests, and troubleshooting. |
-| Governance artifacts | `docs/FEATURE_COVERAGE.md`, `docs/DOCUMENTATION_GUIDE.md` | “Is coverage complete, and how is it maintained?” | Shared bilingual audit and process rules. |
+| Layer                        | Directory or file                                         | Reader question                                                          | Boundary                                                                                                   |
+| ---------------------------- | --------------------------------------------------------- | ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
+| Master index                 | `docs/README.md`                                          | “What documentation exists?”                                             | The single navigation entry for every publishable Markdown file. An unlisted document is an audit failure. |
+| Tutorial                     | `docs/en/1-*.md`                                          | “How do I succeed on the first run?”                                     | Shortest successful path, prerequisites, and first verifiable result.                                      |
+| How-to guides                | `docs/en/2-guides/`                                       | “How do I complete a task?”                                              | Goal-oriented steps, prerequisites, verification, and recovery.                                            |
+| Reference                    | `docs/en/3-reference/`                                    | “What exactly is this field, tool, or path?”                             | Enumerations, defaults, constraints, scopes, compatibility, and security semantics.                        |
+| Architecture and development | `docs/en/4-architecture-and-development/`                 | “Why is the system designed this way, and how can it be changed safely?” | Layers, data flow, extension paths, builds, tests, and troubleshooting.                                    |
+| Governance artifacts         | `docs/FEATURE_COVERAGE.md`, `docs/DOCUMENTATION_GUIDE.md` | “Is coverage complete, and how is it maintained?”                        | Shared bilingual audit and process rules.                                                                  |
 
 The English and Chinese trees map one-to-one by category number and document number. Names should be natural in each language, while numbering, topic, behavior, examples, and source evidence remain equivalent.
 
@@ -272,7 +292,7 @@ Content placement rules:
 
 Use evidence in this order: reachable UI entries and registries; preload/IPC contracts; Rust exports, MCP exposure rules, storage services and migrations; build scripts and platform resources. Existing prose is a discovery aid, not stronger evidence than current reachable code.
 
-Write repository-relative paths in inline code and include a symbol when one identifies the contract more precisely, for example `native/src/mcp/tools.rs::collect_all_mcp_tools`. Do not use a bare ambiguous filename, an unstable absolute line number as the only evidence, or a guessed interface. For cross-layer features, verify the actual renderer → preload → main → native → storage/provider path. If a layer is intentionally absent, document why instead of inventing an anchor.
+Write repository-relative paths in inline code and include a symbol when one identifies the contract more precisely, for example `native/crates/snow-mcp/src/tools/mod.rs::collect_all_mcp_tools`. Do not use a bare ambiguous filename, an unstable absolute line number as the only evidence, or a guessed interface. For cross-layer features, verify the actual renderer → preload → main → native → storage/provider path. If a layer is intentionally absent, document why instead of inventing an anchor.
 
 ### 3. Writing templates
 
@@ -314,7 +334,7 @@ A feature change is complete only when:
 - [ ] Every new document is in `docs/README.md`, and relative Markdown links resolve.
 - [ ] Mermaid remains reviewable source rather than a binary substitute.
 - [ ] `node scripts/check-docs.cjs` passes, or an integration-stage index failure is reported explicitly without claiming success.
-- [ ] Validation matches the change: TypeScript checks for `src/`, Rust checks/build plus restart verification for `native/src/`, and at minimum the docs checker plus script syntax validation for docs-only changes.
+- [ ] Validation matches the change: TypeScript checks for `src/`, Rust checks/build plus restart verification for `native/crates/`, and at minimum the docs checker plus script syntax validation for docs-only changes.
 
 ### 7. Review workflow
 

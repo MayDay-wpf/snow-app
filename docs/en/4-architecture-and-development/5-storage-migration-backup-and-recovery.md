@@ -24,7 +24,7 @@ flowchart TD
     rust --> custom
 ```
 
-Do not describe all data as residing under `~/.snowapp`. Actual locations are determined jointly by `native/src/storage/paths.rs`, Electron `app.getPath("userData")`, and workspace scope.
+Do not describe all data as residing under `~/.snowapp`. Actual locations are determined jointly by `native/crates/snow-support/src/paths.rs`, Electron `app.getPath("userData")`, and workspace scope.
 
 ## 2. Persistence Locations
 
@@ -40,7 +40,7 @@ SSH credentials and platform security storage may live in OS- or Electron-manage
 
 ## 3. SQLite WAL and Connection Rules
 
-`native/src/storage/database.rs::open_connection` consistently sets on every service connection:
+`native/crates/snow-storage-services/src/database.rs::open_connection` consistently sets on every service connection:
 
 - `PRAGMA foreign_keys = ON`
 - `busy_timeout = 5s`
@@ -53,7 +53,7 @@ At runtime, `snowapp.db-wal` may contain committed transactions not yet checkpoi
 
 ## 4. Schema and user_version
 
-The direct `create_schema` batch currently creates 29 tables, followed by `image_library::ensure_image_library_table`, for **30 core business tables including `image_library`**. Auxiliary tables such as `codebase_embed_sessions` and per-project dynamic codebase-index tables are outside those 29 direct core tables.
+The direct `create_schema` batch currently creates 43 tables, followed by `image_library::ensure_image_library_table`, for **44 core business tables including `image_library`**. Auxiliary tables such as `codebase_embed_sessions` and per-project dynamic codebase-index tables are outside those 43 direct core tables.
 
 The current `PRAGMA user_version` is 26. New tables belong in the current schema; new columns/indexes and old-structure conversions belong in migrations. Every migration must be idempotent, followed by a `user_version` bump. Never edit the database or change `user_version` manually to bypass migrations.
 
@@ -110,7 +110,7 @@ Unreadable rows are skipped and logged, so automatic recovery is **best-effort, 
 
 ## 7. Atomic Config Writes and Temporary Backups
 
-File-backed writes in `native/src/mcp/servers/config.rs` use a same-directory temporary file and rename. Before writing, the old file is copied to `~/.snow/.config-backups/<file>.<timestamp>.bak`. DB-backed config also serializes the old value to a temporary `.bak`. `ROLE.md` uses a separate `atomic_write_role` with the same tmp-and-rename principle.
+File-backed writes in `native/crates/snow-mcp/src/servers/config/mod.rs` use a same-directory temporary file and rename. Before writing, the old file is copied to `~/.snow/.config-backups/<file>.<timestamp>.bak`. DB-backed config also serializes the old value to a temporary `.bak`. `ROLE.md` uses a separate `atomic_write_role` with the same tmp-and-rename principle.
 
 ```mermaid
 sequenceDiagram
@@ -209,11 +209,11 @@ Restoring old-version data into a newer version allows forward migrations to run
 
 | Topic                                             | File or function                                                                          |
 | ------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| Path resolution                                   | `native/src/storage/paths.rs`                                                             |
-| Connections, schema, corruption recovery          | `native/src/storage/database.rs`                                                          |
-| Pre/post migration                                | `native/src/storage/migrations.rs`                                                        |
-| Initialization and interrupted migration recovery | `native/src/storage/mod.rs`                                                               |
-| Image-library migration                           | `native/src/storage/services/image_library.rs`                                            |
+| Path resolution                                   | `native/crates/snow-support/src/paths.rs`                                                 |
+| Connections, schema, corruption recovery          | `native/crates/snow-storage-services/src/database.rs`                                                          |
+| Pre/post migration                                | `native/crates/snow-storage/src/migrations.rs`                                                        |
+| Initialization and interrupted migration recovery | `native/crates/snow-storage-services/src/lib.rs`                                                               |
+| Image-library migration                           | `native/crates/snow-storage-services/src/services/image_library/mod.rs`                                            |
 | Image-library IPC                                 | `src/main/ipc/handlers/imageLibraryHandlers.ts`, `src/preload/modules/imageLibraryApi.ts` |
-| Config backup and atomic write                    | `native/src/mcp/servers/config.rs`                                                        |
-| Conversations and checkpoints                     | `native/src/storage/services/chat_conversations.rs`, `checkpoint.rs`                      |
+| Config backup and atomic write                    | `native/crates/snow-mcp/src/servers/config/mod.rs`                                                        |
+| Conversations and checkpoints                     | `native/crates/snow-storage/src/chat_conversations/mod.rs`, `checkpoint.rs`                      |

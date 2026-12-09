@@ -133,5 +133,5 @@ When the lowest risk is required, prefer the `iframe` render mode for panel plug
 - iframe panel bridge: `src/renderer/plugins/pluginIframeBridge.js`; panel host: `src/renderer/components/rightPanel/PluginPanelContent.tsx`
 - Script plugin host (isolated-world injection, `GM_*` and `snow` shims, anchors and slots, cleanup): `src/preload/clientScriptHost.ts::initClientScriptHost`
 - Script plugin matching and push: `src/main/app/userscriptSyncStore.ts::matchesClientContext`, `::applyClientScripts`
-- Script metadata parsing (`@snow-target` / `@snow-view` / `@snow-surface` / `@snow-scope` / `@snow-sandbox` / `@snow-privacy`): `native/src/storage/userscripts.rs::parse_meta`
+- Script metadata parsing (`@snow-target` / `@snow-view` / `@snow-surface` / `@snow-scope` / `@snow-sandbox` / `@snow-privacy`): `native/crates/snow-plugin/src/userscripts.rs::parse_meta`
 - Management UI: `src/renderer/components/sidebar/PluginsPanel.tsx`, `src/renderer/components/sidebar/PluginScriptsSection.tsx`

@@ -25,7 +25,7 @@ npm run build:app           # Full package (electron-builder)
 npm run build:win           # Windows installers (nsis + portable)
 ```
 
-> ⚠️ After changing `native/src/`, you MUST re-run `npm run build:rust` and
+> ⚠️ After changing `native/crates/`, you MUST re-run `npm run build:rust` and
 > **restart the app** (`.node` modules cannot be hot-swapped). Changes under
 > `src/` are picked up by hot reload.
 
@@ -38,7 +38,7 @@ npm run build:win           # Windows installers (nsis + portable)
 ### 3.1 Quick verification without packaging
 
 - `src/` changes (renderer / main / preload): `npm run dev` hot reload is enough;
-- `native/src/` (Rust) changes: run `npm run build:rust` first, then **restart the app**
+- `native/crates/` (Rust) changes: run `npm run build:rust` first, then **restart the app**
   (`.node` modules cannot be hot-swapped, see the note in Section 2).
 
 ### 3.2 Packaging
@@ -89,11 +89,11 @@ An installed build uses the code and native artifacts from **packaging time**:
 
 ### 3.5 Common issues
 
-| Issue                                                          | Resolution                                                                                                                                                                         |
-| -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Installed build won't open (dev works)                         | `out/` was concurrently written during packaging, corrupting the asar: stop all dev processes → delete `out/` → re-package (see [Troubleshooting](3-packaging-troubleshooting.md)) |
-| Changed `native/src/` but the installed build behaves the same | Make sure `build:rust` ran and `out/` was clean before re-packaging                                                                                                                |
-| electron-builder downloads are slow / fail                     | The npmmirror registry is configured; retry or set the `ELECTRON_MIRROR` env var                                                                                                   |
+| Issue                                                             | Resolution                                                                                                                                                                         |
+| ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Installed build won't open (dev works)                            | `out/` was concurrently written during packaging, corrupting the asar: stop all dev processes → delete `out/` → re-package (see [Troubleshooting](3-packaging-troubleshooting.md)) |
+| Changed `native/crates/` but the installed build behaves the same | Make sure `build:rust` ran and `out/` was clean before re-packaging                                                                                                                |
+| electron-builder downloads are slow / fail                        | The npmmirror registry is configured; retry or set the `ELECTRON_MIRROR` env var                                                                                                   |
 
 ## 4. Directory Responsibilities
 
@@ -150,9 +150,9 @@ Using "add a settings item" as an example — the cross-layer change pattern:
    src/main/ipc/registerIpcHandlers.ts                      # register handler
 
 ④ Native (Rust capability)
-   native/src/storage/services/xxx.rs                       # SQL access layer
-   native/src/exports/storage.rs                            # napi export
-   (or native/src/api/, native/src/mcp/servers/ per domain)
+   native/crates/snow-storage-services/src/services/xxx.rs                       # SQL access layer
+   native/crates/snow-exports/src/storage_exports/mod.rs                            # napi export
+   (or native/crates/snow-api/src/, native/crates/snow-mcp/src/servers/ per domain)
 
 ⑤ Build & verify
    npm run build:rust   # required after Rust changes
@@ -195,7 +195,7 @@ the runtime API is flat.
   always use `import.meta.dirname` / `import.meta.filename` (already migrated
   in `src/main/app/`, `nativeBridge.ts`, and others).
 - New MCP tools should follow the parameter-description style of existing
-  servers in `native/src/mcp/servers/` (schemas are exposed to AI models —
+  servers in `native/crates/snow-mcp/src/servers/` (schemas are exposed to AI models —
   describe constraints and defaults precisely).
 - File edits follow workspace conventions: prefer apply_patch/filesystem
   tools; shell commands use PowerShell syntax (Windows default environment).
@@ -359,7 +359,7 @@ another area still switches it correctly.
 
 When the main model does not support vision ("Supports vision" off plus a
 separately configured vision model), `textify_images_in_messages` in
-`native/src/api/vision.rs` replaces `@@image:...@@` tags with text descriptions
+`native/crates/snow-providers/src/vision/mod.rs` replaces `@@image:...@@` tags with text descriptions
 from the vision model (cached per-image by hash to avoid repeated vision calls
 across turns). **User messages** additionally get image-to-image guidance
 injected during textification:

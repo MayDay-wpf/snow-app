@@ -282,7 +282,7 @@ An outer send creates a stable task ID. Tool iterations, that task's sub-agents 
 
 Legacy history without reliable ownership may show a compatibility notice, but cannot guess attribution or fall back to cumulative data. No-file tasks cannot borrow earlier files. Missing records, failed persistence or exit before finalization provide no restoration guarantee. Deleting or rolling back related messages may remove cards, and virtualization/remounting need not preserve expanded state. The accompanying host and native-module build is required; no released version is confirmed, and real UI/restart recovery still awaits acceptance.
 
-See the [task-end slot in plugin development](24-plugin-development-and-installation.md). Source anchors: `src/renderer/components/mainContent/chatMessages/hooks/taskHistory.ts`, `src/renderer/components/mainContent/chatMessages/components/PluginMessageFooters.tsx`, and `native/src/storage/services/chat_conversations/task_history.rs`.
+See the [task-end slot in plugin development](24-plugin-development-and-installation.md). Source anchors: `src/renderer/components/mainContent/chatMessages/hooks/taskHistory.ts`, `src/renderer/components/mainContent/chatMessages/components/PluginMessageFooters.tsx`, and `native/crates/snow-storage/src/chat_conversations/task_history.rs`.
 
 ## 7. Checkpoints and Message Rollback
 

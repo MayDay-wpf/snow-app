@@ -111,15 +111,15 @@ sequenceDiagram
 
 ## 2. 模型适配层
 
-统一入口 `native/src/api/conversation/stream.rs::create_response_stream` 根据 `request_method` 分派五种流式协议：
+统一入口 `native/crates/snow-api/src/conversation/stream.rs::create_response_stream` 根据 `request_method` 分派五种流式协议：
 
 | request_method | 适配目录                       | 协议与端点                      | 特性支持                                                                                 |
 | -------------- | ------------------------------ | ------------------------------- | ---------------------------------------------------------------------------------------- |
-| `chat`         | `native/src/api/chat/`         | OpenAI Chat Completions         | 基础多轮对话、Function Call、流式打字机                                                  |
-| `responses`    | `native/src/api/responses/`    | OpenAI Responses API            | 新一代 Responses 协议、Fast Mode、多模态、Reasoning 输出                                 |
-| `anthropic`    | `native/src/api/anthropic/`    | Anthropic Messages API          | Claude 3.x/3.7 系列、自适应 Thinking 思考块、Tool Use 规范                               |
-| `gemini`       | `native/src/api/gemini/`       | Google Gemini (GenerateContent) | 原生 Gemini 协议、系统指令注入、函数调用、Thinking 强度                                  |
-| `interactions` | `native/src/api/interactions/` | Google Interactions API         | Google 新一代交互流协议（`alt=sse`）、独立 Function 与内置检索工具分离、成对工具历史转换 |
+| `chat`         | `native/crates/snow-providers/src/chat/`         | OpenAI Chat Completions         | 基础多轮对话、Function Call、流式打字机                                                  |
+| `responses`    | `native/crates/snow-providers/src/responses/`    | OpenAI Responses API            | 新一代 Responses 协议、Fast Mode、多模态、Reasoning 输出                                 |
+| `anthropic`    | `native/crates/snow-providers/src/anthropic/`    | Anthropic Messages API          | Claude 3.x/3.7 系列、自适应 Thinking 思考块、Tool Use 规范                               |
+| `gemini`       | `native/crates/snow-providers/src/gemini/`       | Google Gemini (GenerateContent) | 原生 Gemini 协议、系统指令注入、函数调用、Thinking 强度                                  |
+| `interactions` | `native/crates/snow-providers/src/interactions/` | Google Interactions API         | Google 新一代交互流协议（`alt=sse`）、独立 Function 与内置检索工具分离、成对工具历史转换 |
 
 适配器共同负责 provider payload、规范化消息转换、SSE 或等价流解析、文本/thinking/tool calls/usage 累积及 `store_chat_exchange`。工具定义分别由 `tools_as_openai_chat_json`、`tools_as_openai_responses_json`、`tools_as_anthropic_json`、`tools_as_gemini_json`、`tools_as_interactions_json` 生成；工具历史跨协议转换集中在 `api/conversation/tool_messages.rs`。各协议流中断时均由 `api/retry.rs` 提供统一的指数退避重试与 Partial 截断保留保护。
 
@@ -127,18 +127,18 @@ API profile 解析优先考虑请求显式 profile、会话绑定 profile，再�
 
 ### 2.1 动态上下文组装与系统提示词注入流水线
 
-在每一轮发起模型出站请求前，Rust 原生层（`native/src/api/conversation/context.rs`）会严格按照运行模式、工具可用性、项目记忆与历史消息完成多模态上下文的动态组装与校验：
+在每一轮发起模型出站请求前，Rust 原生层（`native/crates/snow-api/src/conversation/context.rs`）会严格按照运行模式、工具可用性、项目记忆与历史消息完成多模态上下文的动态组装与校验：
 
 ```mermaid
 flowchart TD
     Req["ConversationContextRequest 调度进入"] --> ModeCheck{"当前会话模式判定"}
-    ModeCheck -->|Goal / Worktree / Workflow| ModePrompt["模式专属系统提示词模板<br/>(native/src/prompt/)"]
+    ModeCheck -->|Goal / Worktree / Workflow| ModePrompt["模式专属系统提示词模板<br/>(native/crates/snow-prompt/src/)"]
     ModeCheck -->|普通对话| BasePrompt["基础系统提示词 + 用户个性化 ~/.snow/ROLE.md"]
 
     ModePrompt --> InjectChapters["动态工具域指引章节按需注入"]
     BasePrompt --> InjectChapters
 
-    subgraph PromptInjection["动态提示词注入流水线 (native/src/prompt/tool_hints.rs)"]
+    subgraph PromptInjection["动态提示词注入流水线 (native/crates/snow-prompt/src/tool_hints.rs)"]
         LSPCheck{"已发现 LSP 工具?"} -- 是 --> LSPPrompt["注入 ## Language Servers 章节与规范"]
         ImgCheck{"生图渠道已启用?"} -- 是 --> ImgPrompt["注入 ## Image Generation 渠道指引"]
         AgentCheck{"存在可用子代理?"} -- 是 --> AgentPrompt["注入项目优先的 Sub-Agents 清单"]
@@ -184,7 +184,7 @@ sequenceDiagram
 
 ### 3.1 流式重试机制与传输恢复（Transport Retry & Partial Recovery）
 
-Snow App 底层集成了高韧性的流式断线与异常自动重试引擎（`native/src/api/retry.rs`），覆盖 Provider 闪断、空闲超时（Idle Timeout）以及网络波动：
+Snow App 底层集成了高韧性的流式断线与异常自动重试引擎（`native/crates/snow-net/src/retry.rs`），覆盖 Provider 闪断、空闲超时（Idle Timeout）以及网络波动：
 
 ```mermaid
 flowchart TD
@@ -469,7 +469,7 @@ flowchart TD
 1. 解析全局 scope 与项目 scope。
 2. 仅当项目存在、启用 codebase 且已有向量 chunk 时暴露 codebase 工具。
 3. 仅当至少一个 imagegen channel 启用时暴露 imagegen。
-4. 按固定顺序读取 14 个内置服务。
+4. 按固定顺序读取 <!-- docs-fact:builtin-mcp-service-count -->21<!-- /docs-fact --> 个内置服务。
 5. 应用全局与项目级 server/tool enable 状态（全局禁用优先）；terminal 默认禁用，须项目显式开启。
 6. 动态加入 Skills 工具。
 7. 并行发现外部 MCP 的 stdio/HTTP 工具；单个服务失败只记录错误，不使全部发现失败。
@@ -482,7 +482,7 @@ flowchart TD
     C --> D{至少一个 imagegen channel 启用?}
     D -- 是 --> E[暴露 imagegen]
     D -- 否 --> F
-    E --> F[按固定顺序读取 14 个内置服务]
+    E --> F[按固定顺序读取 21 个内置服务]
     F --> G[应用全局与项目级 enable 状态<br/>全局禁用优先，terminal 默认禁用]
     G --> H[动态加入 Skills 工具]
     H --> I[并行发现外部 MCP stdio/HTTP 工具<br/>单服务失败只记录错误]
@@ -490,11 +490,11 @@ flowchart TD
 
 子代理使用 `collect_allowed_mcp_tools_for_workspace`。其 `tools_json` 必须是字符串数组；`*` 展开为当前项目全部可用工具。配置的工具若被全局或项目禁用、不可用或已不存在，会被跳过并记录日志，不会扩大权限。外部 MCP 支持 `server/discover`，并保留 legacy initialize fallback。
 
-**工具域系统提示词注入**：工具可见性之外，系统提示词构建（`native/src/api/conversation/context.rs`）还会按工具域动态追加指引章节，且**注入条件与工具可见性保持一致**——用户禁用的工具域绝不注入，避免诱导调用不可见工具：
+**工具域系统提示词注入**：工具可见性之外，系统提示词构建（`native/crates/snow-api/src/conversation/context.rs`）还会按工具域动态追加指引章节，且**注入条件与工具可见性保持一致**——用户禁用的工具域绝不注入，避免诱导调用不可见工具：
 
-- **`## Language Servers`**：五个 provider 先收集最终 `allowed_tools`，再让 `ConversationContextRequest` 与 payload 序列化复用同一列表。`native/src/mcp/servers/lsp/prompt_context.rs::ToolSnapshot` 按全局/项目开关、能力与子代理白名单过滤后的实际名称逐项生成章节；不再用四个代表工具判断整个域，不独立重新发现工具。grep 描述也在最终列表形成后生成，结果提示与调用阶段 scope/allowed-tools 求交。可用不代表 running，更不代表索引 ready；提示词不保证预热完成、瞬时响应或诊断等价于构建通过。
-- **`## Image Generation`**（imagegen 域，`native/src/mcp/servers/imagegen/mod.rs` 的 `build_system_prompt_section`）：配置了至少一个可用生图渠道且域 scope 允许时注入。列出可用渠道（id / 名称 / 协议，非敏感摘要），并强制多图 MUST 并行多次调用 `imagegen-generate`（一次一图，legacy 的 `prompts` / `n>1` 不是多图路径）；连续 ≥2 个并行调用由 UI 自动合并为 `ImageGenGallery` 统一网格。
-- **调查阶段工具清单**：`native/src/prompt/tool_hints.rs` 读取同一个请求级快照，替换 Goal / WorkFlow 模板的 `__ANALYSIS_TOOLS_LINES__`。LSP、codebase、grep、filesystem-read 都逐项判断；禁用底行不出现，工具为空时清单也为空。未覆盖语言/扩展名/操作时没有额外静态分析服务，改用可见的检索/读取工具。
+- **`## Language Servers`**：五个 provider 先收集最终 `allowed_tools`，再让 `ConversationContextRequest` 与 payload 序列化复用同一列表。`native/crates/snow-mcp/src/servers/lsp/prompt_context.rs::ToolSnapshot` 按全局/项目开关、能力与子代理白名单过滤后的实际名称逐项生成章节；不再用四个代表工具判断整个域，不独立重新发现工具。grep 描述也在最终列表形成后生成，结果提示与调用阶段 scope/allowed-tools 求交。可用不代表 running，更不代表索引 ready；提示词不保证预热完成、瞬时响应或诊断等价于构建通过。
+- **`## Image Generation`**（imagegen 域，`native/crates/snow-mcp/src/servers/imagegen/mod.rs` 的 `build_system_prompt_section`）：配置了至少一个可用生图渠道且域 scope 允许时注入。列出可用渠道（id / 名称 / 协议，非敏感摘要），并强制多图 MUST 并行多次调用 `imagegen-generate`（一次一图，legacy 的 `prompts` / `n>1` 不是多图路径）；连续 ≥2 个并行调用由 UI 自动合并为 `ImageGenGallery` 统一网格。
+- **调查阶段工具清单**：`native/crates/snow-prompt/src/tool_hints.rs` 读取同一个请求级快照，替换 Goal / WorkFlow 模板的 `__ANALYSIS_TOOLS_LINES__`。LSP、codebase、grep、filesystem-read 都逐项判断；禁用底行不出现，工具为空时清单也为空。未覆盖语言/扩展名/操作时没有额外静态分析服务，改用可见的检索/读取工具。
 - LSP 章节追加在提示词末尾，稳定顺序避免不必要的前缀变化；工具收集失败时沿用请求的无工具结果，不重新查询放大权限。主请求和子代理使用同一套纯路由生成器，不新增跨会话可见性缓存。
 
 LSP 文档同步与结果可信度是另一层边界：`ensure_open` 比较实际磁盘全文并同步 didOpen/didChange；诊断不再读写持久结果缓存（不删除旧数据）。工作区搜索可用 `workspaceRoot` 显式指定绝对本地目录，完整候选与 `partial_symbol_search` 等元数据约束自动寻址；UI 的 partial/warnings 与 running 徽章都不应被解释为已完整验证。详见 [LSP 当前行为与待验收矩阵](7-LSP外部语言服务器接入设计.md)。
@@ -604,7 +604,7 @@ sequenceDiagram
 
 两种执行模式（设置 → 子代理设置 → 运行限制，默认同步）共享同一套持久化运行：`accept` 受理、`transition` 状态迁移、`settle` 终态提交与结果分页。差异只在父工具是否等待终态——**同步**等到终态后返回统一 result 回包；**异步**只等待 `accepted` 回执，主流程立即释放，结果改由持久化事件投递回父会话（见 §9.4）。模式取自每次派发的 `executionMode` 参数，省略时回落到设置中的默认值（宿主在每批工具调用前读取一次）；Workflow 节点作为父会话时只允许同步：Rust 工具策略把节点的 `executionMode` 枚举收窄为 `sync`，渲染层 `requireSubAgentParent` 按父会话类型拒绝 `async`，节点每个回合自行开启父任务并在收尾时关闭。忙碌目标的 `continue` 返回 `message_queued`，不改变该 run 的模式。两种模式都要求实际项目／工作区绑定，应用退出后运行不继续。
 
-运行状态由 `native/src/storage/services/chat_conversations/sub_agent_runs.rs` 持久化，终态集合为 `completed | failed | cancelled | interrupted`（`sub_agent_runs.rs::terminal`）。
+运行状态由 `native/crates/snow-storage/src/chat_conversations/sub_agent_runs.rs` 持久化，终态集合为 `completed | failed | cancelled | interrupted`（`sub_agent_runs.rs::terminal`）。
 
 ```mermaid
 stateDiagram-v2
@@ -843,11 +843,11 @@ sequenceDiagram
 | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 主循环与流状态     | `src/renderer/components/mainContent/chatMessages/hooks/useAgentLoop.ts`、`agentLoopHelpers.ts`                                                                                                                                                       |
 | 工具执行与授权     | `toolExecution.ts`、`useToolAuthorization.ts`                                                                                                                                                                                                         |
-| 工作树执行域与绑定 | `native/src/storage/services/git/worktrees.rs`、`utils/conversationHelpers.ts`、`chatInput/useConversationFileChanges.ts`                                                                                                                             |
-| Hooks              | `hooks/hookOutcome.ts`、`useToolAuthorization.ts`、`native/src/hooks/`                                                                                                                                                                                |
-| 子代理             | `hooks/subAgentActivation.ts`、`hooks/subAgentParentInbox.ts`、`hooks/subAgentRunRegistry.ts`、`native/src/api/conversation/sub_agent.rs`、`native/src/mcp/servers/sub_agents.rs`、`native/src/storage/services/chat_conversations/sub_agent_runs.rs` |
-| 压缩与回滚         | `hooks/useCompaction.ts`、`hooks/useRollback.ts`、`native/src/exports/checkpoint.rs`                                                                                                                                                                  |
+| 工作树执行域与绑定 | `native/crates/snow-storage-services/src/services/git/worktrees.rs`、`utils/conversationHelpers.ts`、`chatInput/useConversationFileChanges.ts`                                                                                                                             |
+| Hooks              | `hooks/hookOutcome.ts`、`useToolAuthorization.ts`、`native/crates/snow-hooks/src/`                                                                                                                                                                                |
+| 子代理             | `hooks/subAgentActivation.ts`、`hooks/subAgentParentInbox.ts`、`hooks/subAgentRunRegistry.ts`、`native/crates/snow-api/src/conversation/sub_agent.rs`、`native/crates/snow-tools/src/sub_agents.rs`、`native/crates/snow-storage/src/chat_conversations/sub_agent_runs.rs` |
+| 压缩与回滚         | `hooks/useCompaction.ts`、`hooks/useRollback.ts`、`native/crates/snow-exports/src/checkpoint.rs`                                                                                                                                                                  |
 | 流 IPC             | `src/preload/modules/apiConfigApi.ts`、`src/main/ipc/handlers/chatHandlers.ts`、`src/main/utils/safeSend.ts`                                                                                                                                          |
-| Provider 分派      | `native/src/api/conversation/stream.rs`、`tool_messages.rs`                                                                                                                                                                                           |
-| MCP 发现与调用     | `native/src/mcp/builtin.rs`、`native/src/mcp/tools.rs`、`native/src/mcp/external/`                                                                                                                                                                    |
-| 会话与 usage 存储  | `native/src/storage/services/chat_conversations.rs`、`usage_records.rs`                                                                                                                                                                               |
+| Provider 分派      | `native/crates/snow-api/src/conversation/stream.rs`、`tool_messages.rs`                                                                                                                                                                                           |
+| MCP 发现与调用     | `native/crates/snow-mcp/src/builtin.rs`、`native/crates/snow-mcp/src/tools/mod.rs`、`native/crates/snow-tools/src/external/`                                                                                                                                                                    |
+| 会话与 usage 存储  | `native/crates/snow-storage/src/chat_conversations/mod.rs`、`usage_records.rs`                                                                                                                                                                               |

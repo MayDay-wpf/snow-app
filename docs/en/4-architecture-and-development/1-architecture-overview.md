@@ -5,14 +5,14 @@
 
 ## 1. Technology Stack
 
-| Layer    | Technology                             | Primary responsibilities                                             |
-| -------- | -------------------------------------- | -------------------------------------------------------------------- |
-| Renderer | React 19, TypeScript, Vite             | UI, conversation state, main agent loop, authorization UX            |
-| Preload  | Electron contextBridge                 | Flattens 22 API objects into controlled `window.snow.*` methods      |
-| Main     | Electron 37, TypeScript                | Lifecycle, IPC orchestration, windows, PTY/SSH, browser, updates     |
-| Native   | Rust, napi-rs, Tokio                   | Provider adapters, MCP, SQLite, checkpoints, codebase indexing       |
-| Storage  | SQLite, file system                    | `~/.snowapp/snowapp.db`, resource files, and multiple config domains |
-| Build    | electron-vite, Cargo, electron-builder | Three-entry bundling and platform-native `.node` artifacts           |
+| Layer    | Technology                             | Primary responsibilities                                                                                               |
+| -------- | -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Renderer | React 19, TypeScript, Vite             | UI, conversation state, main agent loop, authorization UX                                                              |
+| Preload  | Electron contextBridge                 | Flattens <!-- docs-fact:preload-api-count -->29<!-- /docs-fact --> API objects into controlled `window.snow.*` methods |
+| Main     | Electron 37, TypeScript                | Lifecycle, IPC orchestration, windows, PTY/SSH, browser, updates                                                       |
+| Native   | Rust, napi-rs, Tokio                   | Provider adapters, MCP, SQLite, checkpoints, codebase indexing                                                         |
+| Storage  | SQLite, file system                    | `~/.snowapp/snowapp.db`, resource files, and multiple config domains                                                   |
+| Build    | electron-vite, Cargo, electron-builder | Multi-entry bundling and platform-native `.node` artifacts                                                             |
 
 ## 2. Layered Architecture
 
@@ -22,7 +22,7 @@ flowchart TD
     preload["Preload: contextBridge\nsrc/preload"]
     main["Main: Electron orchestration\nsrc/main"]
     gate["nativeBridge Proxy\nstorageReady gate"]
-    native["Native: Rust capabilities\nnative/src"]
+    native["Native: Rust capabilities\nnnative/crates"]
     stores["SQLite and file systems"]
 
     renderer -->|"window.snow.*"| preload
@@ -35,7 +35,7 @@ flowchart TD
 - The renderer has no Node access; system capabilities must use preload's allowlisted APIs.
 - Main owns Electron resources and cross-layer orchestration, not SQLite connections.
 - Rust owns provider streams, MCP execution, persistence, and file checkpoints.
-- The main agent state machine lives in renderer `useAgentLoop.ts`; `native/src/exports/engine.rs` is one capability export, not the sole complete loop.
+- The main agent state machine lives in renderer `useAgentLoop.ts`; `native/crates/snow-exports/src/engine.rs` is one capability export, not the sole complete loop.
 
 ## 3. Communication Chains
 
@@ -59,7 +59,7 @@ sequenceDiagram
     DB-->>UI: serialized result through the same chain
 ```
 
-`src/preload/index.ts` currently combines **22 flat API objects**: `apiConfigApi`, `appLockApi`, `configApi`, `conversationApi`, `workspaceApi`, `sshApi`, `gitApi`, `teamApi`, `systemApi`, `ptyApi`, `windowApi`, `memoApi`, `memoryApi`, `scheduledTaskApi`, `personalizationApi`, `userscriptsApi`, `imageLibraryApi`, `storageApi`, `resourceApi`, `ideApi`, `petApi`, and `remoteControlApi`. Methods live directly under `window.snow`; types are in `src/preload/types/`.
+`src/preload/index.ts` currently combines **<!-- docs-fact:preload-api-count -->29<!-- /docs-fact --> flat API objects**: `apiConfigApi`, `appLockApi`, `configApi`, `conversationApi`, `workspaceApi`, `sshApi`, `gitApi`, `teamApi`, `systemApi`, `ptyApi`, `windowApi`, `memoApi`, `diffCommentApi`, `fileReviewAnnotationApi`, `memoryApi`, `scheduledTaskApi`, `personalizationApi`, `userscriptsApi`, `pluginsApi`, `imageGenerationApi`, `imageLibraryApi`, `htmlPreviewApi`, `storageApi`, `resourceApi`, `ideApi`, `petApi`, `remoteControlApi`, `promptOptimizationApi`, and `repoWikiApi`. Methods live directly under `window.snow`; types are in `src/preload/types/`. The count is verified against source by `npm run check:docs`.
 
 ### 3.2 The storageReady gate
 
@@ -86,7 +86,7 @@ sequenceDiagram
     R-->>AL: final response through invoke result
 ```
 
-`src/main/app/sessionProxy.ts` only configures Electron `session` network proxies so `net.fetch`, webviews, and updater traffic follow proxy settings. It does not relay AI tokens or tool events. Rust-side outbound requests (the `api/` provider adapters, `api/models.rs` model listing, and the HTTP MCP transport in `mcp/external/http.rs`) do not use Electron sessions; they apply the same proxy configuration centrally in `api/http_client.rs` (with NO_PROXY loopback / intranet bypass).
+`src/main/app/sessionProxy.ts` only configures Electron `session` network proxies so `net.fetch`, webviews, and updater traffic follow proxy settings. It does not relay AI tokens or tool events. Rust-side outbound requests (the provider adapters in `snow-api/src/`, `snow-ai/src/models.rs` model listing, and the HTTP MCP transport in `snow-mcp/src/external/http.rs`) do not use Electron sessions; they apply the same proxy configuration centrally in `snow-api/src/http_client.rs` (with NO_PROXY loopback / intranet bypass).
 
 ## 4. Agent Runtime and Rust Capability Split
 
@@ -98,7 +98,7 @@ Rust `api/conversation/stream.rs` dispatches by `request_method` to four protoco
 
 ### 5.1 Main
 
-`src/main/ipc/registerIpcHandlers.ts` is the authoritative IPC registration list and currently registers **25 groups**: PTY, native, app lock, API config, chat, config, conversation, workspace, IDE, SSH, Git, team, window, notification, memo, memory, scheduled tasks, personalization, image, image library, storage, browser password, userscripts, pets, and remote control. `browserNetworkRecorder`, `browserStorageState`, and `browserTrace` are support modules, not registration groups.
+`src/main/ipc/registerIpcHandlers.ts` is the authoritative IPC registration list and currently registers **33 groups**: PTY, native, app lock, API config, chat, prompt optimization, config, conversation, workspace, IDE, SSH, Git, team, window, notification, memo, memory, diff comment, file review annotation, scheduled tasks, personalization, image, image library, HTML preview, storage, browser password, browser history, userscripts, plugins, pets, process, remote control, and repo wiki. `browserNetworkRecorder`, `browserStorageState`, and `browserTrace` are support modules, not registration groups.
 
 | Area            | Responsibility                                                   |
 | --------------- | ---------------------------------------------------------------- |
@@ -111,11 +111,11 @@ Rust `api/conversation/stream.rs` dispatches by `request_method` to four protoco
 
 ### 5.2 Native
 
-`native/src/exports/` currently has 13 `.rs` files: `api.rs`, `checkpoint.rs`, `codebase.rs`, `engine.rs`, `git.rs`, `ide.rs`, `images.rs`, `mod.rs`, `sample.rs`, `sphere_layout.rs`, `storage.rs`, `terminal.rs`, and `updater.rs`.
+Rust is split into <!-- docs-fact:native-crate-count -->20<!-- /docs-fact --> business crates under `native/crates/`; `native/src` only keeps `lib.rs` (`pub use snow_exports::*`). The napi export surface is centralized in `native/crates/snow-exports`, which re-exports every business crate through domain modules and currently carries <!-- docs-fact:napi-export-count -->678<!-- /docs-fact --> `#[napi]` annotations (functions, types, and members).
 
-The direct batch in `native/src/storage/database.rs::create_schema` creates 29 tables, followed by `image_library::ensure_image_library_table`; the current core business schema is therefore **30 tables including `image_library`**. Codebase indexing also creates auxiliary or per-project dynamic tables. `storage/services/` currently contains **43 service implementation modules plus `mod.rs`**.
+The direct batch in `native/crates/snow-storage-services/src/database.rs::create_schema` creates 43 tables, followed by `image_library::ensure_image_library_table`; the current core business schema is therefore **44 tables including `image_library`**. Codebase indexing also creates auxiliary or per-project dynamic tables. `native/crates/snow-storage-services/src/services/` currently contains **42 service implementation entries (36 single-file modules plus 6 directory modules) and `mod.rs`**.
 
-The **14 fixed-order built-in MCP services** are filesystem, bash, todo, grep, websearch, browser, user_interaction, sub_agents, codebase, app_control, config, terminal, imagegen, and memory. Their order stabilizes the model tool array and prompt cache. The Skills tool is injected dynamically by `SkillsService`; `remote_workspace.rs` supports SSH and is not one of the 14 services.
+The **<!-- docs-fact:builtin-mcp-service-count -->21<!-- /docs-fact --> fixed-order built-in MCP services** are filesystem, bash, todo, grep, websearch, browser, user_interaction, sub_agents, codebase, app_control, config, terminal, imagegen, lsp, workflow, memory, computer_use, html_render, decision, tool_search, and context_recall. Their order stabilizes the model tool array and prompt cache, so new services must be appended to the end of the list. The Skills tool is injected dynamically by `SkillsService`; `remote_workspace.rs` supports SSH and is not one of the built-in services.
 
 ## 6. Startup Flow
 
@@ -180,13 +180,13 @@ Checkpoints are supplemented around tool calls. Sub-agent allowed-tools and sens
 
 ## 8. Key Design Decisions and Source Anchors
 
-| Decision                    | Rationale                                                                               | Authoritative anchor                                                           |
-| --------------------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| Agent loop in renderer      | Conversation UI, authorization, pause, and background state share one runtime           | `src/renderer/components/mainContent/chatMessages/hooks/useAgentLoop.ts`       |
-| No Node in renderer         | Reduces attack surface to allowlisted capabilities                                      | `src/preload/index.ts`                                                         |
-| Window before storage       | Shows the boot loader as early as possible                                              | `src/main/app/bootstrap.ts`                                                    |
-| Automatic nativeBridge gate | Avoids duplicated readiness checks in every IPC handler                                 | `src/main/native/nativeBridge.ts`                                              |
-| Providers and MCP in Rust   | Unifies streaming, tool security boundaries, and persistence                            | `native/src/api/conversation/stream.rs`, `native/src/mcp/tools.rs`             |
-| SQLite WAL                  | Supports concurrent readers and one writer; backups must still preserve WAL consistency | `native/src/storage/database.rs`                                               |
-| Stable built-in tool order  | Stabilizes request bodies and prompt caches                                             | `native/src/mcp/builtin.rs`                                                    |
-| streamId-isolated AI chunks | Supports concurrent conversations without cross-stream events                           | `src/preload/modules/apiConfigApi.ts`, `src/main/ipc/handlers/chatHandlers.ts` |
+| Decision                    | Rationale                                                                               | Authoritative anchor                                                                           |
+| --------------------------- | --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| Agent loop in renderer      | Conversation UI, authorization, pause, and background state share one runtime           | `src/renderer/components/mainContent/chatMessages/hooks/useAgentLoop.ts`                       |
+| No Node in renderer         | Reduces attack surface to allowlisted capabilities                                      | `src/preload/index.ts`                                                                         |
+| Window before storage       | Shows the boot loader as early as possible                                              | `src/main/app/bootstrap.ts`                                                                    |
+| Automatic nativeBridge gate | Avoids duplicated readiness checks in every IPC handler                                 | `src/main/native/nativeBridge.ts`                                                              |
+| Providers and MCP in Rust   | Unifies streaming, tool security boundaries, and persistence                            | `native/crates/snow-api/src/conversation/stream.rs`, `native/crates/snow-mcp/src/tools/mod.rs` |
+| SQLite WAL                  | Supports concurrent readers and one writer; backups must still preserve WAL consistency | `native/crates/snow-storage-services/src/database.rs`                                          |
+| Stable built-in tool order  | Stabilizes request bodies and prompt caches                                             | `native/crates/snow-mcp/src/builtin.rs`                                                        |
+| streamId-isolated AI chunks | Supports concurrent conversations without cross-stream events                           | `src/preload/modules/apiConfigApi.ts`, `src/main/ipc/handlers/chatHandlers.ts`                 |

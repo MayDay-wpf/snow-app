@@ -15,7 +15,7 @@
 3. **首轮会话迁移落库时的数据库写锁争抢（Database is locked）**：
    - 前端日志抛出：
      `Error occurred in handler for 'git:worktrees:set-conversation': [Error: Failed to bind conversation worktree Snow App sqlite database at 'C:\Users\zhao\.snowapp\snowapp.db': database is locked]`。
-   - **根因**：首轮待定新会话（Pending Session）收到模型首个 chunk 拿到真实 `conversationId` 迁移时，前端在极短时间内并发抛出多个离散 IPC 写入（`setConversationModes`、`setConversationWorktree`），同时后台 Rust 流式任务正在写入消息表，且 Rust 原生侧 `native/src/storage/services/git/worktrees.rs::set_conversation_worktree` 未接入已有的 `database::with_write_lock` 和 `database::with_write_retry` 全局写锁调度队列，直接触发了 SQLite 的锁等待超时。
+   - **根因**：首轮待定新会话（Pending Session）收到模型首个 chunk 拿到真实 `conversationId` 迁移时，前端在极短时间内并发抛出多个离散 IPC 写入（`setConversationModes`、`setConversationWorktree`），同时后台 Rust 流式任务正在写入消息表，且 Rust 原生侧 `native/crates/snow-storage-services/src/services/git/worktrees.rs::set_conversation_worktree` 未接入已有的 `database::with_write_lock` 和 `database::with_write_retry` 全局写锁调度队列，直接触发了 SQLite 的锁等待超时。
 
 ---
 
@@ -67,7 +67,7 @@
 - **前端落库串行化**：
   重构 `useAgentLoop.ts` 中的 `persistConversationSelection` 为顺序 `async/await` 执行，消除多个 IPC 写入同时打向 SQLite 的微并发风暴；清理掉迁移阶段外层多余的重复 `setConversationWorktree` 调用。
 - **存储层全面接入进程内写锁队列**：
-  将 `native/src/storage/services/git/worktrees.rs` 中的所有写事务（`set_conversation_worktree`、`remove_worktree`）全面包裹入 `database::with_write_lock` 和 `database::with_write_retry`：
+  将 `native/crates/snow-storage-services/src/services/git/worktrees.rs` 中的所有写事务（`set_conversation_worktree`、`remove_worktree`）全面包裹入 `database::with_write_lock` 和 `database::with_write_retry`：
   - `with_write_lock`：进程内互斥锁串行化所有 SQLite 写操作，绝不与后台流式消息写入产生争抢；
   - `with_write_retry`：遭遇偶发 `SQLITE_BUSY` 时以递增延迟（250ms -> 500ms -> 1000ms）自动重试，绝不将 `database is locked` 暴露给前端。
 
@@ -114,9 +114,9 @@ sequenceDiagram
 
 | 层次 / 职责             | 涉及文件                                                                                             | 核心职责                                                               |
 | :---------------------- | :--------------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------- |
-| **存储层写锁与绑定**    | `native/src/storage/services/git/worktrees.rs`                                                       | 接入 `with_write_lock` / `with_write_retry`，导出 `get_worktree_by_id` |
-| **协议契约结构**        | `native/src/api/responses/mod.rs`<br>`src/main/native/types.ts`<br>`src/preload/types/api.ts`        | 定义 `executionWorkspaceRoot` 与 `worktreeId` 跨层契约字段             |
-| **Prompt 工作目录注入** | `native/src/api/conversation/context.rs`                                                             | 优先采用显式执行根或工作树路径注入 `## Working Directory`              |
+| **存储层写锁与绑定**    | `native/crates/snow-storage-services/src/services/git/worktrees.rs`                                  | 接入 `with_write_lock` / `with_write_retry`，导出 `get_worktree_by_id` |
+| **协议契约结构**        | `native/crates/snow-providers/src/responses/mod.rs`<br>`src/main/native/types.ts`<br>`src/preload/types/api.ts`        | 定义 `executionWorkspaceRoot` 与 `worktreeId` 跨层契约字段             |
+| **Prompt 工作目录注入** | `native/crates/snow-api/src/conversation/context.rs`                                                             | 优先采用显式执行根或工作树路径注入 `## Working Directory`              |
 | **主进程 IPC 门禁**     | `src/main/ipc/handlers/chatHandlers.ts`                                                              | 白名单放行与规范化 `executionWorkspaceRoot` 和 `worktreeId`            |
 | **前端变更面板对称性**  | `src/renderer/components/mainContent/chatInput/useConversationFileChanges.ts`<br>`ChatInputView.tsx` | 消费端自动决议物理工作树路径，消除 Checkpoint 校验报警                 |
 | **会话迁移落库收敛**    | `src/renderer/components/mainContent/chatMessages/hooks/useAgentLoop.ts`                             | 顺序持久化会话状态，消除重复与并发写事务碰撞                           |

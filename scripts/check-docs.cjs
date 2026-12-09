@@ -19,9 +19,12 @@ const ALLOWED_MERMAID_TYPES = [
   { name: "state", pattern: /^stateDiagram(?:-v2)?\b/ },
   { name: "er", pattern: /^erDiagram\b/ },
 ];
-const FORBIDDEN_COVERAGE_STATUS = /^(?:缺失|待补|未覆盖|todo|missing|uncovered)(?:\b|\s|\/|$)/i;
+const FORBIDDEN_COVERAGE_STATUS =
+  /^(?:缺失|待补|未覆盖|todo|missing|uncovered)(?:\b|\s|\/|$)/i;
 const ENGLISH_PLACEHOLDER = /con\*{6,}/i;
 const CJK_TEXT = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/;
+const DOC_FACT_PATTERN =
+  /<!--\s*docs-fact:([a-z0-9-]+)\s*-->([\s\S]*?)<!--\s*\/docs-fact\s*-->/g;
 
 const diagnostics = [];
 
@@ -38,7 +41,8 @@ const addDiagnostic = (code, filePath, line, message) => {
   });
 };
 
-const readUtf8 = (filePath) => fs.readFileSync(filePath, "utf8").replace(/^\uFEFF/, "");
+const readUtf8 = (filePath) =>
+  fs.readFileSync(filePath, "utf8").replace(/^\uFEFF/, "");
 
 const walkMarkdownFiles = (directory) => {
   const files = [];
@@ -54,7 +58,7 @@ const walkMarkdownFiles = (directory) => {
   }
 
   return files.sort((left, right) =>
-    toPosix(left).localeCompare(toPosix(right), "en")
+    toPosix(left).localeCompare(toPosix(right), "en"),
   );
 };
 
@@ -115,12 +119,13 @@ const scanMarkdown = (filePath, source) => {
   }
 
   if (fence) {
-    const code = fence.info === "mermaid" ? "MERMAID_UNCLOSED" : "FENCE_UNCLOSED";
+    const code =
+      fence.info === "mermaid" ? "MERMAID_UNCLOSED" : "FENCE_UNCLOSED";
     addDiagnostic(
       code,
       filePath,
       fence.startLine,
-      `Unclosed ${fence.info || "code"} fence.`
+      `Unclosed ${fence.info || "code"} fence.`,
     );
   }
 
@@ -140,7 +145,8 @@ const stripInlineCode = (line) => {
 const extractMarkdownTargets = (line) => {
   const targets = [];
   const withoutInlineCode = stripInlineCode(line);
-  const inlineLink = /!?\[[^\]]*\]\(\s*(<[^>]+>|[^)\s]+)(?:\s+["'][^"']*["'])?\s*\)/g;
+  const inlineLink =
+    /!?\[[^\]]*\]\(\s*(<[^>]+>|[^)\s]+)(?:\s+["'][^"']*["'])?\s*\)/g;
   const referenceLink = /^\s*\[[^\]]+\]:\s*(<[^>]+>|\S+)/;
   let match;
 
@@ -186,7 +192,7 @@ const checkRelativeMarkdownLinks = (filePath, proseLines) => {
           "LINK_NOT_FOUND",
           filePath,
           proseLine.line,
-          `Relative Markdown link does not exist: ${target}`
+          `Relative Markdown link does not exist: ${target}`,
         );
       }
     }
@@ -215,7 +221,7 @@ const checkLocalizedPairs = (markdownFiles) => {
   for (const filePath of markdownFiles) {
     const docsRelativePath = toPosix(path.relative(DOCS_ROOT, filePath));
     const locale = LOCALES.find((candidate) =>
-      docsRelativePath.startsWith(`${candidate}/`)
+      docsRelativePath.startsWith(`${candidate}/`),
     );
     if (!locale) continue;
 
@@ -225,7 +231,7 @@ const checkLocalizedPairs = (markdownFiles) => {
         "LOCALE_KEY_INVALID",
         filePath,
         1,
-        "Localized documents must use numeric category/document prefixes."
+        "Localized documents must use numeric category/document prefixes.",
       );
       continue;
     }
@@ -237,7 +243,7 @@ const checkLocalizedPairs = (markdownFiles) => {
         "LOCALE_KEY_DUPLICATE",
         filePath,
         1,
-        `Duplicate ${locale} documentation key ${key}; also used by ${relativeToRoot(existing)}.`
+        `Duplicate ${locale} documentation key ${key}; also used by ${relativeToRoot(existing)}.`,
       );
     } else {
       localeMap.set(key, filePath);
@@ -252,15 +258,14 @@ const checkLocalizedPairs = (markdownFiles) => {
   for (const key of [...allKeys].sort()) {
     for (const locale of LOCALES) {
       if (!byLocale.get(locale).has(key)) {
-        const counterpart = LOCALES
-          .filter((candidate) => candidate !== locale)
+        const counterpart = LOCALES.filter((candidate) => candidate !== locale)
           .map((candidate) => byLocale.get(candidate).get(key))
           .find(Boolean);
         addDiagnostic(
           "LOCALE_PAIR_MISSING",
           counterpart || DOCS_ROOT,
           1,
-          `Documentation key ${key} has no ${locale} counterpart.`
+          `Documentation key ${key} has no ${locale} counterpart.`,
         );
       }
     }
@@ -271,7 +276,12 @@ const checkLocalizedPairs = (markdownFiles) => {
 
 const checkReadmeIndex = (markdownFiles, indexProseLines) => {
   if (!fs.existsSync(DOCS_INDEX)) {
-    addDiagnostic("INDEX_MISSING", DOCS_INDEX, 1, "docs/README.md does not exist.");
+    addDiagnostic(
+      "INDEX_MISSING",
+      DOCS_INDEX,
+      1,
+      "docs/README.md does not exist.",
+    );
     return;
   }
 
@@ -306,7 +316,7 @@ const checkReadmeIndex = (markdownFiles, indexProseLines) => {
         "INDEX_ENTRY_MISSING",
         DOCS_INDEX,
         1,
-        `Index does not link to ${docsRelativePath}.`
+        `Index does not link to ${docsRelativePath}.`,
       );
     }
   }
@@ -329,7 +339,7 @@ const checkEnglishProse = (filePath, proseLines) => {
         "EN_PLACEHOLDER",
         filePath,
         proseLine.line,
-        "English prose contains the corrupted con********** placeholder pattern."
+        "English prose contains the corrupted con********** placeholder pattern.",
       );
     }
     if (CJK_TEXT.test(stripped)) {
@@ -337,7 +347,7 @@ const checkEnglishProse = (filePath, proseLines) => {
         "EN_CJK_RESIDUE",
         filePath,
         proseLine.line,
-        "English prose contains CJK text outside code/path exemptions."
+        "English prose contains CJK text outside code/path exemptions.",
       );
     }
   }
@@ -355,21 +365,21 @@ const checkMermaidBlocks = (filePath, mermaidBlocks) => {
         "MERMAID_EMPTY",
         filePath,
         block.startLine,
-        "Mermaid fence has no diagram declaration."
+        "Mermaid fence has no diagram declaration.",
       );
       continue;
     }
 
     const declaration = block.content[firstMeaningfulIndex].trim();
     const supported = ALLOWED_MERMAID_TYPES.some(({ pattern }) =>
-      pattern.test(declaration)
+      pattern.test(declaration),
     );
     if (!supported) {
       addDiagnostic(
         "MERMAID_TYPE_UNSUPPORTED",
         filePath,
         block.startLine + firstMeaningfulIndex + 1,
-        `Unsupported Mermaid declaration "${declaration}". Use flowchart, sequenceDiagram, stateDiagram-v2, or erDiagram.`
+        `Unsupported Mermaid declaration "${declaration}". Use flowchart, sequenceDiagram, stateDiagram-v2, or erDiagram.`,
       );
     }
   }
@@ -381,7 +391,7 @@ const checkFeatureCoverageStatuses = () => {
       "COVERAGE_FILE_MISSING",
       FEATURE_COVERAGE,
       1,
-      "docs/FEATURE_COVERAGE.md does not exist."
+      "docs/FEATURE_COVERAGE.md does not exist.",
     );
     return 0;
   }
@@ -405,7 +415,7 @@ const checkFeatureCoverageStatuses = () => {
         "COVERAGE_STATUS_FORBIDDEN",
         FEATURE_COVERAGE,
         index + 1,
-        `Forbidden incomplete coverage status: ${status}`
+        `Forbidden incomplete coverage status: ${status}`,
       );
     }
   }
@@ -415,28 +425,159 @@ const checkFeatureCoverageStatuses = () => {
       "COVERAGE_ROWS_MISSING",
       FEATURE_COVERAGE,
       1,
-      "No coverage rows with C, A, or R status were found."
+      "No coverage rows with C, A, or R status were found.",
     );
   }
 
   return recognizedRows;
 };
 
+const walkFilesByExtension = (directory, extension) => {
+  const files = [];
+  if (!fs.existsSync(directory)) return files;
+
+  for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+    const entryPath = path.join(directory, entry.name);
+    if (entry.isDirectory()) {
+      files.push(...walkFilesByExtension(entryPath, extension));
+    } else if (entry.isFile() && entry.name.endsWith(extension)) {
+      files.push(entryPath);
+    }
+  }
+
+  return files;
+};
+
+const extractRustFunctionBody = (source, signature) => {
+  const start = source.indexOf(signature);
+  if (start === -1) return null;
+
+  const open = source.indexOf("{", start);
+  if (open === -1) return null;
+
+  let depth = 0;
+  for (let index = open; index < source.length; index += 1) {
+    const character = source[index];
+    if (character === "{") depth += 1;
+    if (character === "}") {
+      depth -= 1;
+      if (depth === 0) return source.slice(open + 1, index);
+    }
+  }
+
+  return null;
+};
+
+// Each checker returns the current value from source; documents must match it.
+const DOC_FACT_CHECKERS = {
+  "preload-api-count": {
+    label: "preload API objects",
+    compute: () => {
+      const source = readUtf8(path.join(ROOT, "src/preload/index.ts"));
+      return (source.match(/^\s+\.\.\.[A-Za-z0-9]+Api,\s*$/gm) || []).length;
+    },
+  },
+  "builtin-mcp-service-count": {
+    label: "built-in MCP services",
+    compute: () => {
+      const source = readUtf8(
+        path.join(ROOT, "native/crates/snow-mcp/src/builtin.rs"),
+      );
+      const body = extractRustFunctionBody(
+        source,
+        "fn builtin_services_in_order",
+      );
+      if (body === null) return null;
+      return (body.match(/Arc::new\(\w+Service::new\(\)\)/g) || []).length;
+    },
+  },
+  "native-crate-count": {
+    label: "native crates",
+    compute: () =>
+      fs
+        .readdirSync(path.join(ROOT, "native/crates"), { withFileTypes: true })
+        .filter((entry) => entry.isDirectory()).length,
+  },
+  "napi-export-count": {
+    label: "napi exports",
+    compute: () => {
+      const files = walkFilesByExtension(
+        path.join(ROOT, "native/crates/snow-exports/src"),
+        ".rs",
+      );
+      return files.reduce(
+        (total, file) =>
+          total + (readUtf8(file).match(/#\[napi/g) || []).length,
+        0,
+      );
+    },
+  },
+};
+
+const checkDocFacts = (filePath, source) => {
+  let assertionCount = 0;
+
+  for (const match of source.matchAll(DOC_FACT_PATTERN)) {
+    const key = match[1];
+    const declared = match[2].trim();
+    const line = source.slice(0, match.index).split(/\r?\n/).length;
+    assertionCount += 1;
+
+    const checker = DOC_FACT_CHECKERS[key];
+    if (!checker) {
+      addDiagnostic(
+        "DOC_FACT_UNKNOWN",
+        filePath,
+        line,
+        `Unknown docs-fact key "${key}". Known keys: ${Object.keys(DOC_FACT_CHECKERS).join(", ")}.`,
+      );
+      continue;
+    }
+
+    const actual = checker.compute();
+    if (typeof actual !== "number" || !Number.isFinite(actual)) {
+      addDiagnostic(
+        "DOC_FACT_SOURCE_MISSING",
+        filePath,
+        line,
+        `Could not compute ${checker.label} from source.`,
+      );
+      continue;
+    }
+
+    if (!/^\d+$/.test(declared) || Number.parseInt(declared, 10) !== actual) {
+      addDiagnostic(
+        "DOC_FACT_MISMATCH",
+        filePath,
+        line,
+        `Documented ${checker.label} "${declared}" does not match source value ${actual}.`,
+      );
+    }
+  }
+
+  return assertionCount;
+};
+
 const main = () => {
   if (!fs.existsSync(DOCS_ROOT) || !fs.statSync(DOCS_ROOT).isDirectory()) {
-    console.error(`[docs-check] FAIL: documentation directory not found: ${DOCS_ROOT}`);
+    console.error(
+      `[docs-check] FAIL: documentation directory not found: ${DOCS_ROOT}`,
+    );
     process.exitCode = 1;
     return;
   }
 
   const markdownFiles = walkMarkdownFiles(DOCS_ROOT);
   const scans = new Map();
+  let factAssertionCount = 0;
 
   for (const filePath of markdownFiles) {
-    const scan = scanMarkdown(filePath, readUtf8(filePath));
+    const source = readUtf8(filePath);
+    const scan = scanMarkdown(filePath, source);
     scans.set(filePath, scan);
     checkRelativeMarkdownLinks(filePath, scan.proseLines);
     checkMermaidBlocks(filePath, scan.mermaidBlocks);
+    factAssertionCount += checkDocFacts(filePath, source);
 
     const docsRelativePath = toPosix(path.relative(DOCS_ROOT, filePath));
     if (docsRelativePath.startsWith("en/")) {
@@ -448,30 +589,31 @@ const main = () => {
   checkReadmeIndex(markdownFiles, scans.get(DOCS_INDEX)?.proseLines || []);
   const coverageRowCount = checkFeatureCoverageStatuses();
 
-  diagnostics.sort((left, right) =>
-    left.file.localeCompare(right.file, "en") ||
-    left.line - right.line ||
-    left.code.localeCompare(right.code, "en")
+  diagnostics.sort(
+    (left, right) =>
+      left.file.localeCompare(right.file, "en") ||
+      left.line - right.line ||
+      left.code.localeCompare(right.code, "en"),
   );
 
   if (diagnostics.length > 0) {
     console.error(
-      `[docs-check] FAIL: ${diagnostics.length} issue(s) across ${markdownFiles.length} Markdown file(s).`
+      `[docs-check] FAIL: ${diagnostics.length} issue(s) across ${markdownFiles.length} Markdown file(s).`,
     );
     for (const diagnostic of diagnostics) {
       console.error(
-        `- [${diagnostic.code}] ${diagnostic.file}:${diagnostic.line} ${diagnostic.message}`
+        `- [${diagnostic.code}] ${diagnostic.file}:${diagnostic.line} ${diagnostic.message}`,
       );
     }
     console.error(
-      "[docs-check] Fix the listed documents or add a narrowly scoped, explained CJK exemption."
+      "[docs-check] Fix the listed documents or add a narrowly scoped, explained CJK exemption.",
     );
     process.exitCode = 1;
     return;
   }
 
   console.log(
-    `[docs-check] PASS: ${markdownFiles.length} Markdown file(s), ${localePairCount} bilingual pair(s), ${coverageRowCount} coverage row(s).`
+    `[docs-check] PASS: ${markdownFiles.length} Markdown file(s), ${localePairCount} bilingual pair(s), ${factAssertionCount} fact assertion(s), ${coverageRowCount} coverage row(s).`,
   );
 };
 

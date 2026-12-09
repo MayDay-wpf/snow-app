@@ -157,10 +157,10 @@ The script receives only the current request body and the current response event
 
 ## Implementation anchors
 
-- `native/src/api/request_proxy.rs::transform_request`: request-body transformation, with timeout, cancellation, and pass-through on failure.
-- `native/src/api/request_proxy.rs::wrap_response_stream`: splits the response byte stream into SSE events and hands each event to the script.
-- `native/src/api/request_proxy.rs::with_session`: binds the conversation context to the conversation-stream future.
-- `native/src/exports/api.rs::create_response_stream`: the conversation-stream entry point, which binds the session and passes the stream and conversation identifiers into the proxy layer.
-- `native/src/api/chat/stream.rs::collect_chat_completions_stream`, and the `collect_*` functions of `anthropic`, `gemini`, `interactions`, and `responses`: the integration points for request transformation and response wrapping across the five protocols.
+- `native/crates/snow-net/src/request_proxy.rs::transform_request`: request-body transformation, with timeout, cancellation, and pass-through on failure.
+- `native/crates/snow-net/src/request_proxy.rs::wrap_response_stream`: splits the response byte stream into SSE events and hands each event to the script.
+- `native/crates/snow-net/src/request_proxy.rs::with_session`: binds the conversation context to the conversation-stream future.
+- `native/crates/snow-exports/src/api_exports.rs::create_response_stream`: the conversation-stream entry point, which binds the session and passes the stream and conversation identifiers into the proxy layer.
+- `native/crates/snow-providers/src/chat/stream.rs::collect_chat_completions_stream`, and the `collect_*` functions of `anthropic`, `gemini`, `interactions`, and `responses`: the integration points for request transformation and response wrapping across the five protocols.
 - `src/main/requestProxy/requestProxy.ts::registerRequestProxy`: registers the Rust callback, creates the template, and hot-reloads the script by modification time.
 - `src/main/app/bootstrap.ts`: calls `registerRequestProxy` at application startup.

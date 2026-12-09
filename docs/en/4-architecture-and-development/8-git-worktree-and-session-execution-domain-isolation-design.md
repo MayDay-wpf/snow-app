@@ -15,7 +15,7 @@ After Snow App gained Git WorkTree mode and parallel multi-worktree development,
 3. **Database write-lock contention while persisting the first-round session migration (Database is locked)**:
    - The frontend log threw:
      `Error occurred in handler for 'git:worktrees:set-conversation': [Error: Failed to bind conversation worktree Snow App sqlite database at 'C:\Users\zhao\.snowapp\snowapp.db': database is locked]`.
-   - **Root cause**: when a pending new conversation received its first model chunk and migrated to a real `conversationId`, the frontend fired several discrete IPC writes (`setConversationModes`, `setConversationWorktree`) within a very short window while the background Rust streaming task was writing the message table. In addition, `native/src/storage/services/git/worktrees.rs::set_conversation_worktree` was not wired into the existing `database::with_write_lock` and `database::with_write_retry` global write-lock scheduling queue, so it hit the SQLite lock-wait timeout directly.
+   - **Root cause**: when a pending new conversation received its first model chunk and migrated to a real `conversationId`, the frontend fired several discrete IPC writes (`setConversationModes`, `setConversationWorktree`) within a very short window while the background Rust streaming task was writing the message table. In addition, `native/crates/snow-storage-services/src/services/git/worktrees.rs::set_conversation_worktree` was not wired into the existing `database::with_write_lock` and `database::with_write_retry` global write-lock scheduling queue, so it hit the SQLite lock-wait timeout directly.
 
 ---
 
@@ -67,7 +67,7 @@ For the "lifecycle gap" in which a pending new conversation has no associated da
 - **Serialized persistence on the frontend**:
   `persistConversationSelection` in `useAgentLoop.ts` was refactored into sequential `async/await` execution, removing the micro-concurrency storm of several IPC writes hitting SQLite at the same moment; the redundant duplicate `setConversationWorktree` call in the migration stage was removed.
 - **Full adoption of the in-process write-lock queue in the storage layer**:
-  All write transactions in `native/src/storage/services/git/worktrees.rs` (`set_conversation_worktree`, `remove_worktree`) are wrapped in `database::with_write_lock` and `database::with_write_retry`:
+  All write transactions in `native/crates/snow-storage-services/src/services/git/worktrees.rs` (`set_conversation_worktree`, `remove_worktree`) are wrapped in `database::with_write_lock` and `database::with_write_retry`:
   - `with_write_lock`: an in-process mutex serializes all SQLite writes so they never contend with background streaming message writes;
   - `with_write_retry`: retries occasional `SQLITE_BUSY` with increasing delays (250ms -> 500ms -> 1000ms) and never surfaces `database is locked` to the frontend.
 
@@ -114,9 +114,9 @@ sequenceDiagram
 
 | Layer / responsibility                        | Files involved                                                                                       | Core responsibility                                                                                   |
 | :-------------------------------------------- | :--------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------------------------------------- |
-| **Storage write lock and binding**            | `native/src/storage/services/git/worktrees.rs`                                                       | Wired into `with_write_lock` / `with_write_retry`, exports `get_worktree_by_id`                       |
-| **Protocol contract structures**              | `native/src/api/responses/mod.rs`<br>`src/main/native/types.ts`<br>`src/preload/types/api.ts`        | Define the `executionWorkspaceRoot` and `worktreeId` cross-layer contract fields                      |
-| **Prompt working-directory injection**        | `native/src/api/conversation/context.rs`                                                             | Prefer the explicit execution root or the worktree path when injecting `## Working Directory`         |
+| **Storage write lock and binding**            | `native/crates/snow-storage-services/src/services/git/worktrees.rs`                                  | Wired into `with_write_lock` / `with_write_retry`, exports `get_worktree_by_id`                       |
+| **Protocol contract structures**              | `native/crates/snow-providers/src/responses/mod.rs`<br>`src/main/native/types.ts`<br>`src/preload/types/api.ts`        | Define the `executionWorkspaceRoot` and `worktreeId` cross-layer contract fields                      |
+| **Prompt working-directory injection**        | `native/crates/snow-api/src/conversation/context.rs`                                                             | Prefer the explicit execution root or the worktree path when injecting `## Working Directory`         |
 | **Main-process IPC gate**                     | `src/main/ipc/handlers/chatHandlers.ts`                                                              | Whitelist and normalize `executionWorkspaceRoot` and `worktreeId`                                     |
 | **Frontend change-panel symmetry**            | `src/renderer/components/mainContent/chatInput/useConversationFileChanges.ts`<br>`ChatInputView.tsx` | Consumers resolve the physical worktree path automatically, removing the checkpoint validation alarms |
 | **Session migration persistence convergence** | `src/renderer/components/mainContent/chatMessages/hooks/useAgentLoop.ts`                             | Persist conversation state sequentially, eliminating duplicate and concurrent write collisions        |

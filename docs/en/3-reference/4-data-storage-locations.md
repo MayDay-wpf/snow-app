@@ -1,6 +1,6 @@
 # Data Storage Locations
 
-> Based on the current implementation in `native/src/storage/` and `src/main/`, this reference describes Snow App's main persistence locations, lifecycles, security boundaries, and correct backup and restore procedures. `~` means the current operating-system user's home directory.
+> Based on the current implementation in `native/crates/snow-storage*/` and `src/main/`, this reference describes Snow App's main persistence locations, lifecycles, security boundaries, and correct backup and restore procedures. `~` means the current operating-system user's home directory.
 
 ## Storage Architecture Overview
 
@@ -22,7 +22,7 @@ Keep Snow's data directories distinct: `~/.snow/` is **Snow CLI's** user configu
 
 ## 1. Native App Data: `~/.snowapp/`
 
-`native/src/storage/paths.rs` resolves `<home>/.snowapp` from the user's home directory. It contains both the main database and application-managed resources.
+`native/crates/snow-support/src/paths.rs` resolves `<home>/.snowapp` from the user's home directory. It contains both the main database and application-managed resources.
 
 ### 1.1 Main Database: `~/.snowapp/snowapp.db`
 

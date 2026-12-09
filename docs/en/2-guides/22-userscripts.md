@@ -433,19 +433,19 @@ Browser scripts are injected according to `@run-at`: `document-start` runs befor
 
 ## Implementation anchors
 
-- Metadata parsing and database/file storage: `native/src/storage/userscripts.rs::parse_meta`, `native/src/storage/userscripts.rs::create_userscript`
-- Script file directory: `~/.snowapp/browser-script/{script_id}.user.js` (`native/src/storage/userscripts.rs::browser_script_dir`)
+- Metadata parsing and database/file storage: `native/crates/snow-plugin/src/userscripts.rs::parse_meta`, `native/crates/snow-plugin/src/userscripts.rs::create_userscript`
+- Script file directory: `~/.snowapp/browser-script/{script_id}.user.js` (`native/crates/snow-plugin/src/userscripts.rs::browser_script_dir`)
 - Injection engine (webview preload, main-world execution + GM shim): `src/preload/userscriptEngine.ts::injectUserscripts`
 - Main-process synchronous match cache (`document-start` semantics, `sendSync`, no IO on match): `src/main/app/userscriptSyncStore.ts::initUserscriptSyncStore`
 - GM_* IPC bridge (storage / network / notifications / clipboard / cookies / downloads / menu commands): `src/main/ipc/handlers/userscriptHandlers.ts::registerUserscriptHandlers`
 - Greasy Fork search/install: `src/main/ipc/handlers/userscriptHandlers.ts` (`userscripts:search` / `userscripts:install`)
 - Settings UI: `src/renderer/components/sidebar/browserSettings/UserscriptsSection.tsx` (embedded in `BrowserSettingsPanel.tsx`'s "Userscripts" tab)
-- AI tool entry point: `native/src/mcp/servers/config/userscripts_scope.rs::set_userscript`
+- AI tool entry point: `native/crates/snow-mcp/src/servers/config/userscripts_scope.rs::set_userscript`
 - Client-script host (main-window preload: isolated-world injection, GM / snow shim, anchors and slots, cleanup): `src/preload/clientScriptHost.ts`
 - Client context matching and push: `src/main/app/userscriptSyncStore.ts::matchesClientContext`, `::collectClientScripts`, `::applyClientScripts`, `::setClientScriptContext`
 - Client-script IPC (context publishing / re-apply / error reporting and auto-disable / command execution): `src/main/ipc/handlers/userscriptHandlers.ts::registerUserscriptHandlers`
 - Renderer context bridge and UI actions (`openView`): `src/renderer/userscripts/ClientScriptBridge.tsx`
 - Script plugins sub-tab (Plugins → Plugin list; New / Import / Install URL / **Build with AI** entries plus the modal editor): `src/renderer/components/sidebar/PluginScriptsSection.tsx` (state source `src/renderer/userscripts/clientScriptStore.ts`; the modal editor reuses `src/renderer/components/common/Modal.tsx` and the `virtualSource` of `src/renderer/components/rightPanel/FileViewerContent.tsx`, and the AI request is sent as a new conversation through `buildFromContent` in `src/renderer/components/mainContent/chatMessages/components/ChatConversationContext.tsx::useChatConversationContext`)
-- Client metadata parsing plus the `target` / `view_json` / `surface_json` / `scope` / `sandbox` / `privacy_json` columns: `native/src/storage/userscripts.rs::parse_meta`
+- Client metadata parsing plus the `target` / `view_json` / `surface_json` / `scope` / `sandbox` / `privacy_json` columns: `native/crates/snow-plugin/src/userscripts.rs::parse_meta`
 - Client-script data bridge (`snow.metadata` / `snow.write`; a virtual plugin view reuses the plugin metadata and write engines): `src/renderer/userscripts/clientScriptApi.ts`, `src/preload/clientScriptHost.ts::registerClientScriptApi`, `::deliverClientScriptData`
 - Stable contract host side: `app.root` (`src/renderer/App.tsx`), `topbar` / `topbar.actions` (`src/renderer/components/TopBar.tsx`), `sidebar` (`src/renderer/components/Sidebar.tsx`), `sidebar.nav` / `sidebar.nav.actions` / `sidebar.footer` / `sidebar.footer.actions` (`src/renderer/components/sidebar/MainSidebarContent.tsx`), `main.view` + `data-snow-view` (`src/renderer/components/MainContent.tsx`), `chat.messages` / `chat.input` (`src/renderer/components/mainContent/ChatContent.tsx`), `chat.input.actions` (`src/renderer/components/mainContent/chatInput/ChatInputView.tsx`), `chat.message` + `chat.message.actions` (`src/renderer/components/mainContent/chatMessages/components/VirtualizedMessage.tsx`, `UserMessageActions.tsx`, `AiResponseActions.tsx`), `rightPanel` / `rightPanel.tabs` / `rightPanel.content` (`src/renderer/components/RightPanel.tsx`)

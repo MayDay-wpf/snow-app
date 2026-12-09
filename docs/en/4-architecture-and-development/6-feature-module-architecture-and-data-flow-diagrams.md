@@ -44,7 +44,7 @@ flowchart TD
 
 **Maintenance**: Do not draw `sessionProxy.ts` into the AI stream. Renderer builds `toolResultsJson`, which enters the next model round. Read-only tool calls are filtered by `ReadonlyCallGuard` using active physical and Git repository probes.
 
-**Source anchors**: `src/renderer/components/mainContent/chatMessages/hooks/useAgentLoop.ts`, `src/renderer/components/mainContent/chatMessages/hooks/readonlyCallGuard.ts`, `src/preload/modules/apiConfigApi.ts`, `src/main/ipc/handlers/chatHandlers.ts`, `native/src/api/conversation/stream.rs`, `native/src/api/interactions/`, `native/src/storage/services/chat_conversations.rs`.
+**Source anchors**: `src/renderer/components/mainContent/chatMessages/hooks/useAgentLoop.ts`, `src/renderer/components/mainContent/chatMessages/hooks/readonlyCallGuard.ts`, `src/preload/modules/apiConfigApi.ts`, `src/main/ipc/handlers/chatHandlers.ts`, `native/crates/snow-api/src/conversation/stream.rs`, `native/crates/snow-providers/src/interactions/`, `native/crates/snow-storage/src/chat_conversations/mod.rs`.
 
 ## 2. MCP Tool Discovery and Calls
 
@@ -53,7 +53,7 @@ flowchart TD
 ```mermaid
 flowchart TD
     request["Model request scope"] --> discover["collect_all_mcp_tools"]
-    builtin["14 fixed-order built-in services"] --> discover
+    builtin["21 fixed-order built-in services"] --> discover
     skills["Dynamic Skills tool"] --> discover
     external["External MCP stdio and HTTP discovery"] --> discover
     flags["Project enablement codebase index imagegen config"] --> discover
@@ -66,7 +66,7 @@ flowchart TD
 
 **Maintenance**: Append fixed services to the end of `builtin_services_in_order` to preserve prompt caching. Skills and remote workspace are not counted among the 14 fixed services.
 
-**Source anchors**: `native/src/mcp/builtin.rs`, `native/src/mcp/tools.rs`, `native/src/mcp/service.rs`, `native/src/mcp/external/`, `native/src/mcp/privacy_mask.rs`.
+**Source anchors**: `native/crates/snow-mcp/src/builtin.rs`, `native/crates/snow-mcp/src/tools/mod.rs`, `native/crates/snow-mcp/src/service.rs`, `native/crates/snow-tools/src/external/`, `native/crates/snow-mcp/src/privacy_mask.rs`.
 
 ## 3. Skills
 
@@ -86,7 +86,7 @@ flowchart LR
 
 **Maintenance**: `skills_config` is the delegated implementation behind config's skills scope, not a separately registered MCP service. Dynamic availability depends on scope and usable configuration.
 
-**Source anchors**: `src/main/app/ensureBuiltinSkills.ts`, `native/src/mcp/servers/skills.rs`, `native/src/mcp/servers/skills_config.rs`, `native/src/mcp/servers/config.rs`, `native/src/mcp/tools.rs`.
+**Source anchors**: `src/main/app/ensureBuiltinSkills.ts`, `native/crates/snow-mcp/src/servers/skills.rs`, `native/crates/snow-mcp/src/servers/skills_config.rs`, `native/crates/snow-mcp/src/servers/config/mod.rs`, `native/crates/snow-mcp/src/tools/mod.rs`.
 
 ## 4. Hooks and Sub-agents
 
@@ -116,7 +116,7 @@ sequenceDiagram
 
 **Maintenance**: Tool Hook order is `toolConfirmation` → authorization → `beforeToolCall` → MCP → `afterToolCall`. Parent abort propagates to children; startup marks leftover non-terminal runs `interrupted` without replaying them. Asynchronous result delivery and parent wake-up are covered in §9.4 of [Agent Runtime and Tool Orchestration](4-agent-runtime-and-tool-orchestration.md).
 
-**Source anchors**: `src/renderer/components/mainContent/chatMessages/hooks/subAgentActivation.ts`, `subAgentParentInbox.ts`, `subAgentRunRegistry.ts`, `toolExecution.ts`, `useToolAuthorization.ts`, `hookOutcome.ts`, `native/src/hooks/`, `native/src/mcp/servers/sub_agents.rs`, `native/src/storage/services/chat_conversations/sub_agent_runs.rs`.
+**Source anchors**: `src/renderer/components/mainContent/chatMessages/hooks/subAgentActivation.ts`, `subAgentParentInbox.ts`, `subAgentRunRegistry.ts`, `toolExecution.ts`, `useToolAuthorization.ts`, `hookOutcome.ts`, `native/crates/snow-hooks/src/`, `native/crates/snow-tools/src/sub_agents.rs`, `native/crates/snow-storage/src/chat_conversations/sub_agent_runs.rs`.
 
 ## 5. Image Generation and Library
 
@@ -137,7 +137,7 @@ flowchart TD
 
 **Maintenance**: The tool is discoverable only when at least one channel is enabled. Parallel multi-image output is multiple tool calls unified by the Renderer gallery. Image-root changes use the prepare/chunk/commit/rollback journal flow.
 
-**Source anchors**: `native/src/mcp/servers/imagegen.rs`, `src/main/ipc/handlers/imageHandlers.ts`, `native/src/storage/services/image_library.rs`, `native/src/exports/images.rs`, `src/main/ipc/handlers/imageLibraryHandlers.ts`.
+**Source anchors**: `native/crates/snow-mcp/src/servers/imagegen/mod.rs`, `src/main/ipc/handlers/imageHandlers.ts`, `native/crates/snow-storage-services/src/services/image_library/mod.rs`, `native/crates/snow-exports/src/images.rs`, `src/main/ipc/handlers/imageLibraryHandlers.ts`.
 
 ## 6. Browser
 
@@ -157,7 +157,7 @@ flowchart LR
 
 **Maintenance**: `browserNetworkRecorder`, storage state, and trace are support modules, not separate IPC registration groups. OAuth popups must retain `window.opener`; `sessionProxy.ts` applies network proxy policy to Electron sessions.
 
-**Source anchors**: `native/src/mcp/servers/browser.rs`, `src/main/ipc/handlers/browserNetworkRecorder.ts`, `browserStorageState.ts`, `browserTrace.ts`, `browserPasswordHandlers.ts`, `src/main/browser/browserPopupWindow.ts`, `src/main/app/sessionProxy.ts`.
+**Source anchors**: `native/crates/snow-mcp/src/servers/browser/mod.rs`, `src/main/ipc/handlers/browserNetworkRecorder.ts`, `browserStorageState.ts`, `browserTrace.ts`, `browserPasswordHandlers.ts`, `src/main/browser/browserPopupWindow.ts`, `src/main/app/sessionProxy.ts`.
 
 ## 7. Terminal and SSH
 
@@ -178,7 +178,7 @@ flowchart TD
 
 **Maintenance**: The terminal MCP service is disabled by default and must be explicitly enabled per project. Remote workspace supports execution and is not a duplicate fixed built-in service. Windows/local and SSH paths must be resolved before routing.
 
-**Source anchors**: `src/main/pty/registerPtyHandlers.ts`, `src/main/ipc/handlers/sshHandlers.ts`, `src/main/ssh/sshManager.ts`, `remoteWorkspaceCommand.ts`, `remoteGit.ts`, `native/src/mcp/servers/terminal.rs`, `remote_workspace.rs`.
+**Source anchors**: `src/main/pty/registerPtyHandlers.ts`, `src/main/ipc/handlers/sshHandlers.ts`, `src/main/ssh/sshManager.ts`, `remoteWorkspaceCommand.ts`, `remoteGit.ts`, `native/crates/snow-tools/src/servers/terminal.rs`, `remote_workspace.rs`.
 
 ## 8. Git and Codebase Indexing
 
@@ -197,7 +197,7 @@ flowchart LR
 
 **Maintenance**: Git UI operations and model tool authorization are separate entry points. Codebase tools require a valid project, project enablement, and existing chunks; hide them before indexing instead of advertising an empty capability.
 
-**Source anchors**: `src/main/ipc/handlers/gitHandlers.ts`, `src/main/ssh/remoteGit.ts`, `native/src/exports/git.rs`, `native/src/exports/codebase.rs`, `native/src/mcp/servers/codebase.rs`, `native/src/storage/services/codebase_embed_sessions.rs`.
+**Source anchors**: `src/main/ipc/handlers/gitHandlers.ts`, `src/main/ssh/remoteGit.ts`, `native/crates/snow-exports/src/git.rs`, `native/crates/snow-exports/src/codebase/`, `native/crates/snow-mcp/src/servers/codebase.rs`, `native/crates/snow-storage-services/src/services/codebase_embed_sessions.rs`.
 
 ## 9. Git Worktrees and Session Execution Isolation
 
@@ -219,7 +219,7 @@ flowchart TD
 
 **Maintenance**: When in worktree mode, the working directory in system prompts must strictly match `executionWorkspaceRoot`. The file change panel and checkpoint rollback directory (`manifest.work_dir`) must remain 100% symmetric with physical execution roots.
 
-**Source anchors**: `native/src/storage/services/git/worktrees.rs`, `src/renderer/components/mainContent/chatInput/WorktreeSessionSelector.tsx`, `src/renderer/components/mainContent/chatMessages/utils/conversationHelpers.ts`, `src/main/ipc/handlers/gitHandlers.ts`.
+**Source anchors**: `native/crates/snow-storage-services/src/services/git/worktrees.rs`, `src/renderer/components/mainContent/chatInput/WorktreeSessionSelector.tsx`, `src/renderer/components/mainContent/chatMessages/utils/conversationHelpers.ts`, `src/main/ipc/handlers/gitHandlers.ts`.
 
 ## 10. Configuration
 
@@ -239,7 +239,7 @@ flowchart TD
 
 **Maintenance**: File writes use same-directory tmp plus rename; temporary backups are removed after success. Deletion must identify target and impact. Sensitive reads remain masked. The skills scope delegates to SkillsConfigService.
 
-**Source anchors**: `native/src/mcp/servers/config.rs`, `native/src/mcp/servers/skills_config.rs`, `src/preload/modules/configApi.ts`, `src/main/ipc/handlers/configHandlers.ts`, `src/main/settings/`.
+**Source anchors**: `native/crates/snow-mcp/src/servers/config/mod.rs`, `native/crates/snow-mcp/src/servers/skills_config.rs`, `src/preload/modules/configApi.ts`, `src/main/ipc/handlers/configHandlers.ts`, `src/main/settings/`.
 
 ## 11. Application Updates
 
@@ -281,7 +281,7 @@ flowchart LR
 
 **Maintenance**: LSP tools dynamically register based on server readiness and language coverage. If an LSP server enters backoff or is uninstalled, the corresponding `lsp-*` tools are not exposed; use literal search instead. Diagnostic tools require `filePaths` array arguments.
 
-**Source anchors**: `native/src/mcp/servers/lsp/`, `native/src/mcp/servers/lsp/client.rs`, `native/src/mcp/servers/lsp/prompt_context.rs`, `src/renderer/components/mainContent/chatInput/LspStatusBadge.tsx`.
+**Source anchors**: `native/crates/snow-mcp/src/servers/lsp/`, `native/crates/snow-mcp/src/servers/lsp/client.rs`, `native/crates/snow-mcp/src/servers/lsp/prompt_context.rs`, `src/renderer/components/mainContent/chatInput/LspStatusBadge.tsx`.
 
 ## 13. Scheduled Tasks and Visual Workflow Engine
 
@@ -305,4 +305,4 @@ flowchart TD
 
 **Maintenance**: Scheduled tasks run on persistent timers in the renderer but record complete execution history in SQLite. Workflow graphs validate against cyclic dependencies; failure recovery links previous context via `workflow-resume`.
 
-**Source anchors**: `src/renderer/components/mainContent/chatMessages/workflow/workflowRunner.ts`, `src/renderer/components/mainContent/chatMessages/toolCalls/WorkflowToolCall.tsx`, `src/preload/modules/scheduledTaskApi.ts`, `native/src/storage/services/scheduled_tasks.rs`.
+**Source anchors**: `src/renderer/components/mainContent/chatMessages/workflow/workflowRunner.ts`, `src/renderer/components/mainContent/chatMessages/toolCalls/WorkflowToolCall.tsx`, `src/preload/modules/scheduledTaskApi.ts`, `native/crates/snow-storage-services/src/services/scheduled_tasks.rs`.

@@ -51,7 +51,7 @@
 | 切换项目/全局设置、迟到异步响应、徽章过期      | 设置与状态按 scope 隔离，迟到响应不覆盖新 scope            |
 | 三语名称、折叠大结果与警告                     | ID 不变，三语显示名一致，警告不因懒渲染丢失                |
 
-实现锚点：`native/src/mcp/servers/lsp/{prompt_context,session,resolve,detect,manager}.rs`、`native/src/mcp/tools/{collect,call}.rs`、`native/src/api/conversation/context.rs`、`native/src/prompt/tool_hints.rs`。
+实现锚点：`native/crates/snow-mcp/src/servers/lsp/{prompt_context,session,resolve,detect,manager}.rs`、`native/crates/snow-mcp/src/tools/{collect,call}.rs`、`native/crates/snow-api/src/conversation/context.rs`、`native/crates/snow-prompt/src/tool_hints.rs`。
 
 ### 0.6 条件 MUST、逐工具语言能力与启动退避
 
@@ -140,8 +140,8 @@
 
 | 约束                                                                                                                                      | 来源                                                                                                                                                                                                       |
 | ----------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `McpService` trait：`id()` / `tools()` / `execute()`（同步）                                                                              | `native/src/mcp/service.rs`                                                                                                                                                                                |
-| 异步工具执行：在 `call_mcp_tool`（`native/src/mcp/tools/call.rs`）加 `lsp-` 前缀分支，直接 `.await`（参照 `codelens-` 分支，call.rs:305） | `tools/call.rs`                                                                                                                                                                                            |
+| `McpService` trait：`id()` / `tools()` / `execute()`（同步）                                                                              | `native/crates/snow-mcp/src/service.rs`                                                                                                                                                                                |
+| 异步工具执行：在 `call_mcp_tool`（`native/crates/snow-mcp/src/tools/call.rs`）加 `lsp-` 前缀分支，直接 `.await`（参照 `codelens-` 分支，call.rs:305） | `tools/call.rs`                                                                                                                                                                                            |
 | 同步 `execute()` 对 lsp 工具必须返回「必须通过异步执行器执行」错误（参照 codelens mod.rs:148）                                            | `servers/codelens/mod.rs`                                                                                                                                                                                  |
 | 服务注册：`builtin.rs` `builtin_services_in_order()` **追加到列表末尾**（prompt cache 稳定性红线）                                        | `mcp/builtin.rs:29-51`                                                                                                                                                                                     |
 | 配置路径                                                                                                                                  | 真相源为数据库表 `lsp_server_configs`；**`lsp-config` scope 数据库化**（DB-backed，照 subAgents/hooks/imagegen 模式，config/mod.rs:1269）；无文件、无差集同步；旧 `~/.snow/lsp-config.json` 一次性迁移导入 | `servers/config/mod.rs:1269`、`database.rs:468` |
@@ -170,7 +170,7 @@ lsp-types = { version = "0.95" }
 ## 5. 模块划分
 
 ```
-native/src/mcp/servers/lsp/
+native/crates/snow-mcp/src/servers/lsp/
 ├── mod.rs       # LspService：McpService impl + 工具 schema 定义 + execute 入口；resolve_lang_root 栈根解析
 ├── config.rs    # 配置加载：从 lsp_server_configs 表读取（spawn_blocking）+ 暴露判定（tool_exposure）
 ├── detect.rs    # 技术栈检测与栈根发现（markers_for_lang / find_lang_root，见 §7.2）
@@ -180,9 +180,9 @@ native/src/mcp/servers/lsp/
 ├── format.rs    # LSP 响应 → agent 友好输出（JSON + Markdown 摘要）
 └── probe.rs     # 命令安装探测（PATH 扫描 + TTL 缓存）
 
-native/src/storage/services/lsp_server_configs.rs   # 新表 CRUD（照 mcp_server_configs.rs）
-native/src/storage/database.rs                      # 建表（create_schema，幂等）
-native/src/exports/storage/lsp.rs                   # napi 导出（list/upsert/delete）
+native/crates/snow-storage-services/src/services/lsp_server_configs.rs   # 新表 CRUD（照 mcp_server_configs.rs）
+native/crates/snow-storage-services/src/database.rs                      # 建表（create_schema，幂等）
+native/crates/snow-exports/src/storage_exports/lsp.rs                   # napi 导出（list/upsert/delete）
 ```
 
 ### 5.1 各模块职责
@@ -297,7 +297,7 @@ stateDiagram-v2
 
 ```
 文件级请求（有 filePath）：从文件所在目录向上找最近的技术栈标志
-  native/src/x.rs → native/Cargo.toml 命中 → 会话根 = native/（monorepo 每 crate 独立会话）
+  native/crates/<crate>/src/x.rs → native/Cargo.toml 命中 → 会话根 = native/crates/<crate>/（monorepo 每 crate 独立会话）
 项目级请求（无文件）：从项目根向下有界扫描取该语言最浅命中目录
 两者都未命中 → LspError::NoLangStack 明确拒绝（不启动、不暴露）
 ```
@@ -490,7 +490,7 @@ lsp-hover items=[{"filePath":"/absolute/path","line":12,"column":4}]
 
 #### 8.7.1 静态能力表（实现路径）
 
-- 新增 `native/src/mcp/servers/lsp/capabilities.rs`：**lang → 支持工具集合**的静态映射，依据附录 F 能力矩阵（官方文档核实；后续随服务器版本演进修订）。
+- 新增 `native/crates/snow-mcp/src/servers/lsp/capabilities.rs`：**lang → 支持工具集合**的静态映射，依据附录 F 能力矩阵（官方文档核实；后续随服务器版本演进修订）。
 - collect 阶段（`collect_all_mcp_tools` 的 lsp 过滤，现 §8.0）：读取启用且已安装的 lang 集合 → 能力并集 → 过滤 `tool_schemas()` 输出。
 - **并集语义**：任一已启用服务器支持即暴露（agent 对不同语言项目都能拿到完整可用工具）；某工具在所有已启用服务器都不支持才隐藏。
 - 运行时二次校验（§9 新增行）：调用时按文件匹配到具体 lang，若该 lang 的服务器**声明不支持**该请求 → 明确错误「当前语言的服务器（xxx）不支持 lsp-xxx」（不静默、不降级）。
@@ -876,13 +876,13 @@ sequenceDiagram
 
 | 改动                   | 文件                                                                                                                                                                                                                     |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 新增 lsp 服务          | `native/src/mcp/servers/lsp/`（mod/config/manager/session/client/format.rs）                                                                                                                                             |
-| 新表 + storage         | `native/src/storage/database.rs`（create_schema 建表）+ `native/src/storage/services/lsp_server_configs.rs`（CRUD）+ `native/src/exports/storage/lsp.rs`（napi）                                                         |
-| config scope 数据库化  | `native/src/mcp/servers/config/mod.rs`（lsp-config 从文件型 scope 改为 DB-backed，照 subAgents/imagegen 模式）+ 可能新增 `lsp_config_scope.rs` 子模块                                                                    |
+| 新增 lsp 服务          | `native/crates/snow-mcp/src/servers/lsp/`（mod/config/manager/session/client/format.rs）                                                                                                                                             |
+| 新表 + storage         | `native/crates/snow-storage-services/src/database.rs`（create_schema 建表）+ `native/crates/snow-storage-services/src/services/lsp_server_configs.rs`（CRUD）+ `native/crates/snow-exports/src/storage_exports/lsp.rs`（napi）                                    |
+| config scope 数据库化  | `native/crates/snow-mcp/src/servers/config/mod.rs`（lsp-config 从文件型 scope 改为 DB-backed，照 subAgents/imagegen 模式）+ 可能新增 `lsp_config_scope.rs` 子模块                                                                    |
 | 迁移                   | 首次启动导入旧 `~/.snow/lsp-config.json`（source=legacy，幂等）                                                                                                                                                          |
 | 依赖                   | `native/Cargo.toml`（async-lsp + lsp-types）                                                                                                                                                                             |
-| 注册                   | `native/src/mcp/servers/mod.rs`（pub mod lsp）+ `native/src/mcp/builtin.rs`（列表末尾）                                                                                                                                  |
-| 异步分发               | `native/src/mcp/tools/call.rs`（`lsp-` 前缀分支）                                                                                                                                                                        |
+| 注册                   | `native/crates/snow-mcp/src/servers/mod.rs`（pub mod lsp）+ `native/crates/snow-mcp/src/builtin.rs`（列表末尾）                                                                                                                                  |
+| 异步分发               | `native/crates/snow-mcp/src/tools/call.rs`（`lsp-` 前缀分支）                                                                                                                                                                        |
 | 种子                   | lsp 种子逻辑改写入表（source=seed，按平台，不覆盖用户记录）                                                                                                                                                              |
 | 前端页面（Phase 2）    | `src/renderer/components/sidebar/LspSettingsPanel.tsx` + `lspSettings/` 子目录 + `mainContent/types.ts`（ViewType）+ `MainContent.tsx`（lazy 渲染）+ `sidebar/settingsItems.ts`（菜单）+ `app_control.rs`（VALID_PAGES） |
 | preload/IPC（Phase 2） | `src/preload/modules/*Api.ts` + `src/main/ipc/handlers/*Handlers.ts` + `registerIpcHandlers.ts`（完整链路：UI → preload → IPC → native export → storage）                                                                |
@@ -981,7 +981,7 @@ sequenceDiagram
 ### G-1 背景与设计动机
 
 在传统 LSP 工具链中，`lsp-hover`、`lsp-goto`、`lsp-references`、`lsp-rename`、`lsp-call-hierarchy` 等要求 Agent 先提供物理 `(line, column)` 坐标与具体 `filePath`。Agent 必须先调用 `lsp-symbols` 或 `filesystem-read` 查询行号才能发起调用，增加了上下文消耗与额外工具往返轮次。
-Phase 8 与 Phase 9 构建了完整的**符号名直接寻址与全局直达引擎（Symbol Address Resolver，`native/src/mcp/servers/lsp/resolve.rs`）**：
+Phase 8 与 Phase 9 构建了完整的**符号名直接寻址与全局直达引擎（Symbol Address Resolver，`native/crates/snow-mcp/src/servers/lsp/resolve.rs`）**：
 
 1. 覆盖范围扩展至 `lsp-hover`、`lsp-goto`、`lsp-references`、`lsp-rename`、`lsp-call-hierarchy` 与 `lsp-type-hierarchy`；
 2. 全面支持 `filePath` 可选，支持单传 `symbol` 跨工作区多语言技术栈自动寻址与直达。

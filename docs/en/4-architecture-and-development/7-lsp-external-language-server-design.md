@@ -54,7 +54,7 @@ Result cards distinguish complete / partial / failed and expose warnings, unsupp
 | Scope switches, late async responses, expired badges               | Isolate settings/status by scope; late responses cannot overwrite a new scope         |
 | Three-language labels, collapsed large results and warnings        | Stable tool ID, consistent labels, warnings retained with lazy rendering              |
 
-Implementation anchors: `native/src/mcp/servers/lsp/{prompt_context,session,resolve,detect,manager}.rs`, `native/src/mcp/tools/{collect,call}.rs`, `native/src/api/conversation/context.rs`, `native/src/prompt/tool_hints.rs`.
+Implementation anchors: `native/crates/snow-mcp/src/servers/lsp/{prompt_context,session,resolve,detect,manager}.rs`, `native/crates/snow-mcp/src/tools/{collect,call}.rs`, `native/crates/snow-api/src/conversation/context.rs`, `native/crates/snow-prompt/src/tool_hints.rs`.
 
 ### 0.6 Conditional MUST, per-tool language capabilities and startup backoff
 
@@ -145,8 +145,8 @@ Multi-file application is **not transactional**: later I/O failure may leave ear
 
 | Constraint                                                                                                                                                          | Source                                                                                                                                                                                                              |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `McpService` trait: `id()` / `tools()` / `execute()` (sync)                                                                                                         | `native/src/mcp/service.rs`                                                                                                                                                                                         |
-| Async tool execution: add a `lsp-` prefix branch in `call_mcp_tool` (`native/src/mcp/tools/call.rs`) and `.await` directly (mirror `codelens-` branch, call.rs:305) | `tools/call.rs`                                                                                                                                                                                                     |
+| `McpService` trait: `id()` / `tools()` / `execute()` (sync)                                                                                                         | `native/crates/snow-mcp/src/service.rs`                                                                                                                                                                                         |
+| Async tool execution: add a `lsp-` prefix branch in `call_mcp_tool` (`native/crates/snow-mcp/src/tools/call.rs`) and `.await` directly (mirror `codelens-` branch, call.rs:305) | `tools/call.rs`                                                                                                                                                                                                     |
 | Sync `execute()` must return "must be executed through the async executor" for lsp tools (mirror codelens mod.rs:148)                                               | `servers/codelens/mod.rs`                                                                                                                                                                                           |
 | Service registration: append to the END of `builtin_services_in_order()` in `mcp/builtin.rs` (prompt-cache stability red line)                                      | `mcp/builtin.rs:29-51`                                                                                                                                                                                              |
 | Config path                                                                                                                                                         | Truth source is the `lsp_server_configs` table; **`lsp-config` scope becomes DB-backed** (like subAgents/hooks/imagegen, config/mod.rs:1269); no file, no diff-sync; legacy `~/.snow/lsp-config.json` imported once | `servers/config/mod.rs:1269`, `database.rs:468` |
@@ -175,7 +175,7 @@ Rationale:
 ## 5. Module Layout
 
 ```
-native/src/mcp/servers/lsp/
+native/crates/snow-mcp/src/servers/lsp/
 ├── mod.rs       # LspService: McpService impl + tool schemas + execute entry; resolve_lang_root stack-root resolution
 ├── config.rs    # Config loading: read lsp_server_configs table (spawn_blocking) + exposure decision (tool_exposure)
 ├── detect.rs    # Language-stack detection & stack-root discovery (markers_for_lang / find_lang_root, see §7.2)
@@ -185,9 +185,9 @@ native/src/mcp/servers/lsp/
 ├── format.rs    # LSP responses → agent-friendly output (JSON + Markdown summary)
 └── probe.rs     # Command installation probe (PATH scan + TTL cache)
 
-native/src/storage/services/lsp_server_configs.rs   # new table CRUD (mirror mcp_server_configs.rs)
-native/src/storage/database.rs                      # CREATE TABLE (create_schema, idempotent)
-native/src/exports/storage/lsp.rs                   # napi exports (list/upsert/delete)
+native/crates/snow-storage-services/src/services/lsp_server_configs.rs   # new table CRUD (mirror mcp_server_configs.rs)
+native/crates/snow-storage-services/src/database.rs                      # CREATE TABLE (create_schema, idempotent)
+native/crates/snow-exports/src/storage_exports/lsp.rs                   # napi exports (list/upsert/delete)
 ```
 
 ### 5.1 Module responsibilities
@@ -302,7 +302,7 @@ Rule: `resolve_lang_root` = project root (table above) → `detect::find_lang_ro
 
 ```
 file-level request (filePath present): walk UP from the file's directory to the nearest stack marker
-  native/src/x.rs → native/Cargo.toml hit → session root = native/ (each crate in a monorepo gets its own session)
+  native/crates/<crate>/src/x.rs → native/Cargo.toml hit → session root = native/crates/<crate>/ (each crate in a monorepo gets its own session)
 project-level request (no file): bounded scan DOWN from the project root, take the shallowest hit
 no hit either way → LspError::NoLangStack, explicit refusal (no start, no exposure)
 ```
@@ -851,12 +851,12 @@ sequenceDiagram
 
 | Change                     | Files                                                                                                                                                                                                                                                                                  |
 | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| New lsp service            | `native/src/mcp/servers/lsp/` (mod/config/manager/session/client/format.rs)                                                                                                                                                                                                            |
-| DB-backed scope conversion | `native/src/mcp/servers/config/mod.rs` (lsp-config from file-backed scope to DB-backed, mirroring subAgents/imagegen) + optional new `lsp_config_scope.rs` submodule                                                                                                                   |
+| New lsp service            | `native/crates/snow-mcp/src/servers/lsp/` (mod/config/manager/session/client/format.rs)                                                                                                                                                                                                            |
+| DB-backed scope conversion | `native/crates/snow-mcp/src/servers/config/mod.rs` (lsp-config from file-backed scope to DB-backed, mirroring subAgents/imagegen) + optional new `lsp_config_scope.rs` submodule                                                                                                                   |
 | Migration                  | one-time import of legacy `~/.snow/lsp-config.json` (source=legacy, idempotent)                                                                                                                                                                                                        |
 | Dependencies               | `native/Cargo.toml` (async-lsp + lsp-types)                                                                                                                                                                                                                                            |
-| Registration               | `native/src/mcp/servers/mod.rs` (pub mod lsp) + `native/src/mcp/builtin.rs` (END of list)                                                                                                                                                                                              |
-| Async dispatch             | `native/src/mcp/tools/call.rs` (`lsp-` prefix branch)                                                                                                                                                                                                                                  |
+| Registration               | `native/crates/snow-mcp/src/servers/mod.rs` (pub mod lsp) + `native/crates/snow-mcp/src/builtin.rs` (END of list)                                                                                                                                                                                              |
+| Async dispatch             | `native/crates/snow-mcp/src/tools/call.rs` (`lsp-` prefix branch)                                                                                                                                                                                                                                  |
 | Seed config                | seed writes to table (source=seed, per platform, no user-record overwrite)                                                                                                                                                                                                             |
 | Frontend page (Phase 2)    | `src/renderer/components/sidebar/LspSettingsPanel.tsx` + `lspSettings/` subdir + `mainContent/types.ts` (ViewType) + `MainContent.tsx` (lazy render) + `sidebar/settingsItems.ts` (menu) + `app_control.rs` (VALID_PAGES)                                                              |
 | preload/IPC (Phase 2)      | `src/preload/modules/*Api.ts` + `src/main/ipc/handlers/*Handlers.ts` + `registerIpcHandlers.ts` (full chain: UI → preload → IPC → native export → storage)                                                                                                                             |
@@ -886,7 +886,7 @@ sequenceDiagram
 ### F-1 Background & Motivation
 
 Traditional LSP tool invocations (`lsp-hover`, `lsp-goto`, `lsp-references`, `lsp-rename`, `lsp-call-hierarchy`, etc.) require exact physical `(line, column)` coordinates and explicit `filePath`, forcing AI agents to make prerequisite calls to `lsp-symbols` or `filesystem-read`.
-Phase 8 and Phase 9 establish the complete **Symbol Address Resolver & Global Routing Engine (`native/src/mcp/servers/lsp/resolve.rs`)**:
+Phase 8 and Phase 9 establish the complete **Symbol Address Resolver & Global Routing Engine (`native/crates/snow-mcp/src/servers/lsp/resolve.rs`)**:
 
 1. Coverage extends across `lsp-hover`, `lsp-goto`, `lsp-references`, `lsp-rename`, `lsp-call-hierarchy`, and `lsp-type-hierarchy`;
 2. Comprehensive optional `filePath` support — passing `symbol` alone automatically queries and resolves across active language servers matching project technology stacks.

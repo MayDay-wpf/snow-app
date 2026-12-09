@@ -125,14 +125,14 @@ Git WorkTree 允许同一个 Git 仓库在本地同时挂载多个独立的物�
 
 右侧面板是**多标签**文件阅读器。它既能读取本地文件，也能通过现有 SSH 会话读取远程文件；对可编辑文本可进入编辑模式并保存回对应本地或远程路径。
 
-| 文件类型          | 支持                                                                                                              |
-| ----------------- | ----------------------------------------------------------------------------------------------------------------- |
-| 文本/代码         | 包括 `.sql`、CSV：语法高亮、行号、按目标行打开、文内搜索；可无损回写时支持编辑与保存                              |
-| Markdown（`.md`） | 渲染预览（标题/表格/代码块/公式/图表）与源码切换；相对文件链接在新标签打开；编辑时自动切回源码                    |
-| 图片              | 预览；SVG 支持图像/代码双视图                                                                                     |
+| 文件类型          | 支持                                                                                                                           |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| 文本/代码         | 包括 `.sql`、CSV：语法高亮、行号、按目标行打开、文内搜索；可无损回写时支持编辑与保存                                           |
+| Markdown（`.md`） | 渲染预览（标题/表格/代码块/公式/图表）与源码切换；相对文件链接在新标签打开；编辑时自动切回源码                                 |
+| 图片              | 预览；SVG 支持图像/代码双视图                                                                                                  |
 | 本地 Office 文档  | `.xlsx`、`.xlsm`、`.docx`、`.pptx`：内置 Office 编辑器直接编辑，保存（Ctrl/Cmd+S）写回原文件；可切到“抽取文本”搜索、复制与审阅 |
-| 其他本地文档      | `.doc`、`.xls`、`.xlsb`、`.ods`、`.ppt`、`.pdf`：提取正文或表格，只读、可搜索和复制                                 |
-| 二进制            | 显示“二进制文件”占位，不提供文本编辑                                                                              |
+| 其他本地文档      | `.doc`、`.xls`、`.xlsb`、`.ods`、`.ppt`、`.pdf`：提取正文或表格，只读、可搜索和复制                                            |
+| 二进制            | 显示“二进制文件”占位，不提供文本编辑                                                                                           |
 
 ### 本地文档与 SQL 预览边界
 
@@ -173,7 +173,7 @@ Git WorkTree 允许同一个 Git 仓库在本地同时挂载多个独立的物�
 - 即使源文件位于 SSH 工作区，标注也保存在本机 Snow 数据库，不写远程文件。文件重命名、移动或删除后，旧标注不会自动转移到新路径。
 - 打开标注面板不会把选区发送给模型；“填入聊天输入框”只生成草稿。只有用户之后主动发送，才进入普通聊天请求流程。
 
-实现锚点：`src/renderer/components/rightPanel/FileReviewPanel.tsx`、`src/renderer/components/rightPanel/fileViewer/fileReviewAnchors.ts`、`src/main/ipc/handlers/fileReviewAnnotationHandlers.ts`、`native/src/storage/services/file_review_annotations.rs`、`native/src/storage/migrations.rs::migrate_file_review_annotations`。
+实现锚点：`src/renderer/components/rightPanel/FileReviewPanel.tsx`、`src/renderer/components/rightPanel/fileViewer/fileReviewAnchors.ts`、`src/main/ipc/handlers/fileReviewAnnotationHandlers.ts`、`native/crates/snow-storage-services/src/services/file_review_annotations.rs`、`native/crates/snow-storage/src/migrations.rs::migrate_file_review_annotations`。
 
 编辑和搜索快捷方式：
 

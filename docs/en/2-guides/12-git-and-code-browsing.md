@@ -125,14 +125,14 @@ Choose **Details** from a workspace's ellipsis/context menu to open that workspa
 
 The right panel is a **multi-tab** file reader. It reads local files or remote files through an existing SSH session, and editable text can be changed and saved back to the corresponding local or remote path.
 
-| File type        | Support                                                                                                                                                                               |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Text/code        | Includes `.sql` and CSV: syntax highlighting, line numbers, target-line navigation, and in-file search; editing/saving is available when the original bytes can round-trip losslessly |
-| Markdown (`.md`) | Rendered preview for headings/tables/code/math/diagrams plus source mode; relative file links open in another tab; editing switches to source                                         |
-| Images           | Preview; SVG has image/code dual modes                                                                                                                                                |
+| File type              | Support                                                                                                                                                                               |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Text/code              | Includes `.sql` and CSV: syntax highlighting, line numbers, target-line navigation, and in-file search; editing/saving is available when the original bytes can round-trip losslessly |
+| Markdown (`.md`)       | Rendered preview for headings/tables/code/math/diagrams plus source mode; relative file links open in another tab; editing switches to source                                         |
+| Images                 | Preview; SVG has image/code dual modes                                                                                                                                                |
 | Local Office documents | `.xlsx`, `.xlsm`, `.docx`, `.pptx`: edited in the built-in Office editor; Save (Ctrl/Cmd+S) writes back to the original file; switch to **Extracted text** to search, copy and review |
-| Other local documents | `.doc`, `.xls`, `.xlsb`, `.ods`, `.ppt`, `.pdf`: extracted text or cell values, read-only, searchable and copyable                                                           |
-| Binary           | A **Binary file** placeholder, with no text editing                                                                                                                                   |
+| Other local documents  | `.doc`, `.xls`, `.xlsb`, `.ods`, `.ppt`, `.pdf`: extracted text or cell values, read-only, searchable and copyable                                                                    |
+| Binary                 | A **Binary file** placeholder, with no text editing                                                                                                                                   |
 
 ### Local Document and SQL Preview Boundaries
 
@@ -173,7 +173,7 @@ Resolved versions come from `native/Cargo.lock` and the frontend lockfiles. Dist
 - Even for SSH source files, annotations stay in the local Snow database and never write the remote file. Renaming, moving, or deleting a source file does not automatically transfer its annotations to another path.
 - Opening the panel never sends selected text to a model. Filling the chat input only creates a draft; it enters the ordinary chat request flow only when the user later sends it explicitly.
 
-Implementation anchors: `src/renderer/components/rightPanel/FileReviewPanel.tsx`, `src/renderer/components/rightPanel/fileViewer/fileReviewAnchors.ts`, `src/main/ipc/handlers/fileReviewAnnotationHandlers.ts`, `native/src/storage/services/file_review_annotations.rs`, and `native/src/storage/migrations.rs::migrate_file_review_annotations`.
+Implementation anchors: `src/renderer/components/rightPanel/FileReviewPanel.tsx`, `src/renderer/components/rightPanel/fileViewer/fileReviewAnchors.ts`, `src/main/ipc/handlers/fileReviewAnnotationHandlers.ts`, `native/crates/snow-storage-services/src/services/file_review_annotations.rs`, and `native/crates/snow-storage/src/migrations.rs::migrate_file_review_annotations`.
 
 Editing and search shortcuts:
 
