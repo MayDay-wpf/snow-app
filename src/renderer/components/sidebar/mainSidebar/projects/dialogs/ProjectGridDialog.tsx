@@ -292,7 +292,6 @@ export function ProjectGridDialog({
           }`}
           disabled={isActionLocked}
           onClick={() => onActivate(directory.directoryId)}
-          title={directory.path}
           type="button"
         >
           {memberInfo ? (

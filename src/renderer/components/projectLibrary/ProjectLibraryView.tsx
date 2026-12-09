@@ -671,7 +671,6 @@ export function ProjectLibraryView({
         className={`project-library-action-btn${
           options?.danger ? " project-library-action-btn-danger" : ""
         }`}
-        title={label}
         aria-label={label}
         disabled={options?.disabled}
         onClick={(event) => {
@@ -707,7 +706,6 @@ export function ProjectLibraryView({
         <button
           type="button"
           className="project-library-action-btn"
-          title={t("projectLibrary.moreActions")}
           aria-label={t("projectLibrary.moreActions")}
           aria-haspopup="menu"
           onClick={(event) => {
@@ -1131,7 +1129,6 @@ export function ProjectLibraryView({
                   className={`project-library-view-btn${
                     viewMode === "grid" ? " is-active" : ""
                   }`}
-                  title={t("projectLibrary.viewGrid")}
                   aria-label={t("projectLibrary.viewGrid")}
                   aria-pressed={viewMode === "grid"}
                   onClick={() => setViewMode("grid")}
@@ -1145,7 +1142,6 @@ export function ProjectLibraryView({
                   className={`project-library-view-btn${
                     viewMode === "list" ? " is-active" : ""
                   }`}
-                  title={t("projectLibrary.viewList")}
                   aria-label={t("projectLibrary.viewList")}
                   aria-pressed={viewMode === "list"}
                   onClick={() => setViewMode("list")}
@@ -1159,7 +1155,6 @@ export function ProjectLibraryView({
                   className={`project-library-view-btn${
                     viewMode === "grouped" ? " is-active" : ""
                   }`}
-                  title={t("projectLibrary.viewGrouped")}
                   aria-label={t("projectLibrary.viewGrouped")}
                   aria-pressed={viewMode === "grouped"}
                   onClick={() => setViewMode("grouped")}

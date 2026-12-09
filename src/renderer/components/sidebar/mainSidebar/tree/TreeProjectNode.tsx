@@ -281,14 +281,13 @@ export function TreeProjectNode({
             <button
               className="tree-project-row"
               onClick={handleRowClick}
-              title={directory.path}
               type="button"
             >
               {getDirectoryIcon(directory, {
                 currentProject: isActive,
                 sshStatus,
               })}
-              <span className="list-label">
+              <span className="list-label" title={directory.path}>
                 {displayName ?? directory.name}
               </span>
               {/* 关联合集标识：图标取合集颜色，放在目录名右侧避免左侧图标错位 */}

@@ -86,10 +86,7 @@ type WorkingSetSectionProps = {
     linked: boolean,
   ) => void;
   /** 从合集移出（非合集成员不展示） */
-  onRemoveFromCollection?: (
-    collectionId: string,
-    directoryId: string,
-  ) => void;
+  onRemoveFromCollection?: (collectionId: string, directoryId: string) => void;
   isLibraryView?: boolean;
 };
 
@@ -458,14 +455,12 @@ export function WorkingSetSection({
       });
     } else {
       items.push(
-        ...ides.map(
-          (ide): ContextMenuItem => ({
-            id: `ide-${ide.id}`,
-            label: ide.name,
-            icon: <IdeIcon ideId={ide.id} size={13} />,
-            onClick: () => handleOpenInIde(ide.id, path),
-          }),
-        ),
+        ...ides.map((ide): ContextMenuItem => ({
+          id: `ide-${ide.id}`,
+          label: ide.name,
+          icon: <IdeIcon ideId={ide.id} size={13} />,
+          onClick: () => handleOpenInIde(ide.id, path),
+        })),
       );
     }
     if (openWithError) {
@@ -601,9 +596,8 @@ export function WorkingSetSection({
       }
 
       if (currentCollection && onToggleMemberLinked) {
-        const linked = currentCollection.linkedDirectoryIds.includes(
-          directoryId,
-        );
+        const linked =
+          currentCollection.linkedDirectoryIds.includes(directoryId);
         menuItems.push({
           id: "member-link",
           label: linked
@@ -625,16 +619,14 @@ export function WorkingSetSection({
         });
       }
 
-      const moveChildren: ContextMenuItem[] = collections.map(
-        (collection) => ({
-          id: `move-${collection.collectionId}`,
-          label: collection.name,
-          onClick: () => {
-            void onMoveToCollection(directoryId, collection.collectionId);
-            setMenu(null);
-          },
-        }),
-      );
+      const moveChildren: ContextMenuItem[] = collections.map((collection) => ({
+        id: `move-${collection.collectionId}`,
+        label: collection.name,
+        onClick: () => {
+          void onMoveToCollection(directoryId, collection.collectionId);
+          setMenu(null);
+        },
+      }));
       if (currentCollection) {
         moveChildren.push({
           id: "move-none",
@@ -662,10 +654,7 @@ export function WorkingSetSection({
           }),
           icon: <FolderMinus size={13} />,
           onClick: () => {
-            onRemoveFromCollection(
-              currentCollection.collectionId,
-              directoryId,
-            );
+            onRemoveFromCollection(currentCollection.collectionId, directoryId);
             setMenu(null);
           },
         });
@@ -723,7 +712,6 @@ export function WorkingSetSection({
             type="button"
             className="ws-icon-btn"
             onClick={onAddProject}
-            title={t("sidebar.addProject")}
             aria-label={t("sidebar.addProject")}
           >
             <Plus size={14} aria-hidden="true" />
@@ -896,7 +884,6 @@ export function WorkingSetSection({
                           onKeyDown={(event) => {
                             event.stopPropagation();
                           }}
-                          title={t("sidebar.projectMenuOpenNewTab")}
                           aria-label={t("sidebar.projectMenuOpenNewTab")}
                         >
                           <ExternalLink size={12} aria-hidden="true" />

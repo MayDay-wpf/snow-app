@@ -788,7 +788,6 @@ export const ChatInputPluginAction = ({
           className="toolbar-btn"
           type="button"
           aria-label={busy ? labels.cancel : title}
-          title={busy ? labels.cancel : title}
           aria-disabled={!busy && disabled}
           aria-haspopup="menu"
           aria-expanded={menuOpen}

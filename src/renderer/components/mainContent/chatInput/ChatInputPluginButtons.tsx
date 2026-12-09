@@ -59,7 +59,6 @@ export const ChatInputPluginButtons = ({
                     className="toolbar-btn"
                     disabled={disabled}
                     aria-label={title}
-                    title={title}
                     onClick={() => {
                       const current = pluginStore.getById(plugin.pluginId);
                       if (

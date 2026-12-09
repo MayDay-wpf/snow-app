@@ -237,9 +237,7 @@ export function ModelDonutChart({
               />
               <ModelBrandIcon model={seg.model} size={14} />
               <span className="usage-donut-legend-text">
-                <span className="usage-donut-legend-label" title={seg.label}>
-                  {seg.label}
-                </span>
+                <span className="usage-donut-legend-label">{seg.label}</span>
                 <span className="usage-donut-legend-sub">
                   {t("settings.usageRequestsCount", {
                     defaultValue: "{{count}} requests",

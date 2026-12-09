@@ -210,17 +210,9 @@ export function ProjectTabsBar(): React.JSX.Element {
     defaultValue: "Open project in new tab",
   });
   const tabsLabel = t("projectTabs.label", { defaultValue: "Project tabs" });
-  const shortcutHint = t("projectTabs.shortcutHint", {
-    defaultValue: "Ctrl+1-9 jump · Ctrl+Tab switch · Ctrl+W close",
-  });
 
   return (
-    <div
-      className="project-tabs-bar"
-      role="tablist"
-      aria-label={tabsLabel}
-      title={shortcutHint}
-    >
+    <div className="project-tabs-bar" role="tablist" aria-label={tabsLabel}>
       <OverlayScrollbar
         className="project-tabs-scroll"
         orientation="horizontal"
@@ -264,7 +256,6 @@ export function ProjectTabsBar(): React.JSX.Element {
               role="tab"
               aria-selected={isActive}
               tabIndex={isActive ? 0 : -1}
-              title={fullTitle}
               data-project-tab-id={tab.tabId}
               {...getTabDragProps(tab.tabId)}
               onClick={() => workspaceCommands.activateTab(tab.tabId)}
@@ -289,7 +280,7 @@ export function ProjectTabsBar(): React.JSX.Element {
                   aria-hidden="true"
                 />
               </Tooltip>
-              <span className="project-tabs-label">
+              <span className="project-tabs-label" title={fullTitle}>
                 <span className="project-tabs-project">{projectLabel}</span>
                 {showSession ? (
                   <>
@@ -320,7 +311,6 @@ export function ProjectTabsBar(): React.JSX.Element {
           className="project-tabs-icon-btn project-tabs-new-btn"
           type="button"
           aria-label={newTabLabel}
-          title={newTabLabel}
           onClick={() => openQuickSwitch({ preferNewTab: true })}
         >
           <Plus size={16} strokeWidth={2} />
