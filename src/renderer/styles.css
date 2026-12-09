@@ -19803,6 +19803,36 @@ img.tool-call-plugin-origin-icon {
   font-size: 11.5px;
   color: var(--text-tertiary);
   padding: 2px 0;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+  border-radius: var(--radius-sm);
+}
+
+.hook-exec-group-header::-webkit-details-marker {
+  display: none;
+}
+
+.hook-exec-group-header:hover {
+  background: var(--bg-hover);
+}
+
+.hook-exec-group-header:focus {
+  outline: none;
+}
+
+.hook-exec-group-header:focus-visible {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 42%, transparent);
+}
+
+.hook-exec-group-chevron {
+  flex-shrink: 0;
+  margin-left: auto;
+  transition: transform 0.15s ease;
+}
+
+.hook-exec-group-chevron--open {
+  transform: rotate(90deg);
 }
 
 .hook-exec-group-header svg {

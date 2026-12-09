@@ -433,8 +433,6 @@ export const HookExecutionUI = ({
     (execution) => execution.executedActions > 0 || execution.pendingDecision,
   );
 
-  if (visibleExecutions.length === 0) return null;
-
   const hasFailure = visibleExecutions.some(
     (execution) =>
       execution.status === "abort" ||
@@ -453,9 +451,25 @@ export const HookExecutionUI = ({
       ? "hook-exec-group--has-warning"
       : "";
 
+  // 组内出现未通过记录时保持展开，避免异常被静默折叠；全部通过时折叠为一行汇总
+  const attentionCount = visibleExecutions.filter(
+    (execution) => execution.status !== "pass",
+  ).length;
+  const [expanded, setExpanded] = useState(attentionCount > 0);
+
+  useEffect(() => {
+    if (attentionCount > 0) setExpanded(true);
+  }, [attentionCount]);
+
+  if (visibleExecutions.length === 0) return null;
+
   return (
-    <div className={`hook-exec-group ${toneClass}`}>
-      <div className="hook-exec-group-header">
+    <details
+      className={`hook-exec-group ${toneClass}`}
+      open={expanded}
+      onToggle={(event) => setExpanded(event.currentTarget.open)}
+    >
+      <summary className="hook-exec-group-header">
         <Webhook size={12} aria-hidden="true" />
         <span className="hook-exec-group-title">
           {t("hookExecution.title", { defaultValue: "Hooks" })}
@@ -466,15 +480,24 @@ export const HookExecutionUI = ({
             values: { count: visibleExecutions.length },
           })}
         </span>
-      </div>
-      <div className="hook-exec-group-list">
-        {visibleExecutions.map((record, index) => (
-          <HookExecutionItem
-            key={`${record.hookType}-${record.timestamp}-${index}`}
-            record={record}
-          />
-        ))}
-      </div>
-    </div>
+        <ChevronRight
+          className={`hook-exec-group-chevron${
+            expanded ? " hook-exec-group-chevron--open" : ""
+          }`}
+          size={12}
+          aria-hidden="true"
+        />
+      </summary>
+      {expanded ? (
+        <div className="hook-exec-group-list">
+          {visibleExecutions.map((record, index) => (
+            <HookExecutionItem
+              key={`${record.hookType}-${record.timestamp}-${index}`}
+              record={record}
+            />
+          ))}
+        </div>
+      ) : null}
+    </details>
   );
 };
