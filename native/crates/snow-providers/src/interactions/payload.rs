@@ -9,6 +9,7 @@ use serde_json::{json, Value};
 use crate::api::config::{
     effective_max_tokens, normalize_base_url, resolve_sdk_api_base_url, DEFAULT_OPENAI_BASE_URL,
 };
+use crate::api::conversation::images::guard_inline_images;
 use crate::api::conversation::parse_chat_message_content;
 use crate::api::conversation::tool_messages::{
     normalize_tool_calls, parse_tool_results_with_images,
@@ -91,14 +92,19 @@ pub(super) fn build_interactions_payload(
 
         if !content.is_empty() {
             let parsed_content = parse_chat_message_content(content, database_path)?;
-            if !parsed_content.text.is_empty() {
+            let (parsed_text, parsed_images) = guard_inline_images(
+                parsed_content.text,
+                parsed_content.images,
+                api_config.supports_vision,
+            );
+            if !parsed_text.is_empty() {
                 input_parts.push(json!({
                     "type": "text",
-                    "text": parsed_content.text,
+                    "text": parsed_text,
                     "role": role,
                 }));
             }
-            for image in &parsed_content.images {
+            for image in &parsed_images {
                 input_parts.push(json!({
                     "type": "image",
                     "inline_data": {
@@ -119,14 +125,19 @@ pub(super) fn build_interactions_payload(
                     "arguments": call.arguments,
                 }));
                 let result = &pair.result;
-                let result_text = if result.text.is_empty() {
-                    if result.images.is_empty() {
+                let (result_text_raw, result_images) = guard_inline_images(
+                    result.text.clone(),
+                    result.images.clone(),
+                    api_config.supports_vision,
+                );
+                let result_text = if result_text_raw.is_empty() {
+                    if result_images.is_empty() {
                         "ok"
                     } else {
                         "[image attached]"
                     }
                 } else {
-                    result.text.as_str()
+                    result_text_raw.as_str()
                 };
                 input_parts.push(json!({
                     "type": "function_result",
@@ -134,7 +145,7 @@ pub(super) fn build_interactions_payload(
                     "name": result.name,
                     "result": { "result": result_text },
                 }));
-                for image in &result.images {
+                for image in &result_images {
                     input_parts.push(json!({
                         "type": "image",
                         "inline_data": {

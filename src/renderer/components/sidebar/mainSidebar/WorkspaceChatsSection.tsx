@@ -377,7 +377,7 @@ export function WorkspaceChatsSection({
 
   return (
     <div
-      className={`sidebar-section chats-section${
+      className={`sidebar-section chats-section ws-chats-section${
         collapse.isCollapsed ? " collapsed" : ""
       }`}
       ref={layout.sectionRef}

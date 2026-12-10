@@ -5,7 +5,8 @@ use base64::Engine;
 use napi::bindgen_prelude::*;
 
 use crate::media::{
-    media_type_for_upload_path, parse_image_tag_value, try_extract_svg_source, ChatImage,
+    is_oversized_inline_image_value, media_type_for_upload_path, parse_image_tag_value,
+    try_extract_svg_source, ChatImage, OMITTED_IMAGE_MARKER,
 };
 
 #[derive(Clone, Debug, Default)]
@@ -160,6 +161,9 @@ pub fn parse_chat_message_content(
             let index = parsed.images.len() + 1;
             parsed.text.push_str(&image_placeholder(index, &image, database_path));
             parsed.images.push(image);
+        } else if is_oversized_inline_image_value(value) {
+            // 落盘/解码失败的超大内联图片：不能把 base64 写进正文。
+            parsed.text.push_str(OMITTED_IMAGE_MARKER);
         } else {
             parsed.text.push_str(&remaining[tag_start..full_tag_end]);
         }

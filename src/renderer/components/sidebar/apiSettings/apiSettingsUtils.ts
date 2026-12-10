@@ -16,6 +16,7 @@ import {
 } from "./autoCompressThreshold";
 import {
   DEFAULT_TOOL_RESULT_LIMIT_PERCENT,
+  TOOL_RESULT_LIMIT_MAX_PERCENT,
   normalizeToolResultLimitPercent,
 } from "./toolResultLimit";
 import {
@@ -58,13 +59,29 @@ const readSnowcfg = (configJson: string): Record<string, unknown> => {
 
 export const extractToolResultTokenLimitFromConfigJson = (
   configJson: string,
+  maxContextTokens?: number | null,
 ): string => {
-  const value = readSnowcfg(configJson).toolResultTokenLimit;
+  const raw = readSnowcfg(configJson).toolResultTokenLimit;
+  const parsed =
+    typeof raw === "number"
+      ? raw
+      : typeof raw === "string"
+        ? Number.parseInt(raw, 10)
+        : Number.NaN;
+  // 旧版存的是绝对 token 数（如 100000）。直接按百分比 clamp 会变成 100%
+  // （等于不限制），这里按当前上下文换算成等价百分比，保存后语义一致。
+  if (Number.isFinite(parsed) && parsed > TOOL_RESULT_LIMIT_MAX_PERCENT) {
+    const context =
+      typeof maxContextTokens === "number" && maxContextTokens > 0
+        ? maxContextTokens
+        : 256_000;
+    return String(
+      normalizeToolResultLimitPercent(Math.round((parsed * 100) / context)),
+    );
+  }
   return String(
     normalizeToolResultLimitPercent(
-      typeof value === "string" || typeof value === "number"
-        ? value
-        : undefined,
+      typeof raw === "string" || typeof raw === "number" ? raw : undefined,
     ),
   );
 };
@@ -325,6 +342,7 @@ export function apiConfigToForm(config: ApiConfigRecord): ApiConfigFormData {
     asyncCompress: extractAsyncCompressFromConfigJson(config.configJson),
     toolResultTokenLimit: extractToolResultTokenLimitFromConfigJson(
       config.configJson,
+      config.maxContextTokens,
     ),
     maxRetries: config.maxRetries != null ? String(config.maxRetries) : "",
     retryBaseDelayMs:

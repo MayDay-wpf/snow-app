@@ -17,6 +17,91 @@ pub struct ChatImage {
     pub source: Option<String>,
 }
 
+/// 单张内联图片随请求发送的 data URL 上限（字符数）。
+///
+/// 请求路径本会把图片降采样到长边 1568px / ≤1MB；超过上限说明降采样没生效
+/// （GIF/WebP/BMP、解码失败或落盘副本异常）。此时继续内联会让上游把 base64
+/// 当普通文本计 token（几 MB 即百万级），因此降级为文本引用。
+pub const MAX_INLINE_IMAGE_DATA_URL_CHARS: usize = 1_500_000;
+
+/// 落盘失败时可以原样保留的内联图片阈值：更短的多为文本里字面出现的伪标签，
+/// 保留可避免破坏普通文本；超过则认为是真实大图，必须剥离。
+pub const MAX_PRESERVED_IMAGE_DATA_URL_CHARS: usize = 8 * 1024;
+
+/// 落盘/解析失败后的图片占位：base64 绝不留在正文里。
+pub const OMITTED_IMAGE_MARKER: &str = "[image omitted: payload could not be persisted]";
+
+/// 内联图片标签值是否大到不能留在正文（落盘/解码失败时使用）。
+pub fn is_oversized_inline_image_value(value: &str) -> bool {
+    value.starts_with("data:") && value.len() > MAX_PRESERVED_IMAGE_DATA_URL_CHARS
+}
+
+/// 发送前规整图片块：模型不支持视觉、或单图 data URL 超过
+/// [`MAX_INLINE_IMAGE_DATA_URL_CHARS`] 时，把图片从多模态块移除并补一条文本
+/// 引用，避免把 base64 当正文发出（上游按文本 token 计数会直接超限）。
+pub fn guard_inline_images(
+    text: String,
+    images: Vec<ChatImage>,
+    supports_vision: bool,
+) -> (String, Vec<ChatImage>) {
+    if images.is_empty() {
+        return (text, images);
+    }
+    let total = images.len();
+    let mut kept = Vec::with_capacity(total);
+    let mut notes: Vec<String> = Vec::new();
+    for (position, image) in images.into_iter().enumerate() {
+        if supports_vision && image.data_url.len() <= MAX_INLINE_IMAGE_DATA_URL_CHARS {
+            kept.push(image);
+            continue;
+        }
+        notes.push(omitted_image_note(position + 1, total, &image, supports_vision));
+    }
+    if notes.is_empty() {
+        return (text, kept);
+    }
+    let mut merged = text;
+    for note in notes {
+        if !merged.is_empty() {
+            merged.push('\n');
+        }
+        merged.push_str(&note);
+    }
+    (merged, kept)
+}
+
+/// 逐条规整工具结果里的图片块，见 [`guard_inline_images`]。
+pub fn guard_tool_result_images(
+    results: &mut [crate::tool_messages::ParsedToolResult],
+    supports_vision: bool,
+) {
+    for result in results {
+        let (text, images) = guard_inline_images(
+            std::mem::take(&mut result.text),
+            std::mem::take(&mut result.images),
+            supports_vision,
+        );
+        result.text = text;
+        result.images = images;
+    }
+}
+
+/// 图片降级为文本引用时的说明：保留路径，模型可按需重新读取。
+fn omitted_image_note(index: usize, total: usize, image: &ChatImage, supports_vision: bool) -> String {
+    let location = match image.source.as_deref() {
+        Some(path) => path.to_string(),
+        None => format!("inline {} attachment", image.media_type),
+    };
+    if !supports_vision {
+        return format!(
+            "[Image #{index}/{total} not sent: the active model does not support vision ({location}). Use imagegen-image-describe if you need its content.]"
+        );
+    }
+    format!(
+        "[Image #{index}/{total} not inlined: payload exceeds the safe inline size ({location}). Use imagegen-image-describe or a vision-capable model to inspect it.]"
+    )
+}
+
 /// 解析 `@@image:` 标签值为图片。
 ///
 /// `for_request = true` 时用于组装发往模型的请求：超限图片换成降采样副本
@@ -227,10 +312,17 @@ pub fn persist_inline_images_to_disk(content: &str, database_path: &Path) -> Res
 
         let data_url = &tag_value_and_rest[..tag_end];
         let full_tag_end = tag_value_start + tag_end + 2;
-        if let Some(image_path) = persist_base64_image(data_url, &date_dir)? {
-            result.push_str(&format!("@@image:{}@@", image_path));
-        } else {
-            result.push_str(&remaining[tag_start..full_tag_end]);
+        match persist_base64_image(data_url, &date_dir) {
+            Ok(Some(image_path)) => result.push_str(&format!("@@image:{}@@", image_path)),
+            // 落盘失败（非图片或 IO 错误）：超长 data URL 绝不能原样保留，
+            // 否则整段 base64 会以正文形式进入上下文并被按文本计 token。
+            Ok(None) | Err(_) => {
+                if is_oversized_inline_image_value(data_url) {
+                    result.push_str(OMITTED_IMAGE_MARKER);
+                } else {
+                    result.push_str(&remaining[tag_start..full_tag_end]);
+                }
+            }
         }
 
         remaining = &remaining[full_tag_end..];

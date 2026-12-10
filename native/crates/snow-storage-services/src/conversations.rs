@@ -29,6 +29,12 @@ pub fn get_conversation_modes(
     services::chat_conversations::get_conversation_modes(&database_path, conversation_id)
 }
 
+/// 会话绑定的 API 档案名：工具结果预算必须按它计算，而不是全局激活档案。
+pub fn get_conversation_api_profile(conversation_id: &str) -> Result<Option<String>> {
+    let database_path = ensure_database_file()?;
+    services::chat_conversations::get_conversation_api_profile(&database_path, conversation_id)
+}
+
 pub fn set_conversation_modes(
     conversation_id: &str,
     goal_mode: Option<bool>,

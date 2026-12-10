@@ -197,6 +197,25 @@ pub async fn call_mcp_tool(
         ));
     }
 
+    // 工具结果预算按会话绑定的档案计算：全局 active 档案可能属于别的模型，
+    // 读错档案会让限额按错误上下文放大（数 MB 结果被放行后下一轮 400）。
+    let result_limit_profile = if let Some(conversation_id) = conversation_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+    {
+        let conversation_id = conversation_id.to_string();
+        tokio::task::spawn_blocking(move || {
+            crate::storage::get_conversation_api_profile(&conversation_id)
+        })
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .flatten()
+    } else {
+        None
+    };
+
     let args = parse_tool_args(&tool_full_name, &args_json)?;
     let conversation_modes = if let Some(conversation_id) = conversation_id
         .as_deref()
@@ -815,7 +834,12 @@ pub async fn call_mcp_tool(
         let masked =
             super::super::privacy_mask::mask_tool_result_if_needed(&masking_tool_name, &plain_text)
                 .await?;
-        return Ok(limit_tool_result(&masking_tool_name, masked).await);
+        return Ok(limit_tool_result(
+            &masking_tool_name,
+            masked,
+            result_limit_profile.as_deref(),
+        )
+        .await);
     }
 
     // Image generation already masked its free text before persisting the task.
@@ -827,7 +851,9 @@ pub async fn call_mcp_tool(
     let masked =
         super::super::privacy_mask::mask_tool_result_if_needed(&masking_tool_name, &serialized)
             .await?;
-    Ok(limit_tool_result(&masking_tool_name, masked).await)
+    Ok(
+        limit_tool_result(&masking_tool_name, masked, result_limit_profile.as_deref()).await,
+    )
 }
 
 fn serialize_tool_result(result: &Value) -> napi::Result<String> {
@@ -858,23 +884,36 @@ fn is_inline_image_block(block: &Value) -> bool {
 /// 与前端 `IMAGE_DATA_PLACEHOLDER` 一致：图片已落盘，`path` 指向 upload 引用。
 const INLINE_IMAGE_PLACEHOLDER: &str = "[attached as multimodal image]";
 
+/// 落盘失败时的占位：原始 base64 不能再交给模型（会被按文本 token 计数）。
+const DROPPED_IMAGE_PLACEHOLDER: &str = "[image payload dropped: persist failed]";
+
 /// 工具结果里的图片 base64（MCP 图片块 / `@@image:data:` 标签）落盘为 upload
 /// 引用后再交给渲染进程：会话内存、数据库与后续请求都只携带短路径，视觉负载
-/// 在组装模型请求时由 payload 层按路径读盘。落盘失败时保留原始内容。
+/// 在组装模型请求时由 payload 层按路径读盘。落盘失败时用占位符替换 base64，
+/// 绝不把原始内容交给模型。
 async fn persist_result_images(mut result: Value) -> napi::Result<String> {
     if has_inline_image_blocks(&result) {
         result = super::collect::with_database_path(move |database_path| {
             if let Some(blocks) = result.get_mut("content").and_then(Value::as_array_mut) {
                 for block in blocks.iter_mut().filter(|block| is_inline_image_block(block)) {
                     let data = block.get("data").and_then(Value::as_str).unwrap_or("");
-                    if let Ok(Some(path)) =
-                        crate::api::conversation::images::persist_base64_image_data(
-                            data,
-                            &database_path,
-                        )
-                    {
-                        block["data"] = Value::String(INLINE_IMAGE_PLACEHOLDER.to_string());
-                        block["path"] = Value::String(path);
+                    match crate::api::conversation::images::persist_base64_image_data(
+                        data,
+                        &database_path,
+                    ) {
+                        Ok(Some(path)) => {
+                            block["data"] = Value::String(INLINE_IMAGE_PLACEHOLDER.to_string());
+                            block["path"] = Value::String(path);
+                        }
+                        // 落盘失败时绝不能把原始 base64 交给模型：上游按文本
+                        // token 计数会把几 MB 的图片算成百万级上下文。
+                        Ok(None) | Err(_) => {
+                            block["data"] = Value::String(DROPPED_IMAGE_PLACEHOLDER.to_string());
+                            block["note"] = Value::String(
+                                "Image payload dropped: it could not be persisted to the upload directory."
+                                    .to_string(),
+                            );
+                        }
                     }
                 }
             }

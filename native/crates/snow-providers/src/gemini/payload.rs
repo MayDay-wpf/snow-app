@@ -14,6 +14,7 @@ use crate::api::conversation::tool_messages::{
     extract_tool_call_entries, parse_tool_results_with_images, remove_invalid_snow_tool_calls,
     ParsedToolResult,
 };
+use crate::api::conversation::images::{guard_inline_images, guard_tool_result_images};
 use crate::api::conversation::{parse_chat_message_content, ParsedChatMessageContent};
 use crate::api::oauth::antigravity as antigravity_oauth;
 use crate::api::oauth::provider::antigravity_profile_metadata;
@@ -137,12 +138,14 @@ fn build_gemini_content_parts(
     content: &str,
     database_path: &Path,
     skip_image_parsing: bool,
+    supports_vision: bool,
 ) -> Result<Vec<Value>> {
     if skip_image_parsing {
         return Ok(vec![json!({ "text": content })]);
     }
     let ParsedChatMessageContent { text, images } =
         parse_chat_message_content(content, database_path)?;
+    let (text, images) = guard_inline_images(text, images, supports_vision);
     let text = if text.is_empty() {
         content.to_string()
     } else {
@@ -230,12 +233,14 @@ pub(super) fn build_gemini_payload(
             if content.is_empty() && message.tool_results_json.is_none() {
                 continue;
             }
-            let results = match message.tool_results_json {
+            let mut results = match message.tool_results_json {
                 Some(ref raw) => {
                     parse_tool_results_with_images(raw, database_path, skip_image_parsing)
                 }
                 None => Vec::new(),
             };
+            // 模型不支持视觉、或单图内联 payload 超限时降级为文本引用。
+            guard_tool_result_images(&mut results, api_config.supports_vision);
             // 无结构化结果的 tool 行否则整条被丢：末条时前一条 model 轮会
             // 成为请求尾轮（Gemini 400 "Requests ending with a model turn"）。
             // 降级为一条 user 文本内容，既保上下文又保持尾轮合法。
@@ -247,6 +252,7 @@ pub(super) fn build_gemini_payload(
                             content,
                             database_path,
                             skip_image_parsing,
+                            api_config.supports_vision,
                         )?,
                     }));
                 }
@@ -399,7 +405,12 @@ pub(super) fn build_gemini_payload(
 
         contents.push(json!({
             "role": normalize_gemini_role(role),
-            "parts": build_gemini_content_parts(content, database_path, skip_image_parsing)?,
+            "parts": build_gemini_content_parts(
+                content,
+                database_path,
+                skip_image_parsing,
+                api_config.supports_vision,
+            )?,
         }));
     }
 

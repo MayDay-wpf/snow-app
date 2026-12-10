@@ -123,3 +123,12 @@
   letter-spacing: normal;
   text-transform: none;
 }
+
+/* 工作台模式：会话收起只隐藏列表，剩余高度保留，工具坞与底栏不随之上移 */
+.sidebar-section.chats-section.ws-chats-section.collapsed {
+  flex: 1;
+}
+
+.sidebar-section.chats-section.ws-chats-section.collapsed > .section-list {
+  visibility: hidden;
+}

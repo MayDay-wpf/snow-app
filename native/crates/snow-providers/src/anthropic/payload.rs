@@ -12,6 +12,7 @@ use crate::api::config::{
     effective_max_tokens, normalize_base_url, resolve_advanced_model, resolve_sdk_api_base_url,
     DEFAULT_ANTHROPIC_BASE_URL, DEFAULT_OPENAI_BASE_URL,
 };
+use crate::api::conversation::images::{guard_inline_images, guard_tool_result_images};
 use crate::api::conversation::parse_chat_message_content;
 use crate::api::responses::ResponsesApiRequest;
 use crate::storage::services::chat_conversations::ChatContextMessage;
@@ -206,7 +207,7 @@ pub(super) fn build_anthropic_payload(
             {
                 continue;
             }
-            let results = match message.tool_results_json {
+            let mut results = match message.tool_results_json {
                 Some(ref raw) => {
                     crate::api::conversation::tool_messages::parse_tool_results_with_images(
                         raw,
@@ -216,6 +217,8 @@ pub(super) fn build_anthropic_payload(
                 }
                 None => Vec::new(),
             };
+            // 模型不支持视觉、或单图内联 payload 超限时降级为文本引用。
+            guard_tool_result_images(&mut results, api_config.supports_vision);
             let mut tool_result_blocks = Vec::new();
             for tool_result in &results {
                 if tool_result.call_id.is_empty() {
@@ -351,14 +354,19 @@ pub(super) fn build_anthropic_payload(
         }
 
         let parsed_content = parse_chat_message_content(content, database_path)?;
-        let content_value = if parsed_content.images.is_empty() {
-            Value::String(parsed_content.text)
+        let (parsed_text, parsed_images) = guard_inline_images(
+            parsed_content.text,
+            parsed_content.images,
+            api_config.supports_vision,
+        );
+        let content_value = if parsed_images.is_empty() {
+            Value::String(parsed_text)
         } else {
             let mut blocks = Vec::new();
-            if !parsed_content.text.is_empty() {
-                blocks.push(json!({ "type": "text", "text": parsed_content.text }));
+            if !parsed_text.is_empty() {
+                blocks.push(json!({ "type": "text", "text": parsed_text }));
             }
-            blocks.extend(parsed_content.images.iter().map(|image| {
+            blocks.extend(parsed_images.iter().map(|image| {
                 json!({
                     "type": "image",
                     "source": {

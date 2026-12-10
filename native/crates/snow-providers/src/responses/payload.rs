@@ -11,6 +11,7 @@ use crate::api::common::inject_custom_headers;
 use crate::api::config::{
     effective_max_tokens, normalize_base_url, resolve_advanced_model, resolve_sdk_api_base_url,
 };
+use crate::api::conversation::images::{guard_inline_images, guard_tool_result_images};
 use crate::api::conversation::parse_chat_message_content;
 use crate::api::responses::ResponsesApiRequest;
 use crate::storage::services::chat_conversations::ChatContextMessage;
@@ -72,7 +73,7 @@ pub(super) fn build_responses_payload(
             {
                 continue;
             }
-            let results = match message.tool_results_json {
+            let mut results = match message.tool_results_json {
                 Some(ref raw) => {
                     crate::api::conversation::tool_messages::parse_tool_results_with_images(
                         raw,
@@ -82,6 +83,8 @@ pub(super) fn build_responses_payload(
                 }
                 None => Vec::new(),
             };
+            // 模型不支持视觉、或单图内联 payload 超限时降级为文本引用。
+            guard_tool_result_images(&mut results, api_config.supports_vision);
             for tool_result in &results {
                 let text = if tool_result.text.is_empty() && !tool_result.images.is_empty() {
                     "[image attached]".to_string()
@@ -262,15 +265,20 @@ pub(super) fn build_responses_payload(
                 // 不能像旧实现那样仅在含图片时解析——否则无图消息里的
                 // 标签会原样进入请求。
                 let parsed_content = parse_chat_message_content(content, database_path)?;
-                if !parsed_content.text.is_empty() {
+                let (parsed_text, parsed_images) = guard_inline_images(
+                    parsed_content.text,
+                    parsed_content.images,
+                    api_config.supports_vision,
+                );
+                if !parsed_text.is_empty() {
                     let block_type = if role == "assistant" {
                         "output_text"
                     } else {
                         "input_text"
                     };
-                    content_blocks.push(json!({"type": block_type, "text": parsed_content.text}));
+                    content_blocks.push(json!({"type": block_type, "text": parsed_text}));
                 }
-                for image in &parsed_content.images {
+                for image in &parsed_images {
                     content_blocks.push(json!({
                         "type": "input_image",
                         "image_url": image.data_url,

@@ -8,6 +8,7 @@ use serde_json::{json, Value};
 use crate::api::config::{
     effective_max_tokens, normalize_base_url, resolve_advanced_model, resolve_sdk_api_base_url,
 };
+use crate::api::conversation::images::{guard_inline_images, guard_tool_result_images};
 use crate::api::conversation::{parse_chat_message_content, ParsedChatMessageContent};
 use crate::api::responses::ResponsesApiRequest;
 use crate::storage::services::chat_conversations::ChatContextMessage;
@@ -78,7 +79,7 @@ pub(super) fn build_chat_completions_payload(
             {
                 continue;
             }
-            let results = match message.tool_results_json {
+            let mut results = match message.tool_results_json {
                 Some(ref raw) => {
                     crate::api::conversation::tool_messages::parse_tool_results_with_images(
                         raw,
@@ -88,6 +89,9 @@ pub(super) fn build_chat_completions_payload(
                 }
                 None => Vec::new(),
             };
+            // 模型不支持视觉、或单图内联 payload 超限时降级为文本引用，
+            // 避免 base64 被上游按文本 token 计数。
+            guard_tool_result_images(&mut results, api_config.supports_vision);
             // 无结构化结果的 tool 行否则整条被丢（含正文）：末条时前一条
             // assistant 会成为请求尾轮，上游直接 400 "Requests ending with
             // a model turn"。此处把正文降级为一条 user 消息保留上下文。
@@ -95,7 +99,12 @@ pub(super) fn build_chat_completions_payload(
                 if is_last_message && !content.is_empty() {
                     payload_messages.push(json!({
                         "role": "user",
-                        "content": build_chat_content(content, database_path, skip_image_parsing)?,
+                        "content": build_chat_content(
+                            content,
+                            database_path,
+                            skip_image_parsing,
+                            api_config.supports_vision,
+                        )?,
                     }));
                 }
                 continue;
@@ -216,7 +225,12 @@ pub(super) fn build_chat_completions_payload(
         if content.is_empty() {
             continue;
         }
-        let content = build_chat_content(content, database_path, skip_image_parsing)?;
+        let content = build_chat_content(
+            content,
+            database_path,
+            skip_image_parsing,
+            api_config.supports_vision,
+        )?;
 
         let mut msg = json!({
             "role": normalize_message_role(role),
@@ -314,12 +328,14 @@ fn build_chat_content(
     content: &str,
     database_path: &Path,
     skip_image_parsing: bool,
+    supports_vision: bool,
 ) -> Result<Value> {
     if skip_image_parsing {
         return Ok(Value::String(content.to_string()));
     }
     let ParsedChatMessageContent { text, images } =
         parse_chat_message_content(content, database_path)?;
+    let (text, images) = guard_inline_images(text, images, supports_vision);
     let text = if text.is_empty() {
         content.to_string()
     } else {
