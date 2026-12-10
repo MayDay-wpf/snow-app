@@ -263,11 +263,16 @@ export function ChatsSection({
   const showLoading =
     isSwitchingDirectory || (list.isLoading && directoryId !== "");
 
+  // 项目切换期间保留上一份列表，只有首次进入（无旧内容）才显示加载占位；
+  // 旧列表期间禁用交互，新数据到达后直接替换。
+  const keepsSwitchingList = showLoading && list.conversations.length > 0;
+  const showInitialLoading = showLoading && !keepsSwitchingList;
+
   // 多选模式下会话列表按选择集合渲染，置顶分组临时隐藏避免不可选条目干扰
   const showPinnedGroup =
     !archived.isArchiveMode &&
     !collapse.isCollapsed &&
-    !showLoading &&
+    !showInitialLoading &&
     directoryId !== "" &&
     !list.error &&
     !selection.isMultiSelectMode;
@@ -471,7 +476,7 @@ export function ChatsSection({
       <div
         className={`section-list${
           layout.isChatDragOver ? " chat-drag-over" : ""
-        }`}
+        }${keepsSwitchingList ? " is-switching" : ""}`}
         ref={sectionListRef}
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
@@ -498,7 +503,7 @@ export function ChatsSection({
             onToggleSelect={archived.handleArchivedToggleSelect}
             restoringIds={archived.restoringIds}
           />
-        ) : showLoading ? (
+        ) : showInitialLoading ? (
           <span className="empty-text loading">
             <span className="spin-layer">
               <Loader2 size={13} />

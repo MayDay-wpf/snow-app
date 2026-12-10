@@ -161,14 +161,17 @@ export const useGitRepos = (
     }
   }, [applySelection]);
 
-  // 切换工作目录：立即清空上一个目录的可见数据，并让在途扫描结果失效。
+  // 切换工作目录：让在途扫描结果失效；已有仓库列表保留到新工作区扫描返回，
+  // 期间面板继续展示旧内容（由上层加切换遮罩），避免清空后重新填充的刷新感。
   useEffect(() => {
     workspacePathRef.current = workspacePath ?? null;
     requestIdRef.current += 1;
-    setRepos([]);
-    setSelectedRepoPathState(null);
+    if (!workspacePath) {
+      setRepos([]);
+      setSelectedRepoPathState(null);
+    }
     setError(null);
-    setScanPhase("idle");
+    setScanPhase("scanning");
     setIsLoading(false);
   }, [workspacePath]);
 

@@ -254,6 +254,14 @@ export const CheckpointTimelineButton = ({
   } = useChatConversationContext();
 
   const [isOpen, setIsOpen] = useState(false);
+  const [isClosing, setIsClosing] = useState(false);
+  const [prevOpen, setPrevOpen] = useState(isOpen);
+
+  // 收起时保留一帧渲染，让 dropdown-pop-out 播完再卸载。
+  if (isOpen !== prevOpen) {
+    setPrevOpen(isOpen);
+    setIsClosing(!isOpen);
+  }
   const [isPinned, setIsPinned] = useState(false);
   const [timelineOrder, setTimelineOrder] =
     useState<TimelineOrder>(readTimelineOrder);
@@ -471,10 +479,21 @@ export const CheckpointTimelineButton = ({
     preparingRef.current = false;
   }, [activeConversationId]);
 
+  const isPanelVisible = isOpen || isClosing;
+
+  // 收起动画结束后再卸载面板。
+  useEffect(() => {
+    if (!isClosing) {
+      return undefined;
+    }
+    const timer = window.setTimeout(() => setIsClosing(false), 160);
+    return () => window.clearTimeout(timer);
+  }, [isClosing]);
+
   // 面板开合状态上报给顶栏：打开时顶栏主区切换为 overflow: visible。
   useEffect(() => {
-    onOpenChange?.(isOpen);
-  }, [isOpen, onOpenChange]);
+    onOpenChange?.(isPanelVisible);
+  }, [isPanelVisible, onOpenChange]);
 
   // 回滚进行中（预览 / 准备）时强制收起：回滚本身会重建会话内容与节点列表。
   // 会话运行中保持打开——数据随工具改动实时刷新，只是不提供回滚入口。
@@ -612,8 +631,10 @@ export const CheckpointTimelineButton = ({
       >
         <History size={16} strokeWidth={1.8} />
       </button>
-      {isOpen ? (
-        <div className="top-bar-timeline-dropdown">
+      {isPanelVisible ? (
+        <div
+          className={`top-bar-timeline-dropdown${isClosing ? " is-closing" : ""}`}
+        >
           <div className="top-bar-timeline-dropdown-header">
             <span className="top-bar-timeline-dropdown-title">
               {t("topBar.timeline.title")}

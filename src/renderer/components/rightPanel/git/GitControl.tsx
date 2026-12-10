@@ -53,6 +53,8 @@ type GitControlProps = {
     section?: "staged" | "unstaged",
   ) => void;
   onStatusSummaryChange?: (summary: GitStatusSummary | null) => void;
+  /** 当前仓库的状态数据是否仍待取回（切换仓库 / 首次加载）：用于上层切换遮罩。 */
+  onStatusLoadStateChange?: (pending: boolean) => void;
   onOpenFile?: (filePath: string, fileName: string) => void;
   /** 在文件所在目录打开终端。 */
   onOpenTerminal?: (cwd: string) => void;
@@ -120,12 +122,16 @@ export const GitControl = ({
   onRepoSelect,
   onFileSelect,
   onStatusSummaryChange,
+  onStatusLoadStateChange,
   onOpenFile,
   onOpenTerminal,
   onRediscoverRepos,
 }: GitControlProps): React.JSX.Element => {
   const { t } = useI18n();
-  const { status, isLoading, error, refresh } = useGitStatus(repoPath, active);
+  const { status, isLoading, error, refresh, isStale } = useGitStatus(
+    repoPath,
+    active,
+  );
   // Keep ahead/behind counts fresh by periodically fetching from the
   // remote; a successful fetch refreshes the status so the pull button
   // badge reflects the latest remote state.
@@ -371,16 +377,33 @@ export const GitControl = ({
   }, []);
 
   // 只上报摘要字段：变更列表可能上万条，逐次序列化比较会拖慢每次刷新。
+  // 旧仓库数据（isStale）不上报，避免上层把旧分支名当成新仓库的摘要。
   const hasStatus = status !== null;
   const summaryBranch = status?.currentBranch ?? "";
   const summaryLimitHit = status?.statusLimitHit ?? false;
   useEffect(() => {
+    if (isStale) {
+      return;
+    }
     onStatusSummaryChange?.(
       hasStatus
         ? { currentBranch: summaryBranch, statusLimitHit: summaryLimitHit }
         : null,
     );
-  }, [hasStatus, summaryBranch, summaryLimitHit, onStatusSummaryChange]);
+  }, [
+    hasStatus,
+    summaryBranch,
+    summaryLimitHit,
+    isStale,
+    onStatusSummaryChange,
+  ]);
+
+  // 切换仓库后旧数据仍在展示（isStale）或新数据尚未返回：上层据此加切换遮罩。
+  const statusPending =
+    repoPath != null && !error && (isStale || status === null);
+  useEffect(() => {
+    onStatusLoadStateChange?.(statusPending);
+  }, [statusPending, onStatusLoadStateChange]);
 
   // After a commit, the staged file list shrinks which can leave a large
   // empty gap if the user had scrolled down. When commitPendingRef is set,

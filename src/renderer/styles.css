@@ -1916,6 +1916,11 @@ body.is-panel-resizing * {
   gap: 1px;
 }
 
+/* 项目切换期间保留旧列表：内容不动，仅禁止误点 */
+.section-list.is-switching {
+  pointer-events: none;
+}
+
 .sidebar-collapse {
   display: grid;
   grid-template-rows: 0fr;
@@ -5397,6 +5402,11 @@ body.is-panel-resizing * {
   overflow-x: hidden;
   /* 顶部不留 padding：否则吸顶悬浮层与其下方滚动内容之间会露出细缝 */
   padding: 0 0 2px;
+}
+
+/* 切换项目后新树尚未返回：旧树保留，仅禁止误操作上一个项目 */
+.explorer-tree.is-switching {
+  pointer-events: none;
 }
 
 .explorer-tree:focus {
@@ -31690,7 +31700,8 @@ button.user-message-source:hover {
 
 .plus-menu-dropdown.is-closing,
 .model-dropdown.is-closing,
-.top-bar-todo-dropdown.is-closing {
+.top-bar-todo-dropdown.is-closing,
+.top-bar-timeline-dropdown.is-closing {
   animation: dropdown-pop-out 0.12s ease-in forwards;
   pointer-events: none;
 }
@@ -39002,6 +39013,11 @@ body.is-right-pane-resizing-y * {
   flex: 1;
   min-height: 0;
   overflow: hidden;
+}
+
+/* 项目切换中：旧内容保留，仅禁止操作，新仓库数据就绪后直接替换 */
+.git-panel-container.is-switching {
+  pointer-events: none;
 }
 
 .git-panel-changes {

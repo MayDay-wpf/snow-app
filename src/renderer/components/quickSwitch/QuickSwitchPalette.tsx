@@ -517,39 +517,41 @@ function QuickSwitchPalettePanel({
             <X size={16} strokeWidth={1.9} aria-hidden="true" />
           </button>
         </div>
-        <div
-          className="quick-switch-filters"
-          role="tablist"
-          aria-label={t("quickSwitch.title")}
-        >
-          {filterOptions.map((option) => {
-            const selected = option.id === filterId;
-            return (
-              <button
-                key={option.id}
-                type="button"
-                role="tab"
-                aria-selected={selected}
-                className={`quick-switch-pill${
-                  selected ? " quick-switch-pill-selected" : ""
-                }`}
-                onClick={() => {
-                  handleFilterClick(option.id);
-                }}
-              >
-                {option.id.startsWith(COLLECTION_FILTER_PREFIX) ? (
-                  <span
-                    className="quick-switch-pill-dot"
-                    style={{
-                      background: option.color || "var(--text-muted)",
-                    }}
-                    aria-hidden="true"
-                  />
-                ) : null}
-                <span className="quick-switch-pill-label">{option.label}</span>
-              </button>
-            );
-          })}
+        <div className="quick-switch-filters">
+          <div
+            className="segmented-tabs"
+            role="tablist"
+            aria-label={t("quickSwitch.title")}
+          >
+            {filterOptions.map((option) => {
+              const selected = option.id === filterId;
+              return (
+                <button
+                  key={option.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  className={`segmented-tab${selected ? " active" : ""}`}
+                  onClick={() => {
+                    handleFilterClick(option.id);
+                  }}
+                >
+                  {option.id.startsWith(COLLECTION_FILTER_PREFIX) ? (
+                    <span
+                      className="quick-switch-filter-dot"
+                      style={{
+                        background: option.color || "var(--text-muted)",
+                      }}
+                      aria-hidden="true"
+                    />
+                  ) : null}
+                  <span className="quick-switch-filter-label">
+                    {option.label}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         </div>
         <div
           className="quick-switch-list"

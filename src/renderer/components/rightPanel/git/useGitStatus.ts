@@ -27,6 +27,8 @@ type GitRepoQuery<T> = {
   data: T | null;
   isLoading: boolean;
   error: string | null;
+  /** data 属于上一个仓库（仓库切换后尚未取回新数据）。 */
+  isStale: boolean;
   refresh: () => Promise<void>;
 };
 
@@ -34,6 +36,7 @@ type UseGitStatusResult = {
   status: GitStatusResult | null;
   isLoading: boolean;
   error: string | null;
+  isStale: boolean;
   refresh: () => Promise<void>;
 };
 
@@ -125,6 +128,7 @@ const useGitRepoQuery = <T>(
   repoPath: string | undefined | null,
   enabled: boolean,
   load: (path: string) => Promise<T>,
+  options: { retainStaleData?: boolean } = {},
 ): GitRepoQuery<T> => {
   const [snapshot, setSnapshot] = useState<{ path: string; data: T } | null>(
     null,
@@ -293,9 +297,18 @@ const useGitRepoQuery = <T>(
     return () => window.removeEventListener("snow:branches-changed", changed);
   }, [repoPath, refresh]);
 
+  const matchesCurrentRepo =
+    snapshot !== null && snapshot.path === (repoPath ?? null);
+  const isStale = snapshot !== null && !matchesCurrentRepo;
+  // 仓库切换后默认丢弃旧仓库数据；retainStaleData 时保留到新数据返回，
+  // 供上层在切换遮罩下继续展示旧内容。
   const data =
-    snapshot && snapshot.path === (repoPath ?? null) ? snapshot.data : null;
-  return { data, isLoading, error, refresh };
+    snapshot &&
+    repoPath != null &&
+    (matchesCurrentRepo || options.retainStaleData)
+      ? snapshot.data
+      : null;
+  return { data, isLoading, error, isStale, refresh };
 };
 
 /** 完整变更明细（含未跟踪文件扫描）。仅在 Git 面板可见时启用。 */
@@ -303,19 +316,20 @@ export const useGitStatus = (
   repoPath: string | undefined | null,
   enabled = true,
 ): UseGitStatusResult => {
-  const { data, isLoading, error, refresh } = useGitRepoQuery(
+  const { data, isLoading, error, isStale, refresh } = useGitRepoQuery(
     repoPath,
     enabled,
     loadGitStatus,
+    { retainStaleData: true },
   );
 
   useEffect(() => {
-    if (repoPath && data) {
+    if (repoPath && data && !isStale) {
       publishChangeCount(repoPath, data.isRepo ? data.files.length : 0);
     }
-  }, [repoPath, data]);
+  }, [repoPath, data, isStale]);
 
-  return { status: data, isLoading, error, refresh };
+  return { status: data, isLoading, error, isStale, refresh };
 };
 
 /** 只读取分支名等 HEAD 信息，不扫描工作区；工作区切换时使用。 */

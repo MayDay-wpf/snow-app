@@ -59,7 +59,6 @@ export function GitPanelContent({
   onOpenTerminal?: (cwd: string) => void;
 }): React.JSX.Element {
   const { t } = useI18n();
-  const [gitStatus, setGitStatus] = useState<GitStatusSummary | null>(null);
   const [splitRatio, setSplitRatio] = useState(readStoredSplitRatio);
   // 拖拽过程中的最新比例：松手时据此写入 localStorage。
   const splitRatioRef = useRef(splitRatio);
@@ -109,15 +108,25 @@ export function GitPanelContent({
 
   const repoPath = selectedRepoPath;
 
-  // 连接身份（工作区 + profile + 代际）或仓库变化时，旧 status 立即失效：
-  // 其中的 currentBranch 属于上一个仓库 / 上一条连接。在渲染期间同步清空
-  // （React 的「渲染期间调整 state」模式），新 status 由 GitControl 重新回报。
+  // Git 状态摘要按身份记录：仓库切换后保留旧摘要直到新仓库回报，期间面板
+  // 靠 onStatusLoadStateChange 的 pending 加切换遮罩，而不是清空成加载提示。
   const dataIdentity = `${identity}|${repoPath ?? ""}`;
-  const [statusIdentity, setStatusIdentity] = useState(dataIdentity);
-  if (statusIdentity !== dataIdentity) {
-    setStatusIdentity(dataIdentity);
-    setGitStatus(null);
-  }
+  const [gitStatusRecord, setGitStatusRecord] = useState<{
+    identity: string;
+    summary: GitStatusSummary | null;
+  }>({ identity: dataIdentity, summary: null });
+  const gitStatusStale = gitStatusRecord.identity !== dataIdentity;
+  const gitStatus = gitStatusStale ? null : gitStatusRecord.summary;
+  const handleStatusSummaryChange = useCallback(
+    (summary: GitStatusSummary | null): void => {
+      setGitStatusRecord({ identity: dataIdentity, summary });
+    },
+    [dataIdentity],
+  );
+  // 仓库切换中（重新扫描仓库或旧状态占位）：整块内容变淡并禁用交互。
+  const [statusPending, setStatusPending] = useState(false);
+  const isProjectSwitching =
+    repoPath != null && (statusPending || phase === "scanning");
 
   // 变更明细与提交图只在 Git tab 首次可见后挂载：工作区切换时若面板不可见，
   // 新仓库的明细推迟到用户打开面板再加载；已挂载后隐藏只暂停刷新，保留状态。
@@ -237,7 +246,13 @@ export function GitPanelContent({
   }
 
   return (
-    <div className="git-panel-container" ref={containerRef}>
+    <div
+      className={`git-panel-container${
+        isProjectSwitching ? " is-switching" : ""
+      }`}
+      ref={containerRef}
+      inert={isProjectSwitching ? true : undefined}
+    >
       <div
         ref={changesRef}
         className="git-panel-changes"
@@ -332,14 +347,14 @@ export function GitPanelContent({
           </div>
         ) : (
           <GitControl
-            key={dataIdentity}
             repoPath={repoPath}
             directoryId={activeDirectory?.directoryId}
             active={isActive}
             repos={repos}
             onRepoSelect={setSelectedRepoPath}
             onFileSelect={handleFileSelect}
-            onStatusSummaryChange={setGitStatus}
+            onStatusSummaryChange={handleStatusSummaryChange}
+            onStatusLoadStateChange={setStatusPending}
             onOpenFile={onOpenFile}
             onOpenTerminal={onOpenTerminal}
             onRediscoverRepos={refreshRepos}

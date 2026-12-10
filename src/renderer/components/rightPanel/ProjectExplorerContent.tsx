@@ -422,6 +422,8 @@ export function ProjectExplorerContent({
   const [isTreeDropTarget, setIsTreeDropTarget] = useState(false);
   const [dropTargetPath, setDropTargetPath] = useState<string | null>(null);
   const [tree, setTree] = useState<TreeNode[]>([]);
+  // 当前树对应的目录：切换目录但新树未返回期间，旧树只做占位展示并禁用交互。
+  const [treeDirectoryId, setTreeDirectoryId] = useState<string | null>(null);
   const [expandedPaths, setExpandedPaths] = useState<Set<string>>(new Set());
   const [isLoading, setIsLoading] = useState(false);
   const [isStale, setIsStale] = useState(false);
@@ -473,6 +475,7 @@ export function ProjectExplorerContent({
   const loadRootDirectory = useCallback(async (): Promise<void> => {
     const request = rootLoadRequestRef.current + 1;
     rootLoadRequestRef.current = request;
+    const rootBeforeLoad = rootPathRef.current;
     const isCurrentRequest = (): boolean =>
       rootLoadRequestRef.current === request;
 
@@ -511,10 +514,7 @@ export function ProjectExplorerContent({
       }
 
       const sameRoot = rootPathRef.current === targetDir.path;
-      if (!sameRoot) {
-        setTree([]);
-        setExpandedPaths(new Set());
-      }
+      // 不同根：保留旧树直到新目录内容返回，避免清空后再填充的刷新感。
       setRootPath(targetDir.path);
       rootPathRef.current = targetDir.path;
       setRootName(targetDir.name);
@@ -579,12 +579,21 @@ export function ProjectExplorerContent({
 
       if (!isCurrentRequest()) return;
       const nodes = toTreeNodes(entries);
+      if (!sameRoot) {
+        setExpandedPaths(new Set());
+      }
       setTree((previous) =>
         sameRoot ? mergeTreeNodes(nodes, previous) : nodes,
       );
+      setTreeDirectoryId(directoryId);
       setIsStale(false);
     } catch (loadError) {
       if (!isCurrentRequest()) return;
+      // 切换根目录失败：旧树属于上一个项目，不能继续占位，清空后露出错误。
+      if (rootBeforeLoad !== rootPathRef.current) {
+        setTree([]);
+        setTreeDirectoryId(directoryId);
+      }
       setIsStale(true);
       setError(
         loadError instanceof Error
@@ -603,6 +612,10 @@ export function ProjectExplorerContent({
   useEffect(() => {
     void loadRootDirectory();
   }, [loadRootDirectory]);
+
+  // 切换目录后新树尚未返回：旧树半透明占位并禁用交互，防止误操作上一个项目。
+  const isSwitchingTree =
+    tree.length > 0 && treeDirectoryId !== (directoryId ?? null);
 
   const handleToggle = useCallback(
     async (nodePath: string): Promise<void> => {
@@ -2700,7 +2713,7 @@ export function ProjectExplorerContent({
             <div
               className={`explorer-tree${
                 isTreeDropTarget ? " explorer-tree--drop-target" : ""
-              }`}
+              }${isSwitchingTree ? " is-switching" : ""}`}
               ref={treeRef}
               tabIndex={-1}
               onKeyDown={handleTreeKeyDown}

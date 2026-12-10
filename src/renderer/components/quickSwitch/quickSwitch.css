@@ -84,7 +84,6 @@
 .quick-switch-filters {
   display: flex;
   align-items: center;
-  gap: 6px;
   flex-shrink: 0;
   padding: 8px 12px;
   overflow-x: auto;
@@ -107,58 +106,23 @@
   background: transparent;
 }
 
-.quick-switch-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
-  height: 26px;
-  padding: 0 10px;
-  background: var(--surface-island-muted);
-  border: 1px solid transparent;
-  border-radius: var(--radius-pill);
-  color: var(--text-secondary);
-  font: inherit;
-  font-size: 12px;
-  line-height: 1;
-  white-space: nowrap;
-  cursor: pointer;
-  transition:
-    background-color 120ms ease,
-    color 120ms ease,
-    border-color 120ms ease;
+.quick-switch-filters .segmented-tabs {
+  flex: 0 0 auto;
 }
 
-.quick-switch-pill:hover {
-  background: var(--bg-hover);
-  color: var(--text-primary);
+.quick-switch-filters .segmented-tab {
+  flex: 0 0 auto;
+  padding: 5px 10px;
 }
 
-.quick-switch-pill:focus-visible {
-  outline: 2px solid var(--accent-blue);
-  outline-offset: 1px;
-}
-
-.quick-switch-pill-selected {
-  background: var(--accent-blue);
-  border-color: var(--accent-blue);
-  color: var(--surface-island-strong);
-  font-weight: 600;
-}
-
-.quick-switch-pill-selected:hover {
-  background: var(--accent-blue);
-  color: var(--surface-island-strong);
-}
-
-.quick-switch-pill-dot {
+.quick-switch-filter-dot {
   width: 7px;
   height: 7px;
   flex-shrink: 0;
   border-radius: 50%;
 }
 
-.quick-switch-pill-label {
+.quick-switch-filter-label {
   max-width: 160px;
   overflow: hidden;
   text-overflow: ellipsis;
