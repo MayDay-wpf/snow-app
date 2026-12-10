@@ -125,7 +125,6 @@ export const TopBar = ({
   const [isPlusMenuOpen, setIsPlusMenuOpen] = useState(false);
   const [isTodoPanelOpen, setIsTodoPanelOpen] = useState(false);
   const [isTodoPanelPinned, setIsTodoPanelPinned] = useState(false);
-  const [isTimelineOpen, setIsTimelineOpen] = useState(false);
   // 窗口置顶（图钉）：挂载时从主进程同步真实状态。
   const [isAlwaysOnTop, setIsAlwaysOnTop] = useState(false);
   // macOS 原生全屏：系统会隐藏红绿灯按钮，左侧改渲染 LOGO 填补空缺。
@@ -920,8 +919,8 @@ export const TopBar = ({
       }${isPlusMenuOpen ? " plus-menu-open" : ""}${
         isTodoPanelOpen ? " todo-panel-open" : ""
       }${isTodoPanelInteractive ? " todo-panel-interactive" : ""}${
-        isTimelineOpen ? " timeline-panel-open" : ""
-      }${isNativeFullScreen ? " is-native-fullscreen" : ""}`}
+        isNativeFullScreen ? " is-native-fullscreen" : ""
+      }`}
       data-snow-anchor="topbar"
     >
       {isSidebarCollapsed ? null : (
@@ -984,7 +983,7 @@ export const TopBar = ({
         ) : activeView === "project-library" ? null : (
           <>
             {!isSubAgentConversation ? (
-              <CheckpointTimelineButton onOpenChange={setIsTimelineOpen} />
+              <CheckpointTimelineButton />
             ) : null}
             <TodoPanelButton
               messages={messages}

@@ -644,11 +644,7 @@ HistoryRow.displayName = "HistoryRow";
  *  纯读 manifest 的条目统计；行点击展开该轮文件变更，行首编号点击定位到
  *  消息（复用聊天区的锚点保留翻页）。键盘、搜索、排序、固定等交互保留。
  */
-export const CheckpointTimelineButton = ({
-  onOpenChange,
-}: {
-  onOpenChange?: (open: boolean) => void;
-}): React.JSX.Element | null => {
+export const CheckpointTimelineButton = (): React.JSX.Element | null => {
   const { t } = useI18n();
   const shortcutLabel = useShortcutLabel("openUserMessageRail");
   const {
@@ -707,6 +703,11 @@ export const CheckpointTimelineButton = ({
     left: number;
     width: number;
     height: number;
+  } | null>(null);
+  /** 下拉面板的视口坐标：portal 到 body 后按触发按钮的矩形定位。 */
+  const [panelAnchor, setPanelAnchor] = useState<{
+    top: number;
+    right: number;
   } | null>(null);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -899,10 +900,27 @@ export const CheckpointTimelineButton = ({
 
   const isPanelVisible = isOpen || isClosing;
 
-  // 面板开合状态上报给顶栏：打开时顶栏主区切换为 overflow: visible。
-  useEffect(() => {
-    onOpenChange?.(isPanelVisible);
-  }, [isPanelVisible, onOpenChange]);
+  // 下拉面板 portal 到 body：顶栏主区会裁掉它，而开合时改主区 overflow
+  // 会让同一块岛屿里的项目标签栏重新分层、闪一下，所以按视口坐标定位。
+  useLayoutEffect(() => {
+    if (!isPanelVisible) {
+      return undefined;
+    }
+    const syncAnchor = (): void => {
+      const anchor = containerRef.current;
+      if (!anchor) {
+        return;
+      }
+      const rect = anchor.getBoundingClientRect();
+      setPanelAnchor({
+        top: rect.bottom + 6,
+        right: Math.max(12, window.innerWidth - rect.right),
+      });
+    };
+    syncAnchor();
+    window.addEventListener("resize", syncAnchor);
+    return () => window.removeEventListener("resize", syncAnchor);
+  }, [isPanelVisible]);
 
   const manifestMap =
     manifests && manifests.conversationId === activeConversationId
@@ -1373,6 +1391,7 @@ export const CheckpointTimelineButton = ({
       (list.clientHeight - targetRect.height) / 2;
   }, []);
 
+  // 面板挂载后（portal 定位就绪）再对齐当前视口所在的消息。
   useLayoutEffect(() => {
     if (!isOpen) return;
     // 搜索态没有「视口项」这层语义，打开时回到结果顶部即可。
@@ -1381,7 +1400,7 @@ export const CheckpointTimelineButton = ({
       return;
     }
     scrollVisibleItemIntoCenter();
-  }, [isOpen, order, scrollVisibleItemIntoCenter]);
+  }, [isOpen, order, panelAnchor, scrollVisibleItemIntoCenter]);
 
   useEffect(() => {
     if (!isOpen) {
@@ -1422,10 +1441,12 @@ export const CheckpointTimelineButton = ({
       if (isPinned) {
         return;
       }
-      if (
-        containerRef.current &&
-        !containerRef.current.contains(event.target as Node)
-      ) {
+      const target = event.target as Node;
+      // 面板在 body 层：命中面板内部不算「外部」。
+      if (dropdownRef.current?.contains(target)) {
+        return;
+      }
+      if (containerRef.current && !containerRef.current.contains(target)) {
         setIsOpen(false);
       }
     };
@@ -1449,15 +1470,20 @@ export const CheckpointTimelineButton = ({
     });
   }, []);
 
+  // 面板挂载（portal 定位就绪）后再把焦点交给搜索框。
   useEffect(() => {
     if (!isOpen || !focusSearchOnOpenRef.current) {
       return;
     }
+    const input = searchInputRef.current;
+    if (!input) {
+      return;
+    }
     focusSearchOnOpenRef.current = false;
     // 再次打开时全选上次的搜索词：直接输入即替换。
-    searchInputRef.current?.focus();
-    searchInputRef.current?.select();
-  }, [isOpen]);
+    input.focus();
+    input.select();
+  }, [isOpen, panelAnchor]);
 
   // 搜索词变化时回到第一条结果。
   useEffect(() => {
@@ -1691,173 +1717,183 @@ export const CheckpointTimelineButton = ({
       >
         <History size={16} strokeWidth={1.8} />
       </button>
-      {isPanelVisible ? (
-        <div
-          ref={dropdownRef}
-          className={`top-bar-timeline-dropdown${isClosing ? " is-closing" : ""}`}
-          role="dialog"
-          aria-label={triggerTitle}
-        >
-          <div className="top-bar-timeline-search">
-            <Search size={12} strokeWidth={2} aria-hidden="true" />
-            <input
-              ref={searchInputRef}
-              type="text"
-              value={query}
-              onChange={(event) => {
-                setQuery(event.target.value);
-                setKeyboardNav(false);
-              }}
-              onKeyDown={handleSearchKeyDown}
-              placeholder={t("chat.userMessageRail.searchPlaceholder")}
-              aria-label={t("chat.userMessageRail.searchPlaceholder")}
-              aria-controls="conversation-history-results"
-              aria-activedescendant={
-                showActive && filteredItems[activeIndex]
-                  ? `conversation-history-option-${filteredItems[activeIndex].item.messageId}`
-                  : undefined
-              }
-              spellCheck={false}
-              autoComplete="off"
-            />
-            {query.length > 0 ? (
-              <button
-                type="button"
-                className="top-bar-timeline-search-clear"
-                onClick={() => {
-                  setQuery("");
-                  searchInputRef.current?.focus();
-                }}
-                aria-label={t("chat.userMessageRail.searchClear")}
-              >
-                <X size={12} strokeWidth={2} aria-hidden="true" />
-              </button>
-            ) : null}
-            <span
-              className="top-bar-timeline-dropdown-count"
-              aria-live="polite"
+      {isPanelVisible && panelAnchor
+        ? createPortal(
+            <div
+              ref={dropdownRef}
+              className={`top-bar-timeline-dropdown${isClosing ? " is-closing" : ""}`}
+              style={{ top: panelAnchor.top, right: panelAnchor.right }}
+              role="dialog"
+              aria-label={triggerTitle}
             >
-              {searchTerms.length > 0
-                ? `${filteredItems.length}/${items.length}`
-                : items.length}
-            </span>
-            <button
-              className={`top-bar-timeline-pin-btn${isPinned ? " active" : ""}`}
-              type="button"
-              aria-label={t("topBar.todo.pin")}
-              title={t("topBar.todo.pin")}
-              aria-pressed={isPinned}
-              onClick={() => setIsPinned((pinned) => !pinned)}
-            >
-              <Pin size={13} strokeWidth={1.8} />
-            </button>
-          </div>
-          {loadError ? (
-            <div className="top-bar-timeline-error" role="alert">
-              {loadError}
-            </div>
-          ) : null}
-          {numericTarget ? (
-            <button
-              type="button"
-              className="top-bar-timeline-numeric-hint"
-              onClick={() => void locateMessage(numericTarget.item.messageId)}
-            >
-              <CornerDownLeft size={12} strokeWidth={2} aria-hidden="true" />
-              {t("chat.userMessageRail.goToMessageNumber", {
-                values: { number: numericTarget.ordinal },
-              })}
-            </button>
-          ) : null}
-          <div
-            id="conversation-history-results"
-            ref={listRef}
-            className="top-bar-timeline-list"
-            role="listbox"
-            aria-label={triggerTitle}
-          >
-            {filteredItems.length === 0 ? (
-              <div className="top-bar-timeline-empty">
-                <span>{t("chat.userMessageRail.searchEmpty")}</span>
+              <div className="top-bar-timeline-search">
+                <Search size={12} strokeWidth={2} aria-hidden="true" />
+                <input
+                  ref={searchInputRef}
+                  type="text"
+                  value={query}
+                  onChange={(event) => {
+                    setQuery(event.target.value);
+                    setKeyboardNav(false);
+                  }}
+                  onKeyDown={handleSearchKeyDown}
+                  placeholder={t("chat.userMessageRail.searchPlaceholder")}
+                  aria-label={t("chat.userMessageRail.searchPlaceholder")}
+                  aria-controls="conversation-history-results"
+                  aria-activedescendant={
+                    showActive && filteredItems[activeIndex]
+                      ? `conversation-history-option-${filteredItems[activeIndex].item.messageId}`
+                      : undefined
+                  }
+                  spellCheck={false}
+                  autoComplete="off"
+                />
                 {query.length > 0 ? (
                   <button
                     type="button"
-                    className="top-bar-timeline-empty-reset"
+                    className="top-bar-timeline-search-clear"
                     onClick={() => {
                       setQuery("");
                       searchInputRef.current?.focus();
                     }}
+                    aria-label={t("chat.userMessageRail.searchClear")}
                   >
-                    {t("chat.userMessageRail.searchClear")}
+                    <X size={12} strokeWidth={2} aria-hidden="true" />
                   </button>
                 ) : null}
+                <span
+                  className="top-bar-timeline-dropdown-count"
+                  aria-live="polite"
+                >
+                  {searchTerms.length > 0
+                    ? `${filteredItems.length}/${items.length}`
+                    : items.length}
+                </span>
+                <button
+                  className={`top-bar-timeline-pin-btn${isPinned ? " active" : ""}`}
+                  type="button"
+                  aria-label={t("topBar.todo.pin")}
+                  title={t("topBar.todo.pin")}
+                  aria-pressed={isPinned}
+                  onClick={() => setIsPinned((pinned) => !pinned)}
+                >
+                  <Pin size={13} strokeWidth={1.8} />
+                </button>
               </div>
-            ) : (
-              filteredItems.map(({ item, index, highlight }, position) => (
-                <HistoryRow
-                  key={item.messageId}
-                  item={item}
-                  index={index}
-                  isVisible={visibleIndices.has(index)}
-                  isActive={showActive && position === activeIndex}
-                  highlight={highlight}
-                  timeLabel={formatItemTime(item)}
-                  manifest={
-                    item.checkpointId
-                      ? (manifestMap?.get(item.checkpointId) ?? null)
-                      : null
+              {loadError ? (
+                <div className="top-bar-timeline-error" role="alert">
+                  {loadError}
+                </div>
+              ) : null}
+              {numericTarget ? (
+                <button
+                  type="button"
+                  className="top-bar-timeline-numeric-hint"
+                  onClick={() =>
+                    void locateMessage(numericTarget.item.messageId)
                   }
-                  isExpanded={expandedMessageIds.has(item.messageId)}
-                  isPreparing={preparingMessageId === item.messageId}
-                  rollbackDisabled={rollbackDisabled}
-                  conversationVersion={conversationVersion}
-                  onToggle={toggleExpanded}
-                  onLocate={handleLocate}
-                  onRollback={selectRollback}
-                  onOpenDiff={openDiffInPanel}
-                />
-              ))
-            )}
-          </div>
-          {filteredItems.length > 0 ? (
-            <div className="top-bar-timeline-footer">
-              <span className="top-bar-timeline-key-hint">
-                <ChevronUp size={11} strokeWidth={2} aria-hidden="true" />
-                <ChevronDown size={11} strokeWidth={2} aria-hidden="true" />
-                {t("chat.userMessageRail.navigateHint")}
-              </span>
-              <span className="top-bar-timeline-key-hint">
-                <CornerDownLeft size={11} strokeWidth={2} aria-hidden="true" />
-                {t("chat.userMessageRail.jumpHint")}
-              </span>
-              <button
-                type="button"
-                className="top-bar-timeline-order-toggle"
-                onClick={handleToggleOrder}
-                title={orderToggleLabel}
-                aria-label={orderToggleLabel}
+                >
+                  <CornerDownLeft size={12} strokeWidth={2} aria-hidden="true" />
+                  {t("chat.userMessageRail.goToMessageNumber", {
+                    values: { number: numericTarget.ordinal },
+                  })}
+                </button>
+              ) : null}
+              <div
+                id="conversation-history-results"
+                ref={listRef}
+                className="top-bar-timeline-list"
+                role="listbox"
+                aria-label={triggerTitle}
               >
-                {order === "newest" ? (
-                  <ArrowDownWideNarrow
-                    size={11}
-                    strokeWidth={2}
-                    aria-hidden="true"
-                  />
+                {filteredItems.length === 0 ? (
+                  <div className="top-bar-timeline-empty">
+                    <span>{t("chat.userMessageRail.searchEmpty")}</span>
+                    {query.length > 0 ? (
+                      <button
+                        type="button"
+                        className="top-bar-timeline-empty-reset"
+                        onClick={() => {
+                          setQuery("");
+                          searchInputRef.current?.focus();
+                        }}
+                      >
+                        {t("chat.userMessageRail.searchClear")}
+                      </button>
+                    ) : null}
+                  </div>
                 ) : (
-                  <ArrowUpNarrowWide
-                    size={11}
-                    strokeWidth={2}
-                    aria-hidden="true"
-                  />
+                  filteredItems.map(({ item, index, highlight }, position) => (
+                    <HistoryRow
+                      key={item.messageId}
+                      item={item}
+                      index={index}
+                      isVisible={visibleIndices.has(index)}
+                      isActive={showActive && position === activeIndex}
+                      highlight={highlight}
+                      timeLabel={formatItemTime(item)}
+                      manifest={
+                        item.checkpointId
+                          ? (manifestMap?.get(item.checkpointId) ?? null)
+                          : null
+                      }
+                      isExpanded={expandedMessageIds.has(item.messageId)}
+                      isPreparing={preparingMessageId === item.messageId}
+                      rollbackDisabled={rollbackDisabled}
+                      conversationVersion={conversationVersion}
+                      onToggle={toggleExpanded}
+                      onLocate={handleLocate}
+                      onRollback={selectRollback}
+                      onOpenDiff={openDiffInPanel}
+                    />
+                  ))
                 )}
-                {order === "newest"
-                  ? t("chat.userMessageRail.orderNewest")
-                  : t("chat.userMessageRail.orderOldest")}
-              </button>
-            </div>
-          ) : null}
-        </div>
-      ) : null}
+              </div>
+              {filteredItems.length > 0 ? (
+                <div className="top-bar-timeline-footer">
+                  <span className="top-bar-timeline-key-hint">
+                    <ChevronUp size={11} strokeWidth={2} aria-hidden="true" />
+                    <ChevronDown size={11} strokeWidth={2} aria-hidden="true" />
+                    {t("chat.userMessageRail.navigateHint")}
+                  </span>
+                  <span className="top-bar-timeline-key-hint">
+                    <CornerDownLeft
+                      size={11}
+                      strokeWidth={2}
+                      aria-hidden="true"
+                    />
+                    {t("chat.userMessageRail.jumpHint")}
+                  </span>
+                  <button
+                    type="button"
+                    className="top-bar-timeline-order-toggle"
+                    onClick={handleToggleOrder}
+                    title={orderToggleLabel}
+                    aria-label={orderToggleLabel}
+                  >
+                    {order === "newest" ? (
+                      <ArrowDownWideNarrow
+                        size={11}
+                        strokeWidth={2}
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <ArrowUpNarrowWide
+                        size={11}
+                        strokeWidth={2}
+                        aria-hidden="true"
+                      />
+                    )}
+                    {order === "newest"
+                      ? t("chat.userMessageRail.orderNewest")
+                      : t("chat.userMessageRail.orderOldest")}
+                  </button>
+                </div>
+              ) : null}
+            </div>,
+            document.body,
+          )
+        : null}
       {locateOverlay}
     </div>
   );

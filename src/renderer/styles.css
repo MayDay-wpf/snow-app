@@ -334,10 +334,6 @@ body.is-panel-resizing * {
   overflow: visible;
 }
 
-.top-bar.timeline-panel-open .top-bar-main {
-  overflow: visible;
-}
-
 .top-bar-main {
   justify-content: space-between;
   gap: 12px;
@@ -1019,10 +1015,8 @@ body.is-panel-resizing * {
 
 /* TopBar 检查点时间轴 */
 .top-bar-timeline-menu {
-  position: relative;
   display: flex;
   align-items: center;
-  overflow: visible;
 }
 
 .top-bar-timeline-btn.active {
@@ -1030,10 +1024,10 @@ body.is-panel-resizing * {
   color: var(--text-primary);
 }
 
+/* 面板 portal 到 body：坐标由 JS 按触发按钮的视口矩形写入（见
+   CheckpointTimelineButton），避免改顶栏主区的 overflow 让标签栏重绘闪一下。 */
 .top-bar-timeline-dropdown {
-  position: absolute;
-  top: calc(100% + 6px);
-  right: 0;
+  position: fixed;
   z-index: 100;
   display: flex;
   width: 480px;
@@ -1047,6 +1041,7 @@ body.is-panel-resizing * {
   box-shadow: var(--island-shadow, var(--shadow-md));
   backdrop-filter: blur(18px) saturate(1.16);
   overflow: hidden;
+  user-select: none;
   -webkit-app-region: no-drag;
   transform-origin: top right;
   animation: dropdown-pop-in 0.18s cubic-bezier(0.2, 0.9, 0.25, 1.15);
