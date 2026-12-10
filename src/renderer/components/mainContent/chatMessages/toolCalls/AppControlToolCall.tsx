@@ -83,6 +83,12 @@ const formatSchedule = (
       : type;
   }
   const mode = asString(schedule.mode) ?? "interval";
+  const cron = asString(schedule.cron);
+  if (mode === "cron" || cron) {
+    return cron
+      ? t("toolCall.appControl.schedule.cron", { values: { expr: cron } })
+      : mode;
+  }
   if (mode === "daily") {
     const hour = typeof schedule.hour === "number" ? schedule.hour : 0;
     const minute = typeof schedule.minute === "number" ? schedule.minute : 0;

@@ -46,6 +46,7 @@ import type {
   ScheduledTaskWireRun,
 } from "../../preload/modules/scheduledTaskApi";
 import type { BackgroundRunResult } from "../components/mainContent/chatInput/types";
+import { nextCronRunMs, parseCron } from "../../shared/scheduleCron";
 import {
   applyNodeResult,
   buildWorkflowNodePrompt,
@@ -183,10 +184,23 @@ export const validateSchedule = (schedule: ScheduledTaskSchedule): void => {
     return;
   }
 
-  // recurring
+  // recurring：cron 是新 UI 与 AI 工具的唯一入口
+  const cron = schedule.cron?.trim();
+  if (cron || schedule.mode === "cron") {
+    if (!cron) {
+      throw new Error("cron is required for a cron schedule");
+    }
+    const parsed = parseCron(cron);
+    if (!parsed.ok) {
+      throw new Error(`Invalid cron expression "${cron}": ${parsed.error}`);
+    }
+    return;
+  }
+
+  // legacy interval / daily：只为旧版本创建的任务保留
   if (schedule.mode !== "interval" && schedule.mode !== "daily") {
     throw new Error(
-      `Invalid recurring mode: "${schedule.mode}". Must be "interval" or "daily".`,
+      `Invalid recurring mode: "${schedule.mode}". Must be "cron" (legacy "interval" / "daily" are still accepted).`,
     );
   }
 
@@ -231,6 +245,11 @@ const computeNextRunMs = (
     if (!schedule.executeAt) return null;
     const ms = Date.parse(schedule.executeAt);
     return Number.isNaN(ms) ? null : ms;
+  }
+
+  if (schedule.mode === "cron" || schedule.cron) {
+    const parsed = parseCron(schedule.cron ?? "");
+    return parsed.ok ? nextCronRunMs(parsed.spec, now) : null;
   }
 
   if (schedule.mode === "interval") {

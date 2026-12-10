@@ -382,12 +382,7 @@ fn validate_open_settings_args(args: &Value) -> napi::Result<(String, Value)> {
     Ok(("open_settings".to_string(), json!({ "page": page })))
 }
 
-/// Minimum interval (1 minute) for interval-mode recurring tasks.
-const MIN_SCHEDULED_INTERVAL_MS: i64 = 60_000;
-/// Maximum interval (366 days) for interval-mode recurring tasks. Keeps the
-/// computed `nextRunAt` far inside the JS `Date` range so
-/// `new Date(ms).toISOString()` can never throw; anything longer should use
-/// "daily" or "once" instead.
+/// 366 天上限：工作流边的 delayMs 上限，保证 nextRun 落在 JS Date 安全范围内。
 const MAX_SCHEDULED_INTERVAL_MS: i64 = 366 * 24 * 60 * 60 * 1000;
 /// Maximum length of an idempotency id supplied by the model.
 const MAX_SCHEDULED_TASK_ID_LEN: usize = 128;
@@ -1032,98 +1027,30 @@ fn normalize_schedule(
                 .get("mode")
                 .and_then(Value::as_str)
                 .map(str::trim)
+                .unwrap_or("");
+            if !mode.is_empty() && mode != "cron" {
+                return Err(Error::new(
+                    Status::InvalidArg,
+                    format!(
+                        "schedule.mode must be \"cron\" with a schedule.cron expression, received mode \"{mode}\"; legacy \"interval\" / \"daily\" are no longer accepted"
+                    ),
+                ));
+            }
+            let cron = schedule
+                .get("cron")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
                 .ok_or_else(|| {
                     Error::new(
                         Status::InvalidArg,
-                        "schedule.mode is required (\"interval\" or \"daily\") when type is \"recurring\"".to_string(),
+                        "schedule.cron is required when type is \"recurring\" (standard 5-field cron, e.g. \"0 9 * * 1-5\")"
+                            .to_string(),
                     )
                 })?;
-            normalized.insert("mode".to_string(), json!(mode));
-
-            match mode {
-                "interval" => {
-                    let interval_ms = match schedule.get("intervalMs") {
-                        Some(Value::Number(number)) => {
-                            number.as_i64().ok_or_else(|| {
-                                Error::new(
-                                    Status::InvalidArg,
-                                    "schedule.intervalMs must be an integer number of milliseconds (no fractions) when mode is \"interval\""
-                                        .to_string(),
-                                )
-                            })?
-                        }
-                        _ => {
-                            return Err(Error::new(
-                                Status::InvalidArg,
-                                "schedule.intervalMs is required (integer number of milliseconds) when mode is \"interval\""
-                                    .to_string(),
-                            ))
-                        }
-                    };
-                    if interval_ms < MIN_SCHEDULED_INTERVAL_MS {
-                        return Err(Error::new(
-                            Status::InvalidArg,
-                            format!(
-                                "schedule.intervalMs must be >= {MIN_SCHEDULED_INTERVAL_MS} (1 minute), received {interval_ms}"
-                            ),
-                        ));
-                    }
-                    if interval_ms > MAX_SCHEDULED_INTERVAL_MS {
-                        return Err(Error::new(
-                            Status::InvalidArg,
-                            format!(
-                                "schedule.intervalMs must be <= {MAX_SCHEDULED_INTERVAL_MS} (366 days), received {interval_ms}"
-                            ),
-                        ));
-                    }
-                    normalized.insert("intervalMs".to_string(), json!(interval_ms));
-                }
-                "daily" => {
-                    let hour = schedule
-                        .get("hour")
-                        .and_then(Value::as_i64)
-                        .ok_or_else(|| {
-                            Error::new(
-                                Status::InvalidArg,
-                                "schedule.hour is required (0-23) when mode is \"daily\""
-                                    .to_string(),
-                            )
-                        })?;
-                    let minute =
-                        schedule
-                            .get("minute")
-                            .and_then(Value::as_i64)
-                            .ok_or_else(|| {
-                                Error::new(
-                                    Status::InvalidArg,
-                                    "schedule.minute is required (0-59) when mode is \"daily\""
-                                        .to_string(),
-                                )
-                            })?;
-                    if !(0..=23).contains(&hour) {
-                        return Err(Error::new(
-                            Status::InvalidArg,
-                            format!("schedule.hour must be 0-23, received {hour}"),
-                        ));
-                    }
-                    if !(0..=59).contains(&minute) {
-                        return Err(Error::new(
-                            Status::InvalidArg,
-                            format!("schedule.minute must be 0-59, received {minute}"),
-                        ));
-                    }
-                    normalized.insert("hour".to_string(), json!(hour));
-                    normalized.insert("minute".to_string(), json!(minute));
-                }
-                other => {
-                    return Err(Error::new(
-                        Status::InvalidArg,
-                        format!(
-                            "schedule.mode must be \"interval\" or \"daily\", received \"{other}\""
-                        ),
-                    ));
-                }
-            }
+            validate_cron_expression(cron)?;
+            normalized.insert("mode".to_string(), json!("cron"));
+            normalized.insert("cron".to_string(), json!(cron));
         }
         other => {
             return Err(Error::new(
@@ -1139,4 +1066,88 @@ fn normalize_schedule(
     }
 
     Ok(normalized)
+}
+
+/// 标准 5 字段 cron 的字段范围（周字段允许 7 = 周日）。
+const CRON_FIELD_RANGES: [(i64, i64); 5] = [(0, 59), (0, 23), (1, 31), (1, 12), (0, 7)];
+const CRON_FIELD_NAMES: [&str; 5] = [
+    "minute",
+    "hour",
+    "day-of-month",
+    "month",
+    "day-of-week",
+];
+
+/// 仅做语法校验（星期/日期语义由渲染端调度器计算）。
+fn validate_cron_expression(expression: &str) -> napi::Result<()> {
+    let fields: Vec<&str> = expression.split_whitespace().collect();
+    if fields.len() != 5 {
+        return Err(Error::new(
+            Status::InvalidArg,
+            format!(
+                "schedule.cron must have exactly 5 space-separated fields (minute hour day-of-month month day-of-week), received {} in \"{expression}\"",
+                fields.len()
+            ),
+        ));
+    }
+    for (index, field) in fields.iter().enumerate() {
+        let (min, max) = CRON_FIELD_RANGES[index];
+        for item in field.split(',') {
+            let mut parts = item.split('/');
+            let range_part = parts.next().unwrap_or("");
+            let step_part = parts.next();
+            if parts.next().is_some() || range_part.is_empty() {
+                return Err(cron_field_error(CRON_FIELD_NAMES[index], item, "is not a valid item"));
+            }
+            if let Some(step) = step_part {
+                if step.parse::<i64>().map(|value| value < 1).unwrap_or(true) {
+                    return Err(cron_field_error(
+                        CRON_FIELD_NAMES[index],
+                        item,
+                        "step must be a positive integer",
+                    ));
+                }
+            }
+            let (start, end) = if range_part == "*" {
+                (min, max)
+            } else if let Some((raw_start, raw_end)) = range_part.split_once('-') {
+                match (raw_start.parse::<i64>(), raw_end.parse::<i64>()) {
+                    (Ok(start), Ok(end)) => (start, end),
+                    _ => {
+                        return Err(cron_field_error(
+                            CRON_FIELD_NAMES[index],
+                            item,
+                            "range must use numbers",
+                        ))
+                    }
+                }
+            } else {
+                match range_part.parse::<i64>() {
+                    Ok(value) => (value, if step_part.is_some() { max } else { value }),
+                    Err(_) => {
+                        return Err(cron_field_error(
+                            CRON_FIELD_NAMES[index],
+                            item,
+                            "must be a number, range, step or *",
+                        ))
+                    }
+                }
+            };
+            if start < min || end > max || start > end {
+                return Err(cron_field_error(
+                    CRON_FIELD_NAMES[index],
+                    item,
+                    &format!("must stay within {min}-{max}"),
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn cron_field_error(field: &str, item: &str, reason: &str) -> Error {
+    Error::new(
+        Status::InvalidArg,
+        format!("schedule.cron {field} field: \"{item}\" {reason}"),
+    )
 }

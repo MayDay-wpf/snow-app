@@ -13,8 +13,8 @@
  * (via buildFromContent, which creates a new chat conversation and auto-sends,
  * giving the task access to all tools). Schedules are either:
  *  - "once":   executes one time at a chosen start time (ISO timestamp)
- *  - "recurring": repeats either at a fixed interval (intervalMs) or every
- *                day at a fixed hour:minute (daily mode)
+ *  - "recurring": repeats per a standard 5-field cron expression in local time
+ *                (legacy "interval" / "daily" schedules are still honored)
  */
 
 export type ScheduledTaskType = "once" | "recurring";
@@ -24,13 +24,17 @@ export type ScheduledTaskSchedule = {
   type: ScheduledTaskType;
   /** ISO 8601 timestamp (UTC). Required when type === "once". */
   executeAt?: string;
-  /** Recurring mode: "interval" = every intervalMs; "daily" = every day at hour:minute */
-  mode?: "interval" | "daily";
-  /** Milliseconds between executions. Required when mode === "interval". Min 60000 (1 min). */
+  /** Recurring mode: "cron" = standard 5-field cron in local time.
+   *  "interval" / "daily" are legacy modes kept for tasks stored before cron. */
+  mode?: "cron" | "interval" | "daily";
+  /** Standard 5-field cron: minute hour day-of-month month day-of-week,
+   *  interpreted in local time. Required when mode === "cron". */
+  cron?: string;
+  /** @deprecated legacy interval mode: milliseconds between executions. */
   intervalMs?: number;
-  /** Hour of day (0-23) for daily schedule. Required when mode === "daily". */
+  /** @deprecated legacy daily mode: hour of day (0-23). */
   hour?: number;
-  /** Minute of hour (0-59) for daily schedule. Required when mode === "daily". */
+  /** @deprecated legacy daily mode: minute of hour (0-59). */
   minute?: number;
   /** 应用关闭后仍执行：由系统调度在到点前拉起应用，错过的执行启动后补跑一次。 */
   wakeWhenClosed?: boolean;

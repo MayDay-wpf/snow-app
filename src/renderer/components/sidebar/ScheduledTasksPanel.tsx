@@ -78,8 +78,15 @@ import {
   normalizeRequestMethod,
 } from "../mainContent/chatInput/configThinking";
 import { ApiModelCombobox } from "./apiSettings/ApiModelCombobox";
+import {
+  cronFromForm,
+  formFromCron,
+  parseCron,
+  upcomingCronRuns,
+  type CronForm,
+} from "../../../shared/scheduleCron";
 
-type RecurringMode = "interval" | "daily";
+type CronFrequency = "minutes" | "hours" | "day" | "week" | "month" | "custom";
 type TaskFilter = "all" | "project" | "global";
 type TaskPanelMode = "details" | "create" | "edit";
 type TaskStatusKey = "pending" | "running" | "completed" | "error" | "paused";
@@ -143,6 +150,16 @@ const formatAbsoluteTime = (
     minute: "2-digit",
   }).format(date);
 };
+
+/** cron 预览时间：带星期与具体时刻。 */
+const formatCronRunTime = (timestamp: number, locale: string): string =>
+  new Intl.DateTimeFormat(locale, {
+    month: "short",
+    day: "numeric",
+    weekday: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(new Date(timestamp));
 
 const formatRelativeTime = (
   value: string | undefined,
@@ -216,6 +233,13 @@ const formatSchedule = (
     );
   }
 
+  if (schedule.cron) {
+    return t("scheduledTask.cronSchedule", {
+      values: { expr: schedule.cron },
+      defaultValue: `Cron ${schedule.cron}`,
+    });
+  }
+
   if (schedule.mode === "interval") {
     const interval = schedule.intervalMs ?? 0;
     const minutes = Math.round(interval / 60_000);
@@ -274,6 +298,16 @@ const getTasksForFilter = (
 };
 
 const pad2 = (value: number): string => value.toString().padStart(2, "0");
+
+/** 调度时间选择器选项（00-23 / 00-59）。 */
+const HOUR_OPTIONS = Array.from({ length: 24 }, (_, hour) => ({
+  value: hour.toString(),
+  label: pad2(hour),
+}));
+const MINUTE_OPTIONS = Array.from({ length: 60 }, (_, minute) => ({
+  value: minute.toString(),
+  label: pad2(minute),
+}));
 
 const toLocalDateTimeInput = (timestamp: number): string => {
   const date = new Date(timestamp);
@@ -339,16 +373,19 @@ export function ScheduledTasksPanel({
   const [taskScope, setTaskScope] = useState<"project" | "global">(
     directoryId ? "project" : "global",
   );
-  const [recurringMode, setRecurringMode] = useState<RecurringMode>("interval");
   const [executeAtLocal, setExecuteAtLocal] = useState(() =>
     toLocalDateTimeInput(Date.now() + 60_000),
   );
-  const [intervalValue, setIntervalValue] = useState("5");
-  const [intervalUnit, setIntervalUnit] = useState<"minutes" | "hours">(
-    "minutes",
-  );
-  const [dailyHour, setDailyHour] = useState("9");
-  const [dailyMinute, setDailyMinute] = useState("0");
+  // 重复调度：cron 可视化表单
+  const [cronFrequency, setCronFrequency] = useState<CronFrequency>("day");
+  const [cronMinuteEvery, setCronMinuteEvery] = useState("30");
+  const [cronHourEvery, setCronHourEvery] = useState("1");
+  const [cronHourMinute, setCronHourMinute] = useState("0");
+  const [cronHour, setCronHour] = useState("9");
+  const [cronMinute, setCronMinute] = useState("0");
+  const [cronMonthDay, setCronMonthDay] = useState("1");
+  const [cronWeekdays, setCronWeekdays] = useState<number[]>([1]);
+  const [cronCustom, setCronCustom] = useState("");
   // 应用关闭后仍执行（系统调度唤醒）
   const [wakeWhenClosed, setWakeWhenClosed] = useState(false);
   // pre-script (optional)
@@ -478,6 +515,80 @@ export function ScheduledTasksPanel({
     setLoadedModelsFor(null);
   }, []);
 
+  /** cron 可视化表单 → 状态（编辑任务回填）。 */
+  const applyCronForm = useCallback((form: CronForm): void => {
+    switch (form.kind) {
+      case "minutes":
+        setCronFrequency("minutes");
+        setCronMinuteEvery(String(form.every));
+        break;
+      case "hours":
+        setCronFrequency("hours");
+        setCronHourEvery(String(form.every));
+        setCronHourMinute(String(form.minute));
+        break;
+      case "day":
+        setCronFrequency("day");
+        setCronHour(String(form.hour));
+        setCronMinute(String(form.minute));
+        break;
+      case "week":
+        setCronFrequency("week");
+        setCronWeekdays(form.weekdays.length > 0 ? form.weekdays : [1]);
+        setCronHour(String(form.hour));
+        setCronMinute(String(form.minute));
+        break;
+      case "month":
+        setCronFrequency("month");
+        setCronMonthDay(String(form.day));
+        setCronHour(String(form.hour));
+        setCronMinute(String(form.minute));
+        break;
+      case "custom":
+        setCronFrequency("custom");
+        setCronCustom(form.expression);
+        break;
+    }
+  }, []);
+
+  /** 任务调度 → 表单草稿；旧 interval / daily 尽力映射到 cron 预设。 */
+  const applyScheduleToForm = useCallback(
+    (schedule: ScheduledTaskSchedule): void => {
+      const executeAtMs = schedule.executeAt
+        ? Date.parse(schedule.executeAt)
+        : Number.NaN;
+      setExecuteAtLocal(
+        toLocalDateTimeInput(
+          Number.isNaN(executeAtMs) ? Date.now() + 60_000 : executeAtMs,
+        ),
+      );
+      const cron = schedule.cron?.trim();
+      if (cron) {
+        applyCronForm(formFromCron(cron));
+        return;
+      }
+      if (schedule.mode === "interval") {
+        const intervalMs = schedule.intervalMs ?? 5 * 60_000;
+        const hours = intervalMs / 3_600_000;
+        if (Number.isInteger(hours) && hours >= 1 && hours <= 23) {
+          setCronFrequency("hours");
+          setCronHourEvery(String(hours));
+          setCronHourMinute("0");
+          return;
+        }
+        const minutes = Math.round(intervalMs / 60_000);
+        setCronFrequency("minutes");
+        setCronMinuteEvery(String(Math.min(59, Math.max(1, minutes))));
+        return;
+      }
+      // 旧 daily 模式
+      setCronFrequency("day");
+      setCronHour(String(schedule.hour ?? 9));
+      setCronMinute(String(schedule.minute ?? 0));
+    },
+    [applyCronForm],
+  );
+
   const resetFormDraft = useCallback((): void => {
     setName("");
     setPrompt("");
@@ -493,12 +604,16 @@ export function ScheduledTasksPanel({
     mentionStartOffsetRef.current = -1;
     setTaskType("once");
     setTaskScope(directoryId ? "project" : "global");
-    setRecurringMode("interval");
     setExecuteAtLocal(toLocalDateTimeInput(Date.now() + 60_000));
-    setIntervalValue("5");
-    setIntervalUnit("minutes");
-    setDailyHour("9");
-    setDailyMinute("0");
+    setCronFrequency("day");
+    setCronMinuteEvery("30");
+    setCronHourEvery("1");
+    setCronHourMinute("0");
+    setCronHour("9");
+    setCronMinute("0");
+    setCronMonthDay("1");
+    setCronWeekdays([1]);
+    setCronCustom("");
     setWakeWhenClosed(false);
     setPreScriptOpen(false);
     setPreScript("");
@@ -527,25 +642,7 @@ export function ScheduledTasksPanel({
 
       const schedule = task.schedule;
       setTaskType(schedule.type);
-      const executeAtMs = schedule.executeAt
-        ? Date.parse(schedule.executeAt)
-        : Number.NaN;
-      setExecuteAtLocal(
-        toLocalDateTimeInput(
-          Number.isNaN(executeAtMs) ? Date.now() + 60_000 : executeAtMs,
-        ),
-      );
-      setRecurringMode(schedule.mode === "daily" ? "daily" : "interval");
-      const intervalMs = schedule.intervalMs ?? 5 * 60_000;
-      if (intervalMs % 3_600_000 === 0) {
-        setIntervalUnit("hours");
-        setIntervalValue(String(intervalMs / 3_600_000));
-      } else {
-        setIntervalUnit("minutes");
-        setIntervalValue(String(intervalMs / 60_000));
-      }
-      setDailyHour(String(schedule.hour ?? 9));
-      setDailyMinute(String(schedule.minute ?? 0));
+      applyScheduleToForm(schedule);
       setWakeWhenClosed(schedule.wakeWhenClosed === true);
 
       setSelectedApiProfile(task.apiProfile ?? "");
@@ -566,7 +663,7 @@ export function ScheduledTasksPanel({
       setSelectedTaskId(task.id);
       setPanelMode("edit");
     },
-    [resetModelOptions],
+    [applyScheduleToForm, resetModelOptions],
   );
 
   /** 取消编辑，回到任务详情。 */
@@ -1416,6 +1513,107 @@ export function ScheduledTasksPanel({
     [resetModelOptions],
   );
 
+  /** 可视化调度表单 → 当前 cron 表达式。 */
+  const cronExpression = useMemo((): string => {
+    let form: CronForm;
+    switch (cronFrequency) {
+      case "minutes":
+        form = { kind: "minutes", every: Number.parseInt(cronMinuteEvery, 10) };
+        break;
+      case "hours":
+        form = {
+          kind: "hours",
+          every: Number.parseInt(cronHourEvery, 10),
+          minute: Number.parseInt(cronHourMinute, 10),
+        };
+        break;
+      case "week":
+        form = {
+          kind: "week",
+          weekdays: cronWeekdays,
+          hour: Number.parseInt(cronHour, 10),
+          minute: Number.parseInt(cronMinute, 10),
+        };
+        break;
+      case "month":
+        form = {
+          kind: "month",
+          day: Number.parseInt(cronMonthDay, 10),
+          hour: Number.parseInt(cronHour, 10),
+          minute: Number.parseInt(cronMinute, 10),
+        };
+        break;
+      case "custom":
+        form = { kind: "custom", expression: cronCustom };
+        break;
+      case "day":
+      default:
+        form = {
+          kind: "day",
+          hour: Number.parseInt(cronHour, 10),
+          minute: Number.parseInt(cronMinute, 10),
+        };
+        break;
+    }
+    return cronFromForm(form);
+  }, [
+    cronCustom,
+    cronFrequency,
+    cronHour,
+    cronHourEvery,
+    cronHourMinute,
+    cronMinute,
+    cronMinuteEvery,
+    cronMonthDay,
+    cronWeekdays,
+  ]);
+
+  /** cron 校验结果与接下来 3 次运行时间。 */
+  const cronPreview = useMemo(() => {
+    if (taskType !== "recurring") return null;
+    if (!cronExpression) {
+      return {
+        error: t("scheduledTask.cronEmpty", {
+          defaultValue: "Enter a cron expression",
+        }),
+        runs: [] as number[],
+      };
+    }
+    const parsed = parseCron(cronExpression);
+    if (!parsed.ok) {
+      return {
+        error: t("scheduledTask.cronInvalid", {
+          values: { reason: parsed.error },
+          defaultValue: `Invalid cron expression: ${parsed.error}`,
+        }),
+        runs: [] as number[],
+      };
+    }
+    return {
+      error: null,
+      runs: upcomingCronRuns(parsed.spec, Date.now(), 3),
+    };
+  }, [cronExpression, taskType, t]);
+
+  /** 周选择器的短名称（index 0 = 周日）。 */
+  const weekdayLabels = useMemo(() => {
+    const formatter = new Intl.DateTimeFormat(locale, { weekday: "short" });
+    return Array.from({ length: 7 }, (_, index) =>
+      formatter.format(new Date(2023, 0, 1 + index)),
+    );
+  }, [locale]);
+
+  const toggleCronWeekday = useCallback((day: number): void => {
+    setCronWeekdays((current) => {
+      if (!current.includes(day)) {
+        return [...current, day].sort((a, b) => a - b);
+      }
+      return current.length > 1
+        ? current.filter((value) => value !== day)
+        : current;
+    });
+  }, []);
+
   const buildSchedule = useCallback((): ScheduledTaskSchedule => {
     const wake = wakeWhenClosed ? { wakeWhenClosed: true } : {};
     if (taskType === "once") {
@@ -1429,34 +1627,37 @@ export function ScheduledTasksPanel({
       };
     }
 
-    if (recurringMode === "interval") {
-      const value = Number.parseFloat(intervalValue);
-      const unitMs = intervalUnit === "hours" ? 3_600_000 : 60_000;
-      return {
-        type: "recurring",
-        mode: "interval",
-        intervalMs: Number.isFinite(value) ? value * unitMs : 0,
-        ...wake,
-      };
-    }
-
     return {
       type: "recurring",
-      mode: "daily",
-      hour: Number.parseInt(dailyHour, 10),
-      minute: Number.parseInt(dailyMinute, 10),
+      mode: "cron",
+      cron: cronExpression,
       ...wake,
     };
-  }, [
-    dailyHour,
-    dailyMinute,
-    executeAtLocal,
-    intervalUnit,
-    intervalValue,
-    recurringMode,
-    taskType,
-    wakeWhenClosed,
-  ]);
+  }, [cronExpression, executeAtLocal, taskType, wakeWhenClosed]);
+
+  /** 调度时间（时 / 分）选择行。 */
+  const renderScheduleTime = (): React.JSX.Element => (
+    <div className="scheduled-tasks-field-row">
+      <label className="scheduled-tasks-field">
+        <span>{t("scheduledTask.dailyHour", { defaultValue: "Hour" })}</span>
+        <CustomSelect
+          onChange={setCronHour}
+          options={HOUR_OPTIONS}
+          value={cronHour}
+        />
+      </label>
+      <label className="scheduled-tasks-field">
+        <span>
+          {t("scheduledTask.dailyMinute", { defaultValue: "Minute" })}
+        </span>
+        <CustomSelect
+          onChange={setCronMinute}
+          options={MINUTE_OPTIONS}
+          value={cronMinute}
+        />
+      </label>
+    </div>
+  );
 
   /** 工作流草稿校验：空节点/空提示词/成环交给 Rust 拓扑校验，返回错误文案。 */
   const validateWorkflowDraft = useCallback(
@@ -1543,6 +1744,10 @@ export function ScheduledTasksPanel({
     }
 
     const schedule = buildSchedule();
+    if (schedule.type === "recurring" && cronPreview?.error) {
+      setFormError(cronPreview.error);
+      return;
+    }
     try {
       validateSchedule(schedule);
     } catch {
@@ -1628,6 +1833,7 @@ export function ScheduledTasksPanel({
     basicModelOverride,
     buildSchedule,
     createTask,
+    cronPreview,
     directoryId,
     editingTaskId,
     name,
@@ -2898,123 +3104,230 @@ export function ScheduledTasksPanel({
               </label>
             ) : (
               <>
-                <div className="scheduled-tasks-field">
+                <label className="scheduled-tasks-field">
                   <span>
-                    {t("scheduledTask.recurringMode", {
-                      defaultValue: "Repeat mode",
+                    {t("scheduledTask.scheduleFrequency", {
+                      defaultValue: "Repeat cycle",
                     })}
                   </span>
-                  <div
-                    aria-label={t("scheduledTask.recurringMode", {
-                      defaultValue: "Repeat mode",
-                    })}
-                    className="segmented-tabs"
-                    role="group"
-                  >
-                    <button
-                      aria-pressed={recurringMode === "interval"}
-                      className={`segmented-tab${
-                        recurringMode === "interval" ? " active" : ""
-                      }`}
-                      onClick={() => setRecurringMode("interval")}
-                      type="button"
-                    >
-                      <Repeat size={13} strokeWidth={1.9} />
-                      {t("scheduledTask.modeInterval", {
-                        defaultValue: "Interval",
-                      })}
-                    </button>
-                    <button
-                      aria-pressed={recurringMode === "daily"}
-                      className={`segmented-tab${
-                        recurringMode === "daily" ? " active" : ""
-                      }`}
-                      onClick={() => setRecurringMode("daily")}
-                      type="button"
-                    >
-                      <Clock size={13} strokeWidth={1.9} />
-                      {t("scheduledTask.modeDaily", { defaultValue: "Daily" })}
-                    </button>
-                  </div>
-                </div>
+                  <CustomSelect
+                    onChange={(value) =>
+                      setCronFrequency(value as CronFrequency)
+                    }
+                    options={[
+                      {
+                        value: "minutes",
+                        label: t("scheduledTask.freqMinutes", {
+                          defaultValue: "Every N minutes",
+                        }),
+                      },
+                      {
+                        value: "hours",
+                        label: t("scheduledTask.freqHours", {
+                          defaultValue: "Every N hours",
+                        }),
+                      },
+                      {
+                        value: "day",
+                        label: t("scheduledTask.freqDaily", {
+                          defaultValue: "Daily",
+                        }),
+                      },
+                      {
+                        value: "week",
+                        label: t("scheduledTask.freqWeekly", {
+                          defaultValue: "Weekly",
+                        }),
+                      },
+                      {
+                        value: "month",
+                        label: t("scheduledTask.freqMonthly", {
+                          defaultValue: "Monthly",
+                        }),
+                      },
+                      {
+                        value: "custom",
+                        label: t("scheduledTask.freqCustom", {
+                          defaultValue: "Custom cron",
+                        }),
+                      },
+                    ]}
+                    value={cronFrequency}
+                  />
+                </label>
 
-                {recurringMode === "interval" ? (
+                {cronFrequency === "minutes" && (
+                  <label className="scheduled-tasks-field">
+                    <span>
+                      {t("scheduledTask.cronMinuteInterval", {
+                        defaultValue: "Interval (minutes)",
+                      })}
+                    </span>
+                    <input
+                      max="59"
+                      min="1"
+                      onChange={(event) =>
+                        setCronMinuteEvery(event.target.value)
+                      }
+                      type="number"
+                      value={cronMinuteEvery}
+                    />
+                  </label>
+                )}
+
+                {cronFrequency === "hours" && (
                   <div className="scheduled-tasks-field-row">
                     <label className="scheduled-tasks-field">
                       <span>
-                        {t("scheduledTask.intervalValue", {
-                          defaultValue: "Every",
+                        {t("scheduledTask.cronHourInterval", {
+                          defaultValue: "Interval (hours)",
                         })}
                       </span>
                       <input
+                        max="23"
                         min="1"
                         onChange={(event) =>
-                          setIntervalValue(event.target.value)
+                          setCronHourEvery(event.target.value)
                         }
                         type="number"
-                        value={intervalValue}
+                        value={cronHourEvery}
                       />
                     </label>
                     <label className="scheduled-tasks-field">
                       <span>
-                        {t("scheduledTask.intervalUnit", {
-                          defaultValue: "Unit",
+                        {t("scheduledTask.cronMinuteOffset", {
+                          defaultValue: "Minute of the hour",
                         })}
                       </span>
                       <CustomSelect
-                        onChange={(value) =>
-                          setIntervalUnit(value as "minutes" | "hours")
-                        }
-                        options={[
-                          {
-                            value: "minutes",
-                            label: t("scheduledTask.unitMinutes", {
-                              defaultValue: "minutes",
-                            }),
-                          },
-                          {
-                            value: "hours",
-                            label: t("scheduledTask.unitHours", {
-                              defaultValue: "hours",
-                            }),
-                          },
-                        ]}
-                        value={intervalUnit}
-                      />
-                    </label>
-                  </div>
-                ) : (
-                  <div className="scheduled-tasks-field-row">
-                    <label className="scheduled-tasks-field">
-                      <span>
-                        {t("scheduledTask.dailyHour", { defaultValue: "Hour" })}
-                      </span>
-                      <CustomSelect
-                        onChange={setDailyHour}
-                        options={Array.from({ length: 24 }, (_, hour) => ({
-                          value: hour.toString(),
-                          label: pad2(hour),
-                        }))}
-                        value={dailyHour}
-                      />
-                    </label>
-                    <label className="scheduled-tasks-field">
-                      <span>
-                        {t("scheduledTask.dailyMinute", {
-                          defaultValue: "Minute",
-                        })}
-                      </span>
-                      <CustomSelect
-                        onChange={setDailyMinute}
-                        options={Array.from({ length: 60 }, (_, minute) => ({
-                          value: minute.toString(),
-                          label: pad2(minute),
-                        }))}
-                        value={dailyMinute}
+                        onChange={setCronHourMinute}
+                        options={MINUTE_OPTIONS}
+                        value={cronHourMinute}
                       />
                     </label>
                   </div>
                 )}
+
+                {cronFrequency === "day" && renderScheduleTime()}
+
+                {cronFrequency === "week" && (
+                  <>
+                    <div className="scheduled-tasks-field">
+                      <span>
+                        {t("scheduledTask.scheduleWeekdays", {
+                          defaultValue: "Weekdays",
+                        })}
+                      </span>
+                      <div className="scheduled-tasks-weekdays" role="group">
+                        {weekdayLabels.map((label, index) => (
+                          <button
+                            aria-pressed={cronWeekdays.includes(index)}
+                            className={`scheduled-tasks-weekday${
+                              cronWeekdays.includes(index) ? " active" : ""
+                            }`}
+                            key={index}
+                            onClick={() => toggleCronWeekday(index)}
+                            type="button"
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    {renderScheduleTime()}
+                  </>
+                )}
+
+                {cronFrequency === "month" && (
+                  <>
+                    <label className="scheduled-tasks-field">
+                      <span>
+                        {t("scheduledTask.scheduleMonthDay", {
+                          defaultValue: "Day of the month",
+                        })}
+                      </span>
+                      <CustomSelect
+                        onChange={setCronMonthDay}
+                        options={Array.from({ length: 31 }, (_, day) => ({
+                          value: (day + 1).toString(),
+                          label: (day + 1).toString(),
+                        }))}
+                        value={cronMonthDay}
+                      />
+                    </label>
+                    {renderScheduleTime()}
+                  </>
+                )}
+
+                {cronFrequency === "custom" && (
+                  <label className="scheduled-tasks-field">
+                    <span>
+                      {t("scheduledTask.cronExpression", {
+                        defaultValue: "Cron expression",
+                      })}
+                    </span>
+                    <input
+                      autoComplete="off"
+                      onChange={(event) => setCronCustom(event.target.value)}
+                      placeholder="0 9 * * 1-5"
+                      spellCheck={false}
+                      type="text"
+                      value={cronCustom}
+                    />
+                  </label>
+                )}
+
+                <div className="scheduled-tasks-cron">
+                  {cronFrequency !== "custom" && (
+                    <div className="scheduled-tasks-cron-line">
+                      <span className="scheduled-tasks-cron-label">
+                        {t("scheduledTask.cronExpression", {
+                          defaultValue: "Cron expression",
+                        })}
+                      </span>
+                      <code className="scheduled-tasks-cron-expression">
+                        {cronExpression}
+                      </code>
+                    </div>
+                  )}
+                  {cronFrequency === "custom" && (
+                    <div className="scheduled-tasks-cron-hint">
+                      {t("scheduledTask.cronHint", {
+                        defaultValue:
+                          "minute hour day-of-month month day-of-week, e.g. 0 9 * * 1-5",
+                      })}
+                    </div>
+                  )}
+                  {cronPreview?.error ? (
+                    <div className="scheduled-tasks-cron-error" role="alert">
+                      {cronPreview.error}
+                    </div>
+                  ) : (
+                    <div className="scheduled-tasks-cron-runs">
+                      <span className="scheduled-tasks-cron-label">
+                        {t("scheduledTask.cronNextRuns", {
+                          defaultValue: "Next runs",
+                        })}
+                      </span>
+                      {cronPreview && cronPreview.runs.length > 0 ? (
+                        cronPreview.runs.map((timestamp) => (
+                          <span
+                            className="scheduled-tasks-cron-run"
+                            key={timestamp}
+                          >
+                            {formatCronRunTime(timestamp, locale)}
+                          </span>
+                        ))
+                      ) : (
+                        <span>
+                          {t("scheduledTask.cronNoNextRun", {
+                            defaultValue: "This expression never fires",
+                          })}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
               </>
             )}
 

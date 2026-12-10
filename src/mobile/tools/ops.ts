@@ -457,6 +457,10 @@ const scheduleText = (schedule: Json | null): string | undefined => {
     return executeAt ? tr("app.scheduleOnce", { time: executeAt }) : type;
   }
   const mode = asString(schedule.mode) ?? "interval";
+  const cron = asString(schedule.cron);
+  if (mode === "cron" || cron) {
+    return cron ? tr("app.scheduleCron", { expr: cron }) : mode;
+  }
   if (mode === "daily") {
     const hour = asNumber(schedule.hour) ?? 0;
     const minute = asNumber(schedule.minute) ?? 0;

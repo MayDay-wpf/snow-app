@@ -26,7 +26,7 @@ const WRITE_GUIDANCE: &str = "scheduledTasks writes are executed by the app's li
 /// 修改/暂停/立即执行/取消/删除契约。
 fn manage_guidance() -> Value {
     json!({
-        "update": "config-manage action=set scope=scheduledTasks key=<taskId> value={name?, prompt?, schedule?, workflow?, apiProfile?, model?, basicModel?, thinkingStrength?, preScript?, preScriptTimeoutMs?, runOnScriptError?, paused?}. Omitted fields keep their current values; null or \"\" clears apiProfile/model/basicModel/thinkingStrength/preScript; schedule REPLACES the whole schedule (re-send wakeWhenClosed if needed) and recomputes the next run; workflow replaces the node graph, workflow=null switches back to a single-prompt task. Changes to a running workflow apply from the next run.",
+        "update": "config-manage action=set scope=scheduledTasks key=<taskId> value={name?, prompt?, schedule?, workflow?, apiProfile?, model?, basicModel?, thinkingStrength?, preScript?, preScriptTimeoutMs?, runOnScriptError?, paused?}. Omitted fields keep their current values; null or \"\" clears apiProfile/model/basicModel/thinkingStrength/preScript; schedule REPLACES the whole schedule (a once schedule or {type:\"recurring\",mode:\"cron\",cron:\"...\"}; re-send wakeWhenClosed if needed) and recomputes the next run; workflow replaces the node graph, workflow=null switches back to a single-prompt task. Changes to a running workflow apply from the next run.",
         "pause": "value={paused: true|false}; one-time (type=once) tasks cannot be paused. A running workflow keeps its in-flight nodes but starts no new ones while paused.",
         "runNow": "value={action: \"runNow\"} starts a run immediately in the background (rejected when the task is already running); check progress with config-manage action=get key=<taskId>.",
         "cancelRun": "value={action: \"cancelRun\"} stops a running WORKFLOW run (remaining nodes are cancelled; nodes already executing finish in their own conversations). A single-prompt run cannot be cancelled here.",
@@ -47,12 +47,11 @@ fn create_guidance() -> Value {
             "schedule": {
                 "type": "required: \"once\" | \"recurring\"",
                 "executeAt": "type=once: ISO 8601 timestamp WITH timezone offset, e.g. 2026-08-12T10:00:00+08:00",
-                "mode": "type=recurring: \"interval\" | \"daily\"",
-                "intervalMs": "mode=interval: integer ms, 60000 (1 minute) to 366 days",
-                "hour": "mode=daily: 0-23",
-                "minute": "mode=daily: 0-59",
+                "mode": "type=recurring: \"cron\"",
+                "cron": "type=recurring: standard 5-field cron \"minute hour day-of-month month day-of-week\" in LOCAL time. Each field accepts numbers, ranges (a-b), lists (a,b) and steps (*/n or a-b/n). Day-of-week 0-7 where 0 and 7 are Sunday. When both day-of-month and day-of-week are restricted (not starting with *), they are OR-ed (standard cron). Examples: \"*/15 * * * *\" (every 15 minutes), \"0 9 * * *\" (daily 09:00), \"30 8 * * 1-5\" (weekdays 08:30), \"0 9 * * 1,3,5\" (Mon/Wed/Fri 09:00), \"0 2 1 * *\" (monthly on day 1 at 02:00), \"0 2 * * 0\" (Sundays 02:00)",
                 "wakeWhenClosed": "optional bool: the OS scheduler relaunches the app in the background before the run time; a run missed while the computer was off runs once on the next launch"
             },
+            "legacySchedule": "Tasks created by older app versions may still show mode \"interval\" or \"daily\"; they keep running, but when updating such a task always send a cron schedule (legacy modes are rejected on write).",
             "apiProfile": "optional API profile name for the fired conversation (default: active profile)",
             "model": "optional model id for the fired conversation (default: the profile's model)",
             "basicModel": "optional base model id, kept for display/config alignment only",
@@ -70,11 +69,12 @@ fn create_guidance() -> Value {
         },
         "preScriptProtocol": "exit 0 = run, exit 1 = skip this round; or print a JSON object as the LAST stdout line: {\"run\":false,\"reason\":\"...\"} skips and records the reason, {\"run\":true,\"output\":\"...\"} injects output into {{SCRIPT_OUTPUT}}, {\"prompt\":\"...\"} fully overrides the prompt. Any other exit code, timeout or spawn failure is a script error.",
         "examples": [
-            {"name": "Daily report", "prompt": "Summarize yesterday's commits", "schedule": {"type": "recurring", "mode": "daily", "hour": 9, "minute": 0}},
+            {"name": "Daily report", "prompt": "Summarize yesterday's commits", "schedule": {"type": "recurring", "mode": "cron", "cron": "0 9 * * *"}},
+            {"name": "Weekday standup reminder", "prompt": "Remind me to join the standup", "schedule": {"type": "recurring", "mode": "cron", "cron": "50 9 * * 1-5"}},
             {"name": "Reminder", "prompt": "Remind me to review PRs", "schedule": {"type": "once", "executeAt": "2026-08-12T10:00:00+08:00"}},
             {
                 "name": "Nightly research report",
-                "schedule": {"type": "recurring", "mode": "daily", "hour": 2, "minute": 0},
+                "schedule": {"type": "recurring", "mode": "cron", "cron": "0 2 * * *"},
                 "workflow": {
                     "contextMode": "handoff",
                     "nodes": [

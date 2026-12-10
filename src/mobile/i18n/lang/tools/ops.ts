@@ -84,6 +84,7 @@ export const opsEn: Record<string, string> = {
   "remote.toolCall.ops.app.memoListed": "{{count}} memos",
   "remote.toolCall.ops.app.blockedPatternsCount": "{{count}} blocked patterns",
   "remote.toolCall.ops.app.scheduleOnce": "At {{time}}",
+  "remote.toolCall.ops.app.scheduleCron": "Cron {{expr}}",
   "remote.toolCall.ops.app.scheduleDaily": "Daily {{hour}}:{{minute}}",
   "remote.toolCall.ops.app.scheduleInterval": "Every {{interval}}",
 
@@ -214,6 +215,7 @@ export const opsZhCN: Record<string, string> = {
   "remote.toolCall.ops.app.memoListed": "{{count}} 条备忘",
   "remote.toolCall.ops.app.blockedPatternsCount": "{{count}} 条拦截规则",
   "remote.toolCall.ops.app.scheduleOnce": "{{time}} 执行",
+  "remote.toolCall.ops.app.scheduleCron": "Cron {{expr}}",
   "remote.toolCall.ops.app.scheduleDaily": "每日 {{hour}}:{{minute}}",
   "remote.toolCall.ops.app.scheduleInterval": "每隔 {{interval}}",
 
@@ -343,6 +345,7 @@ export const opsZhTW: Record<string, string> = {
   "remote.toolCall.ops.app.memoListed": "{{count}} 筆備忘",
   "remote.toolCall.ops.app.blockedPatternsCount": "{{count}} 條攔截規則",
   "remote.toolCall.ops.app.scheduleOnce": "{{time}} 執行",
+  "remote.toolCall.ops.app.scheduleCron": "Cron {{expr}}",
   "remote.toolCall.ops.app.scheduleDaily": "每日 {{hour}}:{{minute}}",
   "remote.toolCall.ops.app.scheduleInterval": "每隔 {{interval}}",
 
