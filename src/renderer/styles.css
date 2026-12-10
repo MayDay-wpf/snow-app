@@ -11874,6 +11874,7 @@ body.is-panel-resizing * {
   margin-bottom: 28px;
   padding: 0 20px;
   text-align: center;
+  user-select: none;
   /* 容器查询锚点：quick-actions 依据此宽度决定自动隐藏 */
   container-type: inline-size;
   container-name: chat-greeting;

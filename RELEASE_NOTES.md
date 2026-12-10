@@ -1,5 +1,25 @@
 # Release Notes
 
+## v0.6.1
+
+### New Features
+
+- **Cron Schedules for Scheduled Tasks**: tasks accept standard 5-field cron expressions (`minute hour day month weekday`) alongside the presets, with inline validation and a preview of the next runs; the app-control tool can create cron tasks too.
+- **Plugin Renderer Hooks**: ESM plugins can register lifecycle-managed renderer hooks that run on enable and react to storage changes, and the thinking block, Git graph and chat items expose stable `data-snow-anchor` attributes for extensions.
+- **Plugin Text Completion**: `api.ai.completeText` gives plugins stateless text completion through the configured Snow App channels, reusing OAuth, proxies and custom headers without exposing provider keys.
+
+### Improvements
+
+- The floating user-message rail is merged into the top-bar conversation timeline: search and jump through user messages, inspect checkpoint file changes and roll back from one panel.
+- Switching projects keeps the previous chat list, explorer tree and Git content visible in a dimmed, non-interactive state until new data arrives, removing the clear-then-fill flicker.
+- Plugin tab icons keep their original colors, and context menus stay inside the viewport with nested "Open with" items.
+
+### Bug Fixes
+
+- Inline image payloads over the cap are downgraded to text references instead of being sent as base64, and tool results honor the session profile's token budget rather than the globally active profile.
+- Projects are no longer treated as archived based on collection names.
+- The checkpoint timeline dropdown renders in a portal and is no longer clipped by the top bar.
+
 ## v0.6.0
 
 ### New Features
