@@ -6,6 +6,7 @@ import type {
   PluginMessageFooterDefinition,
   PluginPanelDefinition,
   PluginRenderMode,
+  PluginRendererHookDefinition,
   PluginToolCallRendererDefinition,
   PluginView,
 } from "./types";
@@ -315,6 +316,57 @@ const normalizeToolCallRenderers = (
   return result;
 };
 
+const normalizeRendererHooks = (
+  record: PluginRecord,
+): PluginRendererHookDefinition[] => {
+  if (record.renderMode !== "esm") return [];
+  const manifest = parseJson<unknown>(record.manifestJson, null);
+  if (!manifest || typeof manifest !== "object" || Array.isArray(manifest)) {
+    return [];
+  }
+  const contributions = (manifest as Record<string, unknown>).contributions;
+  if (
+    !contributions ||
+    typeof contributions !== "object" ||
+    Array.isArray(contributions)
+  ) {
+    return [];
+  }
+  const items = (contributions as Record<string, unknown>).rendererHooks;
+  if (!Array.isArray(items)) return [];
+  const result: PluginRendererHookDefinition[] = [];
+  const ids = new Set<string>();
+  for (const item of items.slice(0, 8)) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const value = item as Record<string, unknown>;
+    const id =
+      typeof value.id === "string" && value.id.length <= 64
+        ? value.id.trim()
+        : "";
+    const exportName =
+      typeof value.exportName === "string" && value.exportName.length <= 128
+        ? value.exportName.trim()
+        : "start";
+    const entry = value.entry === undefined ? record.entry : value.entry;
+    if (
+      !CONTRIBUTION_ID.test(id) ||
+      ids.has(id) ||
+      !ACTION_EXPORT_NAME.test(exportName) ||
+      typeof entry !== "string" ||
+      !entry ||
+      entry.length > 256 ||
+      entry !== entry.trim() ||
+      /[\\\x00-\x1f\x7f:%?#]/.test(entry) ||
+      entry.split("/").some((part) => !part || part === "." || part === "..")
+    ) {
+      continue;
+    }
+    ids.add(id);
+    result.push({ id, entry, exportName });
+  }
+  return result;
+};
+
 // Read renderer-only contributions from the saved manifest: older native panel
 // normalization deliberately keeps only its known fields. No native upgrade needed.
 const panelsWithSettings = (record: PluginRecord): PluginPanelDefinition[] => {
@@ -394,6 +446,7 @@ export const parsePluginRecord = (record: PluginRecord): PluginView => {
     panels: panelsWithSettings(record),
     messageFooters: normalizeMessageFooters(record),
     toolCallRenderers: normalizeToolCallRenderers(record),
+    rendererHooks: normalizeRendererHooks(record),
     locales: parseJson(record.locales, {}),
     styles: parseJson<string[]>(record.styles, []).filter(
       (item): item is string =>

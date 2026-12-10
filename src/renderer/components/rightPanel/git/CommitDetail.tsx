@@ -37,7 +37,11 @@ export function CommitDetail({
   const { t } = useI18n();
 
   return (
-    <div className="git-graph-detail" style={{ paddingLeft: graphWidth + 20 }}>
+    <div
+      className="git-graph-detail"
+      style={{ paddingLeft: graphWidth + 20 }}
+      data-snow-commit-detail-hash={commit.hash}
+    >
       {/* Extend the lanes that continue below this row through the
           expanded detail area so the graph columns stay visually
           continuous instead of being cut off by the detail panel. */}
@@ -56,7 +60,12 @@ export function CommitDetail({
         ))}
       </svg>
       {commit.body && (
-        <div className="git-graph-detail-message-body">{commit.body}</div>
+        <div
+          className="git-graph-detail-message-body"
+          data-snow-commit-body="true"
+        >
+          {commit.body}
+        </div>
       )}
       {commitFiles.length > 0 ? (
         <div className="git-graph-detail-files">

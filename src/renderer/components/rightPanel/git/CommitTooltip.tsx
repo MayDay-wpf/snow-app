@@ -126,6 +126,7 @@ export function CommitTooltip({
     <div
       className="git-graph-tooltip"
       ref={tooltipRef}
+      data-snow-commit-tooltip-hash={commit.hash}
       onMouseEnter={onMouseEnter}
       onMouseLeave={onMouseLeave}
     >

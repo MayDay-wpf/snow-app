@@ -564,6 +564,8 @@ export function ChatItem({
                   className={`chat-item-title-text${
                     showTitleShimmer ? " chat-item-title-text--shimmer" : ""
                   }`}
+                  data-snow-conversation-title="true"
+                  data-snow-conversation-id={conversation.conversationId}
                 >
                   {displayName}
                   {/* 亮色副本 + 柔边裁切窗口：只有 transform 动画，走合成器，

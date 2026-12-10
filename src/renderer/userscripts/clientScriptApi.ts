@@ -53,6 +53,7 @@ const buildScriptPluginView = (
   panels: [],
   messageFooters: [],
   toolCallRenderers: [],
+  rendererHooks: [],
   locales: {},
   styles: [],
   privacy: Array.isArray(info.privacy)

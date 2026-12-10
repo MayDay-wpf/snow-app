@@ -74,80 +74,107 @@ export const scopePluginActionApi = (
     group[action] = (params?: Record<string, unknown>) => run(id, params);
     write[domain] = group;
   }
+  const scopedCompleteText = api.ai.completeText
+    ? async (
+        options: Parameters<NonNullable<PluginRuntimeApi["ai"]["completeText"]>>[0],
+      ) => {
+        check();
+        const combined = options.signal
+          ? AbortSignal.any([signal, options.signal])
+          : signal;
+        assertPluginActionActive(combined);
+        const result = await api.ai.completeText!({
+          ...options,
+          signal: combined,
+          onChunk: (delta) => {
+            if (!combined.aborted && isCurrent()) options.onChunk?.(delta);
+          },
+        });
+        check();
+        return result;
+      }
+    : undefined;
   return {
     ...api,
     write: write as PluginWriteApi,
-    ai: api.ai.optimizePrompt
-      ? {
-          ...api.ai,
-          ...(api.ai.getProjectContext
-            ? {
-                getProjectContext: async (options) => {
-                  check();
-                  const result = await api.ai.getProjectContext!(options);
-                  check();
-                  return result;
-                },
-              }
-            : {}),
-          ...(api.ai.revokeProjectContextAccess
-            ? {
-                revokeProjectContextAccess: async (options) => {
-                  check();
-                  const result =
-                    await api.ai.revokeProjectContextAccess!(options);
-                  check();
-                  return result;
-                },
-              }
-            : {}),
-          optimizePrompt: async (options) => {
-            check();
-            const combined = options.signal
-              ? AbortSignal.any([signal, options.signal])
-              : signal;
-            const snapshot = {
-              ...options,
-              signal: combined,
-              codebaseContext: options.codebaseContext
-                ? structuredClone(options.codebaseContext)
-                : undefined,
-              selectedSourceIds: options.selectedSourceIds
-                ? [...options.selectedSourceIds]
-                : undefined,
-            };
-            await authorizePluginProjectContext(
-              api.ai,
-              snapshot,
-              async (message) => {
-                check();
-                assertPluginActionActive(combined);
-                const accepted = hostConfirm
-                  ? await hostConfirm(message)
-                  : false;
-                check();
-                assertPluginActionActive(combined);
-                return accepted;
-              },
-            );
-            check();
-            assertPluginActionActive(combined);
-            const result = await api.ai.optimizePrompt!({
-              ...snapshot,
-              onProgress: (phase) => {
-                if (!combined.aborted && isCurrent()) {
-                  hostProgress?.(phase);
-                  options.onProgress?.(phase);
+    ai:
+      api.ai.optimizePrompt || scopedCompleteText
+        ? {
+            ...api.ai,
+            ...(scopedCompleteText ? { completeText: scopedCompleteText } : {}),
+            ...(api.ai.getProjectContext
+              ? {
+                  getProjectContext: async (options) => {
+                    check();
+                    const result = await api.ai.getProjectContext!(options);
+                    check();
+                    return result;
+                  },
                 }
-              },
-              onChunk: (delta) => {
-                if (!combined.aborted && isCurrent()) options.onChunk?.(delta);
-              },
-            });
-            check();
-            return result;
-          },
-        }
-      : {},
+              : {}),
+            ...(api.ai.revokeProjectContextAccess
+              ? {
+                  revokeProjectContextAccess: async (options) => {
+                    check();
+                    const result =
+                      await api.ai.revokeProjectContextAccess!(options);
+                    check();
+                    return result;
+                  },
+                }
+              : {}),
+            ...(api.ai.optimizePrompt
+              ? {
+                  optimizePrompt: async (options) => {
+                    check();
+                    const combined = options.signal
+                      ? AbortSignal.any([signal, options.signal])
+                      : signal;
+                    const snapshot = {
+                      ...options,
+                      signal: combined,
+                      codebaseContext: options.codebaseContext
+                        ? structuredClone(options.codebaseContext)
+                        : undefined,
+                      selectedSourceIds: options.selectedSourceIds
+                        ? [...options.selectedSourceIds]
+                        : undefined,
+                    };
+                    await authorizePluginProjectContext(
+                      api.ai,
+                      snapshot,
+                      async (message) => {
+                        check();
+                        assertPluginActionActive(combined);
+                        const accepted = hostConfirm
+                          ? await hostConfirm(message)
+                          : false;
+                        check();
+                        assertPluginActionActive(combined);
+                        return accepted;
+                      },
+                    );
+                    check();
+                    assertPluginActionActive(combined);
+                    const result = await api.ai.optimizePrompt!({
+                      ...snapshot,
+                      onProgress: (phase) => {
+                        if (!combined.aborted && isCurrent()) {
+                          hostProgress?.(phase);
+                          options.onProgress?.(phase);
+                        }
+                      },
+                      onChunk: (delta) => {
+                        if (!combined.aborted && isCurrent())
+                          options.onChunk?.(delta);
+                      },
+                    });
+                    check();
+                    return result;
+                  },
+                }
+              : {}),
+          }
+        : {},
   };
 };

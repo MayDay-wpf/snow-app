@@ -137,7 +137,7 @@ Field reference (actual parsed semantics):
 | `description`                     | string or localized object | no       | `name.default` | Same as `name`                                                                                                                                                                                                           |
 | `version`                         | string                     | no       | `1.0.0`        | Display only                                                                                                                                                                                                             |
 | `author` / `homepage` / `license` | string                     | no       | empty          | Display only                                                                                                                                                                                                             |
-| `icon`                            | string                     | no       | empty          | `lucide:IconName` uses a built-in icon; an `http(s)` image URL is shown through the image proxy and a `data:image/...` value is rendered inline; any other value is read as a **relative** path inside the plugin folder |
+| `icon`                            | string                     | no       | empty          | `lucide:IconName` renders a **monochrome** built-in line icon (`currentColor`); an `http(s)` image URL is shown through the image proxy, a `data:image/...` value is rendered inline, and any other value is read as a **relative** path inside the plugin folder (such as `assets/icon.svg` or `assets/icon.png`) — all image forms render via `<img>` and preserve **full color** |
 | `kind`                            | `plugin` or `oauth`        | no       | `plugin`       | Plugin type: `plugin` = panel plugin, `oauth` = OAuth sign-in plugin (it must also declare `oauth.entry`, otherwise the install fails); when omitted or invalid it is derived from whether `oauth.entry` exists          |
 | `renderMode`                      | `esm` or `iframe`          | no       | `esm`          | Case-insensitive; invalid values fall back to `esm`                                                                                                                                                                      |
 | `entry`                           | string                     | no       | `index.js`     | Path relative to the plugin folder, **must exist** or the install fails                                                                                                                                                  |
@@ -149,6 +149,12 @@ Field reference (actual parsed semantics):
 | `minAppVersion`                   | string                     | no       | empty          | Currently stored and displayed only; **no version gating**                                                                                                                                                               |
 
 > **Write `kind` explicitly when authoring a plugin.** The field itself is optional (when omitted it is derived from whether `oauth.entry` exists, so existing plugins keep their behavior), but declaring the type explicitly keeps the **Plugin list** grouping, the market index entry and the review flow from relying on inference: panel plugins write `"kind": "plugin"`, OAuth sign-in plugins must write `"kind": "oauth"` together with `oauth.entry` (declaring `oauth` without `oauth.entry` fails the install; conversely, providing `oauth.entry` without declaring `kind` is still treated as an OAuth plugin), and tool plugins write `"kind": "tool"` with a non-empty `mcpServers` (shipping `mcpServers` without declaring `kind` is likewise treated as a tool plugin).
+
+> **Colored icon authoring notes:**
+> 1. `lucide:IconName` only renders a **monochrome** line icon tinted with the theme text color; to render a **colored icon**, ship an `.svg` / `.png` asset with explicit colors inside the plugin folder (recommended: `assets/icon.svg`) and set `icon` to its relative path (e.g. `"icon": "assets/icon.svg"`), or use an `https://` or `data:image/...` URL.
+> 2. A colored SVG must include `xmlns="http://www.w3.org/2000/svg"`, `viewBox` (explicit `width` and `height` are also recommended), and explicit color fills/gradients (such as `fill="#3370ff"`) — **do not use `currentColor`** (the client converts local assets via `readPluginAsset` into `data:image/svg+xml;base64,...` inside an `<img>`, where `currentColor` does not inherit the host text color).
+> 3. **Common pitfall (`panels[].icon` override)**: the Plugins list reads top-level `icon`, whereas the top-bar/right-panel `+` menu and right-panel tabs read `panels[].icon` first and only fall back to top-level `icon` when omitted. If top-level `icon` is `"assets/icon.svg"` but `panels[].icon` is still `"lucide:..."`, the panel tabs and menu will render monochrome! To show the colored icon everywhere, set `panels[].icon` to the same relative asset path (e.g. `"assets/icon.svg"`) or omit `panels[].icon`.
+> 4. Publishing to the plugin market: when an official index entry omits `icon`, the client reads the repository's `plugin.json` and expands relative asset paths into absolute GitHub raw URLs; you may also declare `https://...` or `data:image/...` directly in the index entry.
 
 A manifest panel may additionally declare `"chatInput": true` (only boolean `true` enables it; default `false`) for an input-toolbar entry. Existing `entry`, `icon`, `widthHint` and privacy semantics are unchanged; see section 6.1.
 
@@ -592,6 +598,15 @@ Modules and dictionaries are lazily cached by plugin object, entry and locale. C
 
 **This restricted API is not a sandbox**: trusted ESM runs in the main renderer and can directly access page globals. Only obtain the React constant through the existing `window.SnowAppPlugin.React` bridge; do not capture the global API or manipulate DOM outside the slot. Existing plugin management controls enable/disable/refresh; rendering never automatically installs a plugin, executes tools or writes configuration.
 
+### 6.4 Resident renderer hooks v1 (desktop ESM)
+
+Trusted `renderMode: "esm"` plugins can declare `contributions.rendererHooks` in `plugin.json` (`[{ id, entry?, exportName }]`, up to 8 items) to mount lightweight UI enhancements in the main desktop window as soon as the plugin is enabled, without opening a right-panel tab first:
+
+- `PluginRendererHooksBridge` loads each declared module on enable/startup, injects `styles`, builds `api` (`api.ui.rendererHookVersion === 1`, `api.storage.reload()`), and calls `exportName(api, context)` where `context` provides `{ hookId, signal, onStorageChange }`.
+- ESM plugins can also reuse Snow App's configured AI channels via `api.ai.completeText({ prompt, systemPrompt?, apiProfile?, model?, thinkingStrength? })` (`api.ai.capabilities?.textCompletion === 1`), which runs a stateless `skipContext: true` request without exposing provider keys or persisting chat history.
+- When the plugin is disabled, uninstalled, reloaded, or the UI locale changes, `context.signal` aborts, the returned cleanup function (or `{ unmount }`) runs, and injected styles are removed.
+- Prefer official `data-snow-slot` mounts (such as `thinking.header.actions`, `git.graph.actions`, `chat.message.actions`) and `data-snow-*` read-only attributes.
+
 ### 7. Available metadata domains and privacy declarations
 
 A **domain-level** sensitive domain that is not declared in `privacy` comes back in `denied` as `{ reason: "privacy-declaration-missing", scope }` and is absent from `domains`. There are 37 domains: **see the [plugin metadata domain reference](../3-reference/6-plugin-metadata-domains.md) for the accepted parameters, every returned field, and typical uses of each domain**; the table below is the declaration overview:
@@ -777,7 +792,7 @@ const result = await api.write.run("panels.openFile", {
 - `locales` picks a file by exact language match, then case-insensitive match, then primary language (`zh` / `en`), then `default`, then the first entry.
 - The plugin page reads `toolNames.<originalName>` for a tool's display name and `toolDescriptions.<originalName>` for its description; without an entry it falls back to the MCP declaration and drops the model-facing `[External MCP: …]` prefix.
 - CSS files listed in `styles` are injected as `<style data-snow-plugin="<id>">` in the document head and removed when the panel unmounts; prefix your selectors to avoid affecting the app UI.
-- A panel may override the plugin icon with `panels[].icon` (again `lucide:Name` or a relative asset path).
+- A panel may override the plugin icon with `panels[].icon` (`lucide:Name` is monochrome, whereas relative `.svg`/`.png` assets preserve full color). Note that if top-level `icon` already uses a colored image/SVG, setting `panels[].icon` to `lucide:...` overrides the panel tab and `+` menu icon back to monochrome — omit `panels[].icon` or point it to the same relative asset path instead.
 
 ### 10. Let the AI install a plugin (the `plugins` scope)
 
@@ -1429,7 +1444,7 @@ For verification, ask the Agent to inspect text length and line count. Confirm d
 - `native/crates/snow-exports/src/storage_exports/plugins.rs`: napi exports
 - `src/main/ipc/handlers/pluginHandlers.ts`: the `plugins:*` IPC channels
 - `src/renderer/plugins/pluginStore.ts`, `src/renderer/plugins/manifest.ts`, `src/preload/types/plugins.ts`: renderer view model and parsing
-- `src/renderer/plugins/pluginRuntime.ts`, `src/renderer/plugins/pluginApi.ts`, `src/renderer/plugins/pluginIframeBridge.js`: ESM and iframe runtime assembly plus the API
+- `src/renderer/plugins/pluginRuntime.ts`, `src/renderer/plugins/pluginApi.ts`, `src/renderer/plugins/pluginIframeBridge.js`, `src/renderer/plugins/PluginRendererHooksBridge.tsx`: ESM and iframe runtime assembly, `contributions.rendererHooks` resident mounting, plus the API
 - `src/renderer/plugins/metadata/domains.ts`, `src/renderer/plugins/metadata/index.ts`: metadata domains and privacy redaction
 - `src/renderer/plugins/writes/index.ts::executeWrite`, `::describeWriteDomains`, `::WRITE_ACTION_IDS`: write execution, privacy-declaration checks, and the action list
 - `src/renderer/plugins/writes/domains/content.ts`, `system.ts`, `draft.ts`, `config.ts`, `admin.ts`, `interactions.ts`: the 225 write action definitions (including 3 safe-draft actions; grouped as sections 8.4 to 8.7 here, with `interactions.ts` under 8.5)
