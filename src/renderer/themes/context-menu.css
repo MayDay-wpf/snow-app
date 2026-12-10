@@ -7,6 +7,9 @@
   max-width: calc(100vw - 16px);
   max-height: calc(100vh - 16px);
   overflow-y: auto;
+  /* 细滚动条常驻：macOS 浮层滚动条默认不可见，长菜单会被误认为被截断。 */
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-color) transparent;
   padding: 4px;
   border: 1px solid var(--border-color);
   border-radius: var(--radius-md);

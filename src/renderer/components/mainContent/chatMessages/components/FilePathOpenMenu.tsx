@@ -1,4 +1,10 @@
-import { CircleAlert, Copy, ExternalLink, Loader2 } from "lucide-react";
+import {
+  AppWindow,
+  CircleAlert,
+  Copy,
+  ExternalLink,
+  Loader2,
+} from "lucide-react";
 import { useEffect } from "react";
 
 import { useI18n } from "../../../../i18n";
@@ -171,7 +177,7 @@ export const FilePathOpenMenu = ({
     );
   }
 
-  // 分组标题「打开方式」由该组第一项的分隔线承载。
+  // 「打开方式」收进子菜单：IDE 较多时主菜单不会长出窗口。
   const items: ContextMenuItem[] = [
     {
       id: "reveal",
@@ -180,17 +186,12 @@ export const FilePathOpenMenu = ({
       onClick: handleRevealInFileManager,
     },
     copyPathItem,
-    ...openWithItems.map((item, index) =>
-      index === 0
-        ? {
-            ...item,
-            separator: true,
-            separatorLabel: t("sidebar.openWith", {
-              defaultValue: "Open with",
-            }),
-          }
-        : item,
-    ),
+    {
+      id: "open-with",
+      label: t("sidebar.openWith", { defaultValue: "Open with" }),
+      icon: <AppWindow size={13} />,
+      children: openWithItems,
+    },
   ];
   if (error) {
     items.push({

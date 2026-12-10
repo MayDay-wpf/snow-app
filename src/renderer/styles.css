@@ -342,7 +342,7 @@ body.is-panel-resizing * {
   justify-content: space-between;
   gap: 12px;
   overflow: hidden;
-  padding: 0 16px;
+  padding: 0 10px;
   background: var(--surface-island-strong);
   opacity: 1;
   transition: opacity 0.2s ease;
@@ -11206,6 +11206,12 @@ body.is-panel-resizing * {
 /* 标题+副标题双行时整体下移约 3px（胶囊高度不变） */
 .header-title-group:has(> .header-subtitle) {
   padding-top: 6px;
+}
+
+/* 仅孤岛布局取消设置页双行标题的下移补偿，层叠/平铺仍保留下移 */
+:root[data-layout-style="island"]
+  .header-title-group.is-settings-page:has(> .header-subtitle) {
+  padding-top: 0;
 }
 
 .header-title,

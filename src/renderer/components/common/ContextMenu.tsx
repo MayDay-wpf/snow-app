@@ -95,20 +95,24 @@ export function ContextMenu({
     [],
   );
 
-  // Legacy callers retain their original positioning and focus behavior.
+  // 首次定位与内容尺寸变化（如异步加载的菜单项）后都重新夹进视口。
   useLayoutEffect(() => {
     const menu = menuRef.current;
     if (!menu) return;
-    const rect = menu.getBoundingClientRect();
-    if (rect.bottom > window.innerHeight) {
-      setTop(Math.max(8, window.innerHeight - rect.height - 8));
-    } else if (rect.top < 8) {
-      setTop(8);
-    }
-    // 按实测宽度夹住横向位置：菜单可能远宽于最小宽度，不能只按 150px 估算。
-    setMeasuredLeft(
-      Math.max(8, Math.min(x, window.innerWidth - rect.width - 8)),
-    );
+    const place = (): void => {
+      const rect = menu.getBoundingClientRect();
+      // 以锚点为基准：下方放不下时整体上移，绝不溢出窗口底部。
+      setTop(
+        y + rect.height > window.innerHeight - 8
+          ? Math.max(8, window.innerHeight - rect.height - 8)
+          : Math.max(8, y),
+      );
+      // 按实测宽度夹住横向位置：菜单可能远宽于最小宽度，不能只按 150px 估算。
+      setMeasuredLeft(
+        Math.max(8, Math.min(x, window.innerWidth - rect.width - 8)),
+      );
+    };
+    place();
     if (keyboardNavigation) {
       menu
         .querySelector<HTMLButtonElement>(
@@ -116,7 +120,10 @@ export function ContextMenu({
         )
         ?.focus({ preventScroll: true });
     }
-  }, [keyboardNavigation, x]);
+    const observer = new ResizeObserver(place);
+    observer.observe(menu);
+    return () => observer.disconnect();
+  }, [keyboardNavigation, x, y]);
 
   useEffect(() => {
     const handlePointerDown = (event: PointerEvent): void => {
