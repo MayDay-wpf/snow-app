@@ -20,6 +20,7 @@ import { closeQuickSwitch } from "./workspace/quickSwitchStore";
 import { useWorkspaceLayoutMode } from "./workspace/workspaceLayoutStore";
 import { RemoteControlBridge } from "./components/RemoteControlBridge";
 import { PluginBackgroundBridge } from "./plugins/PluginBackgroundBridge";
+import { PluginRendererHooksBridge } from "./plugins/PluginRendererHooksBridge";
 import { PluginRuntimeBridge } from "./plugins/PluginRuntimeBridge";
 import { ClientScriptBridge } from "./userscripts/ClientScriptBridge";
 import {
@@ -1613,6 +1614,7 @@ export const App = (): React.JSX.Element => {
         <ShortcutHandlerBridge />
         <PluginRuntimeBridge activeDirectory={activeDirectory} />
         <PluginBackgroundBridge />
+        <PluginRendererHooksBridge />
         <ClientScriptBridge
           activeDirectory={activeDirectory}
           activeView={activeMainView}

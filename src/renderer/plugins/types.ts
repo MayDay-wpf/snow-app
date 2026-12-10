@@ -87,6 +87,12 @@ export type PluginToolCallRendererDefinition = {
   priority: number;
 };
 
+export type PluginRendererHookDefinition = {
+  id: string;
+  entry: string;
+  exportName: string;
+};
+
 /** 渲染层使用的插件视图模型（PluginRecord 解析后的形态）。 */
 export type PluginView = {
   pluginId: string;
@@ -106,6 +112,7 @@ export type PluginView = {
   panels: PluginPanelDefinition[];
   messageFooters: PluginMessageFooterDefinition[];
   toolCallRenderers: PluginToolCallRendererDefinition[];
+  rendererHooks: PluginRendererHookDefinition[];
   locales: Record<string, string>;
   styles: string[];
   privacy: SensitiveScope[];

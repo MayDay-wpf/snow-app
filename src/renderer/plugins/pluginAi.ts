@@ -36,15 +36,33 @@ export type OptimizePromptOptions = {
   onChunk?: (delta: string) => void;
   signal?: AbortSignal;
 };
+export type CompleteTextOptions = {
+  prompt: string;
+  systemPrompt?: string;
+  apiProfile?: string;
+  model?: string;
+  thinkingStrength?: string;
+  onChunk?: (delta: string) => void;
+  signal?: AbortSignal;
+};
+
+export type CompleteTextResult = {
+  content: string;
+  model: string;
+  status: string;
+};
+
 export type PluginAiApi = {
   capabilities?: {
-    promptOptimization: {
+    promptOptimization?: {
       projectContext: 1;
       sourceReview: 1;
       diff: 1;
       queryPlanner: 1;
     };
+    textCompletion?: 1;
   };
+  completeText?: (options: CompleteTextOptions) => Promise<CompleteTextResult>;
   optimizePrompt?: (
     options: OptimizePromptOptions,
   ) => Promise<PromptOptimizationResult>;
@@ -81,11 +99,20 @@ export const createPluginAiApi = async (
   plugin: PluginView,
 ): Promise<PluginAiApi> => {
   const backend = window.snow;
+  const hasCompleteText = typeof backend.createResponseStream === "function";
   if (
     typeof backend.optimizePrompt !== "function" ||
     typeof backend.abortPromptOptimization !== "function"
-  )
-    return {};
+  ) {
+    return hasCompleteText
+      ? {
+          capabilities: { textCompletion: 1 as const },
+          completeText: async () => {
+            throw new Error("Host AI completion is unavailable");
+          },
+        }
+      : {};
+  }
   const capabilityRevision = getPluginDraftContextRevision();
   const supported =
     typeof backend.getPromptContextCapabilities === "function" &&
@@ -161,16 +188,125 @@ export const createPluginAiApi = async (
     return result;
   };
   const api: PluginAiApi = {
-    ...(supported
-      ? {
-          capabilities: {
+    capabilities: {
+      ...(supported
+        ? {
             promptOptimization: {
               projectContext: 1 as const,
               sourceReview: 1 as const,
               diff: 1 as const,
               queryPlanner: 1 as const,
             },
+          }
+        : {}),
+      ...(hasCompleteText ? { textCompletion: 1 as const } : {}),
+    },
+    ...(hasCompleteText
+      ? {
+          completeText: async (
+            options: CompleteTextOptions,
+          ): Promise<CompleteTextResult> => {
+            if (
+              !options ||
+              typeof options.prompt !== "string" ||
+              !options.prompt.trim() ||
+              options.prompt.length > 60_000
+            ) {
+              throw new Error(
+                "A non-empty prompt within 60,000 characters is required",
+              );
+            }
+            if (
+              options.systemPrompt !== undefined &&
+              (typeof options.systemPrompt !== "string" ||
+                options.systemPrompt.length > 8_000)
+            ) {
+              throw new Error("Invalid systemPrompt");
+            }
+            if (options.signal?.aborted) {
+              throw new DOMException("Request cancelled", "AbortError");
+            }
+            const messages: Array<{
+              role: "system" | "user";
+              content: string;
+            }> = [];
+            if (options.systemPrompt && options.systemPrompt.trim()) {
+              messages.push({
+                role: "system",
+                content: options.systemPrompt.trim(),
+              });
+            }
+            messages.push({ role: "user", content: options.prompt });
+
+            let activeStreamId = "";
+            let active = true;
+            let rejectAbort: (error: Error) => void = () => undefined;
+            const cancelled = new Promise<never>((_, reject) => {
+              rejectAbort = reject;
+            });
+            const abort = (): void => {
+              if (!active) return;
+              active = false;
+              if (
+                activeStreamId &&
+                typeof backend.abortResponseStream === "function"
+              ) {
+                void backend
+                  .abortResponseStream(activeStreamId)
+                  .catch(() => undefined);
+              }
+              rejectAbort(new DOMException("Request cancelled", "AbortError"));
+            };
+            options.signal?.addEventListener("abort", abort, { once: true });
+            try {
+              const streamPromise = backend.createResponseStream(
+                {
+                  messages,
+                  apiProfile: options.apiProfile || undefined,
+                  model: options.model || undefined,
+                  skipContext: true,
+                  thinkingStrength: options.thinkingStrength ?? "none",
+                },
+                (chunk) => {
+                  if (
+                    active &&
+                    !options.signal?.aborted &&
+                    chunk.contentDelta
+                  ) {
+                    options.onChunk?.(chunk.contentDelta);
+                  }
+                },
+                (streamId) => {
+                  activeStreamId = streamId;
+                  if (!active && typeof backend.abortResponseStream === "function") {
+                    void backend
+                      .abortResponseStream(streamId)
+                      .catch(() => undefined);
+                  }
+                },
+              );
+              const res = await Promise.race([streamPromise, cancelled]);
+              if (
+                res.status === "failed" ||
+                res.status === "error" ||
+                res.failureReason
+              ) {
+                throw new Error(res.failureReason || "Host AI request failed");
+              }
+              return {
+                content: res.content,
+                model: res.model,
+                status: res.status,
+              };
+            } finally {
+              active = false;
+              options.signal?.removeEventListener("abort", abort);
+            }
           },
+        }
+      : {}),
+    ...(supported
+      ? {
           getProjectContext: (options: PromptProjectContextOptions = {}) =>
             readContextStatus(options),
           revokeProjectContextAccess: async (

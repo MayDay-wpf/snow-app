@@ -627,6 +627,11 @@ export const GitGraph = ({
       <span className="git-graph-toolbar-title">
         {t("git.commitHistory", { defaultValue: "Commits" })}
       </span>
+      <span
+        className="git-graph-toolbar-plugin-actions"
+        data-snow-slot="git.graph.actions"
+        style={{ display: "inline-flex", alignItems: "center", gap: 4 }}
+      />
       <Tooltip content={refreshCommitsLabel}>
         <button
           type="button"
@@ -646,7 +651,7 @@ export const GitGraph = ({
   );
 
   return (
-    <div className="git-graph" ref={containerRef}>
+    <div className="git-graph" ref={containerRef} data-snow-git-graph="true">
       {graphToolbar}
       {pendingNewCommits > 0 && !isLoading && !error && (
         <button

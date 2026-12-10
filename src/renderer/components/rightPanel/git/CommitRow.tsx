@@ -118,6 +118,7 @@ export function CommitRow({
         className={`git-graph-row${isSelected ? " selected" : ""}${
           row.commit.behind ? " behind" : ""
         }`}
+        data-snow-commit-hash={row.commit.hash}
         onClick={() => onActivate(row.commit.hash)}
         onContextMenu={(event) => {
           event.preventDefault();
@@ -236,7 +237,12 @@ export function CommitRow({
           )}
         </svg>
         <div className="git-graph-info">
-          <span className="git-graph-message">{row.commit.message}</span>
+          <span
+            className="git-graph-message"
+            data-snow-commit-subject={row.commit.message}
+          >
+            {row.commit.message}
+          </span>
           {(parsedRefs.length > 0 ||
             commitWorktrees.some((worktree) => worktree.isDetached)) && (
             <span className="git-graph-refs">

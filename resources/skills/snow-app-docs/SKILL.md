@@ -139,7 +139,7 @@ allowed-tools:
 - **插件（app DB + 文件系统）**：`plugins` 域（key=pluginId，安装用 `"new"`；写
   `app_plugins` 表 + `~/.snowapp/plugins/<pluginId>/`）。`config-manage action=set` 的 value 按
   字段分发：`{sourceDir}`/`{sourcePath}` 安装或原地更新（先用 filesystem 工具写好
-  `plugin.json` 与入口文件）、`{rescan: true}` 重读清单、`{enabled}` 启停；
+  `plugin.json` 与入口文件，彩色图标须用插件内显式配色的 `.svg`/`.png` 相对路径且勿在 `panels[].icon` 中用单色 `lucide:...` 覆盖）、`{rescan: true}` 重读清单、`{enabled}` 启停；
   `config-manage action=get` 返回插件元数据；`action=delete` 卸载需 confirmed，缺省连目录一起
   删除（`value={deleteFiles: false}` 只删登记）。→ `2-使用指南/24-插件开发与安装.md`
 - **插件市场与上架（客户端 UI，无 config 域）**：客户端「插件市场」读取

@@ -250,7 +250,12 @@ export const ThinkingBlock = ({
   const showFooterButton = content.length >= COLLAPSE_FOOTER_MIN_CHARS;
 
   return (
-    <div className="thinking-block" ref={rootRef}>
+    <div
+      className="thinking-block"
+      ref={rootRef}
+      data-snow-thinking-block="true"
+      data-snow-thinking-streaming={isThinkingActive ? "true" : "false"}
+    >
       <div
         className={`thinking-block-header${
           isCollapsed ? " thinking-block-header--collapsed" : ""
@@ -305,6 +310,13 @@ export const ThinkingBlock = ({
             {previewText}
           </span>
         ) : null}
+        <span
+          className="thinking-block-header-actions"
+          data-snow-slot="thinking.header.actions"
+          onClick={(e) => e.stopPropagation()}
+          onKeyDown={(e) => e.stopPropagation()}
+          style={{ display: "inline-flex", alignItems: "center", gap: 4 }}
+        />
         {showSuccessCheck ? (
           <CheckCircle2
             className="thinking-block-check"

@@ -51,6 +51,7 @@ export type PluginStorageApi = {
   all: () => Promise<Record<string, string>>;
   getJson: <T>(key: string, fallback: T) => Promise<T>;
   setJson: (key: string, value: unknown) => Promise<void>;
+  reload: () => Promise<void>;
 };
 
 export type PluginNetRequestOptions = {
@@ -151,6 +152,7 @@ export type PluginRuntimeApi = {
   assets: { resolve: (relativePath: string) => Promise<string | null> };
   ui: {
     messageFooterVersion: 1;
+    rendererHookVersion?: 1;
     React: typeof ReactNamespace;
     icon: (name: string) => unknown;
   };
@@ -232,6 +234,13 @@ export const createPluginApi = async (params: {
     setJson: async (key, value) => {
       await storage.set(key, JSON.stringify(value ?? null));
     },
+    reload: async () => {
+      const values = await window.snow.getPluginValues(plugin.pluginId);
+      storageCache.clear();
+      for (const entry of values) {
+        storageCache.set(entry.key, entry.value);
+      }
+    },
   };
 
   try {
@@ -283,6 +292,7 @@ export const createPluginApi = async (params: {
     ...(params.oauth ? { oauth: params.oauth } : {}),
     ui: {
       messageFooterVersion: 1,
+      rendererHookVersion: 1,
       React: ReactNamespace,
       icon: (name) => icons[name] ?? null,
     },
