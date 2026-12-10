@@ -104,6 +104,7 @@ export function TreeProjectChats({
   const tree = useConversationTree({
     conversationsRef: list.conversationsRef,
     conversationIdsKey: list.conversationIdsKey,
+    directoryId,
     conversationListVersion,
     conversationTreeVersion,
     upsertedConversationTimestamp: upsertedConversation?.timestamp,

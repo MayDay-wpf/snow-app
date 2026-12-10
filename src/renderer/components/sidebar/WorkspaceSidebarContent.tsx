@@ -463,6 +463,22 @@ export function WorkspaceSidebarContent({
     [],
   );
 
+  // 运行中区块里展开的子代理 / Workflow 节点：与通知一致走 openProject，
+  // 归属其他项目的子会话会先切换项目再打开。
+  const handleOpenRunningConversation = useCallback(
+    (directoryId: string, conversationId: string): void => {
+      if (!directoryId || !conversationId) {
+        return;
+      }
+      workspaceCommands.openProject({
+        directoryId,
+        sessionId: conversationId,
+        mode: "current",
+      });
+    },
+    [],
+  );
+
   const isMac = isMacOS();
 
   return (
@@ -542,6 +558,7 @@ export function WorkspaceSidebarContent({
         groups={allGroups}
         activeConversationId={activeConversationId}
         onOpenNotification={handleOpenNotification}
+        onOpenConversation={handleOpenRunningConversation}
       />
 
       <WorkspaceChatsSection

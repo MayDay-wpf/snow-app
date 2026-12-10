@@ -3,6 +3,8 @@ import { useEffect, useRef } from "react";
 import type { WorkspaceDirectoryRecord } from "../../preload";
 import { useChatConversationContext } from "../components/mainContent/chatMessages";
 import { isPendingSessionKey } from "../components/mainContent/chatMessages/utils/conversationTypes";
+import { requestScrollToBottomOnOpen } from "../components/mainContent/chatMessages/utils/scrollMemory";
+import { requestChatScrollToBottom } from "../components/mainContent/chatMessages/utils/scrollToBottomRequest";
 import type { MainContentView } from "../components/mainContent/types";
 import { isMacOS } from "../utils/shortcutUtils";
 import { isImeComposing } from "../../shared/imeKeyboard";
@@ -181,12 +183,15 @@ export const ProjectWorkspaceBridge = ({
           return;
         }
         try {
+          // Tab 切换＝打开最新内容：忽略该会话的滚动记忆并请求沉底。
+          requestScrollToBottomOnOpen(tab.sessionId);
           await handleSelectConversationRef.current(
             tab.sessionId,
             tab.sessionTitle || pendingSession.summary,
             undefined,
             tab.projectId,
           );
+          requestChatScrollToBottom(tab.sessionId);
         } catch (error) {
           console.warn(
             "Failed to open pending workspace tab conversation",
@@ -211,6 +216,8 @@ export const ProjectWorkspaceBridge = ({
       }
       onSelectMainViewRef.current("chat");
       try {
+        // Tab 切换＝打开最新内容：忽略该会话的滚动记忆并请求沉底。
+        requestScrollToBottomOnOpen(record.conversationId);
         await handleSelectConversationRef.current(
           record.conversationId,
           record.summary || record.title || tab.sessionTitle,
@@ -222,6 +229,7 @@ export const ProjectWorkspaceBridge = ({
           },
           tab.projectId,
         );
+        requestChatScrollToBottom(record.conversationId);
       } catch (error) {
         console.warn("Failed to open workspace tab conversation", error);
       }

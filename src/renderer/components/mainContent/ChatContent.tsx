@@ -25,7 +25,6 @@ import { RollbackConfirmDialog } from "./chatMessages/dialogs/RollbackConfirmDia
 import { CompactionStream } from "./chatMessages/components/CompactionStream";
 import { ChatHistorySkeleton } from "./chatMessages/components/ChatHistorySkeleton";
 import { FilePathOpenMenu } from "./chatMessages/components/FilePathOpenMenu";
-import { UserMessageRail } from "./chatMessages/components/UserMessageRail";
 import { PromptPreview } from "./chatMessages/components/PromptPreview";
 import type { MainContentView } from "./types";
 import type { RollbackMode } from "./chatMessages/utils/conversationTypes";
@@ -33,6 +32,7 @@ import { useChatScrollFollow } from "./chatMessages/hooks/useChatScrollFollow";
 import { usePetChatSnapshot } from "./chatMessages/hooks/usePetChatSnapshot";
 import { usePathClickOpen } from "./chatMessages/hooks/usePathClickOpen";
 import { useProjectSwitchAutoSelect } from "./chatMessages/hooks/useProjectSwitchAutoSelect";
+import { subscribeChatScrollToBottom } from "./chatMessages/utils/scrollToBottomRequest";
 import {
   buildTextSnippetSummary,
   INSERT_QUOTE_TAG_EVENT,
@@ -44,6 +44,7 @@ import {
   refreshToolCorrectionPreference,
   setToolCorrectionPreference,
 } from "./chatMessages/utils/toolCorrectionPreference";
+import { registerChatViewport } from "./chatMessages/utils/chatViewportStore";
 import { registerSessionDraftSaver } from "./chatInput/chatInputDraftBridge";
 
 type ChatContentProps = {
@@ -134,7 +135,6 @@ const ChatContentBody = ({
     refreshWorkflowMode,
     goalModeTokenBudget,
     setGoalModeTokenBudget,
-    conversationVersion,
     conversationListVersion,
     conversationTreeVersion,
     subAgentSessionEvents,
@@ -517,11 +517,72 @@ const ChatContentBody = ({
     isUserScrollIntentRef,
   } = useChatScrollFollow({
     chatRenderKey,
+    chatProjectKey: activeDirectory?.directoryId ?? "no-project",
     isChatAreaRendered,
     isCompactingActive,
     // 消息窗口裁剪门控是模块级单例：只由主聊天表面注册。
     registerViewGate: isMainSurface,
   });
+
+  // 工作台 Tab 切换：导航完成后请求聊天区直接沉底。事件可能早于本组件的
+  // 下一次渲染提交，读取 ref 里的最新会话与滚动句柄，并补一帧重试。
+  const activeIdForBottomRequestRef = useRef(activeConversationId);
+  activeIdForBottomRequestRef.current = activeConversationId;
+  const scrollToBottomForTabRef = useRef(handleScrollToBottom);
+  scrollToBottomForTabRef.current = handleScrollToBottom;
+  useEffect(() => {
+    if (!isMainSurface) {
+      return;
+    }
+    let rafId = 0;
+    const unsubscribe = subscribeChatScrollToBottom((conversationId) => {
+      const attempt = (): void => {
+        if (activeIdForBottomRequestRef.current === conversationId) {
+          scrollToBottomForTabRef.current({ animate: false });
+        }
+      };
+      attempt();
+      if (rafId !== 0) {
+        cancelAnimationFrame(rafId);
+      }
+      rafId = requestAnimationFrame(attempt);
+    });
+    return () => {
+      unsubscribe();
+      if (rafId !== 0) {
+        cancelAnimationFrame(rafId);
+      }
+    };
+  }, [isMainSurface]);
+
+  // 顶栏会话时间轴（用户消息搜索 + 检查点）需要聊天视口做可见高亮与跨页定位：
+  // 注册滚动容器与翻页/跟随句柄，聊天区卸载时自动注销。翻页回调走 ref
+  // 读取，避免回调引用变化导致每次渲染都重注册（流式期间每帧都会触发）。
+  const loadOlderWithScrollRef = useRef(handleLoadOlderWithScroll);
+  loadOlderWithScrollRef.current = handleLoadOlderWithScroll;
+  useEffect(() => {
+    return registerChatViewport(surface, {
+      scrollContainerRef: scrollRef,
+      containerKey: `${chatRenderKey}:${isChatAreaRendered ? "mounted" : "idle"}`,
+      loadOlderMessages: (pageSize?: number) =>
+        loadOlderWithScrollRef.current(pageSize),
+      hasMoreMessages,
+      isLoadingOlderMessages,
+      shouldStickToBottomRef,
+      isInitialBottomPositioningRef,
+      isUserScrollIntentRef,
+    });
+  }, [
+    surface,
+    scrollRef,
+    chatRenderKey,
+    isChatAreaRendered,
+    hasMoreMessages,
+    isLoadingOlderMessages,
+    shouldStickToBottomRef,
+    isInitialBottomPositioningRef,
+    isUserScrollIntentRef,
+  ]);
 
   // 覆盖整个中间输出区：文件变更统计、消息正文、Thinking、工具调用和压缩输出。
   const pathClickOpenProps = usePathClickOpen(
@@ -735,21 +796,6 @@ const ChatContentBody = ({
               />
             )}
           </div>
-
-          {hasMessages ? (
-            <UserMessageRail
-              conversationId={activeConversationId}
-              scrollContainerRef={scrollRef}
-              containerKey={chatRenderKey}
-              loadOlderMessages={handleLoadOlderWithScroll}
-              isLoadingOlderMessages={isLoadingOlderMessages}
-              hasMoreMessages={hasMoreMessages}
-              conversationVersion={conversationVersion}
-              shouldStickToBottomRef={shouldStickToBottomRef}
-              isInitialBottomPositioningRef={isInitialBottomPositioningRef}
-              isUserScrollIntentRef={isUserScrollIntentRef}
-            />
-          ) : null}
 
           <div className="chat-input-region" data-snow-anchor="chat.input">
             {showScrollToBottom && hasMessages ? (

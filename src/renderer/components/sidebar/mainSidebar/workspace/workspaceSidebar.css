@@ -389,6 +389,48 @@
   padding: 1px 0;
 }
 
+.ws-running-item {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.ws-running-expand {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 12px;
+  height: 12px;
+  margin-left: -2px;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: color 0.12s ease;
+}
+
+.ws-running-expand:hover {
+  color: var(--text-primary);
+}
+
+.ws-running-expand svg {
+  transition: transform 0.15s ease;
+}
+
+.ws-running-expand svg.expanded {
+  transform: rotate(90deg);
+}
+
+/* 区块内展开的子代理 / Workflow 节点树：比会话列表行更窄，缩进收敛 */
+.ws-running .sub-agent-list-panel,
+.ws-running .workflow-node-list-panel {
+  margin: 0 0 4px 12px;
+  padding-left: 2px;
+}
+
+.ws-running .workflow-node-list-panel .sub-agent-list-panel {
+  margin-left: 8px;
+}
+
 .ws-running-row {
   display: flex;
   align-items: center;

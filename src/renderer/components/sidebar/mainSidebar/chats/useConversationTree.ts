@@ -34,6 +34,9 @@ function mergeConversationIds(
 type UseConversationTreeOptions = {
   conversationsRef: RefObject<ChatConversationRecord[]>;
   conversationIdsKey: string;
+  /** 项目身份：切换项目时即使会话 id 集合未变（列表仍在加载/保留旧内容）
+   *  也必须重查树数据，避免上一个项目的子代理 / Workflow 节点被沿用。 */
+  directoryId?: string;
   conversationListVersion: number;
   /** 树形数据刷新信号：workflow 节点 / 子代理会话创建与状态变化时递增 */
   conversationTreeVersion: number;
@@ -47,6 +50,7 @@ type UseConversationTreeOptions = {
 export function useConversationTree({
   conversationsRef,
   conversationIdsKey,
+  directoryId,
   conversationListVersion,
   conversationTreeVersion,
   upsertedConversationTimestamp,
@@ -182,6 +186,7 @@ export function useConversationTree({
     };
   }, [
     conversationIdsKey,
+    directoryId,
     conversationListVersion,
     conversationTreeVersion,
     // 节点会话创建/更新时主动 upsert（workflowRunner），据此重查节点树
@@ -228,6 +233,7 @@ export function useConversationTree({
     };
   }, [
     conversationIdsKey,
+    directoryId,
     workflowNodeIdsKey,
     conversationListVersion,
     conversationTreeVersion,

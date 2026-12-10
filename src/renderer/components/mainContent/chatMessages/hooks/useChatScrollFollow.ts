@@ -14,7 +14,12 @@ import {
   type StreamGrowthSmoother,
 } from "../components/streamGrowthSmoother";
 import { registerMessageWindowViewGate } from "../utils/messageWindow";
-import { readScrollPosition, saveScrollPosition } from "../utils/scrollMemory";
+import {
+  readScrollPosition,
+  saveScrollPosition,
+  clearScrollPosition,
+  consumeScrollToBottomOnOpen,
+} from "../utils/scrollMemory";
 import { getToolCardStyle } from "../../../../utils/toolCardStyle";
 
 type PendingScrollRestore = {
@@ -52,6 +57,9 @@ const USER_SCROLL_INTENT_WINDOW_MS = 750;
 // run summary 摘要条插入、Thinking 折叠、markdown 定稿，高度逐帧变化。
 // 在此窗口内保持钉底资格，把最终总结带到可视底部。
 const RUN_FINISH_FOLLOW_GRACE_MS = 1200;
+// 首屏定位后的跟随宽限期：图片、mermaid、任务卡片等异步布局会在滚到底之后
+// 继续撑高内容，宽限期内由 RO 继续钉底，避免停在「差一点到底」的半途。
+const INITIAL_POSITION_FOLLOW_GRACE_MS = 3000;
 const INITIAL_FOOTER_WAIT_MS = 400;
 
 const SCROLL_RESTORE_WATCHDOG_STABLE_FRAMES = 12;
@@ -171,6 +179,8 @@ const willNestedScrollerConsumeWheel = (
 export type ChatScrollFollowOptions = {
   /** 视图重建 key（.chat-area 的 React key 派生值）：容器整体重建时滚动状态复位。 */
   chatRenderKey: string;
+  /** 项目（目录）身份：项目切换后打开的会话不恢复旧滚动位置，直接定位到底部。 */
+  chatProjectKey: string;
   /** chat-area 是否实际挂载：灵动岛态下不渲染，展开时 DOM 节点整体重建。 */
   isChatAreaRendered: boolean;
   /** 当前会话是否正在压缩（压缩是显式操作，预览与边界强制保持可见）。 */
@@ -216,6 +226,7 @@ export type ChatScrollFollowResult = {
  */
 export const useChatScrollFollow = ({
   chatRenderKey,
+  chatProjectKey,
   isChatAreaRendered,
   isCompactingActive,
   registerViewGate = true,
@@ -240,13 +251,20 @@ export const useChatScrollFollow = ({
   // 最近一次真实滚动的会话与位置：chat-area 以 chatRenderKey 为 key，切换会话
   // 时 DOM 已整体替换，切换 effect 里读到的是新容器的 0，只能靠滚动过程中的
   // 快照保存旧会话的位置。
-  const scrollSnapshotRef = useRef<{ conversationId: string; scrollTop: number }>({
+  const scrollSnapshotRef = useRef<{
+    conversationId: string;
+    scrollTop: number;
+  }>({
     conversationId: "",
     scrollTop: 0,
   });
   const activeConversationIdRef = useRef(activeConversationId);
   const previousActiveConversationIdRef = useRef(activeConversationId);
   const previousChatRenderKeyRef = useRef(chatRenderKey);
+  const previousChatProjectKeyRef = useRef(chatProjectKey);
+  // 项目切换标记：跨项目重建后，目标会话首次定位直接到底部
+  // （不恢复旧滚动记忆，否则会停在上次阅读位置，看起来「差一点到底」）。
+  const pendingProjectSwitchResetRef = useRef(false);
   const positionedConversationIdsRef = useRef(new Set<string>());
   const pendingScrollRestoreRef = useRef<PendingScrollRestore | null>(null);
   const scrollAnchorLockRef = useRef<ScrollAnchorLock | null>(null);
@@ -736,6 +754,12 @@ export const useChatScrollFollow = ({
   useLayoutEffect(() => {
     // 会话切换与容器重建（切换项目）都算视图更换：后者 activeConversationId
     // 不变，但 chat-area 的 DOM 被整体替换，滚动状态必须一并复位。
+    const isProjectSwitch =
+      previousChatProjectKeyRef.current !== chatProjectKey;
+    if (isProjectSwitch) {
+      previousChatProjectKeyRef.current = chatProjectKey;
+      pendingProjectSwitchResetRef.current = true;
+    }
     const isConversationChange =
       previousActiveConversationIdRef.current !== activeConversationId;
     const isContainerRebuild =
@@ -751,6 +775,19 @@ export const useChatScrollFollow = ({
       snapshot.conversationId === previousConversationId
     ) {
       saveScrollPosition(previousConversationId, snapshot.scrollTop);
+    }
+
+    // 项目切换后打开的会话丢弃旧滚动记忆：跨项目重建的容器必须直接定位到
+    // 最新消息，恢复上次阅读位置会停在「差一点到底」的半途。
+    if (
+      activeConversationId &&
+      (isProjectSwitch ||
+        (isConversationChange && pendingProjectSwitchResetRef.current))
+    ) {
+      clearScrollPosition(activeConversationId);
+    }
+    if (isConversationChange) {
+      pendingProjectSwitchResetRef.current = false;
     }
 
     previousActiveConversationIdRef.current = activeConversationId;
@@ -800,6 +837,7 @@ export const useChatScrollFollow = ({
   }, [
     activeConversationId,
     chatRenderKey,
+    chatProjectKey,
     finishScrollRestore,
     stopScrollRestoreWatchdog,
   ]);
@@ -833,7 +871,11 @@ export const useChatScrollFollow = ({
     let rafId2 = 0;
     let rafId3 = 0;
 
-    const savedScrollTop = readScrollPosition(activeConversationId);
+    // 工作台 Tab 切换等显式请求：本次打开忽略保存位置，直接定位到底部。
+    const forceBottomOnOpen = consumeScrollToBottomOnOpen(activeConversationId);
+    const savedScrollTop = forceBottomOnOpen
+      ? null
+      : readScrollPosition(activeConversationId);
     // 0 只是「没真正滚动过」的默认值，恢复它会让会话停在顶部；当作无记录处理，
     // 照常走首屏滚到底。
     if (savedScrollTop !== null && savedScrollTop > 0) {
@@ -901,7 +943,7 @@ export const useChatScrollFollow = ({
     const reveal = (): void => {
       stopWaitingForFooters();
       followGraceUntilRef.current =
-        performance.now() + RUN_FINISH_FOLLOW_GRACE_MS;
+        performance.now() + INITIAL_POSITION_FOLLOW_GRACE_MS;
       scrollToBottom();
       rafId1 = requestAnimationFrame(() => {
         scrollToBottom();
@@ -1771,6 +1813,11 @@ export const useChatScrollFollow = ({
       conversationId: activeConversationIdRef.current ?? "",
       scrollTop: container.scrollTop,
     };
+    // 实时落盘滚动位置：切换会话时容器已重建，快照可能被切换帧污染；
+    // 每次滚动直接更新位置记录，恢复阅读位置才总是真实的最后位置。
+    if (activeConversationIdRef.current) {
+      saveScrollPosition(activeConversationIdRef.current, container.scrollTop);
+    }
 
     deriveFollowStateFromScroll(container);
 

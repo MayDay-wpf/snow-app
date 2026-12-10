@@ -1036,8 +1036,8 @@ body.is-panel-resizing * {
   right: 0;
   z-index: 100;
   display: flex;
-  width: 430px;
-  max-width: min(430px, calc(100vw - 32px));
+  width: 480px;
+  max-width: min(480px, calc(100vw - 32px));
   max-height: 480px;
   flex-direction: column;
   padding: 0;
@@ -1052,19 +1052,65 @@ body.is-panel-resizing * {
   animation: dropdown-pop-in 0.18s cubic-bezier(0.2, 0.9, 0.25, 1.15);
 }
 
-.top-bar-timeline-dropdown-header {
+/* 头部即搜索栏：标题让位给输入框，计数与 pin 收在同一行。 */
+.top-bar-timeline-search {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 8px 12px;
+  gap: 6px;
+  padding: 8px 10px 8px 12px;
   border-bottom: 1px solid var(--border-color);
+  color: var(--text-tertiary);
+  flex-shrink: 0;
 }
 
-.top-bar-timeline-dropdown-title {
-  font-size: 12px;
-  font-weight: 600;
+.top-bar-timeline-search input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  outline: none;
+  background: transparent;
   color: var(--text-primary);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+/* 输入框不画原生焦点环：面板圆角里再套一圈强调色描边很刺眼。 */
+.top-bar-timeline-search input:focus,
+.top-bar-timeline-search input:focus-visible {
+  outline: none !important;
+  outline-offset: 0 !important;
+  box-shadow: none !important;
+  border: none !important;
+  background: transparent !important;
+}
+
+.top-bar-timeline-search input::placeholder {
+  color: var(--text-tertiary);
+}
+
+.top-bar-timeline-search-clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-tertiary);
+  cursor: pointer;
+}
+
+.top-bar-timeline-search-clear:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.top-bar-timeline-search-clear:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
 }
 
 .top-bar-timeline-dropdown-count {
@@ -1081,13 +1127,6 @@ body.is-panel-resizing * {
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   line-height: 1;
-  flex-shrink: 0;
-}
-
-.top-bar-timeline-dropdown-header-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
   flex-shrink: 0;
 }
 
@@ -1140,6 +1179,26 @@ body.is-panel-resizing * {
   overflow-x: hidden;
   overflow-y: auto;
   scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb, rgba(100, 116, 139, 0.4)) transparent;
+  overscroll-behavior: contain;
+}
+
+.top-bar-timeline-list::-webkit-scrollbar {
+  width: 8px;
+}
+
+.top-bar-timeline-list::-webkit-scrollbar-thumb {
+  border-radius: 4px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+  background: var(--scrollbar-thumb, rgba(100, 116, 139, 0.4));
+}
+
+.top-bar-timeline-list::-webkit-scrollbar-thumb:hover {
+  border-radius: 4px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+  background: var(--scrollbar-thumb-hover, rgba(100, 116, 139, 0.6));
 }
 
 /* 时间轴主体：每个 item 是相对定位容器，连接线用 ::before 画在圆点后方、
@@ -1202,6 +1261,11 @@ body.is-panel-resizing * {
   transition: background 0.1s ease;
 }
 
+/* 视口内可见项：底色由主题色混合，不写死任何固定色相。 */
+.top-bar-timeline-row.is-visible {
+  background: color-mix(in srgb, var(--accent-color) 12%, transparent);
+}
+
 .top-bar-timeline-row:hover {
   background: var(--bg-hover);
 }
@@ -1210,9 +1274,42 @@ body.is-panel-resizing * {
   background: var(--bg-hover);
 }
 
+/* 键盘高亮优先于 hover 与可见项。 */
+.top-bar-timeline-row.is-active {
+  background: var(--bg-active);
+}
+
 .top-bar-timeline-row:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: -1px;
+}
+
+/* 行首序号：纯展示，定位由行尾按钮负责。 */
+.top-bar-timeline-index {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 3px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-tertiary);
+  color: var(--text-tertiary);
+  font-size: 10px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.top-bar-timeline-row.is-visible .top-bar-timeline-index {
+  background: var(--accent-color);
+  color: var(--on-solid);
+}
+
+.top-bar-timeline-row.is-active .top-bar-timeline-index {
+  background: var(--accent-color);
+  color: var(--on-solid);
 }
 
 /* 圆点：包在一个 rail 宽度的槽里，槽用 flex 水平居中它——与连接线共享同一
@@ -1272,6 +1369,13 @@ body.is-panel-resizing * {
 .top-bar-timeline-chevron.expanded {
   transform: rotate(90deg);
   color: var(--text-secondary);
+}
+
+/* 无检查点的行留出等宽占位，预览列不因箭头缺席而错位。 */
+.top-bar-timeline-chevron-spacer {
+  flex-shrink: 0;
+  width: 13px;
+  height: 13px;
 }
 
 /* 时间右移：弱化成次要信息，等宽数字对齐 */
@@ -1350,6 +1454,35 @@ body.is-panel-resizing * {
   outline-offset: 1px;
 }
 
+/* 行尾定位按钮：常驻可见（会话运行中也能跳转），不随 hover 显隐。 */
+.top-bar-timeline-locate {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition:
+    background 0.12s ease,
+    color 0.12s ease;
+}
+
+.top-bar-timeline-locate:hover {
+  background: color-mix(in srgb, var(--accent-color) 14%, transparent);
+  color: var(--accent-color);
+}
+
+.top-bar-timeline-locate:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
 .top-bar-timeline-spinner {
   flex-shrink: 0;
   color: var(--text-muted);
@@ -1393,7 +1526,7 @@ body.is-panel-resizing * {
   display: flex;
   flex-direction: column;
   gap: 1px;
-  margin: 2px 2px 4px 42px;
+  margin: 2px 2px 4px 52px;
   padding: 3px 4px;
   border-radius: var(--radius-md);
   background: var(--bg-secondary);
@@ -1519,7 +1652,7 @@ body.is-panel-resizing * {
   color: var(--text-secondary);
 }
 
-/* 排序切换：标题行内的小按钮，与用户消息面板同款交互（图标 + 当前方向）。 */
+/* 排序切换：底部提示行右端的小按钮（图标 + 当前方向）。 */
 .top-bar-timeline-order-toggle {
   display: inline-flex;
   align-items: center;
@@ -1549,6 +1682,112 @@ body.is-panel-resizing * {
 
 .top-bar-timeline-order-toggle svg {
   opacity: 0.75;
+}
+
+/* 底部快捷键提示：有结果时常驻，排序切换靠右。 */
+.top-bar-timeline-footer {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 12px;
+  border-top: 1px solid var(--border-light, var(--border-color));
+  color: var(--text-tertiary);
+  font-size: 11px;
+  flex-shrink: 0;
+  user-select: none;
+}
+
+.top-bar-timeline-footer .top-bar-timeline-order-toggle {
+  margin-left: auto;
+  padding: 0;
+}
+
+.top-bar-timeline-key-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.top-bar-timeline-key-hint svg {
+  opacity: 0.75;
+}
+
+/* 搜索命中高亮：主题色底 + 加粗，不依赖浏览器默认的黄色 mark。 */
+.top-bar-timeline-match {
+  padding: 0 1px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--accent-color) 22%, transparent);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+/* 「#12」数字定位提示条：搜索词恰为序号时给出直达入口。 */
+.top-bar-timeline-numeric-hint {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 8px 0;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--accent-color) 30%, transparent);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--accent-color) 8%, transparent);
+  color: var(--accent-color);
+  font-size: 12px;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition:
+    background-color 0.12s ease,
+    border-color 0.12s ease;
+}
+
+.top-bar-timeline-numeric-hint:hover {
+  background: color-mix(in srgb, var(--accent-color) 16%, transparent);
+  border-color: var(--accent-color);
+}
+
+.top-bar-timeline-numeric-hint:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.top-bar-timeline-numeric-hint svg {
+  flex-shrink: 0;
+}
+
+/* 空搜索结果：提示 + 一键清除搜索。 */
+.top-bar-timeline-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 18px 12px;
+  color: var(--text-tertiary);
+  font-size: 12px;
+  text-align: center;
+}
+
+.top-bar-timeline-empty-reset {
+  padding: 4px 12px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--bg-secondary);
+  color: var(--text-secondary);
+  font-size: 12px;
+  cursor: pointer;
+  transition:
+    background-color 0.12s ease,
+    border-color 0.12s ease;
+}
+
+.top-bar-timeline-empty-reset:hover {
+  background: var(--bg-hover);
+  border-color: var(--border-subtle);
+  color: var(--text-primary);
+}
+
+.top-bar-timeline-empty-reset:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
 }
 
 /* 浮层宽度贴合面板，避免固定的 260px 超出窄面板；展开/收起沿用下拉动画 */
@@ -11036,10 +11275,10 @@ body.is-panel-resizing * {
 /* Chat content wrapper - manages empty vs has-messages layout.
    Background stays transparent: .main-content already paints the single
    semi-transparent island layer, stacking it again here would darken it.
-   position: relative anchors the absolutely-positioned .user-message-rail
-   (and any other chat overlay) to the chat column itself. This must not
+   position: relative anchors the absolutely-positioned chat overlays to the
+   chat column itself. This must not
    rely on .main-content's backdrop-filter creating a containing block —
-   theme presets (e.g. cream) may disable it, which would make the rail
+   theme presets (e.g. cream) may disable it, which would make the overlays
    jump to the app window's right edge. */
 .chat-content {
   position: relative;
@@ -11316,457 +11555,6 @@ body.is-panel-resizing * {
   color: var(--text-primary);
 }
 
-/* ===== User Message Rail (edge count pill) =====
-   A glass capsule hugging the chat column's right edge: bubble icon + user
-   message count. On hover it slides slightly outward and expands a floating
-   popover listing all user messages for quick navigation. The popover is
-   portaled to document.body so it is never clipped by the chat-area mask or
-   overflow.
-   The count is a flex sibling of the icon, so any number of digits simply
-   widens the capsule instead of squeezing the icon — no fixed geometry needed.
-   .main-content keeps its own padding, so a small gap to the island edge is
-   inherent; the capsule is a floating control over the chat column and does
-   not try to be flush with that edge. */
-.user-message-rail {
-  position: absolute;
-  z-index: 4;
-  top: 50%;
-  right: 0;
-  transform: translateY(-50%);
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 28px;
-  padding: 0 10px 0 9px;
-  border-radius: 999px;
-  background: var(--surface-island);
-  border: 1px solid var(--border-subtle);
-  color: var(--text-tertiary);
-  cursor: pointer;
-  box-shadow: var(--island-shadow);
-  /* 小面积元素保留毛玻璃（--backdrop-blur-lg 已置 none 以消除大面开销） */
-  backdrop-filter: blur(18px) saturate(1.16);
-  transition:
-    background 0.15s ease,
-    border-color 0.15s ease,
-    color 0.15s ease;
-  -webkit-app-region: no-drag;
-  user-select: none;
-}
-
-.user-message-rail:hover {
-  background: var(--surface-island-strong);
-  border-color: var(--border-color);
-  color: var(--text-primary);
-}
-
-.user-message-rail-count {
-  color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  line-height: 1;
-}
-
-.user-message-rail:hover .user-message-rail-count {
-  color: var(--text-primary);
-}
-
-/* Floating popover (portaled to body). Position is set inline via JS so it
-   hugs the rail's left edge and opens leftward. 高度只封顶不封底：面板随结果
-   条数自然变高，超过上限后由列表内部滚动接管。 */
-.user-message-rail-popover {
-  position: fixed;
-  z-index: 10000;
-  display: flex;
-  flex-direction: column;
-  width: 260px;
-  max-height: min(60vh, 520px);
-  border-radius: var(--radius-lg);
-  background: var(--surface-island-strong);
-  border: 1px solid var(--border-subtle);
-  box-shadow: var(--island-shadow);
-  /* 小面积元素保留毛玻璃（--backdrop-blur-lg 已置 none 以消除大面开销） */
-  backdrop-filter: blur(18px) saturate(1.16);
-  overflow: hidden;
-  /* 隔离布局与绘制：面板内部尺寸变化不会传播到 appShell（否则会触发
-     App 的 ResizeObserver → 自动收起侧边栏，表现为"输入时侧边栏回收"）。 */
-  contain: layout paint;
-  animation: user-message-rail-popover-in 0.14s ease-out;
-  -webkit-app-region: no-drag;
-}
-
-@keyframes user-message-rail-popover-in {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
-/* 头部即搜索栏：标题让位给输入框，省下一整行高度。 */
-.user-message-rail-popover-header {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--border-color);
-  color: var(--text-tertiary);
-  flex-shrink: 0;
-}
-
-.user-message-rail-popover-count {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 20px;
-  height: 18px;
-  padding: 0 6px;
-  border-radius: var(--radius-sm);
-  background: var(--bg-tertiary);
-  color: var(--text-secondary);
-  font-size: 11px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  line-height: 1;
-}
-
-.user-message-rail-popover-header input {
-  flex: 1;
-  min-width: 0;
-  padding: 0;
-  border: none;
-  outline: none;
-  background: transparent;
-  color: var(--text-primary);
-  font-size: 12px;
-  line-height: 1.4;
-}
-
-/* 输入框自身不画焦点环：Chromium 会按系统强调色绘制原生 focus ring，在面板
-   圆角里再套一圈圆角描边（Windows 强调色为绿色时尤其明显）。 */
-.user-message-rail-popover-header input:focus,
-.user-message-rail-popover-header input:focus-visible {
-  outline: none !important;
-  outline-offset: 0 !important;
-  box-shadow: none !important;
-  border: none !important;
-  background: transparent !important;
-}
-
-.user-message-rail-popover-header input::placeholder {
-  color: var(--text-tertiary);
-}
-
-.user-message-rail-popover-search-clear {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 18px;
-  height: 18px;
-  padding: 0;
-  border: none;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--text-tertiary);
-  cursor: pointer;
-}
-
-.user-message-rail-popover-search-clear:hover {
-  background: var(--bg-hover);
-  color: var(--text-primary);
-}
-
-.user-message-rail-popover-search-clear:focus-visible {
-  outline: 2px solid var(--accent-primary, var(--text-tertiary));
-  outline-offset: 1px;
-}
-
-.user-message-rail-popover-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 10px;
-  padding: 18px 12px;
-  color: var(--text-tertiary);
-  font-size: 12px;
-  text-align: center;
-}
-
-.user-message-rail-empty-reset {
-  padding: 4px 12px;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  background: var(--bg-secondary);
-  color: var(--text-secondary);
-  font-size: 12px;
-  cursor: pointer;
-  transition:
-    background-color 0.12s ease,
-    border-color 0.12s ease;
-}
-
-.user-message-rail-empty-reset:hover {
-  background: var(--bg-hover);
-  border-color: var(--border-subtle);
-  color: var(--text-primary);
-}
-
-.user-message-rail-empty-reset:focus-visible {
-  outline: 2px solid var(--accent-primary, var(--text-tertiary));
-  outline-offset: 2px;
-}
-
-.user-message-rail-popover-item.is-active {
-  background: var(--bg-active);
-  color: var(--text-primary);
-}
-
-.user-message-rail-popover-item.is-active
-  .user-message-rail-popover-item-index {
-  background: var(--accent-primary, var(--text-tertiary));
-  color: var(--on-solid);
-}
-
-.user-message-rail-popover-list {
-  flex: 1;
-  overflow-y: auto;
-  overflow-x: hidden;
-  padding: 6px;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.user-message-rail-popover-item {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  width: 100%;
-  padding: 8px 10px;
-  border: none;
-  border-radius: var(--radius-md);
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: 12px;
-  line-height: 1.45;
-  text-align: left;
-  cursor: pointer;
-  transition:
-    background 0.1s ease,
-    color 0.1s ease;
-}
-
-.user-message-rail-popover-item:hover {
-  background: var(--bg-hover);
-  color: var(--text-primary);
-}
-
-.user-message-rail-popover-item:focus-visible {
-  outline: 2px solid var(--accent-primary, var(--text-tertiary));
-  outline-offset: -2px;
-}
-
-/* 视口内可见项：底色由主题色混合，不写死任何固定色相。 */
-.user-message-rail-popover-item.is-visible {
-  background: color-mix(in srgb, var(--accent-color) 12%, transparent);
-  color: var(--text-primary);
-}
-
-.user-message-rail-popover-item.is-visible
-  .user-message-rail-popover-item-index {
-  background: var(--accent-color);
-  color: var(--on-solid);
-}
-
-.user-message-rail-popover-item-index {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  min-width: 18px;
-  height: 18px;
-  margin-top: 1px;
-  padding: 0 3px;
-  border-radius: var(--radius-sm);
-  background: var(--bg-tertiary);
-  color: var(--text-tertiary);
-  font-size: 10px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  line-height: 1;
-}
-
-.user-message-rail-popover-item:hover .user-message-rail-popover-item-index {
-  background: var(--accent-primary, var(--text-tertiary));
-  color: var(--on-solid);
-}
-
-.user-message-rail-popover-item-text {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  word-break: break-word;
-}
-
-.user-message-rail-popover-item-text .user-message-file-chip {
-  max-width: 180px;
-}
-
-/* 列表项时间：贴右上角的次要信息，不参与两行截断。 */
-.user-message-rail-popover-item-time {
-  flex-shrink: 0;
-  margin-top: 2px;
-  color: var(--text-tertiary);
-  font-size: 10.5px;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.4;
-  white-space: nowrap;
-  opacity: 0.85;
-}
-
-.user-message-rail-popover-item:hover .user-message-rail-popover-item-time,
-.user-message-rail-popover-item.is-active .user-message-rail-popover-item-time {
-  opacity: 1;
-}
-
-/* 搜索命中高亮：主题色底 + 加粗，不依赖浏览器默认的黄色 mark。 */
-.user-message-rail-match {
-  padding: 0 1px;
-  border-radius: 3px;
-  background: color-mix(in srgb, var(--accent-color) 22%, transparent);
-  color: var(--text-primary);
-  font-weight: 600;
-}
-
-/* 键盘高亮与「视口可见」同时成立时，键盘高亮优先（写在 is-visible 之后）。
-   只拉深底色，不加左侧色条一类装饰。 */
-.user-message-rail-popover-item.is-visible.is-active {
-  background: var(--bg-active);
-}
-
-/* 「#12」数字定位提示条：搜索词恰为消息序号时给出直达入口。 */
-.user-message-rail-numeric-hint {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 6px 8px 0;
-  padding: 8px 10px;
-  border: 1px solid color-mix(in srgb, var(--accent-color) 30%, transparent);
-  border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--accent-color) 8%, transparent);
-  color: var(--accent-color);
-  font-size: 12px;
-  cursor: pointer;
-  flex-shrink: 0;
-  transition:
-    background-color 0.12s ease,
-    border-color 0.12s ease;
-}
-
-.user-message-rail-numeric-hint:hover {
-  background: color-mix(in srgb, var(--accent-color) 16%, transparent);
-  border-color: var(--accent-color);
-}
-
-.user-message-rail-numeric-hint:focus-visible {
-  outline: 2px solid var(--accent-primary, var(--text-tertiary));
-  outline-offset: 2px;
-}
-
-.user-message-rail-numeric-hint svg {
-  flex-shrink: 0;
-}
-
-/* 底部快捷键提示：有结果时常驻，提示方向键 / 回车 / Esc 的用法。 */
-.user-message-rail-popover-footer {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 7px 12px;
-  border-top: 1px solid var(--border-light, var(--border-color));
-  color: var(--text-tertiary);
-  font-size: 11px;
-  flex-shrink: 0;
-  user-select: none;
-}
-
-.user-message-rail-key-hint {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.user-message-rail-key-hint svg {
-  opacity: 0.75;
-}
-
-/* 顺序切换：footer 右端的小按钮，图标 + 当前排序方向，沿用 footer 的字号与色阶。 */
-.user-message-rail-order-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  margin-left: auto;
-  padding: 0;
-  border: none;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  line-height: inherit;
-  cursor: pointer;
-}
-
-.user-message-rail-order-toggle:hover {
-  color: var(--text-primary);
-}
-
-.user-message-rail-order-toggle:focus-visible {
-  outline: 2px solid var(--accent-primary, var(--text-tertiary));
-  outline-offset: 2px;
-}
-
-.user-message-rail-order-toggle svg {
-  opacity: 0.75;
-}
-
-/* 结果列表的滚动条与 overscroll：长列表滚动时不把页面一起带走。 */
-.user-message-rail-popover-list {
-  scrollbar-width: thin;
-  scrollbar-color: var(--scrollbar-thumb, rgba(100, 116, 139, 0.4)) transparent;
-  overscroll-behavior: contain;
-}
-
-.user-message-rail-popover-list::-webkit-scrollbar {
-  width: 8px;
-}
-
-.user-message-rail-popover-list::-webkit-scrollbar-thumb {
-  background: var(--scrollbar-thumb, rgba(100, 116, 139, 0.4));
-  border-radius: 4px;
-  border: 2px solid transparent;
-  background-clip: content-box;
-}
-
-.user-message-rail-popover-list::-webkit-scrollbar-thumb:hover {
-  background: var(--scrollbar-thumb-hover, rgba(100, 116, 139, 0.6));
-  border-radius: 4px;
-  border: 2px solid transparent;
-  background-clip: content-box;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .user-message-rail-popover-item,
-  .user-message-rail-numeric-hint {
-    transition: none;
-  }
-}
-
 /* ===== 用户消息定位遮罩 =====
    目标消息还压在未加载的分页里时，定位全程给 .chat-area 挂上
    .is-locating-message：消息列表只隐藏绘制（不影响布局与 rect，翻页锚点校正
@@ -11779,7 +11567,7 @@ body.is-panel-resizing * {
   opacity: 0;
 }
 
-/* 坐标由 JS 按滚动容器的视口矩形写入（见 UserMessageRail），此处只负责铺满
+/* 坐标由 JS 按滚动容器的视口矩形写入（见 CheckpointTimelineButton），此处只负责铺满
    该矩形并把骨架屏垂直居中。期间吞掉消息区的点击：内容不可见时不应还能点到
    里面（输入区不在遮罩范围内，仍可正常使用）。与 .chat-area 共用
    --chat-content-max 梯度，保证骨架屏与消息列同宽。 */

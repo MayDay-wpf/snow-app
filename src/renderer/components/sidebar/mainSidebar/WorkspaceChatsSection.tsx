@@ -113,6 +113,7 @@ export function WorkspaceChatsSection({
   const tree = useConversationTree({
     conversationsRef: list.conversationsRef,
     conversationIdsKey: list.conversationIdsKey,
+    directoryId,
     conversationListVersion,
     conversationTreeVersion,
     upsertedConversationTimestamp: upsertedConversation?.timestamp,
@@ -205,10 +206,14 @@ export function WorkspaceChatsSection({
     handleSelectChildConversation,
   } = interactions;
 
+  // 运行中分组由顶部「运行中」区块（GlobalRunningSection）承载，这里只按
+  // 真实流式/需关注状态取 running 分组并排除，避免重复渲染。注意不能用
+  // surfacedConversationIds（含仅有子代理在跑的父会话）：那会把父会话从
+  // 时间分组里吞掉，工作台左侧就再也看不到它的子代理 / 节点树。
   const timeGroups = groupConversationsByTime(
     list.conversations,
     new Date(),
-    tree.surfacedConversationIds,
+    runningConversationIds,
   );
   const rawContentGroups = timeGroups.filter(
     (group) => group.key !== "running",
