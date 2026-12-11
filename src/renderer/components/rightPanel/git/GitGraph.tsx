@@ -17,6 +17,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
   GitBranch as GitBranchType,
   GitCommitFile,
+  GitCommitStat,
   GitLogEntry,
   GitWorktreeInfo,
 } from "../../../../preload";
@@ -47,6 +48,9 @@ import { BRANCHES_CHANGED, useBranchManagement } from "./useBranchManagement";
 import { useCommitHistory } from "./useCommitHistory";
 import { useCommitTooltip } from "./useCommitTooltip";
 
+/** 统计查询失败后的重试冷却：失败结果不能写缓存，但也不能每次悬停都重发。 */
+const COMMIT_STAT_RETRY_COOLDOWN_MS = 30_000;
+
 type GitGraphProps = {
   repoPath: string;
   /** 当前项目目录 id：提交右键菜单「记录到备忘录」据此确定归属项目。 */
@@ -54,6 +58,8 @@ type GitGraphProps = {
   /** 当前分支名（来自 git status）：切换分支时提交图整体重载，因为图谱只
    *  包含当前分支可达的提交，增量合并无法移除旧分支独有的提交。 */
   branch?: string | null;
+  /** 首屏数据门槛：变更/暂存区就绪前不查询提交历史，避免两个 git 进程抢磁盘。 */
+  enabled?: boolean;
   /** Worktrees whose branches/HEADs should be identified in the graph. */
   worktrees?: GitWorktreeInfo[];
   /** Opens a commit file's diff in a new right-panel tab. */
@@ -64,12 +70,13 @@ export const GitGraph = ({
   repoPath,
   directoryId,
   branch,
+  enabled = true,
   worktrees = [],
   onOpenInTab,
 }: GitGraphProps): React.JSX.Element => {
   const { t } = useI18n();
   const management = useBranchManagement(repoPath, () => {});
-  const history = useCommitHistory(repoPath, branch);
+  const history = useCommitHistory(repoPath, branch, enabled);
   const {
     commits,
     isLoading,
@@ -165,6 +172,48 @@ export const GitGraph = ({
       cancelled = true;
     };
   }, [remoteUrl, authorEmailKey]);
+
+  // 提交改动统计按需加载：首屏 git log 不再带 --shortstat（那会让 git 对每条
+  // 提交各算一次 diff）。悬停卡片出现后才查询一次并缓存；查询失败（hash 失效、
+  // 索引被锁、原生模块未重编译等）不写缓存，冷却后允许重试，避免把「未知」
+  // 当成真实的 0 永久缓存。
+  const [commitStats, setCommitStats] = useState<Record<string, GitCommitStat>>(
+    {},
+  );
+  const commitStatsRef = useRef<Record<string, GitCommitStat>>({});
+  const pendingStatsRef = useRef<Set<string>>(new Set());
+  const failedStatsAtRef = useRef<Map<string, number>>(new Map());
+  const hoveredCommitHash = hoveredCommit?.hash ?? null;
+  useEffect(() => {
+    const hash = hoveredCommitHash;
+    if (!hash) return;
+    if (commitStatsRef.current[hash]) return;
+    if (pendingStatsRef.current.has(hash)) return;
+    const failedAt = failedStatsAtRef.current.get(hash);
+    if (
+      failedAt !== undefined &&
+      Date.now() - failedAt < COMMIT_STAT_RETRY_COOLDOWN_MS
+    ) {
+      return;
+    }
+    pendingStatsRef.current.add(hash);
+    // 故意不按 hash 变化取消：短暂划过再回来时请求仍在途，结果照样写入缓存，
+    // 否则同一行会一直缺统计（pending 已清理但 effect 不会重跑）。
+    window.snow
+      .gitCommitStat(repoPath, hash)
+      .then((stat) => {
+        failedStatsAtRef.current.delete(hash);
+        commitStatsRef.current[hash] = stat;
+        setCommitStats({ ...commitStatsRef.current });
+      })
+      .catch(() => {
+        // 失败不写 commitStats：0 值会被当成真实统计并永久跳过后续查询。
+        failedStatsAtRef.current.set(hash, Date.now());
+      })
+      .finally(() => {
+        pendingStatsRef.current.delete(hash);
+      });
+  }, [hoveredCommitHash, repoPath]);
 
   // 分支徽章专属菜单
   const [branchContextMenu, setBranchContextMenu] = useState<{
@@ -547,8 +596,27 @@ export const GitGraph = ({
         icon: <NotebookPen size={13} strokeWidth={1.8} />,
         onClick: () => {
           setContextMenu(null);
-          void window.snow
-            .createMemo(directoryId, buildCommitMemoContent(commit, t))
+          void (async () => {
+            // 备忘录里的统计需要真实数据：首屏 log 已不带 --shortstat，这里
+            // 先复用悬停缓存，没有则按需查询一次。
+            let stat: GitCommitStat | null =
+              commitStatsRef.current[commit.hash] ?? null;
+            if (!stat) {
+              stat = await window.snow
+                .gitCommitStat(repoPath, commit.hash)
+                .catch(() => null);
+              if (stat) {
+                failedStatsAtRef.current.delete(commit.hash);
+                commitStatsRef.current[commit.hash] = stat;
+                setCommitStats({ ...commitStatsRef.current });
+              }
+            }
+            const content = buildCommitMemoContent(
+              stat ? { ...commit, ...stat } : commit,
+              t,
+            );
+            await window.snow.createMemo(directoryId, content);
+          })()
             .then(() => showActionNotice(t("git.memoSaved"), "success"))
             .catch(() => showActionNotice(t("git.memoSaveFailed"), "error"));
         },
@@ -731,6 +799,7 @@ export const GitGraph = ({
       {hoveredCommit && !isLoading && !error && (
         <CommitTooltip
           commit={hoveredCommit}
+          stats={commitStats[hoveredCommit.hash] ?? null}
           worktrees={worktrees}
           remoteUrl={remoteUrl}
           authorAvatars={authorAvatars}

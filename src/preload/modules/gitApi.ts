@@ -5,6 +5,7 @@ import type {
   GitBranch,
   GitCheckoutResult,
   GitCommitFile,
+  GitCommitStat,
   GitCommitResult,
   GitDiffResult,
   GitFileContentResult,
@@ -211,6 +212,8 @@ export const gitApi = {
     limit: number,
   ): Promise<GitLogEntry[]> =>
     ipcRenderer.invoke("git:log", repoPath, skip, limit),
+  gitCommitStat: (repoPath: string, hash: string): Promise<GitCommitStat> =>
+    ipcRenderer.invoke("git:commit-stat", repoPath, hash),
   gitCommitFiles: (repoPath: string, hash: string): Promise<GitCommitFile[]> =>
     ipcRenderer.invoke("git:commit-files", repoPath, hash),
   gitCommitDiff: (repoPath: string, hash: string): Promise<GitDiffResult> =>

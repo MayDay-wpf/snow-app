@@ -10,8 +10,9 @@ use crate::api::commit_message::generate_commit_message_stream;
 use crate::api::responses::{ResponsesApiResult, ResponsesApiStreamCallback};
 use crate::storage::services::git::{
     ConversationWorktreeInfo, GitBranch, GitCheckoutResult, GitCommitFile, GitCommitResult,
-    GitDiffResult, GitHeadInfo, GitIdentity, GitLogEntry, GitPushPullResult, GitRemoteInfo,
-    GitRepoInfo, GitStageResult, GitStatusResult, GitWorktree, GitWorktreeInfo, WorkspaceGitState,
+    GitCommitStat, GitDiffResult, GitHeadInfo, GitIdentity, GitLogEntry, GitPushPullResult,
+    GitRemoteInfo, GitRepoInfo, GitStageResult, GitStatusResult, GitWorktree, GitWorktreeInfo,
+    WorkspaceGitState,
 };
 use crate::storage::services::git_watcher::GitChangeCallback;
 use crate::utils::process::{kill_process_tree, poll_child_exit};
@@ -296,6 +297,22 @@ pub async fn get_git_log(
     .await
     .map_err(|join_error| {
         napi::Error::from_reason(format!("Failed to get git log: {join_error}"))
+    })?
+}
+
+/// 单个提交的改动统计：提交悬停卡片按需查询，避免首屏 `git log` 为每条
+/// 提交都计算一次 diff。
+#[napi]
+pub async fn get_git_commit_stat(
+    repo_path: String,
+    hash: String,
+) -> napi::Result<GitCommitStat> {
+    tokio::task::spawn_blocking(move || {
+        crate::storage::services::git::get_commit_stat(&repo_path, &hash)
+    })
+    .await
+    .map_err(|join_error| {
+        napi::Error::from_reason(format!("Failed to get commit stat: {join_error}"))
     })?
 }
 

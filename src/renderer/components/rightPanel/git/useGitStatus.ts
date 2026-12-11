@@ -27,6 +27,8 @@ type GitRepoQuery<T> = {
   data: T | null;
   isLoading: boolean;
   error: string | null;
+  /** error 所属的仓库路径：切换仓库后首帧仍可能带着上一个仓库的错误。 */
+  errorPath: string | null;
   /** data 属于上一个仓库（仓库切换后尚未取回新数据）。 */
   isStale: boolean;
   refresh: () => Promise<void>;
@@ -36,6 +38,8 @@ type UseGitStatusResult = {
   status: GitStatusResult | null;
   isLoading: boolean;
   error: string | null;
+  /** error 所属的仓库路径（见 GitRepoQuery.errorPath）。 */
+  errorPath: string | null;
   isStale: boolean;
   refresh: () => Promise<void>;
 };
@@ -135,6 +139,8 @@ const useGitRepoQuery = <T>(
   );
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // error 的归属仓库：切换仓库后首帧仍可能残留上一个仓库的错误。
+  const [errorPath, setErrorPath] = useState<string | null>(null);
   const cancelledRef = useRef(false);
   const repoPathRef = useRef<string | null>(null);
   const enabledRef = useRef(enabled);
@@ -155,6 +161,7 @@ const useGitRepoQuery = <T>(
     if (!path) {
       setSnapshot(null);
       setError(null);
+      setErrorPath(null);
       setIsLoading(false);
       return;
     }
@@ -165,6 +172,7 @@ const useGitRepoQuery = <T>(
       path === repoPathRef.current;
     setIsLoading(true);
     setError(null);
+    setErrorPath(null);
 
     try {
       const result = await load(path);
@@ -174,6 +182,8 @@ const useGitRepoQuery = <T>(
     } catch (err) {
       if (isCurrent()) {
         setError(err instanceof Error ? err.message : "git.getStatusError");
+        // 记录错误归属：上层据此排除切换仓库首帧残留的旧仓库 error。
+        setErrorPath(path);
       }
     } finally {
       if (isCurrent()) {
@@ -308,15 +318,15 @@ const useGitRepoQuery = <T>(
     (matchesCurrentRepo || options.retainStaleData)
       ? snapshot.data
       : null;
-  return { data, isLoading, error, isStale, refresh };
-};
+  return { data, isLoading, error, errorPath, isStale, refresh };
+}
 
 /** 完整变更明细（含未跟踪文件扫描）。仅在 Git 面板可见时启用。 */
 export const useGitStatus = (
   repoPath: string | undefined | null,
   enabled = true,
 ): UseGitStatusResult => {
-  const { data, isLoading, error, isStale, refresh } = useGitRepoQuery(
+  const { data, isLoading, error, errorPath, isStale, refresh } = useGitRepoQuery(
     repoPath,
     enabled,
     loadGitStatus,
@@ -329,7 +339,7 @@ export const useGitStatus = (
     }
   }, [repoPath, data, isStale]);
 
-  return { status: data, isLoading, error, isStale, refresh };
+  return { status: data, isLoading, error, errorPath, isStale, refresh };
 };
 
 /** 只读取分支名等 HEAD 信息，不扫描工作区；工作区切换时使用。 */

@@ -15,6 +15,7 @@ import type {
   GitBranch,
   GitCheckoutResult,
   GitCommitFile,
+  GitCommitStat,
   GitCommitResult,
   GitDiffResult,
   GitFileStatus,
@@ -1174,7 +1175,6 @@ export const remoteGetGitLog = async (
       ...(upstream ? [upstream] : []),
       "--topo-order",
       "--decorate=full",
-      "--shortstat",
       "--pretty=format:%x1e%H%x1f%h%x1f%an%x1f%ae%x1f%ad%x1f%s%x1f%D%x1f%P%x1f%b%x1f",
       "--date=iso",
       "--skip",
@@ -1202,10 +1202,8 @@ export const remoteGetGitLog = async (
   );
   const entries: GitLogEntry[] = [];
 
-  // `--shortstat` appends a diffstat line (e.g. "1 file changed,
-  // 5 insertions(+), 2 deletions(-)") after each commit's pretty line so the
-  // renderer can show per-commit added/removed line counts. Merge commits
-  // with no changes produce no shortstat line (counts stay 0).
+  // 首屏刻意不带 `--shortstat`：它会让远端为每条提交各算一次 diff，拖慢
+  // 首屏查询。改动统计改由 remoteGetCommitStat 在悬停某条提交时按需查询。
   for (const chunk of output.split("\x1e")) {
     const trimmed = chunk.replace(/^[\r\n]+|[\r\n]+$/g, "");
     if (!trimmed) {
@@ -1235,6 +1233,28 @@ export const remoteGetGitLog = async (
   }
 
   return entries;
+};
+
+/** 单个提交的改动统计：悬停提交卡片时按需查询。 */
+export const remoteGetCommitStat = async (
+  workspacePath: string,
+  hash: string,
+): Promise<GitCommitStat> => {
+  // 不能用 runRemoteGitRaw（`|| true` 会吞掉退出码）：hash 失效、索引被锁、
+  // SSH 连接抖动时它只返回空 stdout，前端会把「未知」当成真实的 0 并永久
+  // 缓存。只有 git 成功返回的空 stat 才代表 merge / 空提交。
+  const text = await runRemoteGit(workspacePath, [
+    "log",
+    "-1",
+    "--shortstat",
+    "--format=",
+    hash,
+  ]);
+  return {
+    filesChanged: parseShortstatCount(text, "file"),
+    additions: parseShortstatCount(text, "insertion"),
+    deletions: parseShortstatCount(text, "deletion"),
+  };
 };
 
 /** 解析 git `--shortstat` 行中 `keyword` 前的数字（"5 insertions(+)" → 5）。 */

@@ -14,6 +14,7 @@ import {
   remoteDiscoverGitRepos,
   remoteFetchRemote,
   remoteGetCommitFiles,
+  remoteGetCommitStat,
   remoteGetCommitDiff,
   remoteGetCommitFileDiff,
   remoteGetFileDiff,
@@ -549,6 +550,24 @@ export const registerGitHandlers = (native: NativeBridge): void => {
       return isSshPath(trimmed)
         ? remoteGetGitLog(trimmed, skipCount, maxCount)
         : native.getGitLog(trimmed, skipCount, maxCount);
+    },
+  );
+
+  // 单个提交的改动统计：渲染端悬停提交卡片时按需查询，首屏 git log 不再
+  // 为每条提交计算 --shortstat。
+  ipcMain.handle(
+    "git:commit-stat",
+    async (_event, repoPath: unknown, hash: unknown) => {
+      if (typeof repoPath !== "string" || !repoPath.trim()) {
+        throw new Error("Repository path is required");
+      }
+      if (typeof hash !== "string" || !hash.trim()) {
+        throw new Error("Commit hash is required");
+      }
+      const trimmed = repoPath.trim();
+      return isSshPath(trimmed)
+        ? remoteGetCommitStat(trimmed, hash.trim())
+        : native.getGitCommitStat(trimmed, hash.trim());
     },
   );
 
