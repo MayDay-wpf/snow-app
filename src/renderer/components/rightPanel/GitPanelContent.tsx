@@ -108,6 +108,29 @@ export function GitPanelContent({
 
   const repoPath = selectedRepoPath;
 
+  // 空仓库时的本地初始化入口：远程工作区没有本地 git，不展示该操作。
+  const [initRepoPending, setInitRepoPending] = useState(false);
+  const [initRepoError, setInitRepoError] = useState<string | null>(null);
+  const canInitRepo = !!workspacePath && !workspacePath.startsWith("ssh://");
+
+  const handleInitRepository = async (): Promise<void> => {
+    if (!workspacePath || initRepoPending) return;
+    setInitRepoPending(true);
+    setInitRepoError(null);
+    try {
+      await window.snow.initWorkspaceGitRepository(workspacePath);
+    } catch (error) {
+      setInitRepoError(
+        error instanceof Error ? error.message : t("git.initRepositoryFailed"),
+      );
+      setInitRepoPending(false);
+      return;
+    }
+    // 初始化成功后重新扫描，仓库被找到即自动切到正常面板。
+    await refreshRepos();
+    setInitRepoPending(false);
+  };
+
   // Git 状态摘要按身份记录：仓库切换后保留旧摘要直到新仓库回报，期间面板
   // 靠 onStatusLoadStateChange 的 pending 加切换遮罩，而不是清空成加载提示。
   const dataIdentity = `${identity}|${repoPath ?? ""}`;
@@ -149,7 +172,8 @@ export function GitPanelContent({
     [dataIdentity],
   );
   const graphEnabled =
-    statusSettledRecord.identity === dataIdentity && statusSettledRecord.settled;
+    statusSettledRecord.identity === dataIdentity &&
+    statusSettledRecord.settled;
 
   // 变更明细与提交图只在 Git tab 首次可见后挂载：工作区切换时若面板不可见，
   // 新仓库的明细推迟到用户打开面板再加载；已挂载后隐藏只暂停刷新，保留状态。
@@ -359,13 +383,33 @@ export function GitPanelContent({
           <div className="git-control">
             <div className="git-control-state">
               <span>{t("git.noReposFound")}</span>
-              <button
-                type="button"
-                className="git-control-state-btn"
-                onClick={() => void refreshRepos()}
-              >
-                {t("git.retry", { defaultValue: "Retry" })}
-              </button>
+              {initRepoError ? (
+                <span className="git-control-state-error" title={initRepoError}>
+                  {initRepoError}
+                </span>
+              ) : null}
+              <div className="git-control-state-actions">
+                {canInitRepo ? (
+                  <button
+                    type="button"
+                    className="git-control-state-btn is-primary"
+                    disabled={initRepoPending}
+                    onClick={() => void handleInitRepository()}
+                  >
+                    {initRepoPending
+                      ? t("git.initializingRepository")
+                      : t("git.initRepository")}
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  className="git-control-state-btn"
+                  disabled={initRepoPending}
+                  onClick={() => void refreshRepos()}
+                >
+                  {t("git.retry", { defaultValue: "Retry" })}
+                </button>
+              </div>
             </div>
           </div>
         ) : (

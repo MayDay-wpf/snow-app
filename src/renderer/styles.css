@@ -40033,9 +40033,33 @@ body.is-git-pane-resizing :is(.git-panel-changes, .git-panel-graph) {
   transition: all 0.15s ease;
 }
 
-.git-control-state-btn:hover {
+.git-control-state-btn:hover:not(:disabled) {
   color: var(--text-primary);
   border-color: var(--accent-blue, #3b82f6);
+}
+
+/* 空仓库状态：初始化仓库为主操作，重试为次要操作。 */
+.git-control-state-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.git-control-state-btn.is-primary {
+  border-color: transparent;
+  background: var(--text-primary);
+  color: var(--on-solid);
+}
+
+.git-control-state-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.git-control-state-error {
+  color: var(--accent-red);
+  font-size: 12px;
+  overflow-wrap: anywhere;
 }
 
 /* Branch Selector */
