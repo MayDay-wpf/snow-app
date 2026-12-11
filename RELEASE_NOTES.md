@@ -1,5 +1,20 @@
 # Release Notes
 
+## v0.6.2
+
+### New Features
+
+- **Request Body Overrides**: profiles and individual models can patch the outgoing request body from a visual table (set or remove a path, pick the value type) or raw JSON, with operations such as merge, append and regex replace plus conditional rules; model-level overrides run first and profile-level rules apply last.
+- **Initialize Git Repository**: an empty workspace that is not a repository can be initialized from the Git panel.
+- **Collection Editing in the Workspace Sidebar**: rename and recolor a collection from the space selector, collections show their own icon, and project rows reuse the classic-mode local/SSH icons.
+
+### Improvements
+
+- Archived chats support Shift range selection and Ctrl/Cmd additive selection.
+- The commit history no longer loads `--shortstat` up front; per-commit stats are fetched when a tooltip opens, and the status query runs first so the changes pane fills sooner.
+- File line focus survives late layout: clicking the same line again re-scrolls and re-highlights it, and terminal focus requests wait until the terminal is ready, dropping on an outside click.
+- The API profile and model editor modals are wider and use a responsive grid.
+
 ## v0.6.1
 
 ### New Features
