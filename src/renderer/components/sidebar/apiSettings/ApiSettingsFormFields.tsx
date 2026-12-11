@@ -469,7 +469,7 @@ export function ApiSettingsFormFields({
               disabled={disabled}
             />
           </label>
-          <label className="api-settings-field wide">
+          <label className="api-settings-field">
             <ApiSettingsFieldLabel
               hint={t("settings.proxyForServiceInfo", {
                 defaultValue:
@@ -481,17 +481,6 @@ export function ApiSettingsFormFields({
             <ProxySettingSelect
               value={data.proxyId}
               onChange={(value) => onChange("proxyId", value)}
-              disabled={disabled}
-            />
-          </label>
-          <label className="api-settings-field wide">
-            <span>
-              {t("settings.apiBaseUrl", { defaultValue: "Base URL" })}
-            </span>
-            <input
-              value={data.baseUrl}
-              onChange={changeField("baseUrl")}
-              placeholder={DEFAULT_API_BASE_URL}
               disabled={disabled}
             />
           </label>
@@ -519,7 +508,18 @@ export function ApiSettingsFormFields({
               disabled={disabled}
             />
           </label>
-          <label className="api-settings-field">
+          <label className="api-settings-field span-2">
+            <span>
+              {t("settings.apiBaseUrl", { defaultValue: "Base URL" })}
+            </span>
+            <input
+              value={data.baseUrl}
+              onChange={changeField("baseUrl")}
+              placeholder={DEFAULT_API_BASE_URL}
+              disabled={disabled}
+            />
+          </label>
+          <label className="api-settings-field span-2">
             <span>{t("settings.apiKey", { defaultValue: "API key" })}</span>
             <div className="api-settings-password-wrap">
               <input
@@ -704,7 +704,7 @@ export function ApiSettingsFormFields({
           })}
         </strong>
         <div className="api-settings-form-grid">
-          <div className="api-settings-field">
+          <div className="api-settings-field span-2">
             <div className="api-settings-field-head inline">
               <ApiSettingsFieldLabel
                 hint={t("settings.apiSystemPromptsHint", {
@@ -734,7 +734,7 @@ export function ApiSettingsFormFields({
               disabled={disabled}
             />
           </div>
-          <div className="api-settings-field">
+          <div className="api-settings-field span-2">
             <div className="api-settings-field-head inline">
               <span>
                 {t("settings.apiCustomHeaderScheme", {
@@ -796,6 +796,68 @@ export function ApiSettingsFormFields({
             t("settings.apiBasicModel", { defaultValue: "Basic model" }),
             "gpt-4.1-mini",
           )}
+          <label className="api-settings-field">
+            <ApiSettingsFieldLabel
+              hint={t("settings.apiTokenPresetsHint", {
+                defaultValue:
+                  "Choose a common preset from the input suggestions, or enter a custom value; a typed number stops following the model.",
+              })}
+            >
+              {t("settings.apiMaxContext", {
+                defaultValue: "Max context (tokens)",
+              })}
+            </ApiSettingsFieldLabel>
+            <TokenPresetInput
+              value={data.maxContextTokens}
+              presets={CONTEXT_TOKEN_PRESETS}
+              placeholder="e.g. 128000"
+              disabled={disabled}
+              noMatchText={t("settings.noTokenPresetMatch", {
+                defaultValue: "No matching presets",
+              })}
+              followModel={data.maxContextTokensFollowModel}
+              followModelLabel={t("settings.apiTokenFollowModel", {
+                defaultValue: "Follow model",
+              })}
+              followModelHint={t("settings.apiTokenFollowModelHint", {
+                defaultValue: "Auto-fill from the selected model",
+              })}
+              onFollowModelChange={(mode) =>
+                handleFollowModelChange("maxContextTokens", mode)
+              }
+              onChange={(value) => onChange("maxContextTokens", value)}
+            />
+          </label>
+          <label className="api-settings-field">
+            <ApiSettingsFieldLabel
+              hint={t("settings.apiMaxTokensHint", {
+                defaultValue:
+                  "Leave empty to omit this parameter from requests.",
+              })}
+            >
+              {t("settings.apiMaxTokens", { defaultValue: "Max tokens" })}
+            </ApiSettingsFieldLabel>
+            <TokenPresetInput
+              value={data.maxTokens}
+              presets={OUTPUT_TOKEN_PRESETS}
+              placeholder="e.g. 4096"
+              disabled={disabled}
+              noMatchText={t("settings.noTokenPresetMatch", {
+                defaultValue: "No matching presets",
+              })}
+              followModel={data.maxTokensFollowModel}
+              followModelLabel={t("settings.apiTokenFollowModel", {
+                defaultValue: "Follow model",
+              })}
+              followModelHint={t("settings.apiTokenFollowModelHint", {
+                defaultValue: "Auto-fill from the selected model",
+              })}
+              onFollowModelChange={(mode) =>
+                handleFollowModelChange("maxTokens", mode)
+              }
+              onChange={(value) => onChange("maxTokens", value)}
+            />
+          </label>
           {data.requestMethod === "anthropic" && (
             <div className="api-settings-field">
               <ApiSettingsFieldLabel
@@ -881,68 +943,6 @@ export function ApiSettingsFormFields({
               />
             </label>
           )}
-          <label className="api-settings-field">
-            <ApiSettingsFieldLabel
-              hint={t("settings.apiTokenPresetsHint", {
-                defaultValue:
-                  "Choose a common preset from the input suggestions, or enter a custom value; a typed number stops following the model.",
-              })}
-            >
-              {t("settings.apiMaxContext", {
-                defaultValue: "Max context (tokens)",
-              })}
-            </ApiSettingsFieldLabel>
-            <TokenPresetInput
-              value={data.maxContextTokens}
-              presets={CONTEXT_TOKEN_PRESETS}
-              placeholder="e.g. 128000"
-              disabled={disabled}
-              noMatchText={t("settings.noTokenPresetMatch", {
-                defaultValue: "No matching presets",
-              })}
-              followModel={data.maxContextTokensFollowModel}
-              followModelLabel={t("settings.apiTokenFollowModel", {
-                defaultValue: "Follow model",
-              })}
-              followModelHint={t("settings.apiTokenFollowModelHint", {
-                defaultValue: "Auto-fill from the selected model",
-              })}
-              onFollowModelChange={(mode) =>
-                handleFollowModelChange("maxContextTokens", mode)
-              }
-              onChange={(value) => onChange("maxContextTokens", value)}
-            />
-          </label>
-          <label className="api-settings-field">
-            <ApiSettingsFieldLabel
-              hint={t("settings.apiMaxTokensHint", {
-                defaultValue:
-                  "Leave empty to omit this parameter from requests.",
-              })}
-            >
-              {t("settings.apiMaxTokens", { defaultValue: "Max tokens" })}
-            </ApiSettingsFieldLabel>
-            <TokenPresetInput
-              value={data.maxTokens}
-              presets={OUTPUT_TOKEN_PRESETS}
-              placeholder="e.g. 4096"
-              disabled={disabled}
-              noMatchText={t("settings.noTokenPresetMatch", {
-                defaultValue: "No matching presets",
-              })}
-              followModel={data.maxTokensFollowModel}
-              followModelLabel={t("settings.apiTokenFollowModel", {
-                defaultValue: "Follow model",
-              })}
-              followModelHint={t("settings.apiTokenFollowModelHint", {
-                defaultValue: "Auto-fill from the selected model",
-              })}
-              onFollowModelChange={(mode) =>
-                handleFollowModelChange("maxTokens", mode)
-              }
-              onChange={(value) => onChange("maxTokens", value)}
-            />
-          </label>
         </div>
       </div>
 
@@ -991,7 +991,7 @@ export function ApiSettingsFormFields({
         </div>
         {!data.supportsVision && (
           <div className="api-settings-form-grid">
-            <label className="api-settings-field wide">
+            <label className="api-settings-field span-2">
               <span>
                 {t("settings.apiVisionBaseUrl", {
                   defaultValue: "Vision Base URL",
@@ -1004,7 +1004,7 @@ export function ApiSettingsFormFields({
                 disabled={disabled}
               />
             </label>
-            <label className="api-settings-field">
+            <label className="api-settings-field span-2">
               <span>
                 {t("settings.apiVisionApiKey", {
                   defaultValue: "Vision API key",
@@ -1052,6 +1052,47 @@ export function ApiSettingsFormFields({
                 value={data.visionModel}
                 onChange={changeField("visionModel")}
                 placeholder="gpt-4.1"
+                disabled={disabled}
+              />
+            </label>
+            <label className="api-settings-field">
+              <ApiSettingsFieldLabel
+                hint={t("settings.apiVisionMaxTokensHint", {
+                  defaultValue:
+                    "Maximum output tokens for image descriptions. Defaults to 4096 when empty.",
+                })}
+              >
+                {t("settings.apiVisionMaxTokens", {
+                  defaultValue: "Max output tokens",
+                })}
+              </ApiSettingsFieldLabel>
+              <input
+                value={data.visionMaxTokens}
+                onChange={changeField("visionMaxTokens")}
+                placeholder="4096"
+                type="number"
+                min={256}
+                disabled={disabled}
+              />
+            </label>
+            <label className="api-settings-field">
+              <ApiSettingsFieldLabel
+                hint={t("settings.apiVisionMaxConcurrencyHint", {
+                  defaultValue:
+                    "Maximum number of images analyzed in parallel when describing attachments. Defaults to 8 when empty (1-8).",
+                })}
+              >
+                {t("settings.apiVisionMaxConcurrency", {
+                  defaultValue: "Max concurrent analyses",
+                })}
+              </ApiSettingsFieldLabel>
+              <input
+                value={data.visionMaxConcurrency}
+                onChange={changeField("visionMaxConcurrency")}
+                placeholder="8"
+                type="number"
+                min={1}
+                max={8}
                 disabled={disabled}
               />
             </label>
@@ -1144,47 +1185,6 @@ export function ApiSettingsFormFields({
                   />
                 </label>
               )}
-            <label className="api-settings-field">
-              <ApiSettingsFieldLabel
-                hint={t("settings.apiVisionMaxTokensHint", {
-                  defaultValue:
-                    "Maximum output tokens for image descriptions. Defaults to 4096 when empty.",
-                })}
-              >
-                {t("settings.apiVisionMaxTokens", {
-                  defaultValue: "Max output tokens",
-                })}
-              </ApiSettingsFieldLabel>
-              <input
-                value={data.visionMaxTokens}
-                onChange={changeField("visionMaxTokens")}
-                placeholder="4096"
-                type="number"
-                min={256}
-                disabled={disabled}
-              />
-            </label>
-            <label className="api-settings-field">
-              <ApiSettingsFieldLabel
-                hint={t("settings.apiVisionMaxConcurrencyHint", {
-                  defaultValue:
-                    "Maximum number of images analyzed in parallel when describing attachments. Defaults to 8 when empty (1-8).",
-                })}
-              >
-                {t("settings.apiVisionMaxConcurrency", {
-                  defaultValue: "Max concurrent analyses",
-                })}
-              </ApiSettingsFieldLabel>
-              <input
-                value={data.visionMaxConcurrency}
-                onChange={changeField("visionMaxConcurrency")}
-                placeholder="8"
-                type="number"
-                min={1}
-                max={8}
-                disabled={disabled}
-              />
-            </label>
           </div>
         )}
       </div>

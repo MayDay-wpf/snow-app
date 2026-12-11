@@ -10150,8 +10150,11 @@ body.is-panel-resizing * {
   color: var(--danger, #ef4444);
 }
 
+/* 分区标题行右侧的添加按钮：比表单单按钮更紧凑 */
 .model-params-overrides-add {
-  align-self: flex-start;
+  align-self: center;
+  padding: 5px 8px;
+  font-size: 11px;
 }
 
 @media (max-width: 680px) {
@@ -41413,6 +41416,68 @@ body.is-git-pane-resizing :is(.git-panel-changes, .git-panel-graph) {
 
 .app-modal-large {
   width: 840px;
+}
+
+/* 模型/API 编辑弹窗：加宽并用 4 列网格压缩纵向长度，窄窗口按 3/2/1 列回退 */
+.app-modal-dialog.api-settings-wide-modal {
+  width: min(1080px, calc(100vw - 48px));
+}
+
+.api-settings-wide-modal .api-settings-form-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  column-gap: 12px;
+}
+
+.api-settings-wide-modal .api-settings-field.span-2 {
+  grid-column: span 2;
+}
+
+.api-settings-wide-modal .api-settings-field.span-3 {
+  grid-column: span 3;
+}
+
+/* 生图渠道编辑弹窗：含标签页与复合控件，3 列即可吃满宽度 */
+.app-modal-dialog.imagegen-editor-modal {
+  width: min(1080px, calc(100vw - 48px));
+}
+
+.imagegen-editor-modal .api-settings-form-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  column-gap: 12px;
+}
+
+.imagegen-editor-modal .api-settings-field.span-2 {
+  grid-column: span 2;
+}
+
+@media (max-width: 1080px) {
+  .api-settings-wide-modal .api-settings-form-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 900px) {
+  .api-settings-wide-modal .api-settings-form-grid,
+  .imagegen-editor-modal .api-settings-form-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .api-settings-wide-modal .api-settings-field.span-3 {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 640px) {
+  .api-settings-wide-modal .api-settings-form-grid,
+  .imagegen-editor-modal .api-settings-form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .api-settings-wide-modal .api-settings-field.span-2,
+  .api-settings-wide-modal .api-settings-field.span-3,
+  .imagegen-editor-modal .api-settings-field.span-2 {
+    grid-column: auto;
+  }
 }
 
 /* 快速文件编辑弹窗（资源管理器双击打开）：大尺寸 + 内容区撑满。 */

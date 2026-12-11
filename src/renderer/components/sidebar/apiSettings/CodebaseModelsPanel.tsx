@@ -712,7 +712,18 @@ export function CodebaseModelsPanel({
                       />
                     </td>
                     <td className="cell-name">
-                      <strong>{model.name}</strong>
+                      <button
+                        className="cell-name-button"
+                        onClick={() => openEditDraft(model)}
+                        disabled={isSaving}
+                        type="button"
+                        title={t("settings.edit", { defaultValue: "Edit" })}
+                        aria-label={t("settings.apiEditProfile", {
+                          defaultValue: "Edit {name}",
+                        }).replace("{name}", model.name)}
+                      >
+                        <strong>{model.name}</strong>
+                      </button>
                       {model.id === selectedId ? (
                         <span className="badge">
                           {t("settings.codebaseModelInUse", {
@@ -827,7 +838,7 @@ export function CodebaseModelsPanel({
         closeLabel={t("settings.cancel", { defaultValue: "Cancel" })}
         onClose={closeDraft}
         closeDisabled={isSaving}
-        className="api-settings-editor-modal"
+        className="api-settings-editor-modal api-settings-wide-modal"
         footer={
           <>
             {draft ? (
@@ -954,7 +965,7 @@ export function CodebaseModelsPanel({
                 />
               </label>
             ) : null}
-            <label className="api-settings-field wide">
+            <label className="api-settings-field">
               <ApiSettingsFieldLabel
                 hint={t("settings.proxyForServiceInfo", {
                   defaultValue:
@@ -969,7 +980,7 @@ export function CodebaseModelsPanel({
                 disabled={isSaving}
               />
             </label>
-            <label className="api-settings-field wide">
+            <label className="api-settings-field span-2">
               <span>{texts.baseUrl}</span>
               <input
                 value={draft.baseUrl}
@@ -978,7 +989,7 @@ export function CodebaseModelsPanel({
                 placeholder={texts.baseUrlPlaceholder}
               />
             </label>
-            <label className="api-settings-field wide">
+            <label className="api-settings-field span-2">
               <span>{texts.apiKey}</span>
               <div className="api-settings-password-wrap">
                 <input

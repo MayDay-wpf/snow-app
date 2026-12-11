@@ -668,7 +668,18 @@ export function DecisionModelsPanel(): React.JSX.Element {
                       />
                     </td>
                     <td className="cell-name">
-                      <strong>{model.name}</strong>
+                      <button
+                        className="cell-name-button"
+                        onClick={() => openEditDraft(model)}
+                        disabled={isSaving}
+                        type="button"
+                        title={t("settings.edit", { defaultValue: "Edit" })}
+                        aria-label={t("settings.apiEditProfile", {
+                          defaultValue: "Edit {name}",
+                        }).replace("{name}", model.name)}
+                      >
+                        <strong>{model.name}</strong>
+                      </button>
                     </td>
                     <td>
                       <ModelNameCell model={model.model} />
@@ -786,7 +797,7 @@ export function DecisionModelsPanel(): React.JSX.Element {
         closeLabel={t("settings.cancel", { defaultValue: "Cancel" })}
         onClose={closeDraft}
         closeDisabled={isSaving}
-        className="api-settings-editor-modal"
+        className="api-settings-editor-modal api-settings-wide-modal"
         footer={
           <>
             {draft ? (
@@ -887,7 +898,7 @@ export function DecisionModelsPanel(): React.JSX.Element {
                 placeholder={decisionModelDefaultModel(draft.provider)}
               />
             </label>
-            <label className="api-settings-field wide">
+            <label className="api-settings-field">
               <ApiSettingsFieldLabel
                 hint={t("settings.proxyForServiceInfo", {
                   defaultValue:
@@ -928,7 +939,7 @@ export function DecisionModelsPanel(): React.JSX.Element {
                 disabled={isSaving}
               />
             </label>
-            <label className="api-settings-field wide">
+            <label className="api-settings-field span-3">
               <ApiSettingsFieldLabel
                 hint={t("settings.decisionModelEndpointHint", {
                   values: { url: resolveDecisionModelEndpoint(draft) },
@@ -950,7 +961,7 @@ export function DecisionModelsPanel(): React.JSX.Element {
                 }
               />
             </label>
-            <label className="api-settings-field wide">
+            <label className="api-settings-field span-2">
               <span>
                 {t("settings.decisionModelApiKey", {
                   defaultValue: "API key",

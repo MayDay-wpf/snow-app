@@ -40,7 +40,10 @@ const pickDefaultModel = (
       .map((row) => row.model.trim().toLowerCase())
       .filter((model) => Boolean(model)),
   );
-  const candidates = [preferredModel.trim(), ...models.map((model) => model.id)];
+  const candidates = [
+    preferredModel.trim(),
+    ...models.map((model) => model.id),
+  ];
   return (
     candidates.find(
       (model) => Boolean(model) && !used.has(model.trim().toLowerCase()),
@@ -64,8 +67,9 @@ export function ModelParamOverridesField({
 }: ModelParamOverridesFieldProps): React.JSX.Element {
   const { t } = useI18n();
   const [fetchingIndex, setFetchingIndex] = useState<number | null>(null);
-  const [feedback, setFeedback] =
-    useState<ModelParamOverrideFeedback | null>(null);
+  const [feedback, setFeedback] = useState<ModelParamOverrideFeedback | null>(
+    null,
+  );
   // 模型清单尚未加载时新增的行：清单到达后自动补一个默认模型。
   const [pendingDefaultModel, setPendingDefaultModel] = useState(false);
 
@@ -204,17 +208,30 @@ export function ModelParamOverridesField({
 
   return (
     <div className="api-settings-form-section">
-      <strong className="api-settings-form-section-title">
-        {t("settings.formModelOverrides", {
-          defaultValue: "Model parameter overrides",
-        })}
-        <ApiSettingsHintIcon
-          hint={t("settings.apiModelOverridesHint", {
-            defaultValue:
-              "Override the context window and max output for specific model IDs; empty fields fall back to the profile values.",
+      <div className="api-settings-form-section-header">
+        <strong className="api-settings-form-section-title">
+          {t("settings.formModelOverrides", {
+            defaultValue: "Model parameter overrides",
           })}
-        />
-      </strong>
+          <ApiSettingsHintIcon
+            hint={t("settings.apiModelOverridesHint", {
+              defaultValue:
+                "Override the context window and max output for specific model IDs; empty fields fall back to the profile values.",
+            })}
+          />
+        </strong>
+        <button
+          type="button"
+          className="api-settings-form-btn secondary model-params-overrides-add"
+          onClick={addRow}
+          disabled={disabled}
+        >
+          <Plus size={15} strokeWidth={1.9} />
+          <span>
+            {t("settings.apiModelOverridesAdd", { defaultValue: "Add model" })}
+          </span>
+        </button>
+      </div>
       {rows.length === 0 ? (
         <p className="model-params-overrides-empty">
           {t("settings.apiModelOverridesEmpty", {
@@ -298,9 +315,7 @@ export function ModelParamOverridesField({
                     defaultValue: "Fill from model catalog",
                   })}
                   disabled={
-                    disabled ||
-                    fetchingIndex !== null ||
-                    !row.model.trim()
+                    disabled || fetchingIndex !== null || !row.model.trim()
                   }
                   onClick={() => void fetchRowLimits(index)}
                 >
@@ -336,17 +351,6 @@ export function ModelParamOverridesField({
           ))}
         </div>
       )}
-      <button
-        type="button"
-        className="api-settings-form-btn secondary model-params-overrides-add"
-        onClick={addRow}
-        disabled={disabled}
-      >
-        <Plus size={15} strokeWidth={1.9} />
-        <span>
-          {t("settings.apiModelOverridesAdd", { defaultValue: "Add model" })}
-        </span>
-      </button>
     </div>
   );
 }

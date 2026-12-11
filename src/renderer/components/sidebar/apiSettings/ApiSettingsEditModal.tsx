@@ -184,7 +184,7 @@ export function ApiSettingsEditModal({
       onClose={onClose}
       closeDisabled={isSaving}
       size="large"
-      className="api-settings-editor-modal"
+      className="api-settings-editor-modal api-settings-wide-modal"
       footer={
         editForm && (
           <ApiSettingsFormActions

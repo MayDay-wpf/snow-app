@@ -734,7 +734,7 @@ export function ApiSettingsTreePanel({
         onClose={toggleAddForm}
         closeDisabled={isBusy}
         size="large"
-        className="api-settings-editor-modal"
+        className="api-settings-editor-modal api-settings-wide-modal"
         footer={
           <ApiSettingsFormActions
             isSaving={isSaving}
