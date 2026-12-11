@@ -1,7 +1,10 @@
 import type { ApiConfigInput, ApiConfigRecord } from "../../../../preload";
 import {
   buildModelParamOverrideMap,
+  firstInvalidModelOverride,
   modelParamOverrideRows,
+  parseParamOverrideText,
+  profileParamOverrideText,
 } from "../../../../shared/modelParamOverrides";
 import {
   DEFAULT_API_BASE_URL,
@@ -326,6 +329,7 @@ export function apiConfigToForm(config: ApiConfigRecord): ApiConfigFormData {
       config.maxContextTokens != null ? String(config.maxContextTokens) : "",
     maxTokens: config.maxTokens != null ? String(config.maxTokens) : "",
     modelOverrides: modelParamOverrideRows(config.configJson),
+    paramOverride: profileParamOverrideText(config.configJson),
     maxContextTokensFollowModel: extractMaxContextTokensFollowModel(
       config.configJson,
     ),
@@ -455,6 +459,7 @@ export const emptyApiConfigForm = (
   maxContextTokens: "",
   maxTokens: "",
   modelOverrides: [],
+  paramOverride: "",
   maxContextTokensFollowModel: true,
   maxTokensFollowModel: true,
   streamIdleTimeoutSec: "",
@@ -488,6 +493,26 @@ export const parseOptionalInteger = (value: string): number | null => {
   return Number.isNaN(parsed) ? null : parsed;
 };
 
+/** 保存前校验高级参数覆盖 JSON；合法时返回 null。 */
+export const validateAdvancedOverrideJson = (
+  data: ApiConfigFormData,
+):
+  | { field: "modelOverrides"; model: string }
+  | { field: "paramOverride" }
+  | null => {
+  const invalidModel = firstInvalidModelOverride(data.modelOverrides);
+  if (invalidModel !== null) {
+    return { field: "modelOverrides", model: invalidModel };
+  }
+  if (
+    data.paramOverride.trim() &&
+    parseParamOverrideText(data.paramOverride) === undefined
+  ) {
+    return { field: "paramOverride" };
+  }
+  return null;
+};
+
 export function toApiConfigPayload(
   data: ApiConfigFormData,
   isActive: boolean,
@@ -518,6 +543,7 @@ export function toApiConfigPayload(
     data.maxContextTokens,
     autoCompressThresholdPercent,
   );
+  const paramOverride = parseParamOverrideText(data.paramOverride);
   const configJson = buildConfigJsonWithThinking(
     data.thinkingValue || DEFAULT_THINKING_VALUE,
     requestMethod,
@@ -533,6 +559,7 @@ export function toApiConfigPayload(
         parseOptionalInteger(data.maxContextTokens) ?? undefined,
       maxTokens: parseOptionalInteger(data.maxTokens) ?? undefined,
       modelOverrides: buildModelParamOverrideMap(data.modelOverrides),
+      paramOverride: paramOverride === undefined ? null : paramOverride,
       maxContextTokensFollowModel: data.maxContextTokensFollowModel,
       maxTokensFollowModel: data.maxTokensFollowModel,
       streamIdleTimeoutSec:

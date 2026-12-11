@@ -2875,9 +2875,9 @@ export const en = {
     "Leave empty to omit this parameter from requests.",
   "settings.formModelOverrides": "Model parameter overrides",
   "settings.apiModelOverridesHint":
-    "Override the context window and max output for specific model IDs; empty fields fall back to the profile values.",
+    "Override the context window, max output and request body for specific model IDs; empty fields fall back to the profile values.",
   "settings.apiModelOverridesEmpty":
-    "No overrides. Every model uses the profile context and output limits.",
+    "No overrides. Every model uses the profile context, output limits and request body.",
   "settings.apiModelOverridesModel": "Model ID",
   "settings.apiModelOverridesModelPlaceholder": "Select a model",
   "settings.apiModelOverridesContext": "Context window",
@@ -2889,6 +2889,43 @@ export const en = {
   "settings.apiModelOverridesFetched": "Filled from the model catalog.",
   "settings.apiModelOverridesFetchFailed":
     "No parameters found for this model.",
+  "settings.apiModelOverridesAdvanced": "Advanced parameters",
+  "settings.apiModelOverridesAdvancedLabel":
+    "Advanced request parameters (optional)",
+  "settings.apiModelOverridesAdvancedHint":
+    "Object keys are written literally into the request body top level, so dots are not paths; use operations paths for nested parameters (for example reasoning.effort, generationConfig.thinkingConfig.thinkingBudget or messages.0.content). set creates missing intermediate levels.",
+  "settings.formParamOverride": "Advanced request overrides",
+  "settings.apiParamOverrideHint":
+    "Leave empty to keep the request body unchanged; model-level advanced JSON runs first and profile-level rules apply last.\nObject keys are written literally into the top level; dots are not parsed as paths.\nUse operations paths for nested parameters: reasoning.effort, generationConfig.thinkingConfig.thinkingBudget, messages.0.content; -1, * and a[0].b are supported; set creates missing levels, merge merges objects, keep_origin preserves existing values.\nOperations: set, delete, merge, append, prepend, copy, move, replace, regex_replace, trim_prefix, trim_suffix, ensure_prefix, ensure_suffix, trim_space, to_lower, to_upper, return_error.\nConditions: full, prefix, suffix, contains, regex, gt, gte, lt, lte with AND/OR logic.",
+  "settings.apiParamOverrideFormat": "Format JSON",
+  "settings.paramOverrideVisualTab": "Visual",
+  "settings.paramOverrideAddRow": "Add parameter",
+  "settings.paramOverrideRemoveRow": "Remove parameter",
+  "settings.paramOverrideMode": "Operation",
+  "settings.paramOverrideModeSet": "Set",
+  "settings.paramOverrideModeDelete": "Delete",
+  "settings.paramOverridePath": "Parameter path",
+  "settings.paramOverridePathPlaceholder":
+    "Top-level key or path, e.g. reasoning.effort",
+  "settings.paramOverrideType": "Value type",
+  "settings.paramOverrideTypeString": "String",
+  "settings.paramOverrideTypeNumber": "Number",
+  "settings.paramOverrideTypeBoolean": "Boolean",
+  "settings.paramOverrideValue": "Value",
+  "settings.paramOverrideValuePlaceholder": "Value",
+  "settings.paramOverrideNumberPlaceholder": "Number; leave empty to omit it",
+  "settings.paramOverrideBooleanTrue": "true",
+  "settings.paramOverrideBooleanFalse": "false",
+  "settings.paramOverrideDeleteHint": "Remove this field from the request body",
+  "settings.paramOverrideEmpty":
+    "No overrides. Add a parameter to patch the request body.",
+  "settings.paramOverrideAdvancedKept":
+    "{{count}} advanced item(s) are editable only in JSON and are preserved.",
+  "settings.paramOverrideViewJson": "View JSON",
+  "settings.apiParamOverrideInvalidJson":
+    "Advanced overrides must be a valid JSON object.",
+  "settings.apiModelOverrideInvalidJson":
+    'Advanced parameters for model "{{model}}" must be a valid JSON object.',
   "settings.apiToolResultTokenLimit": "Tool result limit",
   "settings.apiToolResultTokenLimitHint":
     "Limits each text tool result to this percentage of the model context. Image results and image reads are not limited.",

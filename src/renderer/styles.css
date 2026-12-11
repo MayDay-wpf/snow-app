@@ -10157,6 +10157,157 @@ body.is-panel-resizing * {
   font-size: 11px;
 }
 
+/* 模型行高级 JSON 编辑区：跨满整行，弱化底色与行内字段区分 */
+.model-params-override-advanced {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-md);
+  background: var(--bg-secondary);
+}
+
+.model-params-override-icon-btn.is-active {
+  border-color: var(--border-color);
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+/* 高级参数覆盖编辑器：可视化 / JSON 双标签 */
+.param-override-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.param-override-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.param-override-tabs {
+  flex-shrink: 0;
+}
+
+.param-override-tabs .segmented-tab {
+  flex: 0 0 auto;
+  min-width: 84px;
+  padding: 5px 10px;
+  font-size: 11px;
+}
+
+.param-override-toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.param-override-visual,
+.param-override-json-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.param-override-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.param-override-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-md);
+  background: var(--bg-secondary);
+}
+
+.param-override-editor.is-compact .param-override-row {
+  background: var(--bg-primary);
+}
+
+.param-override-row-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.param-override-row-head > .api-settings-field {
+  flex: 1;
+}
+
+.param-override-row-body {
+  display: grid;
+  grid-template-columns:
+    minmax(84px, 0.4fr) minmax(96px, 0.45fr)
+    minmax(0, 1fr);
+  gap: 6px;
+  align-items: start;
+}
+
+.param-override-static {
+  display: flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 8px;
+  border: 1px dashed var(--border-light);
+  border-radius: var(--radius-md);
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.param-override-empty,
+.param-override-note {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.param-override-note-link {
+  margin-inline-start: 6px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent-color);
+  font: inherit;
+  cursor: pointer;
+}
+
+.param-override-note-link:hover {
+  text-decoration: underline;
+}
+
+.param-override-json {
+  min-height: 168px;
+}
+
+.param-override-json.is-compact {
+  min-height: 128px;
+}
+
+.param-override-error {
+  margin: 0;
+  color: var(--danger, #ef4444);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+/* 高级参数说明按行展示（Tooltip 内） */
+.param-override-hint {
+  white-space: pre-line;
+}
+
 @media (max-width: 680px) {
   .model-params-override-row {
     grid-template-columns: minmax(0, 1fr);
@@ -10164,6 +10315,10 @@ body.is-panel-resizing * {
 
   .model-params-override-actions {
     justify-content: flex-end;
+  }
+
+  .param-override-row-body {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 

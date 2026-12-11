@@ -2720,9 +2720,9 @@ export const zhTW = {
   "settings.apiMaxTokensHint": "留空則請求時不傳該參數。",
   "settings.formModelOverrides": "模型參數覆蓋",
   "settings.apiModelOverridesHint":
-    "按模型 id 單獨覆蓋上下文視窗與輸出上限；留空的欄位沿用設定的值。",
+    "按模型 id 單獨覆蓋上下文視窗、輸出上限與請求內容參數；留空的欄位沿用設定的值。",
   "settings.apiModelOverridesEmpty":
-    "尚無覆蓋。所有模型都使用設定的上下文與輸出上限。",
+    "尚無覆蓋。所有模型都使用設定的上下文、輸出上限與請求內容。",
   "settings.apiModelOverridesModel": "模型 id",
   "settings.apiModelOverridesModelPlaceholder": "選擇模型",
   "settings.apiModelOverridesContext": "上下文視窗",
@@ -2733,6 +2733,40 @@ export const zhTW = {
   "settings.apiModelOverridesFetch": "從模型庫填入",
   "settings.apiModelOverridesFetched": "已從模型庫填入。",
   "settings.apiModelOverridesFetchFailed": "未查詢到該模型的參數。",
+  "settings.apiModelOverridesAdvanced": "進階參數",
+  "settings.apiModelOverridesAdvancedLabel": "進階請求參數（選填）",
+  "settings.apiModelOverridesAdvancedHint":
+    "物件鍵按字面寫入請求內容頂層，不解析點號；多層級參數用 operations 的 path（如 reasoning.effort、generationConfig.thinkingConfig.thinkingBudget、messages.0.content）。set 會自動建立缺少的中間層級。",
+  "settings.formParamOverride": "進階參數覆蓋",
+  "settings.apiParamOverrideHint":
+    "留空表示不修改請求內容；模型級進階 JSON 先執行，設定級規則最後覆蓋。\n物件鍵按字面寫入頂層，點號不會被解析成路徑。\n多層級用 operations 的 path：reasoning.effort、generationConfig.thinkingConfig.thinkingBudget、messages.0.content；支援 -1、* 與 a[0].b；set 自動建立缺少層級，merge 局部合併物件，keep_origin 保留已有值。\noperations：set、delete、merge、append、prepend、copy、move、replace、regex_replace、trim_prefix、trim_suffix、ensure_prefix、ensure_suffix、trim_space、to_lower、to_upper、return_error。\nconditions：full、prefix、suffix、contains、regex、gt、gte、lt、lte，支援 AND/OR。",
+  "settings.apiParamOverrideFormat": "格式化 JSON",
+  "settings.paramOverrideVisualTab": "視覺化",
+  "settings.paramOverrideAddRow": "新增參數",
+  "settings.paramOverrideRemoveRow": "移除參數",
+  "settings.paramOverrideMode": "操作",
+  "settings.paramOverrideModeSet": "設定",
+  "settings.paramOverrideModeDelete": "刪除",
+  "settings.paramOverridePath": "參數路徑",
+  "settings.paramOverridePathPlaceholder": "頂層鍵或路徑，如 reasoning.effort",
+  "settings.paramOverrideType": "類型",
+  "settings.paramOverrideTypeString": "字串",
+  "settings.paramOverrideTypeNumber": "數字",
+  "settings.paramOverrideTypeBoolean": "布林",
+  "settings.paramOverrideValue": "值",
+  "settings.paramOverrideValuePlaceholder": "值",
+  "settings.paramOverrideNumberPlaceholder": "數字，留空則不寫入",
+  "settings.paramOverrideBooleanTrue": "true",
+  "settings.paramOverrideBooleanFalse": "false",
+  "settings.paramOverrideDeleteHint": "刪除請求內容中的該欄位",
+  "settings.paramOverrideEmpty": "尚無覆蓋。新增參數後會寫入請求內容。",
+  "settings.paramOverrideAdvancedKept":
+    "還有 {{count}} 項進階內容僅在 JSON 中編輯，會原樣保留。",
+  "settings.paramOverrideViewJson": "在 JSON 中查看",
+  "settings.apiParamOverrideInvalidJson":
+    "進階參數覆蓋必須是合法的 JSON 物件。",
+  "settings.apiModelOverrideInvalidJson":
+    '模型 "{{model}}" 的進階參數必須是合法的 JSON 物件。',
   "settings.apiToolResultTokenLimit": "工具回傳結果限制",
   "settings.apiToolResultTokenLimitHint":
     "限制每個文字工具結果最多佔模型上下文的此百分比。圖片回傳和圖片讀取不受限制。",

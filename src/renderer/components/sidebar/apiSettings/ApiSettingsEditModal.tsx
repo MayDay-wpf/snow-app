@@ -7,7 +7,11 @@ import {
   ApiSettingsFormActions,
   ApiSettingsFormPanel,
 } from "./ApiSettingsFormPanel";
-import { apiConfigToForm, toApiConfigPayload } from "./apiSettingsUtils";
+import {
+  apiConfigToForm,
+  toApiConfigPayload,
+  validateAdvancedOverrideJson,
+} from "./apiSettingsUtils";
 import {
   readProxyBindingValue,
   writeProxyBinding,
@@ -110,6 +114,22 @@ export function ApiSettingsEditModal({
         t("settings.apiManualProfileRequired", {
           defaultValue: "Profile name is required.",
         }),
+      );
+      return;
+    }
+
+    const overrideIssue = validateAdvancedOverrideJson(editForm);
+    if (overrideIssue) {
+      setError(
+        overrideIssue.field === "modelOverrides"
+          ? t("settings.apiModelOverrideInvalidJson", {
+              defaultValue:
+                'Advanced parameters for model "{{model}}" must be a valid JSON object.',
+              values: { model: overrideIssue.model || "-" },
+            })
+          : t("settings.apiParamOverrideInvalidJson", {
+              defaultValue: "Advanced overrides must be a valid JSON object.",
+            }),
       );
       return;
     }

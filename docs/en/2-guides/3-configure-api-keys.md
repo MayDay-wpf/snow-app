@@ -141,8 +141,12 @@ Writable fields (all optional; omitted fields keep their current values):
 `advancedModel`, `basicModel`, `supportsVision`, `visionBaseUrl`, `visionApiKey`,
 `visionRequestMethod`, `visionModel`, `maxContextTokens`, `maxTokens`,
 `streamIdleTimeoutSec`, `enableAutoCompress`, `autoCompressThreshold`,
-`maxRetries`, `retryBaseDelayMs`, `isActive`, etc. `configJson` is generated
-automatically.
+`maxRetries`, `retryBaseDelayMs`, `partialRetryMaxChars`, `systemPromptIdsJson`,
+`customHeaderSchemeId`, `isActive`, `paramOverride`, `modelOverrides`, etc.
+`configJson` is generated automatically. `paramOverride` is a profile-level request-body
+override (the whole field is replaced; `null` clears it); `modelOverrides` is the
+model-level override map (merged by model id; a model value of `null` removes it;
+`null` clears the whole field). See ⑦ below for the syntax.
 
 #### ④ Switch the active profile
 
@@ -189,6 +193,49 @@ config-manage action=delete scope=apiProfiles key=profile-name confirmed=true
 
 The storage layer automatically keeps at least one active profile (seeding the
 default one if necessary).
+
+#### ⑦ Advanced request overrides (optional)
+
+Profile-level overrides go into `paramOverride` (applied to every request); model-level
+overrides go into `modelOverrides`. Both share the same format and source as
+**Settings → API Settings → advanced overrides / model overrides**.
+
+```json
+{
+  "paramOverride": {
+    "temperature": 0.7,
+    "operations": [
+      { "mode": "set", "path": "reasoning.effort", "value": "high" },
+      { "mode": "delete", "path": "stream_options.include_usage" }
+    ]
+  },
+  "modelOverrides": {
+    "deepseek-chat": {
+      "maxContextTokens": 128000,
+      "maxTokens": 8192,
+      "params": {
+        "operations": [
+          { "mode": "set", "path": "thinking.budget_tokens", "value": 4096 }
+        ]
+      }
+    }
+  }
+}
+```
+
+Pass that JSON as the `value` of `config-manage action=set scope=apiProfiles key=<profile-name>`.
+
+- `paramOverride`: top-level keys are written literally into the body; `operations`
+  runs in order (`set/delete/merge/append/prepend/copy/move/replace/regex_replace/trim_prefix/trim_suffix/ensure_prefix/ensure_suffix/trim_space/to_lower/to_upper/return_error`)
+  and accepts `conditions` (`full`/`prefix`/`suffix`/`contains`/`regex`/`gt`/`gte`/`lt`/`lte`, `AND`/`OR`).
+  Paths support `a.b.0.c`, `-1`, `*` and `a[0].b`; `set` creates missing intermediate
+  levels. The whole field is replaced; `null` clears it — read it with `action=get`
+  before replacing.
+- `modelOverrides`: `{modelId: {maxContextTokens?, maxTokens?, params?}}`, **merged by
+  model id** (only the models you pass change); a model value of `null` removes that
+  model; `null` clears the whole field. `params` uses the same override object;
+  model-level rules run first and profile-level rules apply last.
+- Both are stored in `snowcfg` and take effect for new requests immediately.
 
 ### 5.2 Effect of writes
 

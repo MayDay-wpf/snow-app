@@ -183,7 +183,7 @@ async fn create_anthropic_response_async(
         &payload,
     )
     .await?;
-    let (endpoint, payload) = crate::api::oauth::plugin::transform_request(
+    let (endpoint, mut payload) = crate::api::oauth::plugin::transform_request(
         &api_config,
         "anthropic",
         &model,
@@ -192,6 +192,7 @@ async fn create_anthropic_response_async(
         &mut custom_headers,
     )
     .await?;
+    crate::param_override::apply_api_config_param_override(&api_config, &model, &mut payload)?;
     let retry_options = RetryOptions::from_config(
         api_config.max_retries,
         api_config.retry_base_delay_ms,

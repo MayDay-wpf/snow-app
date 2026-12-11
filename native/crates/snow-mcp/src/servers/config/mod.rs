@@ -3059,6 +3059,9 @@ KEY RULES: (1) hookType whitelist: onUserMessage, beforeToolCall, toolConfirmati
         let items: Vec<Value> = records
             .iter()
             .map(|record| {
+                let config_json =
+                    serde_json::from_str::<Value>(&record.config_json).unwrap_or(Value::Null);
+                let snowcfg = config_json.get("snowcfg");
                 json!({
                     "profileName": record.profile_name,
                     "displayName": record.display_name,
@@ -3077,6 +3080,14 @@ KEY RULES: (1) hookType whitelist: onUserMessage, beforeToolCall, toolConfirmati
                     "visionModel": record.vision_model,
                     "maxContextTokens": record.max_context_tokens,
                     "maxTokens": record.max_tokens,
+                    "paramOverride": snowcfg
+                        .and_then(|value| value.get("paramOverride"))
+                        .cloned()
+                        .unwrap_or(Value::Null),
+                    "modelOverrides": snowcfg
+                        .and_then(|value| value.get("modelOverrides"))
+                        .cloned()
+                        .unwrap_or(Value::Null),
                     "source": record.source,
                     "updatedAt": record.updated_at,
                 })
@@ -3088,6 +3099,7 @@ KEY RULES: (1) hookType whitelist: onUserMessage, beforeToolCall, toolConfirmati
             "count": items.len(),
             "guidance": "API PROFILES - config-manage action=set scope=apiProfiles key=<profileName> value={...} creates or updates a profile in the app database (same as the UI; takes effect immediately).\n\
         KEY RULES: (1) an empty or omitted apiKey/visionApiKey ALWAYS keeps the existing key — create a keyless profile first (value={baseUrl, advancedModel, basicModel}), then ask the user for the key and fill it in with value={apiKey}; (2) switch the active profile with value={isActive:true} (the DB is the runtime source of truth and applies to NEW conversations - existing conversations keep the profile they bound at creation, and sub-agent sessions are strictly bound); unlike scope=app activeProfile which is only the CLI compatibility layer; (3) omitted fields keep current values for existing profiles and use defaults for new ones; configJson is generated automatically; (4) delete requires confirmed:true after askUserQuestion; (5) apiKey/visionApiKey are always masked in responses.\n\
+        PARAM OVERRIDES: value.paramOverride (object; null clears) patches every request body: literal top-level keys plus operations:[{mode,path,value?,keep_origin?,conditions?,logic?,from?,to?}]. Paths support a.b.0.c, -1, * and a[0].b; modes include set/delete/merge/append/prepend/copy/move/replace/regex_replace/trim_prefix/trim_suffix/ensure_prefix/ensure_suffix/trim_space/to_lower/to_upper/return_error; conditions include full/prefix/suffix/contains/regex/gt/gte/lt/lte. value.modelOverrides is {modelId:{maxContextTokens?,maxTokens?,params?}} and is MERGED by model id (a modelId value of null removes that model; null clears all); params accepts the same override object. Read the current value before replacing paramOverride.\n\
         Full guide: ~/.snowapp/docs/zh-CN/2-使用指南/3-配置API密钥与模型.md (en: en/2-guides/3-configure-api-keys.md)",
         }))
     }
@@ -3232,8 +3244,126 @@ KEY RULES: (1) hookType whitelist: onUserMessage, beforeToolCall, toolConfirmati
         );
         let source = text_field("source", "manual");
 
+        // 高级请求参数覆盖：snowcfg.paramOverride / modelOverrides。
+        // 未提供 = 保留现值；显式 null = 清空；modelOverrides 按模型 id 合并。
+        let existing_config = existing
+            .as_ref()
+            .and_then(|record| serde_json::from_str::<Value>(&record.config_json).ok())
+            .unwrap_or_else(|| json!({}));
+        let model_overrides_value: Option<Value> = match value.get("modelOverrides") {
+            None => None,
+            Some(Value::Null) => Some(json!({})),
+            Some(Value::Object(input)) => {
+                let mut merged = existing_config
+                    .get("snowcfg")
+                    .and_then(|snowcfg| snowcfg.get("modelOverrides"))
+                    .and_then(Value::as_object)
+                    .cloned()
+                    .unwrap_or_default();
+                for (model, entry) in input {
+                    let model = model.trim();
+                    if model.is_empty() {
+                        continue;
+                    }
+                    if entry.is_null() {
+                        merged.remove(model);
+                        continue;
+                    }
+                    let Some(entry_object) = entry.as_object() else {
+                        return Err(Error::new(
+                            Status::InvalidArg,
+                            format!("modelOverrides[{model}] must be an object or null"),
+                        ));
+                    };
+                    for field_name in ["maxContextTokens", "maxTokens"] {
+                        if let Some(field) = entry_object.get(field_name) {
+                            if field.is_null() {
+                                continue;
+                            }
+                            let Some(number) = field.as_i64() else {
+                                return Err(Error::new(
+                                    Status::InvalidArg,
+                                    format!(
+                                        "modelOverrides[{model}].{field_name} must be an integer or null"
+                                    ),
+                                ));
+                            };
+                            if number <= 0 {
+                                return Err(Error::new(
+                                    Status::InvalidArg,
+                                    format!(
+                                        "modelOverrides[{model}].{field_name} must be greater than 0"
+                                    ),
+                                ));
+                            }
+                        }
+                    }
+                    if let Some(params) = entry_object.get("params") {
+                        if !params.is_null() && !params.is_object() {
+                            return Err(Error::new(
+                                Status::InvalidArg,
+                                format!(
+                                    "modelOverrides[{model}].params must be an object or null"
+                                ),
+                            ));
+                        }
+                    }
+                    merged.insert(model.to_string(), entry.clone());
+                }
+                Some(Value::Object(merged))
+            }
+            Some(_) => {
+                return Err(Error::new(
+                    Status::InvalidArg,
+                    "modelOverrides must be an object keyed by model id, or null to clear"
+                        .to_string(),
+                ))
+            }
+        };
+        let param_override_value: Option<Value> = match value.get("paramOverride") {
+            None => None,
+            Some(Value::Null) => Some(Value::Null),
+            Some(Value::Object(spec)) => {
+                if let Some(operations) = spec.get("operations") {
+                    let Some(items) = operations.as_array() else {
+                        return Err(Error::new(
+                            Status::InvalidArg,
+                            "paramOverride.operations must be an array".to_string(),
+                        ));
+                    };
+                    for (index, operation) in items.iter().enumerate() {
+                        let Some(operation) = operation.as_object() else {
+                            return Err(Error::new(
+                                Status::InvalidArg,
+                                format!("paramOverride.operations[{index}] must be an object"),
+                            ));
+                        };
+                        let has_mode = operation
+                            .get("mode")
+                            .and_then(Value::as_str)
+                            .map(str::trim)
+                            .filter(|mode| !mode.is_empty())
+                            .is_some();
+                        if !has_mode {
+                            return Err(Error::new(
+                                Status::InvalidArg,
+                                format!("paramOverride.operations[{index}].mode is required"),
+                            ));
+                        }
+                    }
+                }
+                Some(Value::Object(spec.clone()))
+            }
+            Some(_) => {
+                return Err(Error::new(
+                    Status::InvalidArg,
+                    "paramOverride must be a JSON object or null to clear".to_string(),
+                ))
+            }
+        };
+
         // config_json 自动组装（与 UI normalizeApiConfigInput 的 manualConfig 规范一致）。
-        let config_json = json!({
+        let mut config_json_value = json!({
             "snowcfg": {
                 "baseUrl": base_url,
                 "baseUrlMode": base_url_mode,
@@ -3259,8 +3389,19 @@ KEY RULES: (1) hookType whitelist: onUserMessage, beforeToolCall, toolConfirmati
                 "customHeaderSchemeId": custom_header_scheme_id,
                 "source": source,
             }
-        })
-        .to_string();
+        });
+        if let Some(snowcfg) = config_json_value
+            .get_mut("snowcfg")
+            .and_then(|snowcfg| snowcfg.as_object_mut())
+        {
+            if let Some(model_overrides) = model_overrides_value {
+                snowcfg.insert("modelOverrides".to_string(), model_overrides);
+            }
+            if let Some(param_override) = param_override_value {
+                snowcfg.insert("paramOverride".to_string(), param_override);
+            }
+        }
+        let config_json = config_json_value.to_string();
 
         let item = crate::storage::ApiConfigInput {
             profile_name: profile_name.clone(),
@@ -4285,7 +4426,7 @@ SCOPE REFERENCE:
 15. skills (delegated to the skills config service): key=skillId; value {enabled: bool} toggles a skill, {url, location: "global"|"project"} installs from GitHub; delete uninstalls (requires confirmed).
 16. Logs are read with action=logs (Snow App SQLite). ~/.snow/log/ belongs to Snow CLI and is not exposed here.
 17. personalization (~/.snow/ROLE.md): key=role; plain markdown, not JSON; get returns the full text, set replaces the whole file (value must be a string; takes effect in the next conversation), delete removes it (restores default rules, requires confirmed).
-18. apiProfiles (app DB): key=profileName; value={displayName?, baseUrl?, baseUrlMode?, apiKey?, requestMethod?, advancedModel?, basicModel?, supportsVision?, visionBaseUrl?, visionApiKey?, visionRequestMethod?, visionModel?, maxContextTokens?, maxTokens?, isActive?, customHeaderSchemeId?, ...}. An empty or omitted apiKey/visionApiKey ALWAYS keeps the existing key (create keyless profiles first, fill the key later); isActive:true switches the active profile immediately; omitted fields keep current values; configJson is generated automatically; delete removes a profile (requires confirmed; if none is active afterwards one remaining profile is activated).
+18. apiProfiles (app DB): key=profileName; value={displayName?, baseUrl?, baseUrlMode?, apiKey?, requestMethod?, advancedModel?, basicModel?, supportsVision?, visionBaseUrl?, visionApiKey?, visionRequestMethod?, visionModel?, maxContextTokens?, maxTokens?, streamIdleTimeoutSec?, enableAutoCompress?, autoCompressThreshold?, maxRetries?, retryBaseDelayMs?, partialRetryMaxChars?, systemPromptIdsJson?, customHeaderSchemeId?, isActive?, paramOverride?, modelOverrides?}. An empty or omitted apiKey/visionApiKey ALWAYS keeps the existing key (create keyless profiles first, fill the key later); isActive:true switches the active profile immediately; omitted fields keep current values; configJson is generated automatically; delete removes a profile (requires confirmed; if none is active afterwards one remaining profile is activated). paramOverride is a request-body override object applied to every chat request: literal top-level keys plus operations:[{mode, path, value?, keep_origin?, conditions?, logic?, from?, to?}]; null clears it. Paths support a.b.0.c, -1, * and a[0].b; modes: set/delete/merge/append/prepend/copy/move/replace/regex_replace/trim_prefix/trim_suffix/ensure_prefix/ensure_suffix/trim_space/to_lower/to_upper/return_error; conditions: full/prefix/suffix/contains/regex/gt/gte/lt/lte. modelOverrides is {modelId: {maxContextTokens?, maxTokens?, params?}} MERGED by model id (a modelId value of null removes that model; null clears all); params accepts the same override object. Read the current value before replacing paramOverride.
 19. userscripts (app DB + ~/.snowapp/browser-script/): key=scriptId ("new" creates one). RECOMMENDED install flow: write the full source with the filesystem server first, then set value={sourcePath: "/abs/path/script.user.js"} — the backend reads the file, avoiding huge tool args; small scripts may use {raw: "..."}; {enabled: bool} toggles; {values: {...}} writes GM_* persisted values and {deleteValues: [...]} removes them; get returns metadata + full source + GM values; delete uninstalls (DB row + file, requires confirmed).
 20. customHeaderSchemes (app DB, live): key=schemeId ("new" generates an id); value={name?, headers?, isActive?, sortOrder?}; headers is {headerName: value} MERGED into the existing headers (null removes a header); name is required for a new scheme; isActive:true activates it exclusively, and an API profile with an empty customHeaderSchemeId then uses the active scheme; header values are masked on read and support the {{session_id}} placeholder; delete reports affectedProfiles (requires confirmed).
 21. mcpServers (app DB, live, project-level supported): key=server name ("new" creates one from value.name; renaming is unsupported); value={name?, type?("stdio"|"sse"|"http"), url?, command?, args?, env?, headers?, enabled?, timeoutMs?, deferLoading?} MERGED into the record (stdio needs command, http/sse need url; servers written here use source=manual so the Snow CLI sync never deletes them); deferLoading=true keeps the server's tool schemas out of the request context and makes them searchable via toolSearch-discover; value.tools={toolName:bool} or value.disabledTools=[...] flips tool-level switches; env/headers values are masked on read; delete removes one server (requires confirmed). Changes apply at the next tool discovery; a live MCP session may need an app restart or reconnect.

@@ -113,7 +113,10 @@ allowed-tools:
   空/省略 `apiKey` 一律保留旧值（支持"无密钥建档→用户后补密钥"）；未提供字段
   保留现值；`isActive:true` 切换（**新会话生效**，已有会话绑定创建时档案——
   会话隔离）；删除先 `askUserQuestion` 再 `confirmed=true`；密钥读取一律脱敏
-  （如 `sk-****abcd`），**不索要/展示明文**。→ `3-配置API密钥与模型.md#5`
+  （如 `sk-****abcd`），**不索要/展示明文**。高级覆盖传 `paramOverride`
+  （请求体，整字段替换/`null` 清空）与 `modelOverrides`（按模型 id 合并，
+  模型值 `null` 删除、整字段 `null` 清空；`params` 语法同 `paramOverride`）。
+  → `3-配置API密钥与模型.md#5`
 - **MCP 服务器**：`settings.mcpServers`（全局自动同步 DB 立即生效；项目级传
   `projectId` 全量替换，value 为 `{name: {type,url,command,args,env,headers,enabled,timeoutMs}}`）。
   → `1-配置MCP服务器.md`

@@ -158,7 +158,11 @@ config-manage action=set scope=apiProfiles key=档案名 value={"advancedModel":
 `supportsVision`、`visionBaseUrl`、`visionApiKey`、`visionRequestMethod`、
 `visionModel`、`maxContextTokens`、`maxTokens`、`streamIdleTimeoutSec`、
 `enableAutoCompress`、`autoCompressThreshold`、`maxRetries`、`retryBaseDelayMs`、
-`isActive` 等；`configJson` 自动组装，无需提供。
+`partialRetryMaxChars`、`systemPromptIdsJson`、`customHeaderSchemeId`、
+`isActive`、`paramOverride`、`modelOverrides` 等；`configJson` 自动组装，无需提供。
+其中 `paramOverride` 为档案级请求体覆盖（整字段替换，`null` 清空），
+`modelOverrides` 为模型级覆盖（按模型 id 合并，模型值 `null` 删除该模型，整字段 `null` 清空），
+详细语法见下方 ⑦。
 
 #### ④ 切换档案
 
@@ -201,6 +205,46 @@ config-manage action=delete scope=apiProfiles key=档案名 confirmed=true
 ```
 
 删除后存储层自动保证至少一个生效档案（必要时 seed 默认档案）。
+
+#### ⑦ 高级参数覆盖（可选）
+
+档案级覆盖写入 `paramOverride`（对所有请求生效），模型级覆盖写入 `modelOverrides`；
+两者与 **设置 → API 设置 → 高级参数覆盖 / 模型参数覆盖** 同源，格式也一致。
+
+```json
+{
+  "paramOverride": {
+    "temperature": 0.7,
+    "operations": [
+      { "mode": "set", "path": "reasoning.effort", "value": "high" },
+      { "mode": "delete", "path": "stream_options.include_usage" }
+    ]
+  },
+  "modelOverrides": {
+    "deepseek-chat": {
+      "maxContextTokens": 128000,
+      "maxTokens": 8192,
+      "params": {
+        "operations": [
+          { "mode": "set", "path": "thinking.budget_tokens", "value": 4096 }
+        ]
+      }
+    }
+  }
+}
+```
+
+把这段 JSON 作为 `value` 传给 `config-manage action=set scope=apiProfiles key=档案名`。
+
+- `paramOverride`：顶层键按字面量写入请求体；`operations` 按顺序执行
+  `set/delete/merge/append/prepend/copy/move/replace/regex_replace/trim_prefix/trim_suffix/ensure_prefix/ensure_suffix/trim_space/to_lower/to_upper/return_error`，
+  可带 `conditions`（`full`/`prefix`/`suffix`/`contains`/`regex`/`gt`/`gte`/`lt`/`lte`，`AND`/`OR`）。
+  路径支持 `a.b.0.c`、`-1`、`*` 与 `a[0].b`；`set` 会自动创建缺失的中间层级。
+  **整字段替换**，`null` 清空；修改前先 `action=get` 读取现值。
+- `modelOverrides`：`{模型 id: {maxContextTokens?, maxTokens?, params?}}`，按模型 id **合并**
+  （只改传入的模型，其余模型保留）；模型值传 `null` 删除该模型；整字段 `null` 清空。
+  `params` 与 `paramOverride` 使用同一套覆盖语法；模型级先执行，档案级最后覆盖。
+- 写入 `snowcfg`，保存后立即对新请求生效。
 
 ### 5.2 生效方式
 

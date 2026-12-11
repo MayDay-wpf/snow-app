@@ -9,6 +9,7 @@ import { ChevronDown, Eye, EyeOff } from "lucide-react";
 import { useI18n } from "../../../i18n";
 import { ApiModelCombobox } from "./ApiModelCombobox";
 import { ModelParamOverridesField } from "./ModelParamOverridesField";
+import { ParamOverrideField } from "./ParamOverrideField";
 import { ApiSettingsFieldLabel } from "./ApiSettingsFieldLabel";
 import { CustomSelect } from "../../common/CustomSelect";
 import { RangeSlider } from "../../common/RangeSlider";
@@ -966,6 +967,12 @@ export function ApiSettingsFormFields({
         preferredModel={data.advancedModel}
         onRequestModels={() => void loadModelOptions("advancedModel")}
         onRetryModels={() => void loadModelOptions("advancedModel", true)}
+      />
+
+      <ParamOverrideField
+        value={data.paramOverride}
+        onChange={(value) => onChange("paramOverride", value)}
+        disabled={disabled}
       />
 
       <div className="api-settings-form-section">

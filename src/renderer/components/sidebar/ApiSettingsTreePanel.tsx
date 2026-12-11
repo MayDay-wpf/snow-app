@@ -33,6 +33,7 @@ import { buildDuplicateName } from "./duplicateName";
 import {
   emptyApiConfigForm,
   toApiConfigPayload,
+  validateAdvancedOverrideJson,
 } from "./apiSettings/apiSettingsUtils";
 import { writeProxyBinding } from "./proxyBrowserSettings/proxyBindings";
 import {
@@ -160,6 +161,22 @@ export function ApiSettingsTreePanel({
         t("settings.apiManualProfileRequired", {
           defaultValue: "Profile name is required.",
         }),
+      );
+      return;
+    }
+
+    const overrideIssue = validateAdvancedOverrideJson(addForm);
+    if (overrideIssue) {
+      setError(
+        overrideIssue.field === "modelOverrides"
+          ? t("settings.apiModelOverrideInvalidJson", {
+              defaultValue:
+                'Advanced parameters for model "{{model}}" must be a valid JSON object.',
+              values: { model: overrideIssue.model || "-" },
+            })
+          : t("settings.apiParamOverrideInvalidJson", {
+              defaultValue: "Advanced overrides must be a valid JSON object.",
+            }),
       );
       return;
     }

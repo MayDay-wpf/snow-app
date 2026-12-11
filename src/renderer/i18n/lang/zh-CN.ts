@@ -2719,9 +2719,9 @@ export const zhCN = {
   "settings.apiMaxTokensHint": "留空则请求时不传该参数。",
   "settings.formModelOverrides": "模型参数覆盖",
   "settings.apiModelOverridesHint":
-    "按模型 id 单独覆盖上下文窗口与输出上限；留空的字段沿用档案值。",
+    "按模型 id 单独覆盖上下文窗口、输出上限与请求体参数；留空的字段沿用档案值。",
   "settings.apiModelOverridesEmpty":
-    "暂无覆盖。所有模型都使用档案的上下文与输出上限。",
+    "暂无覆盖。所有模型都使用档案的上下文、输出上限与请求体。",
   "settings.apiModelOverridesModel": "模型 id",
   "settings.apiModelOverridesModelPlaceholder": "选择模型",
   "settings.apiModelOverridesContext": "上下文窗口",
@@ -2732,6 +2732,40 @@ export const zhCN = {
   "settings.apiModelOverridesFetch": "从模型库填充",
   "settings.apiModelOverridesFetched": "已从模型库填充。",
   "settings.apiModelOverridesFetchFailed": "未查询到该模型的参数。",
+  "settings.apiModelOverridesAdvanced": "高级参数",
+  "settings.apiModelOverridesAdvancedLabel": "高级请求参数（可选）",
+  "settings.apiModelOverridesAdvancedHint":
+    "对象键按字面量写入请求体顶层，不解析点号；多层级参数用 operations 的 path（如 reasoning.effort、generationConfig.thinkingConfig.thinkingBudget、messages.0.content）。set 会自动创建缺失的中间层级。",
+  "settings.formParamOverride": "高级参数覆盖",
+  "settings.apiParamOverrideHint":
+    "留空表示不修改请求体；模型级高级 JSON 先执行，档案级规则最后覆盖。\n对象键按字面量写入顶层，点号不会被解析成路径。\n多层级用 operations 的 path：reasoning.effort、generationConfig.thinkingConfig.thinkingBudget、messages.0.content；支持 -1、* 与 a[0].b；set 自动创建缺失层级，merge 局部合并对象，keep_origin 保留已有值。\noperations：set、delete、merge、append、prepend、copy、move、replace、regex_replace、trim_prefix、trim_suffix、ensure_prefix、ensure_suffix、trim_space、to_lower、to_upper、return_error。\nconditions：full、prefix、suffix、contains、regex、gt、gte、lt、lte，支持 AND/OR。",
+  "settings.apiParamOverrideFormat": "格式化 JSON",
+  "settings.paramOverrideVisualTab": "可视化",
+  "settings.paramOverrideAddRow": "添加参数",
+  "settings.paramOverrideRemoveRow": "移除参数",
+  "settings.paramOverrideMode": "操作",
+  "settings.paramOverrideModeSet": "设置",
+  "settings.paramOverrideModeDelete": "删除",
+  "settings.paramOverridePath": "参数路径",
+  "settings.paramOverridePathPlaceholder": "顶层键或路径，如 reasoning.effort",
+  "settings.paramOverrideType": "类型",
+  "settings.paramOverrideTypeString": "字符串",
+  "settings.paramOverrideTypeNumber": "数字",
+  "settings.paramOverrideTypeBoolean": "布尔",
+  "settings.paramOverrideValue": "值",
+  "settings.paramOverrideValuePlaceholder": "值",
+  "settings.paramOverrideNumberPlaceholder": "数字，留空则不写入",
+  "settings.paramOverrideBooleanTrue": "true",
+  "settings.paramOverrideBooleanFalse": "false",
+  "settings.paramOverrideDeleteHint": "删除请求体中的该字段",
+  "settings.paramOverrideEmpty": "暂无覆盖。添加参数后会写入请求体。",
+  "settings.paramOverrideAdvancedKept":
+    "还有 {{count}} 项高级内容仅在 JSON 中编辑，会原样保留。",
+  "settings.paramOverrideViewJson": "在 JSON 中查看",
+  "settings.apiParamOverrideInvalidJson":
+    "高级参数覆盖必须是合法的 JSON 对象。",
+  "settings.apiModelOverrideInvalidJson":
+    '模型 "{{model}}" 的高级参数必须是合法的 JSON 对象。',
   "settings.apiToolResultTokenLimit": "工具返回结果限制",
   "settings.apiToolResultTokenLimitHint":
     "限制每个文本工具结果最多占模型上下文的此百分比。图片返回和图片读取不受限制。",
