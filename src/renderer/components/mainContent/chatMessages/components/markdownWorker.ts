@@ -664,7 +664,8 @@ const EXTENSIONLESS_FILE_NAMES = new Set([
   "vagrantfile",
 ]);
 
-const FILE_PATH_LINE_SUFFIX_RE = /(?::\d+(?:[-–]\d+)?|#L\d+(?:-L?\d+)?)$/i;
+const FILE_PATH_LINE_SUFFIX_RE =
+  /(?::L?\d+(?:[-–]L?\d+)?|#L\d+(?:[-–]L?\d+)?)$/i;
 const FILE_PATH_PREFIX_RE = /^(?:[a-zA-Z]:[\\/]|\.{1,2}[\\/]|[\\/])/;
 const FILE_PATH_SEGMENT_RE = /^[^\s\\/:*?"<>|`'(){},;=!&^%$#~]+$/;
 const DOMAIN_LIKE_SEGMENT_RE = /^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i;

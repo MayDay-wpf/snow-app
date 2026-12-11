@@ -62,11 +62,21 @@ export const openBrowserFile = (path: string, isSsh = false): boolean => {
   return true;
 };
 
+/** 路径尾部的行号后缀：`:42`、`:L42`、`:L42-L50`、`#L42`。 */
+const FILE_LINE_SUFFIX_RE = /(?::L?\d+(?:[-–]L?\d+)?|#L\d+(?:[-–]L?\d+)?)$/i;
+
 export const isFileLinkHref = (href: string): boolean => {
   if (!href || href.length > 4096 || href.startsWith("#")) return false;
-  if (/^file:/i.test(href)) return localFileUrlToPath(href) !== undefined;
-  if (/^[a-z][a-z0-9+.-]*:/i.test(href) && !/^[a-z]:[\\/]/i.test(href)) {
-    return /^ssh:\/\//i.test(href);
+  if (/^file:/i.test(href)) {
+    return (
+      localFileUrlToPath(href) !== undefined ||
+      localFileUrlToPath(href.replace(FILE_LINE_SUFFIX_RE, "")) !== undefined
+    );
   }
-  return /[\\/]/.test(href) || /\.[a-z0-9]{1,12}(?:#L\d+)?$/i.test(href);
+  // 先剥离行号再判断 scheme：`Main.java:42` 的 `Main.java:` 不是协议。
+  const path = href.replace(FILE_LINE_SUFFIX_RE, "");
+  if (/^[a-z][a-z0-9+.-]*:/i.test(path) && !/^[a-z]:[\\/]/i.test(path)) {
+    return /^ssh:\/\//i.test(path);
+  }
+  return /[\\/]/.test(path) || /\.[a-z0-9]{1,12}$/i.test(path);
 };

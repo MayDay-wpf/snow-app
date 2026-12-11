@@ -16,12 +16,14 @@ import {
 import { useEffect, useImperativeHandle, useRef } from "react";
 
 import {
+  codeFocusExtension,
   codeSearchExtension,
   codeTheme,
   hljsHighlight,
   setCodeSearch,
   type CodeSearchMarks,
 } from "./codeMirrorSupport";
+import { useCodeFocusLine } from "./useCodeFocusLine";
 
 const INDENT = "  ";
 
@@ -43,6 +45,10 @@ type CodeEditorProps = {
   language: string;
   autoFocus?: boolean;
   search: CodeSearchMarks;
+  /** 定位到指定行（编辑模式下的路径跳转）。 */
+  focusLine?: number | null;
+  /** 定位请求序号：同一行重复点击时 focusLine 不变，用它触发重新滚动。 */
+  focusRequest?: number | null;
   /** 文档变化回调（O(1)，不序列化全文）；userEdit=false 表示 setText。 */
   onChange: (state: EditorState, userEdit: boolean) => void;
   onSave: () => void;
@@ -72,6 +78,8 @@ export function CodeEditor({
   language,
   autoFocus,
   search,
+  focusLine = null,
+  focusRequest = null,
   onChange,
   onSave,
   onEscape,
@@ -122,6 +130,7 @@ export function CodeEditor({
           ]),
           hljsHighlight(initial.language),
           codeSearchExtension(),
+          codeFocusExtension(),
           codeTheme,
           EditorView.contentAttributes.of({
             class: "hljs",
@@ -152,6 +161,14 @@ export function CodeEditor({
     if (!view) return;
     view.dispatch({ effects: setCodeSearch.of(search) });
   }, [search]);
+
+  useCodeFocusLine({
+    hostRef,
+    viewRef,
+    focusLine,
+    focusRequest,
+    text: initialText,
+  });
 
   useImperativeHandle(
     ref,

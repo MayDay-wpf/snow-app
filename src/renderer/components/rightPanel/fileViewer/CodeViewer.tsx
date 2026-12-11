@@ -17,15 +17,14 @@ import {
   codeTheme,
   hljsHighlight,
   scrollToPos,
-  setCodeFocusLine,
   setCodeReviewMarks,
   setCodeSearch,
   type CodeFoldRegion,
   type CodeReviewMark,
   type CodeSearchMarks,
 } from "./codeMirrorSupport";
+import { useCodeFocusLine } from "./useCodeFocusLine";
 
-const FOCUS_HIGHLIGHT_MS = 2400;
 const EMPTY_MARKS: CodeReviewMark[] = [];
 
 export type CodeViewerHandle = {
@@ -44,6 +43,8 @@ type CodeViewerProps = {
   search: CodeSearchMarks;
   reviewMarks?: CodeReviewMark[];
   focusLine?: number | null;
+  /** 定位请求序号：同一行重复点击时 focusLine 不变，用它触发重新滚动。 */
+  focusRequest?: number | null;
   foldRegions?: CodeFoldRegion[];
   /** 选区可能变化（鼠标抬起 / 按键抬起），供审阅面板捕获锚点。 */
   onSelectionChange?: () => void;
@@ -57,6 +58,7 @@ export function CodeViewer({
   search,
   reviewMarks = EMPTY_MARKS,
   focusLine = null,
+  focusRequest = null,
   foldRegions = [],
   onSelectionChange,
 }: CodeViewerProps): React.JSX.Element {
@@ -141,19 +143,8 @@ export function CodeViewer({
     );
   }, [foldRegions]);
 
-  // 外部定位：滚动到目标行并在短时间内高亮。
-  useEffect(() => {
-    const view = viewRef.current;
-    if (!view) return;
-    if (focusLine == null || focusLine < 1) return;
-    const line = Math.min(focusLine, view.state.doc.lines);
-    scrollToPos(view, view.state.doc.line(line).from);
-    view.dispatch({ effects: setCodeFocusLine.of(line) });
-    const timer = window.setTimeout(() => {
-      viewRef.current?.dispatch({ effects: setCodeFocusLine.of(null) });
-    }, FOCUS_HIGHLIGHT_MS);
-    return () => window.clearTimeout(timer);
-  }, [focusLine]);
+  // 外部定位（行号跳转）：见 useCodeFocusLine。
+  useCodeFocusLine({ hostRef, viewRef, focusLine, focusRequest, text });
 
   useImperativeHandle(
     ref,

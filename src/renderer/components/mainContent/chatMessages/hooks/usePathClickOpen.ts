@@ -13,16 +13,16 @@ import {
 /** 启发式判断文本是否像文件路径（含分隔符，或是带扩展名的文件名）。 */
 const looksLikePath = isFileLinkHref;
 
-/** 解析 `path:line`、`path:start-end` 或 Markdown `path#Lline`。 */
+/** 解析 `path:line`、`path:Lline`、`path:start-end` 或 Markdown `path#Lline`。 */
 const parsePathWithLine = (raw: string): { path: string; line?: number } => {
   const cleaned = raw.replace(/^["'`]+|["'`]+$/g, "").trim();
-  const hashMatch = cleaned.match(/^(.+?)#L(\d+)(?:-L?\d+)?$/i);
+  const hashMatch = cleaned.match(/^(.+?)#L(\d+)(?:[-–]L?\d+)?$/i);
   if (hashMatch) {
     return { path: hashMatch[1], line: parseInt(hashMatch[2], 10) };
   }
   if (/^file:/i.test(cleaned)) return { path: cleaned };
-  // 冒号后必须为纯数字，避免误伤 Windows 盘符（C:\foo）。
-  const lineMatch = cleaned.match(/^(.+):(\d+)(?:[-–](\d+))?$/);
+  // 冒号后必须为纯数字或 L 前缀行号，避免误伤 Windows 盘符（C:\foo）。
+  const lineMatch = cleaned.match(/^(.+):L?(\d+)(?:[-–]L?\d+)?$/i);
   if (lineMatch) {
     return { path: lineMatch[1], line: parseInt(lineMatch[2], 10) };
   }

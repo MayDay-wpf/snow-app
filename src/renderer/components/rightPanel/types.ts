@@ -68,6 +68,8 @@ export type FileViewerTabData = {
   sshWorkspaceRoot?: string;
   sshWorkspaceId?: string;
   focusLine?: number;
+  /** 定位请求序号：同一行重复点击时 focusLine 不变，用它触发重新滚动。 */
+  focusRequest?: number;
 };
 
 export type FileDiffPreviewTabData = {
