@@ -151,6 +151,7 @@ export function WorkspaceProjectsSection({
         onShowRelinkHistory={handleShowRelinkHistory}
         onToggleMemberLinked={setMemberLinked}
         onRemoveFromCollection={removeProjectFromCollection}
+        onEditCollection={addFlow.handleRenameCollectionOpen}
         isLibraryView={isLibraryView}
       />
     </div>

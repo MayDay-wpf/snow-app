@@ -227,7 +227,27 @@ export function GlobalRunningSection({
                   aria-hidden="true"
                   className={`ws-running-dot ${statusClassOf(notification)}`}
                 />
-                <span className="ws-running-title">{displayName}</span>
+                {/* 运行中标题走流光：复用经典会话行的合成器实现（纯 transform，
+                    切换会话时不会像 background-position 那样停转） */}
+                <span
+                  className={`ws-running-title${
+                    notification.isStreaming
+                      ? " chat-item-title-text--shimmer"
+                      : ""
+                  }`}
+                >
+                  {displayName}
+                  {notification.isStreaming ? (
+                    <span
+                      className="chat-item-title-shimmer-window"
+                      aria-hidden="true"
+                    >
+                      <span className="chat-item-title-shimmer-text">
+                        {displayName}
+                      </span>
+                    </span>
+                  ) : null}
+                </span>
                 {timeLabel ? (
                   <span className="ws-running-time">{timeLabel}</span>
                 ) : null}

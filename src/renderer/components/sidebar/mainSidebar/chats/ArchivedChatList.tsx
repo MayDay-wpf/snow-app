@@ -5,6 +5,7 @@ import type { ChatConversationRecord } from "../../../../../preload";
 import { useI18n } from "../../../../i18n";
 import { ArchivedChatItem } from "../ArchivedChatItem";
 import { ChatListFooter } from "./ChatListFooter";
+import type { SelectionModifiers } from "./useChatSelection";
 
 type ArchivedChatListProps = {
   directoryId: string;
@@ -20,7 +21,7 @@ type ArchivedChatListProps = {
   archivedSelectedIds: Set<string>;
   restoringIds: Set<string>;
   deletingArchivedIds: Set<string>;
-  onToggleSelect: (conversationId: string) => void;
+  onToggleSelect: (conversationId: string, modifiers?: SelectionModifiers) => void;
   onRestore: (conversation: ChatConversationRecord) => void;
   onDelete: (conversation: ChatConversationRecord) => void;
 };
@@ -99,7 +100,9 @@ export function ArchivedChatList({
           isSelected={archivedSelectedIds.has(conversation.conversationId)}
           isRestoring={restoringIds.has(conversation.conversationId)}
           isDeleting={deletingArchivedIds.has(conversation.conversationId)}
-          onToggleSelect={() => onToggleSelect(conversation.conversationId)}
+          onToggleSelect={(modifiers) =>
+            onToggleSelect(conversation.conversationId, modifiers)
+          }
           onRestore={() => onRestore(conversation)}
           onDelete={() => onDelete(conversation)}
         />

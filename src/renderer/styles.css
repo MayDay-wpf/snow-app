@@ -8571,6 +8571,33 @@ body.is-panel-resizing * {
   color: var(--text-primary);
 }
 
+/* 选项右侧的次要操作（如编辑合集）：悬停整行时淡入，不参与选项选中。 */
+.custom-select-item-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-tertiary);
+  cursor: pointer;
+  opacity: 0;
+}
+
+.custom-select-item:hover .custom-select-item-action,
+.custom-select-item-action:focus-visible {
+  opacity: 1;
+}
+
+.custom-select-item-action:hover {
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+}
+
 .search-engine-option {
   display: inline-flex;
   align-items: center;
