@@ -13,7 +13,12 @@ const PAGE_SIZE = 50;
 /** 增量刷新最多向前扫描的提交数；超过（新提交过多）则退回整体重载。 */
 const INCREMENTAL_MAX_COMMITS = 200;
 
-export function useCommitHistory(repoPath: string, branch?: string | null) {
+export function useCommitHistory(
+  repoPath: string,
+  branch?: string | null,
+  /** 首屏数据门槛：false 时完全不发请求，用于让变更/暂存区先独占磁盘。 */
+  enabled = true,
+) {
   const [commits, setCommits] = useState<GitLogEntry[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [hasMore, setHasMore] = useState(true);
@@ -31,6 +36,9 @@ export function useCommitHistory(repoPath: string, branch?: string | null) {
     path: string;
   } | null>(null);
 
+  // 门槛的最新值：异步回调（增量刷新队列 / 分页）里读取，避免闭包过期。
+  const enabledRef = useRef(enabled);
+  enabledRef.current = enabled;
   const loadingRef = useRef(false);
   const loadedCountRef = useRef(0);
   const sentinelRef = useRef<HTMLDivElement>(null);
@@ -49,6 +57,7 @@ export function useCommitHistory(repoPath: string, branch?: string | null) {
 
   const loadPage = useCallback(
     async (skip: number, isInitial: boolean) => {
+      if (!enabledRef.current) return;
       if (loadingRef.current) return;
       loadingRef.current = true;
       // 分页请求在途时可能发生仓库 / 分支切换（整体重载会让世代自增）：响应
@@ -90,6 +99,8 @@ export function useCommitHistory(repoPath: string, branch?: string | null) {
   /** 从第一页整体重载：切换仓库 / 分支，以及增量刷新找不到锚点时的兜底。 */
   const reloadFromStart = useCallback(
     async (isCancelled: () => boolean): Promise<void> => {
+      // 防御：门槛未放行时任何入口都不发起首屏请求。
+      if (!enabledRef.current) return;
       generationRef.current += 1;
       // 旧列表整体作废，滚动偏移一并归零：否则切换仓库后视口仍停在旧列表的
       // 位置（新仓库首屏直接落在底部，sentinel 立刻可见还会连锁触发分页）。
@@ -149,6 +160,7 @@ export function useCommitHistory(repoPath: string, branch?: string | null) {
   }, [repoPath]);
 
   useEffect(() => {
+    if (!enabled) return;
     let cancelled = false;
     loadingRef.current = false;
     void reloadFromStart(() => cancelled);
@@ -156,9 +168,10 @@ export function useCommitHistory(repoPath: string, branch?: string | null) {
       cancelled = true;
       loadingRef.current = false;
     };
-  }, [reloadFromStart]);
+  }, [enabled, reloadFromStart]);
 
   useEffect(() => {
+    if (!enabled) return;
     const branchName = branch || null;
     if (branchName === null) {
       return;
@@ -176,7 +189,7 @@ export function useCommitHistory(repoPath: string, branch?: string | null) {
       cancelled = true;
       loadingRef.current = false;
     };
-  }, [branch, reloadFromStart]);
+  }, [branch, enabled, reloadFromStart]);
 
   /**
    * 增量刷新：只拉取「已加载的最新提交」（锚点）之上的新提交并前插，同时用
@@ -187,6 +200,8 @@ export function useCommitHistory(repoPath: string, branch?: string | null) {
    */
   const runIncrementalRefresh = useCallback(
     async (isCancelled: () => boolean, reveal: boolean): Promise<void> => {
+      // 首屏门槛未放行：不发起任何请求（status 完成的通知会走这里）。
+      if (!enabledRef.current) return;
       // 首屏整体重载仍在进行：重载本身会取到最新数据，无需再排一次。
       if (loadedCountRef.current === 0 && loadingRef.current) {
         return;
@@ -402,6 +417,7 @@ export function useCommitHistory(repoPath: string, branch?: string | null) {
   }, [pendingNewCommits]);
 
   const loadMore = useCallback(() => {
+    if (!enabledRef.current) return;
     if (loadingRef.current || !hasMore) return;
     loadPage(loadedCountRef.current, false);
   }, [hasMore, loadPage]);

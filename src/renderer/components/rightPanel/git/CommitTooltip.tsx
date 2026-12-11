@@ -1,7 +1,11 @@
 import { FolderGit2, GitBranch, GitCommitHorizontal } from "lucide-react";
 import { useMemo } from "react";
 import { createPortal } from "react-dom";
-import type { GitLogEntry, GitWorktreeInfo } from "../../../../preload";
+import type {
+  GitCommitStat,
+  GitLogEntry,
+  GitWorktreeInfo,
+} from "../../../../preload";
 import { useI18n } from "../../../i18n";
 import { formatDisplayPath } from "../../../utils/formatDisplayPath";
 import { imageProxyUrl } from "../../../utils/imageProxyUrl";
@@ -17,6 +21,8 @@ import {
 
 type CommitTooltipProps = {
   commit: GitLogEntry;
+  /** 悬停时按需查询到的改动统计；尚未返回时为 null（卡片不显示统计行）。 */
+  stats?: GitCommitStat | null;
   worktrees: GitWorktreeInfo[];
   /** 仓库远端地址（优先 origin）：用于「在 GitHub 上打开」的提交链接。 */
   remoteUrl: string | null;
@@ -72,6 +78,7 @@ const parseBodyBlocks = (body: string): BodyBlock[] => {
 
 export function CommitTooltip({
   commit,
+  stats = null,
   worktrees,
   remoteUrl,
   authorAvatars,
@@ -105,22 +112,25 @@ export function CommitTooltip({
     [remoteUrl, commit.hash],
   );
 
-  const hasStats =
-    commit.filesChanged > 0 || commit.additions > 0 || commit.deletions > 0;
-  // 文件数已随 git log --shortstat 一并返回；仅个别提交（如空改动合并）缺失。
+  // 统计来自悬停时按需查询的 getGitCommitStat：首屏 git log 不再携带
+  // --shortstat；尚未返回时保持无统计行，返回后随重渲染补上。
+  const filesChanged = stats?.filesChanged ?? commit.filesChanged;
+  const additions = stats?.additions ?? commit.additions;
+  const deletions = stats?.deletions ?? commit.deletions;
+  const hasStats = filesChanged > 0 || additions > 0 || deletions > 0;
   const statsValues = {
-    count: commit.filesChanged,
-    insertions: commit.additions,
-    deletions: commit.deletions,
+    count: filesChanged,
+    insertions: additions,
+    deletions,
   };
   // 完整句子（文件数 + 插入 + 删除）只作悬停标题与读屏文本；卡片正文改用
   // 「文件数 + 绿色 +N + 红色 -N」的紧凑标记，与工具卡片、文件变更面板一致。
   const statsSentence =
-    commit.filesChanged === 1
+    filesChanged === 1
       ? t("git.tooltipChangedFilesOne", { values: statsValues })
       : t("git.tooltipChangedFiles", { values: statsValues });
   const statsTitle =
-    commit.filesChanged > 0 ? statsSentence : t("git.graphTooltipStats");
+    filesChanged > 0 ? statsSentence : t("git.graphTooltipStats");
 
   return createPortal(
     <div
@@ -237,23 +247,23 @@ export function CommitTooltip({
       {hasStats && (
         <div className="git-graph-tooltip-stats" title={statsTitle}>
           <span className="git-graph-stats">
-            {commit.filesChanged > 0 && (
+            {filesChanged > 0 && (
               <span className="git-graph-stats-files">
-                {commit.filesChanged === 1
+                {filesChanged === 1
                   ? t("git.tooltipFilesChangedOne")
                   : t("git.tooltipFilesChanged", {
-                      values: { count: commit.filesChanged },
+                      values: { count: filesChanged },
                     })}
               </span>
             )}
-            {commit.additions > 0 && (
+            {additions > 0 && (
               <span className="git-graph-stats-add">
-                +{commit.additions.toLocaleString(locale)}
+                +{additions.toLocaleString(locale)}
               </span>
             )}
-            {commit.deletions > 0 && (
+            {deletions > 0 && (
               <span className="git-graph-stats-del">
-                -{commit.deletions.toLocaleString(locale)}
+                -{deletions.toLocaleString(locale)}
               </span>
             )}
           </span>

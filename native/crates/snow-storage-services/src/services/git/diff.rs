@@ -4,7 +4,8 @@ use std::path::Path;
 use napi::bindgen_prelude::*;
 
 use super::{
-    is_git_repo, run_git, run_git_bytes, run_git_raw, GitCommitFile, GitDiffResult, GitLogEntry,
+    is_git_repo, run_git, run_git_bytes, run_git_raw, GitCommitFile, GitCommitStat, GitDiffResult,
+    GitLogEntry,
 };
 
 /// 已知图片扩展名。对这些文件不做 `--text` 强制文本 diff：
@@ -188,12 +189,9 @@ pub fn get_git_log(repo_path: &str, skip: i32, limit: i32) -> Result<Vec<GitLogE
     // `--decorate-refs-exclude=refs/remotes/*/HEAD` drops the origin/HEAD
     // symbolic ref, which is redundant with the default branch badge
     // (origin/main) it points to.
-    // `--shortstat` appends a diffstat line (e.g. "1 file changed,
-    // 5 insertions(+), 2 deletions(-)") after each commit's pretty line so
-    // the renderer can show per-commit added/removed line counts. Merge
-    // commits with no changes produce no shortstat line (additions/deletions
-    // stay 0). The stat vocabulary is hardcoded English in git and does not
-    // follow the system locale.
+    // 首屏刻意不带 `--shortstat`：它会让 git 为每条提交各算一次 diff，在大仓库
+    // 上是 `git log` 的主要开销，还会和并发的 `git status` 抢同一块磁盘。改动
+    // 统计改由 `get_commit_stat` 在渲染端悬停某条提交时按需查询。
     // 额外遍历当前分支的 upstream，让落后（未拉取）的远端提交也进入提交图。
     let upstream = run_git(
         repo_path,
@@ -214,7 +212,6 @@ pub fn get_git_log(repo_path: &str, skip: i32, limit: i32) -> Result<Vec<GitLogE
         "--topo-order",
         "--decorate=full",
         "--decorate-refs-exclude=refs/remotes/*/HEAD",
-        "--shortstat",
         format_arg,
         "--date=iso",
         "--skip",
@@ -278,6 +275,26 @@ pub fn get_git_log(repo_path: &str, skip: i32, limit: i32) -> Result<Vec<GitLogE
     }
 
     Ok(entries)
+}
+
+/// 按需读取单个提交的改动统计：只对该条提交执行一次 `git log --shortstat`，
+/// 供提交悬停卡片使用。首屏 `git log` 不再批量计算统计。
+pub fn get_commit_stat(repo_path: &str, hash: &str) -> Result<GitCommitStat> {
+    if !is_git_repo(repo_path) {
+        return Err(napi::Error::from_reason("Not a git repository"));
+    }
+    // 与 `git log --shortstat` 同源：merge 提交没有 stat 行，计数保持 0。
+    //
+    // 必须走 `run_git`（检查退出码）而不是 `run_git_raw`：前端会把查询结果
+    // 当成「该提交真实的改动统计」缓存。hash 失效、索引被锁、git 进程被杀时
+    // `run_git_raw` 只返回空 stdout，会被误认为真实的 0 并永久缓存。
+    // 只有退出码为 0 的空 stat 才代表「确实没有改动」（merge / 空提交）。
+    let stat_text = run_git(repo_path, &["log", "-1", "--shortstat", "--format=", hash])?;
+    Ok(GitCommitStat {
+        files_changed: parse_shortstat_count(&stat_text, "file"),
+        additions: parse_shortstat_count(&stat_text, "insertion"),
+        deletions: parse_shortstat_count(&stat_text, "deletion"),
+    })
 }
 
 /// 标记落后提交：upstream 可达但 HEAD 不可达（`HEAD..upstream`）。

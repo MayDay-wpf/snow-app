@@ -127,11 +127,11 @@ export type GitLogEntry = {
   body?: string | null;
   refs: string;
   parents: string[];
-  /** 本次提交新增的行数（来自 git log --shortstat）。 */
+  /** 本次提交新增的行数（悬停时按需查询；首屏 log 不带 --shortstat，未查询前为 0）。 */
   additions: number;
-  /** 本次提交删除的行数（来自 git log --shortstat）。 */
+  /** 本次提交删除的行数（悬停时按需查询）。 */
   deletions: number;
-  /** 本次提交改动的文件数（git log --shortstat 的 "N file(s) changed"）。 */
+  /** 本次提交改动的文件数（悬停时按需查询）。 */
   filesChanged: number;
   /** 是否已推送到远端：被任一远端跟踪分支（refs/remotes/*）包含。 */
   pushed: boolean;
@@ -141,6 +141,13 @@ export type GitLogEntry = {
 export type GitCommitFile = {
   path: string;
   status: string;
+};
+
+/** 单个提交的改动统计（悬停提交卡片时按需查询）。 */
+export type GitCommitStat = {
+  filesChanged: number;
+  additions: number;
+  deletions: number;
 };
 
 export type GitRepoInfo = {

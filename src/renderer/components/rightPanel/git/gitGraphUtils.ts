@@ -259,14 +259,20 @@ export function buildCommitMemoContent(
     lines.push(`${t("git.graphTooltipParents")}: ${commit.parents.join(", ")}`);
   }
 
-  const stats = `${t("git.graphTooltipStats")}: +${commit.additions} -${commit.deletions}`;
-  lines.push(
-    commit.filesChanged > 0
-      ? `${stats} · ${t("git.memoFiles", {
-          values: { count: commit.filesChanged },
-        })}`
-      : stats,
-  );
+  // 统计来自首屏 log 或悬停时的按需查询；两者都没有（merge / 空提交 / 原生
+  // 模块尚未重新编译）时省略这一行，避免写入误导性的 "+0 -0"。
+  const hasStats =
+    commit.filesChanged > 0 || commit.additions > 0 || commit.deletions > 0;
+  if (hasStats) {
+    const stats = `${t("git.graphTooltipStats")}: +${commit.additions} -${commit.deletions}`;
+    lines.push(
+      commit.filesChanged > 0
+        ? `${stats} · ${t("git.memoFiles", {
+            values: { count: commit.filesChanged },
+          })}`
+        : stats,
+    );
+  }
 
   lines.push("");
   lines.push(`${t("git.memoMessage")}:`);

@@ -128,6 +128,29 @@ export function GitPanelContent({
   const isProjectSwitching =
     repoPath != null && (statusPending || phase === "scanning");
 
+  // 变更/暂存区的状态查询是否收尾：按身份记录，切换仓库后立即回到未收尾。
+  // 提交图据此延后首屏 git log，让上方的变更区先独占磁盘、先出结果。
+  const [statusSettledRecord, setStatusSettledRecord] = useState<{
+    identity: string;
+    settled: boolean;
+  }>({ identity: dataIdentity, settled: false });
+  const handleStatusSettledChange = useCallback(
+    (settled: boolean): void => {
+      // 只认「已收尾」，且同一仓库一旦放行就不再撤销：status 会被文件 watcher
+      // 与远程轮询反复刷新（每次 isLoading 短暂为 true），若跟着抖动，提交图
+      // 会被反复清空重载，滚动位置、分页与选中提交都会丢。
+      if (!settled) return;
+      setStatusSettledRecord((prev) =>
+        prev.identity === dataIdentity && prev.settled
+          ? prev
+          : { identity: dataIdentity, settled: true },
+      );
+    },
+    [dataIdentity],
+  );
+  const graphEnabled =
+    statusSettledRecord.identity === dataIdentity && statusSettledRecord.settled;
+
   // 变更明细与提交图只在 Git tab 首次可见后挂载：工作区切换时若面板不可见，
   // 新仓库的明细推迟到用户打开面板再加载；已挂载后隐藏只暂停刷新，保留状态。
   const [mountedIdentity, setMountedIdentity] = useState<string | null>(
@@ -355,6 +378,7 @@ export function GitPanelContent({
             onFileSelect={handleFileSelect}
             onStatusSummaryChange={handleStatusSummaryChange}
             onStatusLoadStateChange={setStatusPending}
+            onStatusSettledChange={handleStatusSettledChange}
             onOpenFile={onOpenFile}
             onOpenTerminal={onOpenTerminal}
             onRediscoverRepos={refreshRepos}
@@ -408,6 +432,7 @@ export function GitPanelContent({
             repoPath={repoPath}
             directoryId={activeDirectory?.directoryId}
             branch={gitStatus?.currentBranch ?? null}
+            enabled={graphEnabled}
             onOpenInTab={onOpenInTab}
           />
         ) : (

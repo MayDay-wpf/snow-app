@@ -230,11 +230,10 @@ pub struct GitLogEntry {
     pub body: Option<String>,
     pub refs: String,
     pub parents: Vec<String>,
+    /// 以下三项由 `get_commit_stat` 在悬停提交时按需查询：首屏 `git log`
+    /// 不再携带 `--shortstat`，未查询前保持 0。
     pub additions: i32,
     pub deletions: i32,
-    /// 本次提交改动的文件数（git log --shortstat 的 "N file(s) changed"）。
-    /// 与 additions / deletions 同源，供提交详情卡片直接展示，无需再跑一次
-    /// git 查询文件列表。
     pub files_changed: i32,
     /// 是否已推送到远端：该提交被任一远端跟踪分支（refs/remotes/*）包含。
     pub pushed: bool,
@@ -246,6 +245,15 @@ pub struct GitLogEntry {
 pub struct GitCommitFile {
     pub path: String,
     pub status: String,
+}
+
+/// 单个提交的改动统计（按需查询，不再随 `git log` 首屏批量计算）。
+#[napi(object)]
+pub struct GitCommitStat {
+    /// 改动文件数（`--shortstat` 的 "N file(s) changed"）。
+    pub files_changed: i32,
+    pub additions: i32,
+    pub deletions: i32,
 }
 
 #[napi(object)]

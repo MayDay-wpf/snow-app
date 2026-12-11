@@ -55,6 +55,11 @@ type GitControlProps = {
   onStatusSummaryChange?: (summary: GitStatusSummary | null) => void;
   /** 当前仓库的状态数据是否仍待取回（切换仓库 / 首次加载）：用于上层切换遮罩。 */
   onStatusLoadStateChange?: (pending: boolean) => void;
+  /**
+   * 当前仓库的状态查询是否已收尾（成功或失败）。上层据此放行提交图首屏，
+   * 让变更/暂存区先独占磁盘。
+   */
+  onStatusSettledChange?: (settled: boolean) => void;
   onOpenFile?: (filePath: string, fileName: string) => void;
   /** 在文件所在目录打开终端。 */
   onOpenTerminal?: (cwd: string) => void;
@@ -123,15 +128,14 @@ export const GitControl = ({
   onFileSelect,
   onStatusSummaryChange,
   onStatusLoadStateChange,
+  onStatusSettledChange,
   onOpenFile,
   onOpenTerminal,
   onRediscoverRepos,
 }: GitControlProps): React.JSX.Element => {
   const { t } = useI18n();
-  const { status, isLoading, error, refresh, isStale } = useGitStatus(
-    repoPath,
-    active,
-  );
+  const { status, isLoading, error, errorPath, refresh, isStale } =
+    useGitStatus(repoPath, active);
   // Keep ahead/behind counts fresh by periodically fetching from the
   // remote; a successful fetch refreshes the status so the pull button
   // badge reflects the latest remote state.
@@ -404,6 +408,22 @@ export const GitControl = ({
   useEffect(() => {
     onStatusLoadStateChange?.(statusPending);
   }, [statusPending, onStatusLoadStateChange]);
+
+  // 状态查询收尾（成功取回当前仓库的数据，或本次查询明确报错）后才放行提交图
+  // 首屏：让变更/暂存区先拿到磁盘。切换仓库后的第一帧仍可能带着上一个仓库的
+  // error / 数据，用 errorPath 与 isStale 把它们排除。
+  //
+  // 这里刻意不依赖「是否观测到 isLoading 为 true」：fetchData 是
+  // setIsLoading(true) → await，若查询在同一个批处理内结束（同步失败），
+  // isLoading 的 true 可能从未被渲染，状态机会永远等不到放行，提交图卡在
+  // 加载中。归属判定必须来自数据本身。
+  const statusSettled =
+    repoPath != null &&
+    ((error !== null && errorPath === repoPath) ||
+      (!isStale && !isLoading && status !== null));
+  useEffect(() => {
+    onStatusSettledChange?.(statusSettled);
+  }, [statusSettled, onStatusSettledChange]);
 
   // After a commit, the staged file list shrinks which can leave a large
   // empty gap if the user had scrolled down. When commitPendingRef is set,
