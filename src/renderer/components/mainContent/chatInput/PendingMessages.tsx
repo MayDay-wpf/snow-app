@@ -72,6 +72,31 @@ const renderSegments = (
       );
     }
 
+    if (segment.type === "media") {
+      const mediaIndex = segment.tag.index ?? 0;
+      const displayName =
+        mediaIndex > 0
+          ? `${segment.tag.name} #${mediaIndex}`
+          : segment.tag.name;
+      const mediaLabel =
+        segment.tag.kind === "audio"
+          ? t("chatInput.media.audioLabel", { defaultValue: "Audio" })
+          : t("chatInput.media.videoLabel", { defaultValue: "Video" });
+      return (
+        <span
+          key={index}
+          className="user-message-file-chip media-chip"
+          title={`${mediaLabel}: ${displayName}`}
+        >
+          {getFileTypeIcon(segment.tag.name, false, false, {
+            size: 12,
+            className: "user-message-file-chip-icon",
+          })}
+          <span className="user-message-file-chip-name">{displayName}</span>
+        </span>
+      );
+    }
+
     if (segment.type === "commit") {
       const { tag } = segment;
       const chipTitle = `${tag.shortHash} ${tag.message} (${tag.author}, ${tag.date})`;

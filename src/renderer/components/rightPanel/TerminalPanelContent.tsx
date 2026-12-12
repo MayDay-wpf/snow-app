@@ -219,6 +219,27 @@ export const TerminalPanelContent = ({
   const ptyIdRef = useRef<string | null>(null);
   const cleanupRef = useRef<(() => void) | null>(null);
   const handledFocusRequestRef = useRef<number | undefined>(undefined);
+  // 挂起的聚焦请求：xterm 未就绪或容器不可见时 focus() 是空操作，等就绪信号再兑现。
+  const pendingFocusRef = useRef(false);
+  const flushPendingFocus = useCallback((): void => {
+    if (!pendingFocusRef.current) {
+      return;
+    }
+    const term = termRef.current;
+    const container = containerRef.current;
+    if (
+      !term?.textarea ||
+      !container?.isConnected ||
+      container.clientWidth === 0 ||
+      container.clientHeight === 0
+    ) {
+      return;
+    }
+    term.focus();
+    if (document.activeElement === term.textarea) {
+      pendingFocusRef.current = false;
+    }
+  }, []);
   const [contextMenu, setContextMenu] = useState<{
     x: number;
     y: number;
@@ -532,6 +553,7 @@ export const TerminalPanelContent = ({
 
     termRef.current = term;
     fitRef.current = fit;
+    term.onRender(() => flushPendingFocus());
 
     // GPU 渲染（默认关闭）：设置开启时为新建的 Terminal 挂 WebGL addon。
     // 终端因 cwd/PTY 变化重建后由此处重新挂载；运行中的开关切换与 tab
@@ -561,8 +583,10 @@ export const TerminalPanelContent = ({
       } catch {
         // ignore
       }
+      flushPendingFocus();
     });
     resizeObserver.observe(container);
+    flushPendingFocus();
 
     const themeObserver = new MutationObserver(() => {
       if (!disposed) {
@@ -603,6 +627,7 @@ export const TerminalPanelContent = ({
         }
         ptyIdRef.current = id;
         onPtyChangeRef.current?.(id);
+        flushPendingFocus();
 
         disposeOutput = window.snow.onPtyOutput((payload) => {
           if (payload.id === id && !disposed) {
@@ -710,6 +735,10 @@ export const TerminalPanelContent = ({
           void window.snow.ptyKill(killedPtyId);
         }
       }
+      // 重建（如 shell 设置异步加载后）时焦点在旧实例上，交给新实例延续。
+      if (term.textarea && document.activeElement === term.textarea) {
+        pendingFocusRef.current = true;
+      }
       term.dispose();
       // term.dispose() 会连带销毁已挂载的 WebGL addon，这里只需清引用；
       // 终端重建后由主 effect 按当前设置重新挂载。
@@ -798,7 +827,7 @@ export const TerminalPanelContent = ({
     return () => cancelAnimationFrame(raf);
   }, [isActive]);
 
-  // 标签点击是一次性聚焦请求，不依赖 isActive 翻转，也不改变现有激活/重绘流程。
+  // 显式聚焦请求（点 tab / 用户新建）：先挂起，由就绪信号（渲染、尺寸恢复、PTY 建立）兑现。
   useEffect(() => {
     if (
       focusRequestId === undefined ||
@@ -807,19 +836,29 @@ export const TerminalPanelContent = ({
       return;
     }
     handledFocusRequestRef.current = focusRequestId;
-    const term = termRef.current;
-    const container = containerRef.current;
-    if (
-      !isActive ||
-      !term ||
-      !container?.isConnected ||
-      container.clientWidth === 0 ||
-      container.clientHeight === 0
-    ) {
+    pendingFocusRef.current = true;
+    flushPendingFocus();
+  }, [focusRequestId, flushPendingFocus]);
+
+  // tab 失活或用户点了面板外：作废挂起的聚焦，避免稍后抢走焦点。
+  useEffect(() => {
+    if (!isActive) {
+      pendingFocusRef.current = false;
       return;
     }
-    term.focus();
-  }, [focusRequestId, isActive]);
+    flushPendingFocus();
+  }, [isActive, flushPendingFocus]);
+
+  useEffect(() => {
+    const handlePointerDown = (event: PointerEvent): void => {
+      if (!panelRef.current?.contains(event.target as Node)) {
+        pendingFocusRef.current = false;
+      }
+    };
+    document.addEventListener("pointerdown", handlePointerDown, true);
+    return () =>
+      document.removeEventListener("pointerdown", handlePointerDown, true);
+  }, []);
 
   // GPU 渲染状态同步：设置开启且当前 tab 激活时挂载 WebGL 渲染器；
   // 关闭或 tab 失活时卸载释放 GPU 资源。非激活 tab 容器为 display:none

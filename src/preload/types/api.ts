@@ -308,6 +308,8 @@ export type ResponsesApiRequest = {
   allowedToolsJson?: string | null;
   /** 会话级插件激活集合（`@@plugin` chip 的插件 id，JSON 数组）。 */
   pluginToolIdsJson?: string | null;
+  /** Per-request Responses native tools override JSON. */
+  responsesNativeToolsJson?: string | null;
 };
 
 /**
@@ -376,6 +378,8 @@ export type ResponsesApiResult = {
   failureReason?: string | null;
   /** 失败终态分类（仅 `status=error` 时存在），未知取值由渲染层兜底。 */
   failureKind?: ResponseFailureKind | (string & {}) | null;
+  /** Serialized `NativeToolEventsSnapshot` JSON for this turn (if any). */
+  nativeToolEventsJson?: string | null;
 };
 
 /** 业务逻辑直接生成的一次工具调用交换（不请求模型），返回值与模型响应同构。 */
@@ -419,4 +423,6 @@ export type ResponsesApiStreamChunk = {
    *  string like {"phase":"describing","index":1,"total":2,"model":"..."}.
    *  The renderer shows an intermediate status card for it. */
   visionStatus?: string;
+  /** Serialized `NativeToolEventsSnapshot` JSON emitted during streaming. */
+  nativeToolEventsJson?: string | null;
 };

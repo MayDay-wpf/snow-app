@@ -129,6 +129,8 @@ export const buildMinimalRows = ({
       !message.isRetrying &&
       !message.failureReason &&
       !message.toolCalls?.length &&
+      !message.nativeToolActivities?.length &&
+      !message.nativeToolCitations?.length &&
       !message.hookExecutions?.length &&
       !(
         message.id === lastAssistantMessageId &&
@@ -295,6 +297,22 @@ export const buildMinimalRows = ({
         messageId: message.id,
         renderKey,
         message,
+      });
+    }
+
+    // 1b. 原生工具活动与引用
+    const hasNativeTools =
+      (message.nativeToolActivities?.length ?? 0) > 0 ||
+      (message.nativeToolCitations?.length ?? 0) > 0;
+    if (hasNativeTools) {
+      rows.push({
+        kind: "native-tools",
+        key: `minimal-native-tools:${renderKey}`,
+        messageId: message.id,
+        renderKey,
+        message,
+        activities: message.nativeToolActivities,
+        citations: message.nativeToolCitations,
       });
     }
 

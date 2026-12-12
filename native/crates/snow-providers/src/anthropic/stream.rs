@@ -13,7 +13,8 @@ use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
 use crate::api::common::{
-    emit_stream_chunk, emit_tool_args_probe, inject_custom_headers, ThinkingStreamTracker,
+    emit_native_tool_chunk, emit_stream_chunk, emit_tool_args_probe, inject_custom_headers,
+    ThinkingStreamTracker,
 };
 use crate::api::common::StreamSink;
 use crate::api::responses::ResponsesApiStreamChunk;
@@ -26,6 +27,7 @@ use crate::api::retry::{
 use crate::api::oauth::plugin::response as plugin_response;
 use crate::api::request_proxy;
 use crate::api::sse::{read_sse_stream_until_terminal, SseStreamEnd};
+use crate::native_tools::{NativeToolProvider, NativeToolTracker};
 use crate::storage::services::chat_conversations::ChatTokenUsage;
 
 pub(super) struct AnthropicStreamResult {
@@ -33,10 +35,10 @@ pub(super) struct AnthropicStreamResult {
     pub content: String,
     pub thinking: String,
     /// JSON array of the response's content blocks in their original order
-    /// (text / thinking / redacted_thinking / tool_use). Persisted so the
-    /// assistant turn can be replayed verbatim: the API rejects any reordering
-    /// or rewriting of thinking blocks and their signatures.
+    /// (text / thinking / redacted_thinking / tool_use, plus an optional trailing
+    /// `snow_native_tool_snapshot` block for UI history replay).
     pub content_blocks_json: String,
+    pub native_tool_events_json: Option<String>,
     pub model: String,
     pub status: String,
     pub interruption_reason: Option<StreamInterruptionReason>,
@@ -58,6 +60,8 @@ struct AnthropicAttemptState {
     content_blocks: Vec<Value>,
     block_positions_by_index: HashMap<usize, usize>,
     tool_input_json_by_index: HashMap<usize, String>,
+    server_tool_block_indices: HashMap<usize, String>,
+    native_tool_tracker: NativeToolTracker,
     tool_parse_errors: Vec<String>,
     response_id: String,
     response_model: String,
@@ -76,6 +80,8 @@ impl Default for AnthropicAttemptState {
             content_blocks: Vec::new(),
             block_positions_by_index: HashMap::new(),
             tool_input_json_by_index: HashMap::new(),
+            server_tool_block_indices: HashMap::new(),
+            native_tool_tracker: NativeToolTracker::default(),
             tool_parse_errors: Vec::new(),
             response_id: String::new(),
             response_model: String::new(),
@@ -89,9 +95,10 @@ impl Default for AnthropicAttemptState {
 }
 
 impl AnthropicAttemptState {
-    fn process_event_block(&mut self, event_block: &str) -> (String, String, String) {
+    fn process_event_block(&mut self, event_block: &str) -> (String, String, String, Option<String>) {
         let content_start_index = self.content_chunks.len();
         let thinking_start_index = self.thinking_chunks.len();
+        let prev_native_snapshot = self.native_tool_tracker.to_snapshot_json();
         let mut tool_args_delta = String::new();
 
         super::event::process_anthropic_sse_event_block(
@@ -101,6 +108,8 @@ impl AnthropicAttemptState {
             &mut self.content_blocks,
             &mut self.block_positions_by_index,
             &mut self.tool_input_json_by_index,
+            &mut self.server_tool_block_indices,
+            &mut self.native_tool_tracker,
             &mut self.response_id,
             &mut self.response_model,
             &mut self.response_status,
@@ -110,10 +119,19 @@ impl AnthropicAttemptState {
             &mut self.stream_finished,
         );
 
+        let next_native_snapshot = self.native_tool_tracker.to_snapshot_json();
+        let native_delta =
+            if next_native_snapshot.is_some() && next_native_snapshot != prev_native_snapshot {
+                next_native_snapshot
+            } else {
+                None
+            };
+
         (
             self.content_chunks[content_start_index..].join(""),
             self.thinking_chunks[thinking_start_index..].join(""),
             tool_args_delta,
+            native_delta,
         )
     }
 
@@ -142,6 +160,7 @@ impl AnthropicAttemptState {
     fn mark_cancelled(&mut self) {
         self.response_status = String::from("cancelled");
         self.clear_tool_state();
+        self.native_tool_tracker.settle_in_progress(false, false);
         self.interruption_reason = None;
         self.recovery_outcome = None;
     }
@@ -151,6 +170,9 @@ impl AnthropicAttemptState {
         // results, retain the tool payload itself so the renderer can classify
         // the incomplete-like response as an unsafe tool_call and block it.
         self.tool_input_json_by_index.clear();
+        let failed = self.response_status == "failed";
+        let completed = self.response_status == "completed";
+        self.native_tool_tracker.settle_in_progress(failed, completed);
         self.interruption_reason = if self.response_status == "max_tokens" {
             Some(StreamInterruptionReason::OutputLimit)
         } else {
@@ -204,6 +226,7 @@ pub(super) async fn collect_anthropic_stream(
                     ttft_ms,
                     vision_status: None,
                     retry_backoff_ms: Some(retry_backoff_ms(retry_options, attempt)),
+                    native_tool_events_json: None,
                 },
                 ThreadsafeFunctionCallMode::NonBlocking,
             );
@@ -236,6 +259,7 @@ pub(super) async fn collect_anthropic_stream(
                     content: String::new(),
                     thinking: String::new(),
                     content_blocks_json: "[]".to_string(),
+                    native_tool_events_json: None,
                     model: String::new(),
                     status: String::from("cancelled"),
                     interruption_reason: None,
@@ -272,6 +296,7 @@ pub(super) async fn collect_anthropic_stream(
                         content: String::new(),
                         thinking: String::new(),
                         content_blocks_json: "[]".to_string(),
+                        native_tool_events_json: None,
                         model: String::new(),
                         status: String::from("cancelled"),
                         interruption_reason: None,
@@ -325,6 +350,7 @@ pub(super) async fn collect_anthropic_stream(
                                 ttft_ms,
                                 vision_status: None,
                                 retry_backoff_ms: Some(retry_backoff_ms(retry_options, attempt)),
+                                native_tool_events_json: None,
                             },
                             ThreadsafeFunctionCallMode::NonBlocking,
                         );
@@ -376,6 +402,7 @@ pub(super) async fn collect_anthropic_stream(
                             ttft_ms,
                             vision_status: None,
                             retry_backoff_ms: Some(retry_backoff_ms(retry_options, attempt)),
+                            native_tool_events_json: None,
                         },
                         ThreadsafeFunctionCallMode::NonBlocking,
                     );
@@ -420,18 +447,19 @@ pub(super) async fn collect_anthropic_stream(
             timeouts.first_byte(),
             timeouts.idle(),
             |event_block| {
-                let (content_delta, thinking_delta, tool_args_delta) =
+                let (content_delta, thinking_delta, tool_args_delta, native_snapshot) =
                     attempt_state.process_event_block(event_block);
                 if ttft_ms == 0 {
                     ttft_ms = stream_start.elapsed().as_millis() as i64;
                 }
+                let elapsed_ms = stream_start.elapsed().as_millis() as i64;
                 emit_stream_chunk(
                     on_chunk,
                     content_delta,
                     thinking_delta,
                     &mut stream_token_count,
                     &mut thinking_tracker,
-                    stream_start.elapsed().as_millis() as i64,
+                    elapsed_ms,
                     ttft_ms,
                 );
                 emit_tool_args_probe(
@@ -439,9 +467,19 @@ pub(super) async fn collect_anthropic_stream(
                     &mut stream_token_count,
                     &thinking_tracker,
                     &tool_args_delta,
-                    stream_start.elapsed().as_millis() as i64,
+                    elapsed_ms,
                     ttft_ms,
                 );
+                if native_snapshot.is_some() {
+                    emit_native_tool_chunk(
+                        on_chunk,
+                        native_snapshot,
+                        stream_token_count,
+                        &thinking_tracker,
+                        elapsed_ms,
+                        ttft_ms,
+                    );
+                }
                 attempt_state.stream_finished
             },
         )
@@ -468,7 +506,8 @@ pub(super) async fn collect_anthropic_stream(
                         attempt_has_payload(
                             &attempt_state.content_chunks,
                             &attempt_state.thinking_chunks,
-                            attempt_state.has_tool_use(),
+                            attempt_state.has_tool_use()
+                                || !attempt_state.native_tool_tracker.is_empty(),
                         ),
                     )
                 {
@@ -492,7 +531,8 @@ pub(super) async fn collect_anthropic_stream(
         };
         let progress = StreamAttemptProgress {
             visible_content_chars: visible_content_char_count(&attempt_state.content_chunks),
-            has_tool_state: attempt_state.has_tool_use(),
+            has_tool_state: attempt_state.has_tool_use()
+                || !attempt_state.native_tool_tracker.is_empty(),
             has_pending_tool_fragments: !attempt_state.tool_input_json_by_index.is_empty(),
             provider_terminal: attempt_state.stream_finished,
             user_cancelled: cancel_token.is_cancelled(),
@@ -512,7 +552,8 @@ pub(super) async fn collect_anthropic_stream(
                         attempt_has_payload(
                             &attempt_state.content_chunks,
                             &attempt_state.thinking_chunks,
-                            attempt_state.has_tool_use(),
+                            attempt_state.has_tool_use()
+                                || !attempt_state.native_tool_tracker.is_empty(),
                         ),
                     )
                 {
@@ -539,6 +580,7 @@ pub(super) async fn collect_anthropic_stream(
                         ttft_ms,
                         vision_status: None,
                         retry_backoff_ms: Some(retry_backoff_ms(retry_options, attempt)),
+                        native_tool_events_json: None,
                     },
                     ThreadsafeFunctionCallMode::NonBlocking,
                 );
@@ -580,6 +622,7 @@ pub(super) async fn collect_anthropic_stream(
                 } else {
                     attempt_state.tool_input_json_by_index.clear();
                 }
+                attempt_state.native_tool_tracker.settle_in_progress(false, false);
                 break 'attempt_loop;
             }
         }
@@ -589,8 +632,16 @@ pub(super) async fn collect_anthropic_stream(
     let thinking = attempt_state.thinking_chunks.join("").trim().to_string();
     let tool_calls_json = serde_json::to_string(&attempt_state.tool_use_blocks())
         .unwrap_or_else(|_| "[]".to_string());
-    let content_blocks_json = serde_json::to_string(&attempt_state.content_blocks)
-        .unwrap_or_else(|_| "[]".to_string());
+    let native_tool_events_json = attempt_state.native_tool_tracker.to_snapshot_json();
+    let mut persisted_blocks = attempt_state.content_blocks;
+    if let Some(snapshot_block) = attempt_state
+        .native_tool_tracker
+        .to_snapshot_block(NativeToolProvider::Anthropic)
+    {
+        persisted_blocks.push(snapshot_block);
+    }
+    let content_blocks_json =
+        serde_json::to_string(&persisted_blocks).unwrap_or_else(|_| "[]".to_string());
 
     // Anthropic returns input_tokens, cache_creation_input_tokens, and
     // cache_read_input_tokens as disjoint values. Normalize so input_tokens
@@ -604,6 +655,7 @@ pub(super) async fn collect_anthropic_stream(
         content,
         thinking,
         content_blocks_json,
+        native_tool_events_json,
         model: attempt_state.response_model,
         status: attempt_state.response_status,
         interruption_reason: attempt_state.interruption_reason,
@@ -679,4 +731,60 @@ pub(super) fn build_header_map(
     inject_custom_headers(&mut headers, custom_headers, &reserved_keys)?;
 
     Ok(headers)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::native_tools::{NativeToolStatus, SNOW_NATIVE_TOOL_SNAPSHOT_BLOCK_TYPE};
+
+    #[test]
+    fn attempt_state_tracks_native_tool_payload_settles_and_appends_snapshot_block() {
+        let mut state = AnthropicAttemptState::default();
+        let (_, _, _, delta1) = state.process_event_block(
+            r#"data: {"type":"content_block_start","index":0,"content_block":{"type":"server_tool_use","id":"srvtoolu_1","name":"web_search","input":{}}}"#,
+        );
+        assert!(delta1.is_some());
+        assert!(!state.has_tool_use());
+        assert!(!state.native_tool_tracker.is_empty());
+        assert!(attempt_has_payload(
+            &state.content_chunks,
+            &state.thinking_chunks,
+            state.has_tool_use() || !state.native_tool_tracker.is_empty(),
+        ));
+
+        let (_, _, _, delta2) = state.process_event_block(
+            r#"data: {"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"query\":\"snow\"}"}}"#,
+        );
+        assert!(delta2.is_some());
+
+        state.process_event_block(r#"data: {"type":"content_block_stop","index":0}"#);
+        state.process_event_block(
+            r#"data: {"type":"content_block_start","index":1,"content_block":{"type":"text","text":"Answer"}}"#,
+        );
+        assert!(state.tool_parse_errors.is_empty());
+        assert!(state.tool_use_blocks().is_empty());
+
+        // Settle when stream finishes normally without web_search_tool_result
+        state.finish_provider_terminal();
+        assert_eq!(
+            state.native_tool_tracker.activities()[0].status,
+            NativeToolStatus::Completed
+        );
+
+        let mut persisted_blocks = state.content_blocks.clone();
+        if let Some(snapshot_block) = state
+            .native_tool_tracker
+            .to_snapshot_block(NativeToolProvider::Anthropic)
+        {
+            persisted_blocks.push(snapshot_block);
+        }
+        assert_eq!(persisted_blocks.len(), 2);
+        assert_eq!(persisted_blocks[0]["type"], "text");
+        assert_eq!(
+            persisted_blocks[1]["type"],
+            SNOW_NATIVE_TOOL_SNAPSHOT_BLOCK_TYPE
+        );
+        assert_eq!(persisted_blocks[1]["provider"], "anthropic");
+    }
 }

@@ -24,6 +24,16 @@ pub struct ImageLibraryRecord {
     pub created_at: String,
     /// 所属相册 id；null = 未归类
     pub album_id: Option<String>,
+    /// 媒体类型：image | video | audio
+    pub media_kind: String,
+    /// 来源类型：mcp_imagegen | native_imagegen | code_interpreter | imported | chat_upload
+    pub source_kind: String,
+    /// 音视频时长（毫秒）
+    pub duration_ms: Option<i64>,
+    /// 视频封面图相对路径
+    pub poster_path: Option<String>,
+    /// 关联会话 id
+    pub conversation_id: Option<String>,
 }
 
 impl From<services::image_library::ImageLibraryRecord> for ImageLibraryRecord {
@@ -41,6 +51,11 @@ impl From<services::image_library::ImageLibraryRecord> for ImageLibraryRecord {
             provider: record.provider,
             created_at: record.created_at,
             album_id: record.album_id,
+            media_kind: record.media_kind,
+            source_kind: record.source_kind,
+            duration_ms: record.duration_ms,
+            poster_path: record.poster_path,
+            conversation_id: record.conversation_id,
         }
     }
 }
@@ -195,6 +210,23 @@ pub struct MigrationProgress {
     pub copied: u32,
     pub total: u32,
     pub done: bool,
+}
+
+/// 历史原生生图/Code Interpreter 内嵌 base64 图片迁移结果。
+#[napi(object)]
+pub struct LegacyNativeImageMigrationResult {
+    pub migrated_images: i64,
+    pub updated_messages: i64,
+}
+
+/// 扫描旧消息中 `snow_native_tool_snapshot` 的内嵌 base64 图片并落盘写入媒体库。
+pub fn migrate_legacy_native_images() -> Result<LegacyNativeImageMigrationResult> {
+    let database_path = ensure_database_file()?;
+    let result = services::image_library::migrate_legacy_native_images(&database_path)?;
+    Ok(LegacyNativeImageMigrationResult {
+        migrated_images: result.migrated_images,
+        updated_messages: result.updated_messages,
+    })
 }
 
 /// 准备图库迁移：校验目标目录并写入迁移日志；返回待迁移图片数量（0 表示无需迁移）。

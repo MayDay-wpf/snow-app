@@ -63,9 +63,21 @@ pub fn store_manual_tool_exchange(
         .map_err(|error| Error::from_reason(format!("Cannot serialize manual tool calls: {error}")))?;
     let mut request_messages = input.messages.to_vec();
     for message in &mut request_messages {
-        message.content = crate::media::persist_inline_images_to_disk(&message.content, database_path)?;
+        let persisted = crate::media::persist_inline_images_to_disk(&message.content, database_path)?;
+        message.content = crate::media::persist_inline_media_to_disk_for_conversation(
+            &persisted,
+            database_path,
+            Some(conversation_id.as_str()),
+        )?;
         if let Some(raw) = message.tool_results_json.as_deref() {
-            message.tool_results_json = Some(crate::media::persist_inline_images_to_disk(raw, database_path)?);
+            let persisted_raw = crate::media::persist_inline_images_to_disk(raw, database_path)?;
+            message.tool_results_json = Some(
+                crate::media::persist_inline_media_to_disk_for_conversation(
+                    &persisted_raw,
+                    database_path,
+                    Some(conversation_id.as_str()),
+                )?,
+            );
         }
     }
     let title = create_title(&request_messages);

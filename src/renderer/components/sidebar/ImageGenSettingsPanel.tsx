@@ -1354,7 +1354,7 @@ export function ImageGenSettingsPanel(): React.JSX.Element {
             {t("settings.formBasic", { defaultValue: "Basic" })}
           </strong>
           <div className="api-settings-form-grid">
-            <label className="api-settings-field imagegen-field-wide">
+            <label className="api-settings-field span-2">
               <span className="api-settings-field-label">
                 <Sparkles
                   size={13}
@@ -1387,28 +1387,6 @@ export function ImageGenSettingsPanel(): React.JSX.Element {
                 onChange={(templateId) => requestApplyTemplate(templateId)}
                 disabled={draftSaving}
                 portal
-              />
-            </label>
-
-            <label className="api-settings-field imagegen-field-wide">
-              <ApiSettingsFieldLabel
-                hint={t("settings.imagegenChannelNameHint", {
-                  defaultValue:
-                    "Custom name shown in the list and used by the agent (leave empty to use the default).",
-                })}
-              >
-                {t("settings.imagegenChannelName", {
-                  defaultValue: "Channel name",
-                })}
-              </ApiSettingsFieldLabel>
-              <input
-                type="text"
-                value={draft.name}
-                onChange={updateDraftEvent("name")}
-                placeholder={defaultChannelName(draft.provider)}
-                disabled={draftSaving}
-                spellCheck={false}
-                autoFocus
               />
             </label>
 
@@ -1455,6 +1433,27 @@ export function ImageGenSettingsPanel(): React.JSX.Element {
                 portal
               />
             </label>
+            <label className="api-settings-field span-2">
+              <ApiSettingsFieldLabel
+                hint={t("settings.imagegenChannelNameHint", {
+                  defaultValue:
+                    "Custom name shown in the list and used by the agent (leave empty to use the default).",
+                })}
+              >
+                {t("settings.imagegenChannelName", {
+                  defaultValue: "Channel name",
+                })}
+              </ApiSettingsFieldLabel>
+              <input
+                type="text"
+                value={draft.name}
+                onChange={updateDraftEvent("name")}
+                placeholder={defaultChannelName(draft.provider)}
+                disabled={draftSaving}
+                spellCheck={false}
+                autoFocus
+              />
+            </label>
 
             <label className="api-settings-field">
               <span className="api-settings-field-label">
@@ -1480,7 +1479,7 @@ export function ImageGenSettingsPanel(): React.JSX.Element {
             })}
           </strong>
           <div className="api-settings-form-grid">
-            <label className="api-settings-field wide">
+            <label className="api-settings-field">
               <ApiSettingsFieldLabel
                 hint={t("settings.proxyForServiceInfo", {
                   defaultValue:
@@ -1495,7 +1494,7 @@ export function ImageGenSettingsPanel(): React.JSX.Element {
                 disabled={draftSaving}
               />
             </label>
-            <label className="api-settings-field">
+            <label className="api-settings-field span-2">
               <ApiSettingsFieldLabel
                 hint={t("settings.imagegenBaseUrlHint", {
                   defaultValue: "Leave empty to use the provider default",
@@ -1515,7 +1514,7 @@ export function ImageGenSettingsPanel(): React.JSX.Element {
               />
             </label>
 
-            <label className="api-settings-field">
+            <label className="api-settings-field span-2">
               <span className="api-settings-field-label">
                 {t("settings.imagegenApiKey", { defaultValue: "API key" })}
               </span>
@@ -1762,7 +1761,7 @@ export function ImageGenSettingsPanel(): React.JSX.Element {
             <div className="api-settings-form-grid">
               {/* 模型标识 ID：标签行由 ApiModelCombobox 统一渲染，
                     右侧内联「按模型 ID 填充能力」，避免标签重复导致与右列错位 */}
-              <div className="api-settings-field">
+              <div className="api-settings-field span-2">
                 <ApiModelCombobox
                   label={t("settings.imagegenModel", {
                     defaultValue: "Model ID",

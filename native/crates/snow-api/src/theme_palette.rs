@@ -106,6 +106,7 @@ fn build_request(image_data_url: &str) -> ResponsesApiRequest {
         worktree_id: None,
         allowed_tools_json: None,
         plugin_tool_ids_json: None,
+        responses_native_tools_json: None,
     }
 }
 

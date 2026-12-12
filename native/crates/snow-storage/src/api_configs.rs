@@ -517,10 +517,24 @@ pub fn upsert_api_config(database_path: &Path, config: &ApiConfigInput) -> Resul
                 .and_then(Value::as_object)
                 .and_then(|snowcfg| snowcfg.get("modelOverrides"))
                 .cloned();
+            // paramOverride 同样是整表规则：清空时需要真正移除旧规则。
+            let incoming_param_override = incoming
+                .get("snowcfg")
+                .and_then(Value::as_object)
+                .and_then(|snowcfg| snowcfg.get("paramOverride"))
+                .cloned();
             merge_json_values(&mut canonical, &incoming);
             if let Some(model_overrides) = incoming_model_overrides {
                 ensure_snowcfg(&mut canonical)
                     .insert("modelOverrides".to_string(), model_overrides);
+            }
+            if let Some(param_override) = incoming_param_override {
+                let snowcfg = ensure_snowcfg(&mut canonical);
+                if param_override.is_null() {
+                    snowcfg.remove("paramOverride");
+                } else {
+                    snowcfg.insert("paramOverride".to_string(), param_override);
+                }
             }
             let snowcfg = ensure_snowcfg(&mut canonical);
             snowcfg.insert("baseUrl".to_string(), json!(config.base_url));

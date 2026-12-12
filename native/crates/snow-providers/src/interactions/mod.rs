@@ -148,7 +148,7 @@ async fn create_interactions_response_async(
         .as_deref()
         .map(crate::mcp::tools::tools_as_interactions_json);
 
-    let payload = payload::build_interactions_payload(
+    let mut payload = payload::build_interactions_payload(
         &prepared_messages,
         &database_path,
         &request,
@@ -165,6 +165,7 @@ async fn create_interactions_response_async(
         &payload,
     )
     .await?;
+    crate::param_override::apply_api_config_param_override(&api_config, &model, &mut payload)?;
 
     let retry_options = RetryOptions::from_config(
         api_config.max_retries,
@@ -320,5 +321,6 @@ async fn create_interactions_response_async(
         },
         persisted_user_message_ids: persisted_exchange.user_message_ids,
         persisted_assistant_message_id: persisted_exchange.assistant_message_id,
+        native_tool_events_json: None,
     })
 }

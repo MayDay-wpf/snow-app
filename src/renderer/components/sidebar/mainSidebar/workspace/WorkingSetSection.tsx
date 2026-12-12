@@ -12,6 +12,7 @@ import {
   FolderInput,
   FolderMinus,
   FolderSymlink,
+  Library,
   Link2,
   Loader2,
   Pencil,
@@ -33,6 +34,7 @@ import {
   getFileManagerLabelKey,
   useOpenWithApps,
 } from "../../../../hooks/useOpenWithApps";
+import { useSshConnectionStatus } from "../../../../ssh/sshConnectionStore";
 import {
   WORKING_SET_FILTER,
   isProjectArchived,
@@ -51,6 +53,7 @@ import { IdeIcon } from "../../../icons/ideIcons";
 import { requestOpenRepoWiki } from "../../../repoWiki/repoWikiNavigation";
 import { rightPanelEvents } from "../../../rightPanel/rightPanelEvents";
 import { DirectoryDeleteConfirmDialog } from "../DirectoryDeleteConfirmDialog";
+import { getDirectoryIcon } from "../WorkspaceDirectoryRow";
 import "./workspaceSidebar.css";
 
 type WorkingSetSectionProps = {
@@ -63,6 +66,8 @@ type WorkingSetSectionProps = {
   completedCountByProject?: Record<string, number>;
   onOpenAllProjects: () => void;
   onAddProject: () => void;
+  /** 已选中合集时，添加的项目自动加入该合集 */
+  onAddProjectToCollection: (collection: ProjectCollectionRecord) => void;
   onEditSshConnection?: (directory: WorkspaceDirectoryRecord) => void;
   onMoveToCollection: (
     directoryId: string,
@@ -87,6 +92,8 @@ type WorkingSetSectionProps = {
   ) => void;
   /** 从合集移出（非合集成员不展示） */
   onRemoveFromCollection?: (collectionId: string, directoryId: string) => void;
+  /** 编辑合集：复用经典模式的合集编辑弹窗（名称 + 颜色） */
+  onEditCollection: (collection: ProjectCollectionRecord) => void;
   isLibraryView?: boolean;
 };
 
@@ -106,6 +113,18 @@ const getRepoWikiName = (directory: WorkspaceDirectoryRecord): string =>
   directory.path.split(/[\\/]/).filter(Boolean).pop() ||
   directory.path;
 
+/** 项目行图标：与经典模式共用同一份目录图标（本地多层文件夹 / SSH 服务器图标） */
+function ProjectRowIcon({
+  directory,
+  currentProject,
+}: {
+  directory: WorkspaceDirectoryRecord;
+  currentProject: boolean;
+}): React.JSX.Element {
+  const sshStatus = useSshConnectionStatus(directory);
+  return getDirectoryIcon(directory, { currentProject, sshStatus });
+}
+
 export function WorkingSetSection({
   activeDirectory,
   directories,
@@ -116,6 +135,7 @@ export function WorkingSetSection({
   completedCountByProject = {},
   onOpenAllProjects,
   onAddProject,
+  onAddProjectToCollection,
   onEditSshConnection,
   onMoveToCollection,
   onArchiveProject,
@@ -126,6 +146,7 @@ export function WorkingSetSection({
   onShowRelinkHistory,
   onToggleMemberLinked,
   onRemoveFromCollection,
+  onEditCollection,
   isLibraryView,
 }: WorkingSetSectionProps): React.JSX.Element {
   const { t } = useI18n();
@@ -240,10 +261,48 @@ export function WorkingSetSection({
       }
       return (
         <span className="ws-color-option">
-          <span
+          <Library
             aria-hidden="true"
-            className="ws-color-dot"
-            style={{ background: collection.color }}
+            size={13}
+            style={{ color: collection.color }}
+          />
+          <span>{option.label}</span>
+        </span>
+      );
+    },
+    [collectionById],
+  );
+
+  const spaceOptionAction = useMemo(
+    () => ({
+      render: (option: { value: string; label: string }): React.ReactNode =>
+        collectionById.has(option.value) ? (
+          <Pencil aria-hidden="true" size={12} />
+        ) : null,
+      label: (): string =>
+        t("sidebar.renameCollection", { defaultValue: "Edit collection" }),
+      onTrigger: (option: { value: string; label: string }): void => {
+        const collection = collectionById.get(option.value);
+        if (collection) {
+          onEditCollection(collection);
+        }
+      },
+    }),
+    [collectionById, onEditCollection, t],
+  );
+
+  const renderSpaceLabel = useCallback(
+    (option: { value: string; label: string }): React.ReactNode => {
+      const collection = collectionById.get(option.value);
+      if (!collection) {
+        return <span>{option.label}</span>;
+      }
+      return (
+        <span className="ws-color-option">
+          <Library
+            aria-hidden="true"
+            size={12}
+            style={{ color: collection.color }}
           />
           <span>{option.label}</span>
         </span>
@@ -278,7 +337,23 @@ export function WorkingSetSection({
       push(directoryById.get(id));
     }
 
-    push(activeDirectory ?? undefined);
+    // 工作集里跟着当前项目一起显示关联项目组的其他成员。当前项目若已是
+    // 置顶项或关联成员，就随它原本的顺序出现，不再提前插入——切换项目时
+    // 行不换位，只在原位切换图标形态。
+    const linkedCollection = activeDirectory
+      ? collectionByDirectoryId.get(activeDirectory.directoryId)
+      : undefined;
+    const linkedIds = linkedCollection?.linkedDirectoryIds ?? [];
+    const activeId = activeDirectory?.directoryId;
+    const activeInFixedOrder =
+      activeId !== undefined &&
+      (pinnedProjectIds.includes(activeId) || linkedIds.includes(activeId));
+    if (!activeInFixedOrder) {
+      push(activeDirectory ?? undefined);
+    }
+    for (const id of linkedIds) {
+      push(directoryById.get(id));
+    }
 
     let transientCount = 0;
     for (const directory of directories) {
@@ -306,6 +381,7 @@ export function WorkingSetSection({
     activeSessionDirectoryIds,
     archivedIdSet,
     attentionCountByProject,
+    collectionByDirectoryId,
     completedCountByProject,
     directoryById,
     directories,
@@ -704,6 +780,8 @@ export function WorkingSetSection({
             value={selectedSpaceValue}
             onChange={setSpaceFilter}
             dropdownMinWidth={190}
+            optionAction={spaceOptionAction}
+            renderLabel={renderSpaceLabel}
             renderOption={renderSpaceOption}
           />
         </div>
@@ -711,7 +789,13 @@ export function WorkingSetSection({
           <button
             type="button"
             className="ws-icon-btn"
-            onClick={onAddProject}
+            onClick={() => {
+              if (activeCollection) {
+                onAddProjectToCollection(activeCollection);
+                return;
+              }
+              onAddProject();
+            }}
             aria-label={t("sidebar.addProject")}
           >
             <Plus size={14} aria-hidden="true" />
@@ -806,14 +890,9 @@ export function WorkingSetSection({
                   />
                 ) : (
                   <>
-                    <span
-                      aria-hidden="true"
-                      className="ws-project-dot"
-                      style={
-                        collection
-                          ? { background: collection.color }
-                          : undefined
-                      }
+                    <ProjectRowIcon
+                      directory={directory}
+                      currentProject={isActive}
                     />
                     <span className="ws-project-name" title={directory.name}>
                       {directory.name}

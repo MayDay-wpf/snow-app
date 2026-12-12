@@ -102,9 +102,9 @@
 }
 
 .project-library-view-btn.is-active {
-  background: var(--surface-island);
-  color: var(--text-primary);
-  box-shadow: var(--shadow-sm);
+  background: color-mix(in srgb, var(--accent-color) 18%, transparent);
+  color: var(--accent-color);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent-color) 30%, transparent);
 }
 
 .project-library-view-btn:focus-visible {
@@ -135,9 +135,9 @@
 }
 
 .project-library-batch-toggle.is-active {
-  border-color: color-mix(in srgb, var(--accent-blue) 45%, transparent);
-  background: var(--accent-blue-bg);
-  color: var(--accent-blue-text);
+  border-color: color-mix(in srgb, var(--accent-color) 45%, transparent);
+  background: color-mix(in srgb, var(--accent-color) 18%, transparent);
+  color: var(--accent-color);
 }
 
 .project-library-batch-toggle:focus-visible {

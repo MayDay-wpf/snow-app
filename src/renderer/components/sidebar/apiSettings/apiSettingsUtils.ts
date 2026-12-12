@@ -1,8 +1,16 @@
 import type { ApiConfigInput, ApiConfigRecord } from "../../../../preload";
 import {
   buildModelParamOverrideMap,
+  firstInvalidModelOverride,
   modelParamOverrideRows,
+  parseParamOverrideText,
+  profileParamOverrideText,
 } from "../../../../shared/modelParamOverrides";
+import {
+  createDefaultResponsesNativeToolsConfig,
+  parseAnthropicWebSearchConfig,
+  parseResponsesNativeToolsConfig,
+} from "../../../../shared/nativeTools";
 import {
   DEFAULT_API_BASE_URL,
   DEFAULT_REQUEST_METHOD,
@@ -307,6 +315,7 @@ export const extractThinkingValueFromConfigJson = (
 };
 
 export function apiConfigToForm(config: ApiConfigRecord): ApiConfigFormData {
+  const nativeTools = parseResponsesNativeToolsConfig(config.configJson);
   return {
     profileName: config.profileName,
     displayName: config.displayName,
@@ -326,6 +335,7 @@ export function apiConfigToForm(config: ApiConfigRecord): ApiConfigFormData {
       config.maxContextTokens != null ? String(config.maxContextTokens) : "",
     maxTokens: config.maxTokens != null ? String(config.maxTokens) : "",
     modelOverrides: modelParamOverrideRows(config.configJson),
+    paramOverride: profileParamOverrideText(config.configJson),
     maxContextTokensFollowModel: extractMaxContextTokensFollowModel(
       config.configJson,
     ),
@@ -366,6 +376,12 @@ export function apiConfigToForm(config: ApiConfigRecord): ApiConfigFormData {
     responsesWebSocket: extractResponsesWebSocketFromConfigJson(
       config.configJson,
     ),
+    responsesWebSearch: nativeTools.webSearch,
+    responsesImageGeneration: nativeTools.imageGeneration,
+    responsesVideoRead: nativeTools.videoRead,
+    responsesToolSearch: nativeTools.toolSearch,
+    responsesApplyPatch: nativeTools.applyPatch,
+    anthropicWebSearch: parseAnthropicWebSearchConfig(config.configJson),
     googleSearch: extractGoogleSearchFromConfigJson(config.configJson),
     oneMContext: extractOneMContextFromConfigJson(config.configJson),
     anthropicCacheTtl: extractAnthropicCacheTtlFromConfigJson(
@@ -437,8 +453,10 @@ export const serializeRetryPolicy = (state: RetryConfigState): string =>
 export const emptyApiConfigForm = (
   index: number,
   active: boolean,
-): ApiConfigFormData => ({
-  profileName: `manual-${index}`,
+): ApiConfigFormData => {
+  const nativeToolDefaults = createDefaultResponsesNativeToolsConfig();
+  return {
+    profileName: `manual-${index}`,
   displayName: "",
   baseUrl: DEFAULT_API_BASE_URL,
   baseUrlMode: "auto",
@@ -455,6 +473,7 @@ export const emptyApiConfigForm = (
   maxContextTokens: "",
   maxTokens: "",
   modelOverrides: [],
+  paramOverride: "",
   maxContextTokensFollowModel: true,
   maxTokensFollowModel: true,
   streamIdleTimeoutSec: "",
@@ -473,6 +492,12 @@ export const emptyApiConfigForm = (
   responsesVerbosity: "",
   responsesServiceTier: "",
   responsesWebSocket: false,
+  responsesWebSearch: nativeToolDefaults.webSearch,
+  responsesImageGeneration: nativeToolDefaults.imageGeneration,
+  responsesVideoRead: nativeToolDefaults.videoRead,
+  responsesToolSearch: nativeToolDefaults.toolSearch,
+  responsesApplyPatch: nativeToolDefaults.applyPatch,
+  anthropicWebSearch: false,
   googleSearch: false,
   visionGoogleSearch: false,
   visionThinkingEnabled: false,
@@ -481,11 +506,32 @@ export const emptyApiConfigForm = (
   visionMaxConcurrency: "",
   proxyId: "",
   configJson: "{}",
-});
+  };
+};
 
 export const parseOptionalInteger = (value: string): number | null => {
   const parsed = Number.parseInt(value, 10);
   return Number.isNaN(parsed) ? null : parsed;
+};
+
+/** 保存前校验高级参数覆盖 JSON；合法时返回 null。 */
+export const validateAdvancedOverrideJson = (
+  data: ApiConfigFormData,
+):
+  | { field: "modelOverrides"; model: string }
+  | { field: "paramOverride" }
+  | null => {
+  const invalidModel = firstInvalidModelOverride(data.modelOverrides);
+  if (invalidModel !== null) {
+    return { field: "modelOverrides", model: invalidModel };
+  }
+  if (
+    data.paramOverride.trim() &&
+    parseParamOverrideText(data.paramOverride) === undefined
+  ) {
+    return { field: "paramOverride" };
+  }
+  return null;
 };
 
 export function toApiConfigPayload(
@@ -518,6 +564,7 @@ export function toApiConfigPayload(
     data.maxContextTokens,
     autoCompressThresholdPercent,
   );
+  const paramOverride = parseParamOverrideText(data.paramOverride);
   const configJson = buildConfigJsonWithThinking(
     data.thinkingValue || DEFAULT_THINKING_VALUE,
     requestMethod,
@@ -533,6 +580,7 @@ export function toApiConfigPayload(
         parseOptionalInteger(data.maxContextTokens) ?? undefined,
       maxTokens: parseOptionalInteger(data.maxTokens) ?? undefined,
       modelOverrides: buildModelParamOverrideMap(data.modelOverrides),
+      paramOverride: paramOverride === undefined ? null : paramOverride,
       maxContextTokensFollowModel: data.maxContextTokensFollowModel,
       maxTokensFollowModel: data.maxTokensFollowModel,
       streamIdleTimeoutSec:
@@ -558,6 +606,16 @@ export function toApiConfigPayload(
             : "off"
           : undefined,
       responsesWebSocket: data.responsesWebSocket,
+      responsesNativeTools: isResponses
+        ? {
+            webSearch: data.responsesWebSearch,
+            imageGeneration: data.responsesImageGeneration,
+            videoRead: data.responsesVideoRead,
+            toolSearch: data.responsesToolSearch,
+            applyPatch: data.responsesApplyPatch,
+          }
+        : null,
+      anthropicWebSearch: isAnthropic ? data.anthropicWebSearch : null,
       googleSearch: data.googleSearch,
       enable1mContext: data.oneMContext,
       anthropicCacheTtl: data.anthropicCacheTtl === "1h" ? "1h" : "5m",

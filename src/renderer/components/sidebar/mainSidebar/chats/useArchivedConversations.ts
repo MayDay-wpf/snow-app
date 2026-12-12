@@ -10,6 +10,7 @@ import {
   resolveBatchDeleteProgress,
   useBatchDeleteProgress,
 } from "./useConversationActions";
+import type { SelectionModifiers } from "./useChatSelection";
 
 const ARCHIVE_PAGE_SIZE = 20;
 
@@ -48,6 +49,8 @@ export function useArchivedConversations({
     () => new Set(),
   );
   const [isArchivedMultiSelect, setIsArchivedMultiSelect] = useState(false);
+  // Shift 范围选择的锚点：与普通会话列表一致，按当前归档列表顺序取区间
+  const archivedSelectionAnchorRef = useRef<string | null>(null);
   // 归档会话永久删除确认：待删除目标（null = 未打开）
   const [archivedDeleteTarget, setArchivedDeleteTarget] =
     useState<ArchivedDeleteTarget | null>(null);
@@ -226,6 +229,7 @@ export function useArchivedConversations({
     }
     setIsArchivedMultiSelect(false);
     setArchivedSelectedIds(new Set());
+    archivedSelectionAnchorRef.current = null;
   }, [deletingArchivedIds.size, restoringIds.size]);
 
   /** 切换会话区/归档区视图：切换后主动重拉目标视图的列表，
@@ -287,6 +291,7 @@ export function useArchivedConversations({
       await window.snow.restoreArchivedConversations(restoreIds);
       await Promise.all([loadArchivedFirstPage(), refreshConversations()]);
       setArchivedSelectedIds(new Set());
+      archivedSelectionAnchorRef.current = null;
       setIsArchivedMultiSelect(false);
     } catch {
       // Silent fail
@@ -356,6 +361,7 @@ export function useArchivedConversations({
       }
       await loadArchivedFirstPage();
       setArchivedSelectedIds(new Set());
+      archivedSelectionAnchorRef.current = null;
       setIsArchivedMultiSelect(false);
     } catch {
       // Silent fail
@@ -367,7 +373,44 @@ export function useArchivedConversations({
     }
   };
 
-  const handleArchivedToggleSelect = (conversationId: string): void => {
+  /** 归档会话勾选：支持 Shift 范围选择与 Ctrl/Cmd 追加选择 */
+  const handleArchivedToggleSelect = (
+    conversationId: string,
+    modifiers?: SelectionModifiers,
+  ): void => {
+    const orderedIds = archivedConversations.map(
+      (conv) => conv.conversationId,
+    );
+    const targetIndex = orderedIds.indexOf(conversationId);
+    if (targetIndex < 0) {
+      return;
+    }
+    const additive = Boolean(modifiers?.ctrlKey || modifiers?.metaKey);
+    const previousAnchor = archivedSelectionAnchorRef.current;
+    const anchor =
+      previousAnchor !== null && orderedIds.includes(previousAnchor)
+        ? previousAnchor
+        : null;
+
+    setIsArchivedMultiSelect(true);
+    if (modifiers?.shiftKey) {
+      const anchorIndex =
+        anchor === null ? targetIndex : orderedIds.indexOf(anchor);
+      const range = orderedIds.slice(
+        Math.min(anchorIndex, targetIndex),
+        Math.max(anchorIndex, targetIndex) + 1,
+      );
+      if (anchor === null) {
+        archivedSelectionAnchorRef.current = conversationId;
+      }
+      // Shift 单击替换原选择；加 Ctrl/Cmd 时在已有选择上追加区间
+      setArchivedSelectedIds(
+        (prev) => new Set([...(additive ? prev : []), ...range]),
+      );
+      return;
+    }
+
+    archivedSelectionAnchorRef.current = conversationId;
     setArchivedSelectedIds((prev) => {
       const next = new Set(prev);
       if (next.has(conversationId)) {
@@ -387,10 +430,12 @@ export function useArchivedConversations({
 
   const handleArchivedDeselectAll = (): void => {
     setArchivedSelectedIds(new Set());
+    archivedSelectionAnchorRef.current = null;
   };
 
   const enterArchivedMultiSelect = (): void => {
     setArchivedSelectedIds(new Set());
+    archivedSelectionAnchorRef.current = null;
     setIsArchivedMultiSelect(true);
   };
 

@@ -6,13 +6,15 @@ use napi::bindgen_prelude::*;
 
 use crate::media::{
     is_oversized_inline_image_value, media_type_for_upload_path, parse_image_tag_value,
-    try_extract_svg_source, ChatImage, OMITTED_IMAGE_MARKER,
+    parse_media_tag_outcome, try_extract_svg_source, ChatImage, ChatMedia, ChatMediaKind,
+    ParsedMediaTag, OMITTED_IMAGE_MARKER,
 };
 
 #[derive(Clone, Debug, Default)]
 pub struct ParsedChatMessageContent {
     pub text: String,
     pub images: Vec<ChatImage>,
+    pub media: Vec<ChatMedia>,
 }
 
 pub fn parse_chat_message_content(
@@ -23,9 +25,14 @@ pub fn parse_chat_message_content(
     // In particular Interactions must not expand @@conversation or read images
     // when rewriting untrusted data, regardless of its payload parsing path.
     if snow_runtime::ephemeral::is_active() {
-        return Ok(ParsedChatMessageContent { text: content.to_string(), images: Vec::new() });
+        return Ok(ParsedChatMessageContent {
+            text: content.to_string(),
+            images: Vec::new(),
+            media: Vec::new(),
+        });
     }
     const IMAGE_TAG_PREFIX: &str = "@@image:";
+    const MEDIA_TAG_PREFIX: &str = "@@media:";
     const REVIEW_TAG_PREFIX: &str = "@@review:";
     const COMMAND_TAG_PREFIX: &str = "@@command:";
     const ELEMENT_TAG_PREFIX: &str = "@@element:";
@@ -35,8 +42,9 @@ pub fn parse_chat_message_content(
     const FILE_SELECTION_TAG_PREFIX: &str = "@@file-selection:";
     const FILE_TAG_PREFIX: &str = "@@file:";
     const WORKFLOW_TAG_PREFIX: &str = "@@workflow:";
-    const TAG_PREFIXES: [&str; 10] = [
+    const TAG_PREFIXES: [&str; 11] = [
         IMAGE_TAG_PREFIX,
+        MEDIA_TAG_PREFIX,
         REVIEW_TAG_PREFIX,
         COMMAND_TAG_PREFIX,
         ELEMENT_TAG_PREFIX,
@@ -153,6 +161,22 @@ pub fn parse_chat_message_content(
             } else {
                 parsed.text.push_str(&remaining[tag_start..full_tag_end]);
             }
+        } else if prefix == MEDIA_TAG_PREFIX {
+            match parse_media_tag_outcome(value, database_path)? {
+                ParsedMediaTag::Media(media) => {
+                    let index = parsed.media.len() + 1;
+                    parsed
+                        .text
+                        .push_str(&media_placeholder(index, &media, database_path));
+                    parsed.media.push(media);
+                }
+                ParsedMediaTag::Omitted(note) => {
+                    parsed.text.push_str(&note);
+                }
+                ParsedMediaTag::Literal => {
+                    parsed.text.push_str(&remaining[tag_start..full_tag_end]);
+                }
+            }
         } else if let Some(svg_text) = try_extract_svg_source(value, database_path) {
             // SVG is XML text — most AI models cannot interpret it as a raster
             // image from base64. Inline the raw SVG source code instead.
@@ -192,6 +216,27 @@ fn image_placeholder(index: usize, image: &ChatImage, database_path: &Path) -> S
         .map(str::to_string)
         .unwrap_or_else(|| image.media_type.clone());
     format!("[Image #{index} {absolute} ({media_type})]")
+}
+
+fn media_placeholder(index: usize, media: &ChatMedia, database_path: &Path) -> String {
+    let label = match media.kind {
+        ChatMediaKind::Video => "Video",
+        ChatMediaKind::Audio => "Audio",
+    };
+    let Some(source) = media.source.as_deref() else {
+        return format!("[{label} #{index} ({})]", media.media_type);
+    };
+    let path_display = if Path::new(source).is_absolute() {
+        source.replace('\\', "/")
+    } else {
+        database_path
+            .parent()
+            .unwrap_or_else(|| Path::new("."))
+            .join(source)
+            .to_string_lossy()
+            .replace('\\', "/")
+    };
+    format!("[{label} #{index} {path_display} ({})]", media.media_type)
 }
 
 /// 返回 remaining 中最先出现的任一标签前缀的位置。
@@ -590,12 +635,13 @@ fn truncate_line(text: &str, max_chars: usize) -> String {
 }
 
 /// 展示型 chip 标签前缀（与前端 fileTagUtils 的 encode* 编码格式一一对应）。
-const DISPLAY_TAG_PREFIXES: [&str; 18] = [
+const DISPLAY_TAG_PREFIXES: [&str; 19] = [
     "@@selection:",
     "@@file-selection:",
     "@@file:",
     "@@dir:",
     "@@image:",
+    "@@media:",
     "@@commit:",
     "@@change:",
     "@@text-snippet:",
@@ -658,6 +704,7 @@ fn display_text_for_tag(prefix: &str, value: &str) -> Option<String> {
     match prefix {
         "@@file:" | "@@dir:" => return Some(display_file_reference(value, prefix == "@@dir:")),
         "@@image:" => return Some(format!("[image.{}]", image_tag_extension(value))),
+        "@@media:" => return Some(format!("[media.{}]", media_tag_extension(value))),
         _ => {}
     }
 
@@ -806,6 +853,31 @@ fn image_tag_extension(value: &str) -> String {
         .unwrap_or_else(|| "png".to_string())
 }
 
+fn media_tag_extension(value: &str) -> String {
+    let value = value.trim();
+    if let Some(rest) = value
+        .strip_prefix("data:video/")
+        .or_else(|| value.strip_prefix("data:audio/"))
+    {
+        match rest.split(|c| c == ';' || c == '+').next() {
+            Some("mpeg") => return "mp3".to_string(),
+            Some("quicktime") => return "mov".to_string(),
+            Some("x-matroska") => return "mkv".to_string(),
+            Some("x-msvideo") => return "avi".to_string(),
+            Some("x-m4v") => return "m4v".to_string(),
+            Some(subtype) if !subtype.is_empty() => return subtype.to_ascii_lowercase(),
+            _ => {}
+        }
+    }
+    let path = value.split(|c| c == '?' || c == '#').next().unwrap_or(value);
+    Path::new(path)
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .filter(|extension| !extension.is_empty())
+        .map(|extension| extension.to_ascii_lowercase())
+        .unwrap_or_else(|| "mp4".to_string())
+}
+
 /// 取路径的最后一段（兼容 Windows 反斜杠与 POSIX 斜杠），无有效段时返回原文。
 fn file_name_of_path(path: &str) -> String {
     path.split(|c| c == '/' || c == '\\')
@@ -950,4 +1022,30 @@ fn collapse_snippet(text: &str, max_chars: usize) -> String {
         snippet.push('…');
     }
     snippet
+}
+
+#[cfg(test)]
+mod tags_tests {
+    use super::*;
+
+    #[test]
+    fn parses_inline_media_tag_into_parsed_media_vec() {
+        let dir = std::env::temp_dir().join(format!("snow-tags-test-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        let db = dir.join("snow.db");
+
+        let wav_bytes = b"RIFF\x24\x00\x00\x00WAVEfmt ";
+        let b64 = base64::engine::general_purpose::STANDARD.encode(wav_bytes);
+        let content = format!("Listen to this @@media:data:audio/wav;base64,{b64}@@");
+        let parsed = parse_chat_message_content(&content, &db).unwrap();
+        assert_eq!(parsed.media.len(), 1);
+        assert_eq!(parsed.media[0].kind, ChatMediaKind::Audio);
+        assert_eq!(parsed.media[0].format, "wav");
+        assert!(parsed.text.contains("[Audio #1 (audio/wav)]"));
+
+        let expanded = expand_display_tags_in_content(&content).unwrap();
+        assert_eq!(expanded, "Listen to this [media.wav]");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

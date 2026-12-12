@@ -7,7 +7,11 @@ import {
   ApiSettingsFormActions,
   ApiSettingsFormPanel,
 } from "./ApiSettingsFormPanel";
-import { apiConfigToForm, toApiConfigPayload } from "./apiSettingsUtils";
+import {
+  apiConfigToForm,
+  toApiConfigPayload,
+  validateAdvancedOverrideJson,
+} from "./apiSettingsUtils";
 import {
   readProxyBindingValue,
   writeProxyBinding,
@@ -114,6 +118,22 @@ export function ApiSettingsEditModal({
       return;
     }
 
+    const overrideIssue = validateAdvancedOverrideJson(editForm);
+    if (overrideIssue) {
+      setError(
+        overrideIssue.field === "modelOverrides"
+          ? t("settings.apiModelOverrideInvalidJson", {
+              defaultValue:
+                'Advanced parameters for model "{{model}}" must be a valid JSON object.',
+              values: { model: overrideIssue.model || "-" },
+            })
+          : t("settings.apiParamOverrideInvalidJson", {
+              defaultValue: "Advanced overrides must be a valid JSON object.",
+            }),
+      );
+      return;
+    }
+
     // 原档案名：重命名时用于把自身排除在重复判定之外
     const previousProfileName = config?.profileName;
     const isDuplicateName = configs.some(
@@ -184,7 +204,7 @@ export function ApiSettingsEditModal({
       onClose={onClose}
       closeDisabled={isSaving}
       size="large"
-      className="api-settings-editor-modal"
+      className="api-settings-editor-modal api-settings-wide-modal"
       footer={
         editForm && (
           <ApiSettingsFormActions

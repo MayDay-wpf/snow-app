@@ -64,6 +64,25 @@ fn positive_override_value(value: Option<&Value>) -> Option<i32> {
         .filter(|value| *value > 0)
 }
 
+/// 读取 snowcfg.modelOverrides[model].params（模型级请求体覆盖规则）。
+pub fn model_override_params(api_config: &ApiConfigRecord, model_id: &str) -> Option<Value> {
+    let entry = model_override_entry(api_config, model_id)?;
+    entry
+        .get("params")
+        .filter(|value| value.is_object())
+        .cloned()
+}
+
+/// 读取档案级 snowcfg.paramOverride（请求体覆盖规则）。
+pub fn profile_param_override(api_config: &ApiConfigRecord) -> Option<Value> {
+    let parsed = serde_json::from_str::<Value>(&api_config.config_json).ok()?;
+    parsed
+        .get("snowcfg")?
+        .get("paramOverride")
+        .filter(|value| value.is_object())
+        .cloned()
+}
+
 /// 该模型是否配置了显式参数覆盖（上下文窗口或输出上限任一）。
 pub(crate) fn has_model_param_override(api_config: &ApiConfigRecord, model_id: &str) -> bool {
     model_override_entry(api_config, model_id).is_some_and(|entry| {

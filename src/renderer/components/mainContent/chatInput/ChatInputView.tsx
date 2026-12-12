@@ -1,4 +1,4 @@
-import { GripHorizontal, Minimize2, Plug, Settings } from "lucide-react";
+import { AlertCircle, GripHorizontal, Minimize2, Plug, Settings, X } from "lucide-react";
 import {
   useCallback,
   useEffect,
@@ -65,6 +65,7 @@ import { useChipInteractions } from "./useChipInteractions";
 import { useComposerResize } from "./useComposerResize";
 import { useContentEditableInteractions } from "./useContentEditableInteractions";
 import { useInputFileOperations } from "./useInputFileOperations";
+import { hasMediaContent, hasVideoMediaContent } from "./fileTagUtils";
 import { registerPluginDraftHost } from "../../../plugins/pluginDraft";
 import { registerChatInputDraftSink } from "./chatInputDraftBridge";
 import { runtimeSnapshot } from "../../../plugins/runtimeSnapshot";
@@ -105,6 +106,9 @@ export const ChatInputView = ({
   responsesFastMode,
   responsesFastModeOverride,
   fastModeError,
+  responsesNativeToolsConfig,
+  responsesNativeToolsOverride,
+  effectiveWebSearchEnabled,
   labels,
   isStreaming,
   isAborting,
@@ -169,6 +173,9 @@ export const ChatInputView = ({
   handleSelectApiProfile,
   handleSelectThinking,
   handleSelectResponsesFastMode,
+  handleToggleNativeWebSearch,
+  handleUpdateResponsesNativeToolsOverride,
+  handleResetResponsesNativeToolsOverride,
   restoreContent,
 }: ChatInputViewProps): React.JSX.Element => {
   const { t } = useI18n();
@@ -707,7 +714,34 @@ export const ChatInputView = ({
     onStartTerminalMonitor: handleStartTerminalMonitor,
     fileOperations: inputFileOperations,
   });
-  const { syncContent, plusMenuSections } = inputFileOperations;
+  const {
+    syncContent,
+    plusMenuSections,
+    mediaError,
+    clearMediaError,
+    mediaNotice,
+    clearMediaNotice,
+    extractingVideoKeyframes,
+    convertMediaToKeyframes,
+  } = inputFileOperations;
+  const hasMediaAttachment = useMemo(() => hasMediaContent(value), [value]);
+  const hasVideoAttachment = useMemo(
+    () => hasVideoMediaContent(value),
+    [value],
+  );
+  const showUnsupportedMediaHint =
+    hasMediaAttachment &&
+    !isLoadingApiConfig &&
+    Boolean(runtimeApiConfig) &&
+    requestMethod !== "gemini" &&
+    requestMethod !== "interactions" &&
+    (requestMethod !== "responses" || !responsesNativeToolsConfig?.videoRead);
+  const showRelayVideoKeyframeHint =
+    hasVideoAttachment &&
+    !showUnsupportedMediaHint &&
+    !isLoadingApiConfig &&
+    Boolean(runtimeApiConfig) &&
+    requestMethod === "responses";
   const {
     mentionAnchorRef,
     mentionPopupRef,
@@ -999,6 +1033,56 @@ export const ChatInputView = ({
             ) : null}
           </div>
         ) : null}
+        {(mediaError ||
+          mediaNotice ||
+          showUnsupportedMediaHint ||
+          showRelayVideoKeyframeHint) && (
+          <div
+            className={`chat-input-media-hint${mediaError ? " is-error" : ""}`}
+            role="status"
+          >
+            <AlertCircle
+              size={14}
+              className="chat-input-media-hint-icon"
+              aria-hidden="true"
+            />
+            <span className="chat-input-media-hint-text">
+              {mediaError ??
+                mediaNotice ??
+                (showUnsupportedMediaHint
+                  ? t("chatInput.media.unsupportedProviderHint")
+                  : t("chatInput.media.responsesKeyframeHint"))}
+            </span>
+            {hasVideoAttachment &&
+            (showUnsupportedMediaHint || showRelayVideoKeyframeHint) &&
+            !mediaError &&
+            !mediaNotice ? (
+              <button
+                type="button"
+                className="chat-input-media-hint-action"
+                disabled={extractingVideoKeyframes}
+                onClick={() => void convertMediaToKeyframes()}
+              >
+                {t("chatInput.media.useKeyframes", {
+                  defaultValue: "Use keyframes (universal)",
+                })}
+              </button>
+            ) : null}
+            {mediaError || mediaNotice ? (
+              <button
+                type="button"
+                className="chat-input-media-hint-close"
+                aria-label={t("common.cancel", { defaultValue: "Dismiss" })}
+                onClick={() => {
+                  clearMediaError();
+                  clearMediaNotice();
+                }}
+              >
+                <X size={12} />
+              </button>
+            ) : null}
+          </div>
+        )}
         <PendingMessages
           messages={pendingMessages}
           modes={pendingMessageModes}
@@ -1247,6 +1331,9 @@ export const ChatInputView = ({
             thinkingError={thinkingError}
             responsesFastMode={responsesFastMode}
             fastModeError={fastModeError}
+            responsesNativeToolsConfig={responsesNativeToolsConfig}
+            responsesNativeToolsOverride={responsesNativeToolsOverride}
+            effectiveWebSearchEnabled={effectiveWebSearchEnabled}
             labels={labels}
             isStreaming={isStreaming}
             sendKeyMode={sendKeyMode}
@@ -1264,6 +1351,13 @@ export const ChatInputView = ({
             handleSelectApiProfile={handleSelectApiProfile}
             handleSelectThinking={handleSelectThinking}
             handleSelectResponsesFastMode={handleSelectResponsesFastMode}
+            handleToggleNativeWebSearch={handleToggleNativeWebSearch}
+            handleUpdateResponsesNativeToolsOverride={
+              handleUpdateResponsesNativeToolsOverride
+            }
+            handleResetResponsesNativeToolsOverride={
+              handleResetResponsesNativeToolsOverride
+            }
           />
           </InputPopoverHost>
         </div>

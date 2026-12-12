@@ -284,6 +284,13 @@ Legacy history without reliable ownership may show a compatibility notice, but c
 
 See the [task-end slot in plugin development](24-plugin-development-and-installation.md). Source anchors: `src/renderer/components/mainContent/chatMessages/hooks/taskHistory.ts`, `src/renderer/components/mainContent/chatMessages/components/PluginMessageFooters.tsx`, and `native/crates/snow-storage/src/chat_conversations/task_history.rs`.
 
+### 6.2 Native Tool Cards, Multimodal Media Attachments, and Patch Cards
+
+- **Native tool cards (`NativeToolActivityGroup`)**: server-side native tool activity renders in dedicated cards (web search with citations, `tool_search` items merged by `call_id`, and an interactive `video_read` player with seekable timestamp badges), while pure `image_generation` results promote directly into a standalone gallery with lightbox, send-to-chat, and drawing-reference actions (`src/renderer/components/mainContent/chatMessages/components/NativeToolActivityGroup.tsx`).
+- **Distinct local vs. native tool search (`ToolSearchToolCall`)**: `toolSearch-tool-search` renders as **Plugin Directory [Local]** (installed plugin list), `toolSearch-discover` renders as **Discover Local Tools [Deferred]** (local deferred plugins, MCP servers, and deferred built-in tools), and OpenAI `tool_search` renders as **Native Tool Search [Model Native]** (`src/renderer/components/mainContent/chatMessages/toolCalls/ToolSearchToolCall.tsx`).
+- **Multimodal video/audio attachments (`@@media:`)**: media up to 20 MB attaches inline for Gemini, Interactions, and Responses profiles with `videoRead` enabled; videos over 20 MB automatically sample timestamped keyframes (`src/renderer/utils/videoKeyframeExtractor.ts`). A one-click **Use keyframes (universal)** action is also available in the composer for unsupported providers and Responses relays / Codex endpoints.
+- **Apply Patch diff card (`FilesystemApplyPatchToolCall`)**: `filesystem-apply_patch` renders an operation badge (Create / Update / Delete), `+N -M` line stats, and a V4A diff preview with right-panel tab support (`src/renderer/components/mainContent/chatMessages/toolCalls/FilesystemApplyPatchToolCall.tsx`).
+
 ## 7. Checkpoints and Message Rollback
 
 Before rolling back from an AI message or compaction boundary, preview its diff. Choose one of two scopes:

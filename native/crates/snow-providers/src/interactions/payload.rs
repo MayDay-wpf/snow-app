@@ -9,13 +9,15 @@ use serde_json::{json, Value};
 use crate::api::config::{
     effective_max_tokens, normalize_base_url, resolve_sdk_api_base_url, DEFAULT_OPENAI_BASE_URL,
 };
-use crate::api::conversation::images::guard_inline_images;
+use crate::api::conversation::images::{
+    append_unsupported_media_fallback_text, guard_inline_images, ChatMediaKind,
+};
 use crate::api::conversation::parse_chat_message_content;
 use crate::api::conversation::tool_messages::{
     normalize_tool_calls, parse_tool_results_with_images,
 };
 use crate::api::gemini::payload::{
-    build_gemini_thinking_config, should_include_gemini_google_search,
+    build_gemini_thinking_config, should_include_gemini_google_search_for_request,
 };
 use crate::api::responses::ResponsesApiRequest;
 use crate::storage::services::chat_conversations::ChatContextMessage;
@@ -97,6 +99,22 @@ pub(super) fn build_interactions_payload(
                 parsed_content.images,
                 api_config.supports_vision,
             );
+            let mut emitted_media = Vec::new();
+            let mut omitted_assistant = Vec::new();
+            let mut omitted_vision = Vec::new();
+            for item in parsed_content.media {
+                if role == "assistant" {
+                    omitted_assistant.push(item);
+                } else if item.kind == ChatMediaKind::Audio || api_config.supports_vision {
+                    emitted_media.push(item);
+                } else {
+                    omitted_vision.push(item);
+                }
+            }
+            let parsed_text =
+                append_unsupported_media_fallback_text(parsed_text, &omitted_assistant, "assistant turn");
+            let parsed_text =
+                append_unsupported_media_fallback_text(parsed_text, &omitted_vision, "vision disabled");
             if !parsed_text.is_empty() {
                 input_parts.push(json!({
                     "type": "text",
@@ -110,6 +128,18 @@ pub(super) fn build_interactions_payload(
                     "inline_data": {
                         "mime_type": image.media_type,
                         "data": image.data,
+                    }
+                }));
+            }
+            for media in &emitted_media {
+                input_parts.push(json!({
+                    "type": match media.kind {
+                        ChatMediaKind::Video => "video",
+                        ChatMediaKind::Audio => "audio",
+                    },
+                    "inline_data": {
+                        "mime_type": media.media_type,
+                        "data": media.data,
                     }
                 }));
             }
@@ -191,10 +221,8 @@ pub(super) fn build_interactions_payload(
     // A duplicate-read recovery deliberately has no provider tools at all.
     // Google Search is a provider tool too, even though it is configured
     // independently from MCP function declarations.
-    let google_search_enabled = should_include_gemini_google_search(
-        &api_config.config_json,
-        request.disable_tools.unwrap_or(false),
-    );
+    let google_search_enabled =
+        should_include_gemini_google_search_for_request(&api_config.config_json, request);
     let is_cli_proxy_api = api_config
         .base_url
         .to_ascii_lowercase()
@@ -396,4 +424,180 @@ fn pair_interactions_tool_history(
         .collect();
 
     PairedToolHistory { pairs }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::api::config::DEFAULT_GEMINI_BASE_URL;
+
+    fn test_api_config(config_json: &str) -> ApiConfigRecord {
+        ApiConfigRecord {
+            id: "cfg-int".to_string(),
+            profile_name: "interactions".to_string(),
+            display_name: "Interactions".to_string(),
+            is_active: true,
+            base_url: DEFAULT_GEMINI_BASE_URL.to_string(),
+            base_url_mode: "custom".to_string(),
+            api_key: "key".to_string(),
+            request_method: "interactions".to_string(),
+            advanced_model: "gemini-2.5-pro".to_string(),
+            basic_model: "gemini-2.5-flash".to_string(),
+            supports_vision: true,
+            vision_base_url: String::new(),
+            vision_base_url_mode: "auto".to_string(),
+            vision_api_key: String::new(),
+            vision_request_method: "interactions".to_string(),
+            vision_model: String::new(),
+            max_context_tokens: None,
+            max_tokens: None,
+            stream_idle_timeout_sec: None,
+            enable_auto_compress: true,
+            auto_compress_threshold: None,
+            max_retries: None,
+            retry_base_delay_ms: None,
+            partial_retry_max_chars: None,
+            system_prompt_ids_json: String::new(),
+            custom_header_scheme_id: String::new(),
+            proxy_id: String::new(),
+            config_json: config_json.to_string(),
+            source: "manual".to_string(),
+            sort_order: 0,
+            updated_at: String::new(),
+        }
+    }
+
+    fn base_request() -> ResponsesApiRequest {
+        ResponsesApiRequest {
+            messages: Vec::new(),
+            model: None,
+            api_profile: None,
+            conversation_id: None,
+            previous_response_id: None,
+            directory_id: None,
+            analysis_workspace_root: None,
+            checkpoint_id: None,
+            context_compaction: None,
+            context_fold: None,
+            resume_after_compaction: None,
+            compaction_tail_messages: None,
+            retry_failed_response: None,
+            sub_agent_tools_json: None,
+            sub_agent_system_prompt: None,
+            sub_agent_config_profile: None,
+            skip_context: None,
+            parse_inline_images: None,
+            disable_tools: None,
+            internal_recovery_prompt: None,
+            goal_mode: None,
+            worktree_mode: None,
+            workflow_mode: None,
+            thinking_strength: None,
+            responses_fast_mode: None,
+            remote_role_content: None,
+            remote_include_global_rules: None,
+            remote_override_builtin_prompt: None,
+            execution_workspace_root: None,
+            worktree_id: None,
+            allowed_tools_json: None,
+            plugin_tool_ids_json: None,
+            responses_native_tools_json: None,
+        }
+    }
+
+    #[test]
+    fn interactions_payload_respects_google_search_guards_and_overrides() {
+        let api_cfg = test_api_config(r#"{"snowcfg":{"googleSearch":true}}"#);
+        let messages = vec![ChatContextMessage {
+            role: "user".to_string(),
+            origin: "user".to_string(),
+            content: "search rust".to_string(),
+            tool_calls_json: None,
+            tool_results_json: None,
+            thinking: None,
+            thinking_blocks_json: None,
+            content_blocks_json: None,
+        }];
+
+        let mut skip_req = base_request();
+        skip_req.skip_context = Some(true);
+        let skipped = build_interactions_payload(
+            &messages,
+            Path::new("test.db"),
+            &skip_req,
+            &api_cfg,
+            None,
+            &[],
+            &[],
+        )
+        .unwrap();
+        assert!(skipped.get("tools").is_none());
+
+        let normal = build_interactions_payload(
+            &messages,
+            Path::new("test.db"),
+            &base_request(),
+            &api_cfg,
+            None,
+            &[],
+            &[],
+        )
+        .unwrap();
+        assert_eq!(normal["tools"], json!([{ "google_search": {} }]));
+
+        let mut override_off = base_request();
+        override_off.responses_native_tools_json = Some(r#"{"webSearch":"off"}"#.to_string());
+        let overridden = build_interactions_payload(
+            &messages,
+            Path::new("test.db"),
+            &override_off,
+            &api_cfg,
+            None,
+            &[],
+            &[],
+        )
+        .unwrap();
+        assert!(overridden.get("tools").is_none());
+    }
+
+    #[test]
+    fn interactions_emits_video_and_audio_inline_data_on_user_turn() {
+        use base64::Engine;
+
+        let mp4_b64 = base64::engine::general_purpose::STANDARD
+            .encode(b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isomiso2");
+        let wav_b64 = base64::engine::general_purpose::STANDARD.encode(b"RIFF\x24\x00\x00\x00WAVEfmt ");
+        let mut api_cfg = test_api_config("{}");
+        api_cfg.supports_vision = true;
+        let messages = vec![ChatContextMessage {
+            role: "user".to_string(),
+            origin: "user".to_string(),
+            content: format!(
+                "Check @@media:data:video/mp4;base64,{mp4_b64}@@ and @@media:data:audio/wav;base64,{wav_b64}@@"
+            ),
+            tool_calls_json: None,
+            tool_results_json: None,
+            thinking: None,
+            thinking_blocks_json: None,
+            content_blocks_json: None,
+        }];
+
+        let payload = build_interactions_payload(
+            &messages,
+            Path::new("test.db"),
+            &base_request(),
+            &api_cfg,
+            None,
+            &[],
+            &[],
+        )
+        .unwrap();
+        let inputs = payload["input"].as_array().unwrap();
+        assert!(inputs
+            .iter()
+            .any(|p| p["type"] == "video" && p["inline_data"]["mime_type"] == "video/mp4"));
+        assert!(inputs
+            .iter()
+            .any(|p| p["type"] == "audio" && p["inline_data"]["mime_type"] == "audio/wav"));
+    }
 }

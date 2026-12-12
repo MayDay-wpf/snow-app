@@ -4,7 +4,7 @@ import type { ChatConversationRecord } from "../../../../../preload";
 import { isPendingSessionKey } from "../../../mainContent/chatMessages/utils/conversationTypes";
 import type { TimeGroup } from "../chatTimeGroup";
 
-type SelectionModifiers = {
+export type SelectionModifiers = {
   shiftKey: boolean;
   ctrlKey: boolean;
   metaKey: boolean;

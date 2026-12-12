@@ -51,6 +51,8 @@ export const createStreamGrowthSmoother = (
   viewport: HTMLElement,
   track: HTMLElement,
   canAnimate: () => boolean,
+  /** 每帧视口高度落地后触发：调用方在此同帧钉底，视口底边保持不动。 */
+  onHeightApplied?: () => void,
 ): StreamGrowthSmoother => {
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   let displayed: number | null = null;
@@ -66,6 +68,7 @@ export const createStreamGrowthSmoother = (
 
   const applyHeight = (height: number): void => {
     viewport.style.height = `${height}px`;
+    onHeightApplied?.();
   };
 
   const cancelFrames = (): void => {
@@ -195,6 +198,7 @@ export const createStreamGrowthSmoother = (
     if (nextHeight === undefined || nextWidth === undefined) {
       return;
     }
+    const previousTarget = target;
     const isReflow = Math.abs(nextWidth - trackWidth) > 0.5;
     trackWidth = nextWidth;
     target = nextHeight;
@@ -218,6 +222,18 @@ export const createStreamGrowthSmoother = (
     }
     if (!isAllowed()) {
       scheduleRelease();
+      return;
+    }
+    // 回缩（尾部语法闭合、结构化块变矮）：逐帧收缩会把整片内容向下拖，
+    // 表现为一次可见的回弹。直接对齐目标并停掉在途过渡。
+    if (nextHeight < previousTarget) {
+      if (rafId !== 0) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      displayed = target;
+      applyHeight(target);
+      scheduleIdleCheck();
       return;
     }
     if (displayed !== target) {

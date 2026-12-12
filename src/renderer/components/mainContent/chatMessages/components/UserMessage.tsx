@@ -286,6 +286,35 @@ export const UserMessage = memo(
                 );
               }
 
+              if (segment.type === "media") {
+                const mediaIndex = segment.tag.index ?? 0;
+                const mediaDisplayName =
+                  mediaIndex > 0
+                    ? `${segment.tag.name} #${mediaIndex}`
+                    : segment.tag.name;
+                const mediaLabel =
+                  segment.tag.kind === "audio"
+                    ? t("chatInput.media.audioLabel", { defaultValue: "Audio" })
+                    : t("chatInput.media.videoLabel", {
+                        defaultValue: "Video",
+                      });
+                return (
+                  <span
+                    className="user-message-file-chip media-chip"
+                    key={index}
+                    title={`${mediaLabel}: ${mediaDisplayName}`}
+                  >
+                    {getFileTypeIcon(segment.tag.name, false, false, {
+                      size: 12,
+                      className: "user-message-file-chip-icon",
+                    })}
+                    <span className="user-message-file-chip-name">
+                      {mediaDisplayName}
+                    </span>
+                  </span>
+                );
+              }
+
               if (segment.type === "commit") {
                 const chipTitle = `${segment.tag.shortHash} ${segment.tag.message} (${segment.tag.author}, ${segment.tag.date})`;
                 return (

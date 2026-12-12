@@ -108,6 +108,22 @@ token、流式空闲超时、重试次数与延迟），其余参数可直接编
 
 > **DeepSeek 思考模式兼容**：DeepSeek V4 思考模式下，流式处理会为每条助手消息补齐 `reasoning_content` 字段，避免部分供应商接口因该字段缺失返回 400 错误；`showThinking` 开关与 `reasoning_effort` 设置同样适用于该模式。
 
+### 4.1 原生工具（Responses / Gemini / Anthropic）
+
+API 档案与聊天输入框底部模型选择器（[ModelSelector.tsx](file:///d:/code/snow-app/src/renderer/components/mainContent/chatInput/ModelSelector.tsx)）均支持按协议配置**原生工具**，档案默认值保存于 `snowcfg.responsesNativeTools`（Responses）、`snowcfg.googleSearch`（Gemini）与 `snowcfg.anthropicWebSearch`（Anthropic），会话内覆盖仅对当前请求生效：
+
+| 协议 | 配置项 | 说明 |
+| ---- | ------ | ---- |
+| Responses | `webSearch` (`off` / `cached` / `live`) | 原生联网搜索（实时或缓存模式）；开启时自动过滤本地 `websearch-*` 工具，白名单显式指定除外 |
+| Responses | `imageGeneration` | 原生图像生成与编辑（`image_generation`），生成结果自动落库到媒体库 |
+| Responses | `videoRead` | 允许在请求中内联视频/音频附件（`input_video` / `input_audio` + `video_read`） |
+| Responses | `toolSearch` | 开启云端工具检索（`tool_search`）：自动为非核心工作区工具（如 `lsp-*`、`memory-*`、`html-render`、`browser-*`、外部 MCP 等）标记 `defer_loading: true`，保留 `filesystem-*` / `grep-*` / `bash-*` / `terminal-*` / `codebase-*` / `todo-*` / `toolSearch-*` 等高频核心工具常驻；若当前请求没有任何延迟工具，会自动裁剪 `tool_search` 避免 400 错误 |
+| Responses | `applyPatch` | 端点自适应结构化 Diff 补丁：官方 `api.openai.com` 发送原生 `{"type":"apply_patch"}`；Codex OAuth 与第三方中转（如 `sub2api`）自动回退为标准 `function` 工具 `filesystem-apply_patch`，并在多轮回放时按 `function_call` / `function_call_output` 透传，避免中转端报 `Unsupported tool type: apply_patch` |
+| Gemini | `googleSearch` | 启用 Gemini 原生 Google Search Grounding |
+| Anthropic | `anthropicWebSearch` | 启用 Anthropic 原生 `web_search_20250305` 服务端工具 |
+
+实现锚点：`src/shared/nativeTools.ts`、`native/crates/snow-providers/src/native_tools.rs`、`src/renderer/components/sidebar/apiSettings/ApiSettingsFormFields.tsx`、`src/renderer/components/mainContent/chatInput/ModelSelector.tsx`。
+
 ## 5. AI / 命令行配置（config-manage 工具）
 
 Snow App 内置 `config-manage` 工具，AI Agent 可通过 `action` 读写与 UI 同源的配置。API 档案相关：
@@ -158,7 +174,11 @@ config-manage action=set scope=apiProfiles key=档案名 value={"advancedModel":
 `supportsVision`、`visionBaseUrl`、`visionApiKey`、`visionRequestMethod`、
 `visionModel`、`maxContextTokens`、`maxTokens`、`streamIdleTimeoutSec`、
 `enableAutoCompress`、`autoCompressThreshold`、`maxRetries`、`retryBaseDelayMs`、
-`isActive` 等；`configJson` 自动组装，无需提供。
+`partialRetryMaxChars`、`systemPromptIdsJson`、`customHeaderSchemeId`、
+`isActive`、`paramOverride`、`modelOverrides` 等；`configJson` 自动组装，无需提供。
+其中 `paramOverride` 为档案级请求体覆盖（整字段替换，`null` 清空），
+`modelOverrides` 为模型级覆盖（按模型 id 合并，模型值 `null` 删除该模型，整字段 `null` 清空），
+详细语法见下方 ⑦。
 
 #### ④ 切换档案
 
@@ -201,6 +221,46 @@ config-manage action=delete scope=apiProfiles key=档案名 confirmed=true
 ```
 
 删除后存储层自动保证至少一个生效档案（必要时 seed 默认档案）。
+
+#### ⑦ 高级参数覆盖（可选）
+
+档案级覆盖写入 `paramOverride`（对所有请求生效），模型级覆盖写入 `modelOverrides`；
+两者与 **设置 → API 设置 → 高级参数覆盖 / 模型参数覆盖** 同源，格式也一致。
+
+```json
+{
+  "paramOverride": {
+    "temperature": 0.7,
+    "operations": [
+      { "mode": "set", "path": "reasoning.effort", "value": "high" },
+      { "mode": "delete", "path": "stream_options.include_usage" }
+    ]
+  },
+  "modelOverrides": {
+    "deepseek-chat": {
+      "maxContextTokens": 128000,
+      "maxTokens": 8192,
+      "params": {
+        "operations": [
+          { "mode": "set", "path": "thinking.budget_tokens", "value": 4096 }
+        ]
+      }
+    }
+  }
+}
+```
+
+把这段 JSON 作为 `value` 传给 `config-manage action=set scope=apiProfiles key=档案名`。
+
+- `paramOverride`：顶层键按字面量写入请求体；`operations` 按顺序执行
+  `set/delete/merge/append/prepend/copy/move/replace/regex_replace/trim_prefix/trim_suffix/ensure_prefix/ensure_suffix/trim_space/to_lower/to_upper/return_error`，
+  可带 `conditions`（`full`/`prefix`/`suffix`/`contains`/`regex`/`gt`/`gte`/`lt`/`lte`，`AND`/`OR`）。
+  路径支持 `a.b.0.c`、`-1`、`*` 与 `a[0].b`；`set` 会自动创建缺失的中间层级。
+  **整字段替换**，`null` 清空；修改前先 `action=get` 读取现值。
+- `modelOverrides`：`{模型 id: {maxContextTokens?, maxTokens?, params?}}`，按模型 id **合并**
+  （只改传入的模型，其余模型保留）；模型值传 `null` 删除该模型；整字段 `null` 清空。
+  `params` 与 `paramOverride` 使用同一套覆盖语法；模型级先执行，档案级最后覆盖。
+- 写入 `snowcfg`，保存后立即对新请求生效。
 
 ### 5.2 生效方式
 

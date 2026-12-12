@@ -3,6 +3,7 @@ import { ArchiveRestore, Check, Loader2, Trash2 } from "lucide-react";
 import { useI18n } from "../../../i18n";
 import type { ChatConversationRecord } from "../../../../preload";
 import { formatTimeLabel, parseDbTimestamp } from "./chatTimeGroup";
+import type { SelectionModifiers } from "./chats/useChatSelection";
 
 type ArchivedChatItemProps = {
   conversation: ChatConversationRecord;
@@ -12,7 +13,7 @@ type ArchivedChatItemProps = {
   isRestoring?: boolean;
   /** 永久删除进行中（含 VACUUM 收缩归档库阶段）：禁用操作并显示 loading */
   isDeleting?: boolean;
-  onToggleSelect?: () => void;
+  onToggleSelect?: (modifiers: SelectionModifiers) => void;
   /** 还原归档会话回运行库 */
   onRestore: () => void;
   /** 永久删除归档会话 */
@@ -48,12 +49,14 @@ export function ArchivedChatItem({
       ? t("sidebar.chatTimeYesterday", { defaultValue: "Yesterday" })
       : rawTimeLabel;
 
-  const handleClick = (): void => {
+  const handleClick = (
+    event: React.MouseEvent<HTMLElement> | React.KeyboardEvent<HTMLElement>,
+  ): void => {
     if (isRestoring || isDeleting) {
       return;
     }
-    if (isMultiSelectMode) {
-      onToggleSelect?.();
+    if (isMultiSelectMode || event.shiftKey || event.ctrlKey || event.metaKey) {
+      onToggleSelect?.(event);
     }
     // 非多选模式：归档会话不可直接使用，点击不打开会话
   };
@@ -65,12 +68,18 @@ export function ArchivedChatItem({
       }${isSelected ? " selected" : ""}`}
       key={conversation.conversationId}
       onClick={handleClick}
+      onMouseDown={(event) => {
+        // Shift 点击做范围选择，避免顺带选中行内文字
+        if (event.shiftKey) {
+          event.preventDefault();
+        }
+      }}
       role="button"
       tabIndex={0}
       onKeyDown={(event) => {
         if (event.key === "Enter" || event.key === " ") {
           event.preventDefault();
-          handleClick();
+          handleClick(event);
         }
       }}
     >
@@ -79,7 +88,7 @@ export function ArchivedChatItem({
           className={`chat-item-checkbox${isSelected ? " checked" : ""}`}
           onClick={(event) => {
             event.stopPropagation();
-            onToggleSelect?.();
+            handleClick(event);
           }}
           role="checkbox"
           aria-checked={isSelected}

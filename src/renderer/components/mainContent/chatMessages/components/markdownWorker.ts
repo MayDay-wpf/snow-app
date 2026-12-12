@@ -40,15 +40,16 @@ const markdown = new MarkdownIt({
     // access and cannot run inside a Web Worker). Emit a placeholder container
     // carrying the escaped source. The structure includes:
     //   - a toolbar with copy + view-toggle buttons (handled in the React layer)
-    //   - a code view (highlighted source, visible by default during streaming)
+    //   - a code view (highlighted source)
     //   - an empty diagram view (filled with SVG by mermaidRenderer once parsed)
-    // `data-mermaid-view="code"` keeps the code visible until the diagram is
-    // ready, preventing flicker while incomplete code is streaming in.
+    // 流式期间初始视图为 pending（整块不显示）：图表块一闭合就交给主线程渲染，
+    // 代码原文不先上屏，避免闭合瞬间的高度回缩。非流式仍以代码视图起步。
     if (language === "mermaid") {
       const encoded = encodeURIComponent(str);
       const highlighted = escapeHtml(str);
+      const initialView = streamingRender ? "pending" : "code";
       return (
-        `<div class="mermaid-block" data-mermaid="${encoded}" data-mermaid-view="code">` +
+        `<div class="mermaid-block" data-mermaid="${encoded}" data-mermaid-view="${initialView}">` +
         `<div class="mermaid-toolbar">` +
         `<span class="mermaid-toolbar-label">mermaid</span>` +
         `<div class="mermaid-toolbar-actions">` +
@@ -664,7 +665,8 @@ const EXTENSIONLESS_FILE_NAMES = new Set([
   "vagrantfile",
 ]);
 
-const FILE_PATH_LINE_SUFFIX_RE = /(?::\d+(?:[-–]\d+)?|#L\d+(?:-L?\d+)?)$/i;
+const FILE_PATH_LINE_SUFFIX_RE =
+  /(?::L?\d+(?:[-–]L?\d+)?|#L\d+(?:[-–]L?\d+)?)$/i;
 const FILE_PATH_PREFIX_RE = /^(?:[a-zA-Z]:[\\/]|\.{1,2}[\\/]|[\\/])/;
 const FILE_PATH_SEGMENT_RE = /^[^\s\\/:*?"<>|`'(){},;=!&^%$#~]+$/;
 const DOMAIN_LIKE_SEGMENT_RE = /^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i;
@@ -1054,6 +1056,49 @@ export type MarkdownRenderResponse = {
   chunks: MarkdownChunk[];
 };
 
+/** 本次请求是否来自流式输出：决定 mermaid 块的初始视图。 */
+let streamingRender = false;
+
+/** 围栏行（可带语言信息）。 */
+const FENCE_LINE_RE = /^ {0,3}(`{3,}|~{3,})\s*([^`\s]*)/;
+
+/** 截掉尾块里尚未闭合的 mermaid 围栏；没有则返回 null。 */
+const cutUnclosedMermaidFence = (text: string): string | null => {
+  let openMarker = "";
+  let openLang = "";
+  let openLineStart = -1;
+  let lineStart = 0;
+  for (const line of text.split("\n")) {
+    const currentStart = lineStart;
+    lineStart += line.length + 1;
+    const match = FENCE_LINE_RE.exec(line);
+    if (!match) {
+      continue;
+    }
+    const marker = match[1];
+    const lang = match[2] ?? "";
+    if (!openMarker) {
+      openMarker = marker;
+      openLang = lang.toLowerCase();
+      openLineStart = currentStart;
+      continue;
+    }
+    if (
+      marker[0] === openMarker[0] &&
+      marker.length >= openMarker.length &&
+      !lang
+    ) {
+      openMarker = "";
+      openLang = "";
+      openLineStart = -1;
+    }
+  }
+  if (openMarker === "" || openLang !== "mermaid") {
+    return null;
+  }
+  return text.slice(0, Math.max(0, openLineStart));
+};
+
 const renderChunk = (
   text: string,
   streaming: boolean,
@@ -1123,11 +1168,32 @@ const renderResponse = ({
     changedFrom += 1;
   }
   const chunks: MarkdownChunk[] = [];
-  for (let i = changedFrom; i < texts.length; i += 1) {
-    chunks.push({
-      key: keys[i],
-      html: renderChunk(texts[i], streaming, scope, imageBaseDir),
-    });
+  streamingRender = streaming;
+  try {
+    for (let i = changedFrom; i < texts.length; i += 1) {
+      const text = texts[i];
+      // 尾块的 mermaid 围栏还没闭合：这部分先不上屏（其余内容照常显示），
+      // 闭合后连同图表一起出现，而不是先铺一段代码再被替换。
+      if (streaming && i === texts.length - 1) {
+        const cut = cutUnclosedMermaidFence(text);
+        if (cut !== null) {
+          const visible = cut.trimEnd();
+          chunks.push({
+            key: `${scope}${chunkKey(visible)}#mermaid-pending`,
+            html: visible
+              ? renderChunk(visible, streaming, scope, imageBaseDir)
+              : "",
+          });
+          continue;
+        }
+      }
+      chunks.push({
+        key: keys[i],
+        html: renderChunk(text, streaming, scope, imageBaseDir),
+      });
+    }
+  } finally {
+    streamingRender = false;
   }
   return { id, changedFrom, chunks };
 };

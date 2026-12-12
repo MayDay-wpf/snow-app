@@ -13,6 +13,16 @@ export type ImageLibraryRecord = {
   createdAt: string;
   /** 所属相册 id；null = 未分类 */
   albumId: string | null;
+  /** 媒体类型：image | video | audio */
+  mediaKind?: string;
+  /** 来源类型：mcp_imagegen | native_imagegen | code_interpreter | imported | chat_upload */
+  sourceKind?: string;
+  /** 音视频时长（毫秒） */
+  durationMs?: number | null;
+  /** 视频封面图相对路径 */
+  posterPath?: string | null;
+  /** 关联会话 id */
+  conversationId?: string | null;
 };
 
 /** 图库相册记录 */
@@ -31,4 +41,10 @@ export type ImageLibraryMigrationProgress = {
   copied: number;
   total: number;
   done: boolean;
+};
+
+/** 历史原生生图 base64 迁移结果 */
+export type LegacyNativeImageMigrationResult = {
+  migratedImages: number;
+  updatedMessages: number;
 };

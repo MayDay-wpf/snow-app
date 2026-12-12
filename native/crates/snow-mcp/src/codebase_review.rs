@@ -556,6 +556,7 @@ async fn request_review_text(
         worktree_id: None,
         allowed_tools_json: None,
         plugin_tool_ids_json: None,
+        responses_native_tools_json: None,
     };
 
     let method = api_config.request_method.clone();

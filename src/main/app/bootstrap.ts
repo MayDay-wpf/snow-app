@@ -233,9 +233,9 @@ export const bootstrapApplication = (): void => {
     // 注册 html-preview:// 协议处理器：HTML 渲染器会话内预览（按文档 id 由
     // Rust 解析缓存文件）。
     registerHtmlPreviewProtocol(native);
-    // 注册 plugin-media:// 协议处理器：工具卡产物（视频/音频/图片）内嵌预览，
+    // 注册 plugin-media:// 协议处理器：工具卡产物与媒体库/上传目录（视频/音频/图片）内嵌预览，
     // 只读媒体扩展名文件，支持 Range 拖动进度条。
-    registerPluginMediaProtocol();
+    registerPluginMediaProtocol(native);
     // 预加载独立窗口记忆的尺寸（异步读取，创建窗口时无需同步读盘）。
     void initDetachedPanelWindowState();
 

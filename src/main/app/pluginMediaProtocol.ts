@@ -1,9 +1,11 @@
 import { protocol } from "electron";
 import { createReadStream } from "node:fs";
-import { stat } from "node:fs/promises";
+import { realpath, stat } from "node:fs/promises";
 import { Readable } from "node:stream";
-import { isAbsolute, normalize } from "node:path";
+import { isAbsolute, normalize, resolve, sep } from "node:path";
+import type { NativeBridge } from "../native/types";
 import {
+  PLUGIN_MEDIA_LIBRARY_HOST,
   PLUGIN_MEDIA_SCHEME,
   pluginMediaType,
   type PluginMediaType,
@@ -55,17 +57,52 @@ const streamBody = (
   return Readable.toWeb(nodeStream) as unknown as ReadableStream<Uint8Array>;
 };
 
-const resolveMediaPath = (
+const resolveMediaPath = async (
   requestUrl: string,
-): { filePath: string; media: PluginMediaType } | null => {
-  let decoded: string;
+  native?: NativeBridge,
+): Promise<{ filePath: string; media: PluginMediaType } | null> => {
+  let parsed: URL;
   try {
-    const url = new URL(requestUrl);
-    decoded = decodeURIComponent(url.pathname.replace(/^\//, ""));
+    parsed = new URL(requestUrl);
   } catch {
     return null;
   }
+  const decoded = decodeURIComponent(parsed.pathname.replace(/^\//, ""));
   if (!decoded || /[\u0000-\u001f]/.test(decoded)) return null;
+
+  if (parsed.hostname === PLUGIN_MEDIA_LIBRARY_HOST) {
+    if (!native) return null;
+    const normalizedRel = decoded.replace(/\\/g, "/").replace(/^\/+/, "");
+    let rootDir: string;
+    let subPath: string;
+    if (normalizedRel.startsWith("image/")) {
+      rootDir = await native.getImageLibraryRoot();
+      subPath = normalizedRel.slice("image/".length);
+    } else if (normalizedRel.startsWith("upload/")) {
+      rootDir = await native.getUploadRoot();
+      subPath = normalizedRel.slice("upload/".length);
+    } else {
+      return null;
+    }
+    if (!subPath) return null;
+    const candidate = resolve(rootDir, subPath);
+    try {
+      const [realRoot, realCandidate] = await Promise.all([
+        realpath(rootDir),
+        realpath(candidate),
+      ]);
+      const prefix = realRoot.endsWith(sep) ? realRoot : `${realRoot}${sep}`;
+      if (realCandidate !== realRoot && !realCandidate.startsWith(prefix)) {
+        return null;
+      }
+      const media = pluginMediaType(realCandidate);
+      if (!media) return null;
+      return { filePath: realCandidate, media };
+    } catch {
+      return null;
+    }
+  }
+
   if (!isAbsolute(decoded)) return null;
   // 目录穿越在 join/normalize 后仍是普通绝对路径，最终由扩展名 + 普通文件校验兜底。
   const filePath = normalize(decoded);
@@ -77,13 +114,13 @@ const resolveMediaPath = (
 /**
  * 注册 plugin-media:// 处理器。必须在 app.whenReady() 之后调用。
  */
-export const registerPluginMediaProtocol = (): void => {
+export const registerPluginMediaProtocol = (native?: NativeBridge): void => {
   if (registered) return;
   registered = true;
 
   protocol.handle(PLUGIN_MEDIA_SCHEME, async (request) => {
     try {
-      const resolved = resolveMediaPath(request.url);
+      const resolved = await resolveMediaPath(request.url, native);
       if (!resolved) {
         return new Response("Forbidden: unsupported media path", {
           status: 403,

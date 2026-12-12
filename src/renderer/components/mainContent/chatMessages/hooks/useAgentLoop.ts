@@ -23,6 +23,7 @@ import { useI18n } from "../../../../i18n";
 import { notifyConversationWorktreeChanged } from "../../../../utils/conversationWorktreeEvents";
 import { acquireSshWorkspaceLease } from "../../../../ssh/sshConnectionStore";
 import type { ChatInputSendOptions } from "../../chatInput/types";
+import { settleInProgressNativeToolActivities } from "../../../../../shared/nativeTools";
 import {
   discardReplyPrediction,
   scheduleReplyPrediction,
@@ -89,6 +90,7 @@ import {
   createIsRunCancelled,
   createStreamChunkHandler,
   createStreamIdHandler,
+  reconcileNativeToolEventsOnMessage,
   remapPersistedUserMessageIds,
   bindPersistedAssistantRecordId,
   resetIterationStreamMetrics,
@@ -1129,6 +1131,8 @@ export const useAgentLoop = (params: UseAgentLoopParams) => {
                 apiProfile: capturedOptions.apiProfile,
                 thinkingStrength: capturedOptions.thinkingStrength,
                 responsesFastMode: capturedOptions.responsesFastMode,
+                responsesNativeToolsJson:
+                  capturedOptions.responsesNativeToolsJson ?? undefined,
                 conversationId: currentConversationId,
                 directoryId: sessionDirId,
                 checkpointId,
@@ -1400,6 +1404,11 @@ export const useAgentLoop = (params: UseAgentLoopParams) => {
                 currentMessage.id === currentAssistantMessageId
                   ? {
                       ...currentMessage,
+                      ...reconcileNativeToolEventsOnMessage(
+                        currentMessage,
+                        response.nativeToolEventsJson,
+                        "incomplete",
+                      ),
                       content: response.content || currentMessage.content || "",
                       thinking:
                         response.thinking ||
@@ -1463,6 +1472,11 @@ export const useAgentLoop = (params: UseAgentLoopParams) => {
                     currentMessage.id === currentAssistantMessageId
                       ? {
                           ...currentMessage,
+                          ...reconcileNativeToolEventsOnMessage(
+                            currentMessage,
+                            response.nativeToolEventsJson,
+                            "sent",
+                          ),
                           content:
                             response.content || currentMessage.content || "",
                           thinking:
@@ -1538,6 +1552,11 @@ export const useAgentLoop = (params: UseAgentLoopParams) => {
 
               return {
                 ...currentMessage,
+                ...reconcileNativeToolEventsOnMessage(
+                  currentMessage,
+                  response.nativeToolEventsJson,
+                  responseFailed ? "error" : "sent",
+                ),
                 content: response.content || currentMessage.content || "",
                 thinking:
                   response.thinking || currentMessage.thinking || undefined,
@@ -2246,6 +2265,15 @@ export const useAgentLoop = (params: UseAgentLoopParams) => {
                   failureReason,
                   htmlPreviewEligible: false,
                   toolCalls: undefined,
+                  ...(currentMessage.nativeToolActivities?.length
+                    ? {
+                        nativeToolActivities:
+                          settleInProgressNativeToolActivities(
+                            currentMessage.nativeToolActivities,
+                            "error",
+                          ),
+                      }
+                    : {}),
                   timestamp: formatMessageTime(),
                   status: "error",
                   isRetrying: false,

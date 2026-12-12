@@ -1,14 +1,18 @@
-/** 档案按模型覆盖的上下文窗口 / 输出上限（snowcfg.modelOverrides）。 */
+/** 档案按模型覆盖的上下文窗口 / 输出上限 / 请求体参数规则。 */
 export type ModelParamOverride = {
   maxContextTokens?: number;
   maxTokens?: number;
+  /** 请求体参数覆盖规则（对象字面量或 operations）。 */
+  params?: Record<string, unknown>;
 };
 
-/** 档案编辑表单里的覆盖行（模型 id + 两个可空数字）。 */
+/** 档案编辑表单里的覆盖行（模型 id + 两个可空数字 + 高级 JSON 文本）。 */
 export type ModelParamOverrideRow = {
   model: string;
   maxContextTokens: string;
   maxTokens: string;
+  /** 高级请求参数 JSON 文本；空字符串表示不覆盖。 */
+  params: string;
 };
 
 /** 只依赖档案里与模型参数相关的字段，便于在渲染层各处复用。 */
@@ -46,6 +50,25 @@ const parseSnowcfg = (configJson: string | null | undefined): unknown => {
   }
 };
 
+/**
+ * 解析高级覆盖 JSON 文本：空文本返回 null（表示不覆盖），
+ * 非法 JSON 或非对象返回 undefined。
+ */
+export const parseParamOverrideText = (
+  text: string,
+): Record<string, unknown> | null | undefined => {
+  const trimmed = text.trim();
+  if (!trimmed) {
+    return null;
+  }
+  try {
+    const parsed: unknown = JSON.parse(trimmed);
+    return isRecord(parsed) ? parsed : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
 /** 读取档案里整张覆盖表（无效条目会被忽略）。 */
 export const readModelParamOverrides = (
   configJson: string | null | undefined,
@@ -64,10 +87,11 @@ export const readModelParamOverrides = (
     const maxContextTokens =
       toPositiveInteger(rawValue.maxContextTokens) ?? undefined;
     const maxTokens = toPositiveInteger(rawValue.maxTokens) ?? undefined;
-    if (maxContextTokens == null && maxTokens == null) {
+    const params = isRecord(rawValue.params) ? rawValue.params : undefined;
+    if (maxContextTokens == null && maxTokens == null && params == null) {
       continue;
     }
-    overrides[model] = { maxContextTokens, maxTokens };
+    overrides[model] = { maxContextTokens, maxTokens, params };
   }
   return overrides;
 };
@@ -85,9 +109,13 @@ export const modelParamOverrideRows = (
           ? String(override.maxContextTokens)
           : "",
       maxTokens: override.maxTokens != null ? String(override.maxTokens) : "",
+      params: override.params ? JSON.stringify(override.params, null, 2) : "",
     }));
 
-/** 表单行 → 覆盖表：空模型 id / 两个值都为空的行不写入；重复 id 后者覆盖前者。 */
+/**
+ * 表单行 → 覆盖表：空模型 id / 全部为空的行不写入；
+ * 重复 id 后者覆盖前者，非法高级 JSON 被跳过（保存前由表单校验拦截）。
+ */
 export const buildModelParamOverrideMap = (
   rows: readonly ModelParamOverrideRow[],
 ): Record<string, ModelParamOverride> => {
@@ -99,15 +127,40 @@ export const buildModelParamOverrideMap = (
     }
     const maxContextTokens = toPositiveInteger(row.maxContextTokens);
     const maxTokens = toPositiveInteger(row.maxTokens);
-    if (maxContextTokens == null && maxTokens == null) {
+    const params = parseParamOverrideText(row.params);
+    if (maxContextTokens == null && maxTokens == null && params == null) {
       continue;
     }
     overrides[model] = {
       ...(maxContextTokens != null ? { maxContextTokens } : {}),
       ...(maxTokens != null ? { maxTokens } : {}),
+      ...(params ? { params } : {}),
     };
   }
   return overrides;
+};
+
+/** 返回第一个高级 JSON 非法的模型 id；全部合法时返回 null。 */
+export const firstInvalidModelOverride = (
+  rows: readonly ModelParamOverrideRow[],
+): string | null => {
+  for (const row of rows) {
+    if (row.params.trim() && parseParamOverrideText(row.params) === undefined) {
+      return row.model.trim();
+    }
+  }
+  return null;
+};
+
+/** 读取档案级高级参数覆盖（snowcfg.paramOverride）并格式化为 JSON 文本。 */
+export const profileParamOverrideText = (
+  configJson: string | null | undefined,
+): string => {
+  const snowcfg = parseSnowcfg(configJson);
+  if (!isRecord(snowcfg) || !isRecord(snowcfg.paramOverride)) {
+    return "";
+  }
+  return JSON.stringify(snowcfg.paramOverride, null, 2);
 };
 
 /** 查找指定模型的覆盖：先精确匹配，再忽略大小写匹配。 */

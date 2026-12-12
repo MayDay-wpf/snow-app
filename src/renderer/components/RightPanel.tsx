@@ -377,6 +377,13 @@ const getTabIcon = (tab: RightPanelTab): React.ReactNode => {
   }
 };
 
+// 文件定位请求序号：模块级单调递增，组件重挂载后也不会与旧请求撞号。
+let focusRequestSeq = 0;
+const nextFocusRequest = (): number => {
+  focusRequestSeq += 1;
+  return focusRequestSeq;
+};
+
 // 文件 tab 的唯一 id：本地按路径区分，远程再带上会话 id（同一远端路径可能来自不同会话）。
 const toFileTabId = (
   filePath: string,
@@ -514,6 +521,12 @@ export const RightPanel = forwardRef<RightPanelRef, RightPanelProps>(
       tabId: string;
       sequence: number;
     } | null>(null);
+    const requestTerminalFocus = useCallback((tabId: string): void => {
+      setTerminalFocusRequest((prev) => ({
+        tabId,
+        sequence: (prev?.sequence ?? 0) + 1,
+      }));
+    }, []);
 
     const tabs = workspace.tabs;
     // 布局 / tab / 聚焦组变化后落盘；独立面板窗口的 tab 由主进程管理，不写入。
@@ -715,6 +728,16 @@ export const RightPanel = forwardRef<RightPanelRef, RightPanelProps>(
         return tabId;
       },
       [t],
+    );
+
+    // 用户主动新建终端：创建后直接拿到焦点；智能体（MCP）新建不走这里，避免抢焦点。
+    const openTerminalForUser = useCallback(
+      (cwd: string, options?: TerminalOpenOptions): string => {
+        const tabId = handleOpenTerminalTab(cwd, undefined, options);
+        requestTerminalFocus(tabId);
+        return tabId;
+      },
+      [handleOpenTerminalTab, requestTerminalFocus],
     );
 
     const handleTerminalTitleChange = useCallback(
@@ -1176,6 +1199,7 @@ export const RightPanel = forwardRef<RightPanelRef, RightPanelProps>(
       );
     }, [activeDirectory?.directoryId]);
 
+    // 文件定位请求序号：focusLine 相同（重复点击同一行）时也要重新滚动并高亮。
     const handleOpenFileTab = useCallback(
       (
         filePath: string,
@@ -1192,28 +1216,29 @@ export const RightPanel = forwardRef<RightPanelRef, RightPanelProps>(
         if (!isSsh && isPdfFilePath(filePath) && openBrowserFile(filePath)) {
           return;
         }
+        const hasFocus = focusLine != null && focusLine > 0;
+        const focusRequest = hasFocus ? nextFocusRequest() : undefined;
         const tabId = toFileTabId(filePath, isSsh, sshSessionId);
         setTabs((prev) => {
           const existing = prev.find((t) => t.id === tabId);
           if (existing) {
             // 已存在 tab：仅更新 focusLine，不重建（避免重载文件内容）。
-            return prev.map((t) =>
-              t.id === tabId
-                ? {
-                    ...t,
-                    data: {
-                      ...(t.data as FileViewerTabData),
-                      focusLine,
-                      sshWorkspaceRoot:
-                        sshWorkspaceRoot ??
-                        (t.data as FileViewerTabData).sshWorkspaceRoot,
-                      sshWorkspaceId:
-                        sshWorkspaceId ??
-                        (t.data as FileViewerTabData).sshWorkspaceId,
-                    },
-                  }
-                : t,
-            );
+            return prev.map((t) => {
+              if (t.id !== tabId) {
+                return t;
+              }
+              const previous = t.data as FileViewerTabData;
+              return {
+                ...t,
+                data: {
+                  ...previous,
+                  ...(hasFocus ? { focusLine, focusRequest } : {}),
+                  sshWorkspaceRoot:
+                    sshWorkspaceRoot ?? previous.sshWorkspaceRoot,
+                  sshWorkspaceId: sshWorkspaceId ?? previous.sshWorkspaceId,
+                },
+              };
+            });
           }
           const fileData: FileViewerTabData = {
             filePath,
@@ -1222,7 +1247,7 @@ export const RightPanel = forwardRef<RightPanelRef, RightPanelProps>(
             sshSessionId: sshSessionId ?? undefined,
             sshWorkspaceRoot,
             sshWorkspaceId,
-            focusLine,
+            ...(hasFocus ? { focusLine, focusRequest } : {}),
           };
           const newTab: RightPanelTab = {
             id: tabId,
@@ -1527,7 +1552,7 @@ export const RightPanel = forwardRef<RightPanelRef, RightPanelProps>(
       (payload: OpenTerminalCommandPayload) => {
         const command = payload.command.trim();
         const cwd = payload.cwd.trim() || activeDirectory?.path || "";
-        const tabId = handleOpenTerminalTab(cwd, undefined, {
+        const tabId = openTerminalForUser(cwd, {
           title: payload.title?.trim() || undefined,
         });
         rightPanelEvents.emit("request-expand");
@@ -1537,7 +1562,7 @@ export const RightPanel = forwardRef<RightPanelRef, RightPanelProps>(
           });
         }
       },
-      [activeDirectory?.path, handleOpenTerminalTab],
+      [activeDirectory?.path, openTerminalForUser],
     );
 
     useEffect(() => {
@@ -1551,7 +1576,7 @@ export const RightPanel = forwardRef<RightPanelRef, RightPanelProps>(
       ref,
       () => ({
         openTerminal: (cwd: string) => {
-          handleOpenTerminalTab(cwd);
+          openTerminalForUser(cwd);
         },
         openBrowser: (url?: string) => {
           handleOpenBrowserTab(url);
@@ -1600,7 +1625,7 @@ export const RightPanel = forwardRef<RightPanelRef, RightPanelProps>(
         },
       }),
       [
-        handleOpenTerminalTab,
+        openTerminalForUser,
         handleOpenBrowserTab,
         handleOpenCodebaseTab,
         handleOpenExplorerTab,
@@ -2238,7 +2263,7 @@ export const RightPanel = forwardRef<RightPanelRef, RightPanelProps>(
       if (actionId === "conversation") {
         createConversationTabRef.current?.();
       } else if (actionId === "terminal") {
-        handleOpenTerminalTab(activeDirectory?.path ?? "");
+        openTerminalForUser(activeDirectory?.path ?? "");
       } else if (actionId === "browser") {
         handleOpenBrowserTab();
       } else if (actionId === "drawing") {
@@ -2287,7 +2312,7 @@ export const RightPanel = forwardRef<RightPanelRef, RightPanelProps>(
             isActive={isTabActive && (!isCollapsed || isDetachedWindow)}
             onOpenInTab={handleOpenDiffTab}
             onOpenFile={handleOpenFileFromGit}
-            onOpenTerminal={(cwd) => handleOpenTerminalTab(cwd)}
+            onOpenTerminal={(cwd) => openTerminalForUser(cwd)}
           />
         );
       }
@@ -2366,7 +2391,7 @@ export const RightPanel = forwardRef<RightPanelRef, RightPanelProps>(
                 (tab.data as ExplorerTabData | undefined)?.directoryId ?? ""
               }
               onOpenFile={handleOpenFileTab}
-              onOpenTerminal={(cwd) => handleOpenTerminalTab(cwd ?? "")}
+              onOpenTerminal={(cwd) => openTerminalForUser(cwd ?? "")}
             />
           ) : tab.type === "drawing" ? (
             <DrawingPanelContent
@@ -2457,7 +2482,8 @@ export const RightPanel = forwardRef<RightPanelRef, RightPanelProps>(
                     (tab.data as FileViewerTabData).sshWorkspaceId
                   }
                   focusLine={(tab.data as FileViewerTabData).focusLine}
-                  onOpenTerminal={(cwd) => handleOpenTerminalTab(cwd)}
+                  focusRequest={(tab.data as FileViewerTabData).focusRequest}
+                  onOpenTerminal={(cwd) => openTerminalForUser(cwd)}
                   onDirtyChange={(dirty) =>
                     setDirtyTabs((prev) => {
                       const next = new Set(prev);
@@ -3018,10 +3044,7 @@ export const RightPanel = forwardRef<RightPanelRef, RightPanelProps>(
                                 setCloseConfirm(null);
                                 setActiveTabId(tab.id);
                                 if (tab.type === "terminal") {
-                                  setTerminalFocusRequest((prev) => ({
-                                    tabId: tab.id,
-                                    sequence: (prev?.sequence ?? 0) + 1,
-                                  }));
+                                  requestTerminalFocus(tab.id);
                                 }
                               }}
                               onMouseDown={(event) => {
@@ -3370,7 +3393,7 @@ export const RightPanel = forwardRef<RightPanelRef, RightPanelProps>(
             }
             onNewTerminal={() => {
               setTabContextMenu(null);
-              handleOpenTerminalTab(activeDirectory?.path ?? "");
+              openTerminalForUser(activeDirectory?.path ?? "");
             }}
             onNewBrowser={() => {
               setTabContextMenu(null);

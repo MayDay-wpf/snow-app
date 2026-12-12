@@ -8,6 +8,7 @@ import type {
   TokenUsage,
 } from "./conversationTypes";
 import type { ChatMessageRecord } from "../../../../../preload";
+import { parseNativeToolSnapshotFromContentBlocksJson } from "../../../../../shared/nativeTools";
 import { getActiveLocale, tGlobal } from "../../../../i18n";
 import { notifyConversationWorktreeChanged } from "../../../../utils/conversationWorktreeEvents";
 import {
@@ -859,6 +860,13 @@ export const buildConversationMessages = (
             : assistantDisposition?.kind === "incomplete"
               ? "incomplete"
               : "sent";
+      const nativeToolSnapshot =
+        record.role === "user"
+          ? null
+          : parseNativeToolSnapshotFromContentBlocksJson(
+              record.contentBlocksJson,
+              { settleForStatus: messageStatus },
+            );
 
       return {
         id: record.id,
@@ -883,6 +891,12 @@ export const buildConversationMessages = (
         checkpointId: record.checkpointId || undefined,
         model: record.model || undefined,
         toolCalls: toolCalls.length > 0 ? toolCalls : undefined,
+        ...(nativeToolSnapshot?.activities.length
+          ? { nativeToolActivities: nativeToolSnapshot.activities }
+          : {}),
+        ...(nativeToolSnapshot?.citations.length
+          ? { nativeToolCitations: nativeToolSnapshot.citations }
+          : {}),
         isContextCompaction: record.status === "context_compaction",
         // 自动重试元数据：空响应终态重载后仍能显示「重试已耗尽 (N)」与上游
         // 错误原文，而不是只剩一条通用说明。

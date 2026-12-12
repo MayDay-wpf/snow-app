@@ -234,6 +234,19 @@
   min-width: 0;
 }
 
+.tool-search-origin-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background: var(--bg-tertiary);
+  color: var(--text-tertiary);
+  font-size: 10px;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
 .tool-search-count {
   color: var(--accent-color);
   font-size: 11px;

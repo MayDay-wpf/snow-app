@@ -332,6 +332,15 @@ const toRemoteContentBlocks = (
           },
         ];
       }
+      if (segment.type === "media") {
+        return [
+          {
+            type: "file",
+            name: segment.tag.name,
+            isDirectory: false,
+          },
+        ];
+      }
       if (segment.type === "plugin") {
         return [
           {
@@ -418,14 +427,26 @@ const toRemotePreview = (content: string | undefined): string => {
   // middle of an attachment tag. A truncated tag cannot be parsed normally,
   // so remove these two sensitive formats before the shared parser runs.
   const safeContent = content
-    .replace(/@@(image|file|dir):[\s\S]*?(?:@@|$)/g, (_match, kind: string) =>
-      kind === "image" ? "[图片]" : kind === "dir" ? "[文件夹]" : "[文件]",
+    .replace(
+      /@@(image|media|file|dir):[\s\S]*?(?:@@|$)/g,
+      (_match, kind: string) =>
+        kind === "image"
+          ? "[图片]"
+          : kind === "media"
+            ? "[媒体]"
+            : kind === "dir"
+              ? "[文件夹]"
+              : "[文件]",
     )
-    .replace(/data:image\/[^\s]*/gi, "[图片]");
+    .replace(/data:image\/[^\s]*/gi, "[图片]")
+    .replace(/data:(?:video|audio)\/[^\s]*/gi, "[媒体]");
   const preview = parseContentSegments(safeContent)
     .map((segment) => {
       if (segment.type === "text") return segment.content;
       if (segment.type === "image") return `[图片 ${segment.tag.name}]`;
+      if (segment.type === "media") {
+        return `[${segment.tag.kind === "audio" ? "音频" : "视频"} ${segment.tag.name}]`;
+      }
       if (segment.type === "file") {
         return `[${segment.tag.isDirectory ? "文件夹" : "文件"} ${segment.tag.name}]`;
       }

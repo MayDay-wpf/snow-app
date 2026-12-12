@@ -11,6 +11,7 @@ import { GitFork, Zap } from "lucide-react";
 import { useI18n } from "../../../../i18n";
 import { ChatStreamIndicator } from "./ChatStreamIndicator";
 import { VirtualizedMessage } from "./VirtualizedMessage";
+import { extractFirstPlayableMediaTag } from "./NativeToolActivityGroup";
 import { MinimalTranscript } from "../minimal/MinimalTranscript";
 import type { ChatConversationMessage } from "../utils/conversationTypes";
 import type { ChatRunStats, ToolCallRun } from "../utils/types";
@@ -69,6 +70,12 @@ type RunCacheEntry = {
 const needsOwnRow = (message: ChatConversationMessage): boolean => {
   if (message.status === "error" || message.failureReason) return true;
   if (message.isRetrying) return true;
+  if (
+    (message.nativeToolActivities?.length ?? 0) > 0 ||
+    (message.nativeToolCitations?.length ?? 0) > 0
+  ) {
+    return true;
+  }
   return Boolean(
     message.incompleteVariant ||
     message.interruptionReason ||
@@ -302,6 +309,19 @@ export const ChatMessageList = ({
     runCacheRef.current = new Map();
     minimalBoundaryRef.current = { headId: null, boundaryId: null };
   }, [activeConversationId]);
+
+  const turnFallbackMediaByMessageId = useMemo(() => {
+    const map = new Map<string, string>();
+    let currentTurnMedia: string | undefined;
+    for (const msg of messages) {
+      if (msg.role === "user") {
+        currentTurnMedia = extractFirstPlayableMediaTag(msg.content);
+      } else if (msg.role === "assistant" && currentTurnMedia) {
+        map.set(msg.id, currentTurnMedia);
+      }
+    }
+    return map;
+  }, [messages]);
 
   const minimalLayout = useMemo<MinimalLayout | null>(() => {
     if (!isMinimalTranscript) {
@@ -629,6 +649,8 @@ export const ChatMessageList = ({
       !message.isRetrying &&
       !message.failureReason &&
       !message.toolCalls?.length &&
+      !message.nativeToolActivities?.length &&
+      !message.nativeToolCitations?.length &&
       !message.hookExecutions?.length &&
       !(
         message.id === lastAssistantMessageId &&
@@ -687,6 +709,7 @@ export const ChatMessageList = ({
         runTailIsSending={
           hostsRunTail && lastAssistantMessage?.status === "sending"
         }
+        fallbackMediaSource={turnFallbackMediaByMessageId.get(message.id)}
         onRollback={handleRollback}
         onFork={handleFork}
         onApproveToolAuthorization={approveToolAuthorization}

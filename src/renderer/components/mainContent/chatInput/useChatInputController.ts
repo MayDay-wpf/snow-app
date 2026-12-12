@@ -21,9 +21,19 @@ import {
   THINKING_OPTIONS_BY_METHOD,
 } from "./constants";
 import {
+  mergeResponsesNativeToolsConfig,
+  serializeResponsesNativeToolsOverride,
+  type ResponsesNativeToolsOverride,
+} from "../../../../shared/nativeTools";
+import {
   getResponsesFastModeFromConfig,
+  getResponsesNativeToolsFromConfig,
   getThinkingValueFromConfig,
   normalizeRequestMethod,
+  normalizeResponsesNativeToolsOverride,
+  resolveEffectiveWebSearchEnabled,
+  supportsNativeWebSearchToggle,
+  toggleQuickWebSearchOverride,
 } from "./configThinking";
 import { markPluginDraftChanged } from "../../../plugins/pluginDraft";
 import { resolveAutoSendOptions } from "./autoSendOptions";
@@ -191,6 +201,8 @@ export const useChatInputController = ({
     string | null
   >(seededRef.current?.responsesFastModeOverride ?? null);
   const [fastModeError, setFastModeError] = useState<string | null>(null);
+  const [responsesNativeToolsOverride, setResponsesNativeToolsOverride] =
+    useState<ResponsesNativeToolsOverride | null>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
   // Hydration/model requests are scoped to the current project + conversation.
   // A token is stronger than a cancelled flag when the same mounted instance
@@ -283,6 +295,7 @@ export const useChatInputController = ({
     setManualValue("");
     setModelMenuView("root");
     setIsSubAgentConversation(false);
+    setResponsesNativeToolsOverride(null);
     // 已解析的渠道/模型只在没有快照时才清空：有快照就沿用已渲染内容，由
     // 本次结果原地覆盖，避免输入区重建（新建会话）时整块闪一次 loading。
     if (seededRef.current === null) {
@@ -393,6 +406,7 @@ export const useChatInputController = ({
         setModels([]);
         setThinkingOverride("");
         setResponsesFastModeOverride(null);
+        setResponsesNativeToolsOverride(null);
         setModelError(message);
         setThinkingError(message);
         setFastModeError(message);
@@ -797,6 +811,32 @@ export const useChatInputController = ({
       ? "fast"
       : rawResponsesFastMode;
 
+  const profileResponsesNativeToolsConfig = useMemo(
+    () => getResponsesNativeToolsFromConfig(runtimeApiConfig),
+    [runtimeApiConfig],
+  );
+  const responsesNativeToolsConfig = useMemo(
+    () =>
+      mergeResponsesNativeToolsConfig(
+        profileResponsesNativeToolsConfig,
+        requestMethod === "responses" ? responsesNativeToolsOverride : null,
+      ),
+    [
+      profileResponsesNativeToolsConfig,
+      requestMethod,
+      responsesNativeToolsOverride,
+    ],
+  );
+  const effectiveWebSearchEnabled = useMemo(
+    () =>
+      resolveEffectiveWebSearchEnabled(
+        requestMethod,
+        runtimeApiConfig,
+        responsesNativeToolsOverride,
+      ),
+    [requestMethod, runtimeApiConfig, responsesNativeToolsOverride],
+  );
+
   const handleSend = useCallback(
     (deliveryMode?: BusySendBehavior, origin: "user" | "internal" = "user") => {
       const trimmed = value.trim();
@@ -809,6 +849,11 @@ export const useChatInputController = ({
       if (apiConfigs.length === 0 || !runtimeApiConfig) {
         return;
       }
+
+      const effectiveResponsesNativeToolsJson =
+        responsesNativeToolsOverride !== null
+          ? serializeResponsesNativeToolsOverride(responsesNativeToolsOverride)
+          : undefined;
 
       // The selected profile is conversation-scoped: for a brand-new
       // conversation it is carried on the request so the backend binds the
@@ -827,6 +872,9 @@ export const useChatInputController = ({
         // the conversation follows the current profile default.
         thinkingStrength: effectiveThinkingValue,
         responsesFastMode: supportsFastMode ? responsesFastMode : null,
+        ...(effectiveResponsesNativeToolsJson !== undefined
+          ? { responsesNativeToolsJson: effectiveResponsesNativeToolsJson }
+          : {}),
         conversationRuntimeConfigOverride: {
           thinkingStrength: thinkingOverride === "" ? null : thinkingOverride,
           responsesFastMode: responsesFastModeOverride,
@@ -860,6 +908,7 @@ export const useChatInputController = ({
       supportsFastMode,
       responsesFastMode,
       responsesFastModeOverride,
+      responsesNativeToolsOverride,
       selectedApiProfile,
       selectedModel,
       thinkingOverride,
@@ -1051,6 +1100,7 @@ export const useChatInputController = ({
       setRuntimeApiConfig(record);
       setModels([]);
       setModelError(null);
+      setResponsesNativeToolsOverride(null);
       void loadModels(true, record);
     },
     [selectedApiProfile, conversationId, isSubAgentConversation, loadModels],
@@ -1101,6 +1151,7 @@ export const useChatInputController = ({
       setSelectedModel(nextConfig.advancedModel || "");
       setThinkingOverride("");
       setResponsesFastModeOverride(null);
+      setResponsesNativeToolsOverride(null);
     },
     [apiConfigs, selectedApiProfile],
   );
@@ -1178,6 +1229,58 @@ export const useChatInputController = ({
     [isStreaming, isSubAgentConversation, supportsFastMode, runtimeApiConfig],
   );
 
+  const handleToggleNativeWebSearch = useCallback((): void => {
+    if (
+      !runtimeApiConfig ||
+      !supportsNativeWebSearchToggle(requestMethod) ||
+      isStreaming ||
+      isSubAgentConversation
+    ) {
+      return;
+    }
+    setResponsesNativeToolsOverride((prev) =>
+      toggleQuickWebSearchOverride(requestMethod, runtimeApiConfig, prev),
+    );
+  }, [isStreaming, isSubAgentConversation, requestMethod, runtimeApiConfig]);
+
+  const handleUpdateResponsesNativeToolsOverride = useCallback(
+    (
+      next:
+        | ResponsesNativeToolsOverride
+        | null
+        | ((
+            prev: ResponsesNativeToolsOverride | null,
+          ) => ResponsesNativeToolsOverride | null),
+    ): void => {
+      if (
+        !runtimeApiConfig ||
+        requestMethod !== "responses" ||
+        isStreaming ||
+        isSubAgentConversation
+      ) {
+        return;
+      }
+      setResponsesNativeToolsOverride((prev) => {
+        const resolved = typeof next === "function" ? next(prev) : next;
+        return normalizeResponsesNativeToolsOverride(
+          profileResponsesNativeToolsConfig,
+          resolved,
+        );
+      });
+    },
+    [
+      isStreaming,
+      isSubAgentConversation,
+      profileResponsesNativeToolsConfig,
+      requestMethod,
+      runtimeApiConfig,
+    ],
+  );
+
+  const handleResetResponsesNativeToolsOverride = useCallback((): void => {
+    setResponsesNativeToolsOverride(null);
+  }, []);
+
   useLayoutEffect(() => {
     adjustHeight();
   }, [adjustHeight]);
@@ -1213,6 +1316,9 @@ export const useChatInputController = ({
     responsesFastMode,
     responsesFastModeOverride,
     fastModeError,
+    responsesNativeToolsConfig,
+    responsesNativeToolsOverride,
+    effectiveWebSearchEnabled,
     labels,
     isStreaming,
     isAborting,
@@ -1235,6 +1341,9 @@ export const useChatInputController = ({
     handleSelectApiProfile,
     handleSelectThinking,
     handleSelectResponsesFastMode,
+    handleToggleNativeWebSearch,
+    handleUpdateResponsesNativeToolsOverride,
+    handleResetResponsesNativeToolsOverride,
     setSendKeyMode,
     restoreContent,
   };

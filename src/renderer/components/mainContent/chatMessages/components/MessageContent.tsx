@@ -37,6 +37,7 @@ export type MessageContentProps = {
   runTailResponseId?: string;
   /** 代管响应是否仍在流式输出。 */
   runTailIsSending?: boolean;
+  fallbackMediaSource?: string;
   onRollback: (messageId: string) => void;
   onFork: (conversationId: string, upToResponseId: string) => void;
   onApproveToolAuthorization: (toolCall: ToolCallInfo) => void;
@@ -77,6 +78,7 @@ export const MessageContent = memo(
     runTailId,
     runTailResponseId,
     runTailIsSending,
+    fallbackMediaSource,
     onRollback,
     onFork,
     onApproveToolAuthorization,
@@ -167,6 +169,10 @@ export const MessageContent = memo(
       <div className="chat-message-hook-container">
         <AiResponse
           artifactWorkspace={artifactWorkspace}
+          messageStatus={message.status}
+          nativeToolActivities={message.nativeToolActivities}
+          nativeToolCitations={message.nativeToolCitations}
+          fallbackMediaSource={fallbackMediaSource}
           isStreaming={message.status === "sending"}
           isRetrying={isLastAssistant && message.isRetrying}
           retryAttempt={message.retryAttempt}

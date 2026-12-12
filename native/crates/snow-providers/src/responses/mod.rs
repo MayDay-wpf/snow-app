@@ -177,6 +177,9 @@ pub struct ResponsesApiRequest {
     /// 不在集合内的工具插件既不发现也不注入；空数组表示本次请求不使用插件工具。
     /// 字段缺失（None）表示非主会话请求，此时不按会话过滤插件来源。
     pub plugin_tool_ids_json: Option<String>,
+    /// Per-request Responses native tools override JSON. Applied in-memory
+    /// on top of profile `snowcfg.responsesNativeTools`; never mutates stored config.
+    pub responses_native_tools_json: Option<String>,
 }
 
 impl ResponsesApiRequest {
@@ -240,6 +243,8 @@ pub struct ResponsesApiResult {
     pub persisted_user_message_ids: Vec<String>,
     /// 本次落库的助手消息 id（未落库为空），渲染层据此作为消息窗口的分页游标。
     pub persisted_assistant_message_id: String,
+    /// Serialized `NativeToolEventsSnapshot` JSON for this turn (if any).
+    pub native_tool_events_json: Option<String>,
 }
 
 #[napi(object)]
@@ -288,6 +293,8 @@ pub struct ResponsesApiStreamChunk {
     /// images with the external vision model. The renderer uses it to show
     /// an intermediate "analyzing image with vision model" status card.
     pub vision_status: Option<String>,
+    /// Serialized `NativeToolEventsSnapshot` JSON snapshot emitted during streaming.
+    pub native_tool_events_json: Option<String>,
 }
 
 /// ThreadsafeFunction variant of the streaming callback.
@@ -435,7 +442,15 @@ async fn create_response_async(
     )
     .await?;
 
-    let tools = allowed_tools
+    let filtered_tools = allowed_tools.map(|tools| {
+        crate::native_tools::filter_local_websearch_tools_if_native_active(
+            tools,
+            &request,
+            &api_config,
+            crate::native_tools::NativeToolProvider::Responses,
+        )
+    });
+    let tools = filtered_tools
         .as_deref()
         .map(crate::mcp::tools::tools_as_openai_responses_json);
     let payload = payload::build_responses_payload(
@@ -455,7 +470,7 @@ async fn create_response_async(
         &payload,
     )
     .await?;
-    let (endpoint, payload) = crate::api::oauth::plugin::transform_request(
+    let (endpoint, mut payload) = crate::api::oauth::plugin::transform_request(
         &api_config,
         "responses",
         &model,
@@ -464,6 +479,8 @@ async fn create_response_async(
         &mut effective_headers,
     )
     .await?;
+    crate::param_override::apply_api_config_param_override(&api_config, &model, &mut payload)?;
+    crate::native_tools::deduplicate_responses_native_tools_in_payload(&mut payload);
     let retry_options = RetryOptions::from_config(
         api_config.max_retries,
         api_config.retry_base_delay_ms,
@@ -529,7 +546,7 @@ async fn create_response_async(
         }
     }
     .await;
-    let streamed_response = match streamed_response {
+    let mut streamed_response = match streamed_response {
         Ok(result) => result,
         Err(error) => {
             let failure = crate::api::failure::ProviderFailure::from_message(&error.reason);
@@ -580,7 +597,8 @@ async fn create_response_async(
     let has_response_payload = !streamed_response.content.is_empty()
         || !streamed_response.thinking.is_empty()
         || streamed_response.tool_calls_json != "[]"
-        || streamed_response.reasoning_items_json != "[]";
+        || streamed_response.reasoning_items_json != "[]"
+        || streamed_response.native_tool_events_json.is_some();
     // A classified provider failure must keep its actual recovery outcome;
     // zero output does not turn a policy rejection into exhausted empty retries.
     let (terminal_reason, terminal_outcome) = if streamed_response.status == "failed" {
@@ -656,6 +674,19 @@ async fn create_response_async(
         FinalStreamWarningDisposition::None => {}
     }
 
+    if !skip_context {
+        let conv_id = (!prepared_request.conversation_id.is_empty())
+            .then_some(prepared_request.conversation_id.as_str());
+        crate::native_tools::persist_native_tool_images_in_snapshot(
+            &database_path,
+            &mut streamed_response.native_tool_events_json,
+            &mut streamed_response.response_content_blocks_json,
+            &model,
+            "responses",
+            conv_id,
+        );
+    }
+
     let persisted_exchange = if !skip_context {
         store_chat_exchange(
             &database_path,
@@ -676,7 +707,7 @@ async fn create_response_async(
                 token_usage: streamed_response.token_usage,
                 response_thinking: &streamed_response.thinking,
                 response_thinking_blocks_json: &streamed_response.reasoning_items_json,
-                response_content_blocks_json: "[]",
+                response_content_blocks_json: &streamed_response.response_content_blocks_json,
                 response_thinking_duration_ms: streamed_response.thinking_duration_ms,
                 response_thinking_token_count: streamed_response.thinking_token_count,
                 tool_calls_json: &streamed_response.tool_calls_json,
@@ -734,6 +765,7 @@ async fn create_response_async(
         },
         persisted_user_message_ids: persisted_exchange.user_message_ids,
         persisted_assistant_message_id: persisted_exchange.assistant_message_id,
+        native_tool_events_json: streamed_response.native_tool_events_json,
     })
 }
 

@@ -5,6 +5,7 @@ import { AiErrorNotice } from "./AiErrorNotice";
 import { AiResponseActions } from "./AiResponseActions";
 import { StreamRetryNotice } from "./StreamRetryNotice";
 import { ThinkingBlock } from "./ThinkingBlock";
+import { NativeToolActivityGroup } from "./NativeToolActivityGroup";
 import { ToolCallItem } from "./ToolCallItem";
 import { ToolCallGroup } from "./ToolCallGroup";
 import { SameToolRun } from "./SameToolRun";
@@ -134,6 +135,9 @@ export const AiResponse = memo(
     showActions = true,
     footerContent,
     artifactWorkspace,
+    messageStatus,
+    nativeToolActivities,
+    nativeToolCitations,
     toolCalls = [],
     hookExecutions = [],
     pendingToolAuthorizations = [],
@@ -147,6 +151,7 @@ export const AiResponse = memo(
     updateSessionMessages,
     onFork,
     runStats,
+    fallbackMediaSource,
   }: AiResponseProps): React.JSX.Element => {
     const { t } = useI18n();
     const openHtmlArtifact = useHtmlArtifactOpen();
@@ -160,6 +165,11 @@ export const AiResponse = memo(
     const hasToolCalls = toolCalls.length > 0;
     const showFooterTime =
       !isStreaming && !hasToolCalls && showMessageTime && Boolean(timestamp);
+    // 底栏容器常驻、按 is-visible 过渡展开：操作栏在 run 收尾瞬间出现，
+    // 直接挂载会让消息高度硬切一截，视口随之跳一下。
+    const footerEligible = Boolean(conversationId && onFork) || showMessageTime;
+    const footerVisible =
+      showFooterTime || Boolean(showActions && conversationId && onFork);
     const incompleteVariantMessage =
       incompleteVariant === "partial_content"
         ? t("chat.incomplete.variant.partialContent")
@@ -167,9 +177,11 @@ export const AiResponse = memo(
           ? t("chat.incomplete.variant.thinkingOnly")
           : incompleteVariant === "tool_call"
             ? t("chat.incomplete.variant.toolCall")
-            : incompleteVariant === "empty"
-              ? t("chat.incomplete.variant.empty")
-              : null;
+            : incompleteVariant === "native_tool_only"
+              ? t("chat.incomplete.variant.nativeToolOnly")
+              : incompleteVariant === "empty"
+                ? t("chat.incomplete.variant.empty")
+                : null;
     // 空响应终态（Rust 标记 empty_response / 前端「completed 且完全无载荷」兜底）
     // 由下方重试提示以终态形态承载，原因与结果文案不再重复一行。
     const isRetryExhaustedTerminal = interruptionReason === "empty_response";
@@ -298,6 +310,18 @@ export const AiResponse = memo(
               }
               durationMs={thinkingDurationMs}
               tokenCount={thinkingTokenCount}
+            />
+          ) : null}
+
+          {/* 1b. Native tool activities & citations (server-side turn activities) */}
+          {(nativeToolActivities && nativeToolActivities.length > 0) ||
+          (nativeToolCitations && nativeToolCitations.length > 0) ? (
+            <NativeToolActivityGroup
+              activities={nativeToolActivities}
+              citations={nativeToolCitations}
+              isStreaming={isStreaming}
+              messageStatus={messageStatus}
+              fallbackMediaSource={fallbackMediaSource}
             />
           ) : null}
 
@@ -456,25 +480,29 @@ export const AiResponse = memo(
 
         {footerContent}
         {/* 7. Actions */}
-        {showFooterTime || (showActions && conversationId && onFork) ? (
-          <div className="ai-message-footer">
-            {showFooterTime ? (
-              <MessageTimestamp
-                timestamp={timestamp}
-                className="ai-message-time"
-              />
-            ) : null}
-            {showActions && conversationId && onFork ? (
-              <AiResponseActions
-                content={normalizedSummary}
-                conversationId={conversationId}
-                responseId={responseId}
-                showRawMarkdown={showRawMarkdown}
-                onToggleRawMarkdown={() => setShowRawMarkdown((prev) => !prev)}
-                onFork={onFork}
-                runStats={runStats}
-              />
-            ) : null}
+        {footerEligible ? (
+          <div
+            className={`ai-message-footer${footerVisible ? " is-visible" : ""}`}
+          >
+            <div className="ai-message-footer-inner">
+              {showFooterTime ? (
+                <MessageTimestamp
+                  timestamp={timestamp}
+                  className="ai-message-time"
+                />
+              ) : null}
+              {showActions && conversationId && onFork ? (
+                <AiResponseActions
+                  content={normalizedSummary}
+                  conversationId={conversationId}
+                  responseId={responseId}
+                  showRawMarkdown={showRawMarkdown}
+                  onToggleRawMarkdown={() => setShowRawMarkdown((prev) => !prev)}
+                  onFork={onFork}
+                  runStats={runStats}
+                />
+              ) : null}
+            </div>
           </div>
         ) : null}
       </article>

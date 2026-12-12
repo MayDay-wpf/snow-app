@@ -1,5 +1,6 @@
 import type { ApiConfigRecord } from "../../../../preload";
 import type { ModelParamOverrideRow } from "../../../../shared/modelParamOverrides";
+import type { WebSearchMode } from "../../../../shared/nativeTools";
 
 /** API 配置页标签页：LLM 对话模型 / 图像生成 / 决策模型 / 嵌入模型 / 重排模型 / 重试策略。 */
 export type ApiSettingsTab =
@@ -27,8 +28,10 @@ export type ApiConfigFormData = {
   visionModel: string;
   maxContextTokens: string;
   maxTokens: string;
-  /** 按模型 id 覆盖上下文窗口 / 输出上限（snowcfg.modelOverrides）。 */
+  /** 按模型 id 覆盖上下文窗口 / 输出上限 / 请求体参数（snowcfg.modelOverrides）。 */
   modelOverrides: ModelParamOverrideRow[];
+  /** 档案级请求体参数覆盖 JSON（snowcfg.paramOverride），空字符串表示不覆盖。 */
+  paramOverride: string;
   /** 上下文上限是否跟随模型（snowcfg.maxContextTokensFollowModel）：
    *  true = 切换模型时自动采用模型规格；false = 固定当前数字，不随模型变化。 */
   maxContextTokensFollowModel: boolean;
@@ -57,6 +60,14 @@ export type ApiConfigFormData = {
   /** Responses WebSocket 开关（snowcfg.responsesWebSocket）。开启后 Responses
    *  请求改用 WebSocket 传输，并在多轮之间复用同一条连接。 */
   responsesWebSocket: boolean;
+  /** Responses 原生工具配置（snowcfg.responsesNativeTools）。 */
+  responsesWebSearch: WebSearchMode;
+  responsesImageGeneration: boolean;
+  responsesVideoRead: boolean;
+  responsesToolSearch: boolean;
+  responsesApplyPatch: boolean;
+  /** Anthropic 原生联网搜索开关（snowcfg.anthropicWebSearch）。 */
+  anthropicWebSearch: boolean;
   googleSearch: boolean;
   visionGoogleSearch: boolean;
   visionThinkingEnabled: boolean;

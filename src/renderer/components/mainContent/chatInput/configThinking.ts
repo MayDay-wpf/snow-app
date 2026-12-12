@@ -1,5 +1,14 @@
 import type { ApiConfigRecord } from "../../../../preload";
 import {
+  mergeResponsesNativeToolsConfig,
+  parseAnthropicWebSearchConfig,
+  parseGoogleSearchConfig,
+  parseResponsesNativeToolsConfig,
+  type ResponsesNativeToolsConfig,
+  type ResponsesNativeToolsOverride,
+  type WebSearchMode,
+} from "../../../../shared/nativeTools";
+import {
   DEFAULT_THINKING_VALUE,
   THINKING_OPTIONS_BY_METHOD,
 } from "./constants";
@@ -9,7 +18,12 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
 export const normalizeRequestMethod = (value: unknown): RequestMethod => {
-  if (value === "responses" || value === "gemini" || value === "anthropic") {
+  if (
+    value === "responses" ||
+    value === "gemini" ||
+    value === "anthropic" ||
+    value === "interactions"
+  ) {
     return value;
   }
 
@@ -64,7 +78,7 @@ export const getThinkingValueFromConfig = (config: ApiConfigRecord): string => {
     return resolveThinkingValue(thinking, "effort");
   }
 
-  if (requestMethod === "gemini") {
+  if (requestMethod === "gemini" || requestMethod === "interactions") {
     const geminiThinking = isRecord(snowcfg.geminiThinking)
       ? snowcfg.geminiThinking
       : {};
@@ -138,7 +152,7 @@ const buildConfigJsonWithThinking = (
       enabled: isThinkingEnabled,
       effort: thinkingValue,
     };
-  } else if (requestMethod === "gemini") {
+  } else if (requestMethod === "gemini" || requestMethod === "interactions") {
     snowcfg.geminiThinking = {
       enabled: isThinkingEnabled,
       thinkingLevel: thinkingValue,
@@ -199,3 +213,138 @@ export const toModelUpdatePayload = (
   advancedModel: modelId,
   configJson: buildConfigJsonWithModel(config, modelId),
 });
+
+export const getResponsesNativeToolsFromConfig = (
+  config: ApiConfigRecord | null | undefined,
+): ResponsesNativeToolsConfig =>
+  parseResponsesNativeToolsConfig(config?.configJson);
+
+export const getGoogleSearchFromConfig = (
+  config: ApiConfigRecord | null | undefined,
+): boolean => parseGoogleSearchConfig(config?.configJson);
+
+export const getAnthropicWebSearchFromConfig = (
+  config: ApiConfigRecord | null | undefined,
+): boolean => parseAnthropicWebSearchConfig(config?.configJson);
+
+export const supportsNativeWebSearchToggle = (
+  requestMethod: RequestMethod,
+): boolean =>
+  requestMethod === "responses" ||
+  requestMethod === "gemini" ||
+  requestMethod === "interactions" ||
+  requestMethod === "anthropic";
+
+export const resolveEffectiveWebSearchEnabled = (
+  requestMethod: RequestMethod,
+  config: ApiConfigRecord | null | undefined,
+  override: ResponsesNativeToolsOverride | null | undefined,
+): boolean => {
+  if (requestMethod === "responses") {
+    const base = getResponsesNativeToolsFromConfig(config);
+    const effective = mergeResponsesNativeToolsConfig(base, override);
+    return effective.webSearch !== "off";
+  }
+  if (requestMethod === "gemini" || requestMethod === "interactions") {
+    if (override?.googleSearch !== undefined) {
+      return override.googleSearch;
+    }
+    if (override?.webSearch !== undefined) {
+      return override.webSearch !== "off";
+    }
+    return getGoogleSearchFromConfig(config);
+  }
+  if (requestMethod === "anthropic") {
+    if (override?.anthropicWebSearch !== undefined) {
+      return override.anthropicWebSearch;
+    }
+    if (override?.webSearch !== undefined) {
+      return override.webSearch !== "off";
+    }
+    return getAnthropicWebSearchFromConfig(config);
+  }
+  return false;
+};
+
+export const normalizeResponsesNativeToolsOverride = (
+  base: ResponsesNativeToolsConfig,
+  candidate: ResponsesNativeToolsOverride | null | undefined,
+): ResponsesNativeToolsOverride | null => {
+  if (!candidate) {
+    return null;
+  }
+  const next: ResponsesNativeToolsOverride = {};
+  if (
+    candidate.webSearch !== undefined &&
+    candidate.webSearch !== base.webSearch
+  ) {
+    next.webSearch = candidate.webSearch;
+  }
+  if (
+    candidate.imageGeneration !== undefined &&
+    candidate.imageGeneration !== base.imageGeneration
+  ) {
+    next.imageGeneration = candidate.imageGeneration;
+  }
+  if (
+    candidate.videoRead !== undefined &&
+    candidate.videoRead !== base.videoRead
+  ) {
+    next.videoRead = candidate.videoRead;
+  }
+  if (
+    candidate.toolSearch !== undefined &&
+    candidate.toolSearch !== base.toolSearch
+  ) {
+    next.toolSearch = candidate.toolSearch;
+  }
+  if (
+    candidate.applyPatch !== undefined &&
+    candidate.applyPatch !== base.applyPatch
+  ) {
+    next.applyPatch = candidate.applyPatch;
+  }
+  if (candidate.googleSearch !== undefined) {
+    next.googleSearch = candidate.googleSearch;
+  }
+  if (candidate.anthropicWebSearch !== undefined) {
+    next.anthropicWebSearch = candidate.anthropicWebSearch;
+  }
+  return Object.keys(next).length > 0 ? next : null;
+};
+
+export const toggleQuickWebSearchOverride = (
+  requestMethod: RequestMethod,
+  config: ApiConfigRecord | null | undefined,
+  prevOverride: ResponsesNativeToolsOverride | null | undefined,
+): ResponsesNativeToolsOverride | null => {
+  const currentlyEnabled = resolveEffectiveWebSearchEnabled(
+    requestMethod,
+    config,
+    prevOverride,
+  );
+  const nextEnabled = !currentlyEnabled;
+  if (requestMethod === "responses") {
+    const base = getResponsesNativeToolsFromConfig(config);
+    const nextMode: WebSearchMode = nextEnabled
+      ? base.webSearch !== "off"
+        ? base.webSearch
+        : "live"
+      : "off";
+    return normalizeResponsesNativeToolsOverride(base, {
+      ...(prevOverride ?? {}),
+      webSearch: nextMode,
+    });
+  }
+  if (requestMethod === "gemini" || requestMethod === "interactions") {
+    const baseEnabled = getGoogleSearchFromConfig(config);
+    return nextEnabled === baseEnabled ? null : { googleSearch: nextEnabled };
+  }
+  if (requestMethod === "anthropic") {
+    const baseEnabled = getAnthropicWebSearchFromConfig(config);
+    return nextEnabled === baseEnabled
+      ? null
+      : { anthropicWebSearch: nextEnabled };
+  }
+  return null;
+};

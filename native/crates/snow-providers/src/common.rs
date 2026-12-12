@@ -200,6 +200,7 @@ pub(crate) fn emit_stream_chunk(
                 ttft_ms,
                 vision_status: None,
                 retry_backoff_ms: None,
+                native_tool_events_json: None,
             },
             ThreadsafeFunctionCallMode::NonBlocking,
         );
@@ -228,6 +229,7 @@ pub(crate) fn emit_stream_chunk(
             ttft_ms,
             vision_status: None,
             retry_backoff_ms: None,
+            native_tool_events_json: None,
         },
         ThreadsafeFunctionCallMode::NonBlocking,
     );
@@ -269,6 +271,43 @@ pub(crate) fn emit_tool_args_probe(
             ttft_ms,
             vision_status: None,
             retry_backoff_ms: None,
+            native_tool_events_json: None,
+        },
+        ThreadsafeFunctionCallMode::NonBlocking,
+    );
+}
+
+/// Emit a native-tool-activity snapshot chunk immediately (even when text and
+/// thinking deltas are empty), without altering `ttft_ms` semantics.
+#[allow(dead_code)]
+pub(crate) fn emit_native_tool_chunk(
+    on_chunk: StreamSink<'_>,
+    native_tool_events_json: Option<String>,
+    stream_token_count: usize,
+    thinking_tracker: &ThinkingStreamTracker,
+    elapsed_ms: i64,
+    ttft_ms: i64,
+) {
+    let Some(snapshot_json) = native_tool_events_json.filter(|value| !value.is_empty()) else {
+        return;
+    };
+    on_chunk.call(
+        ResponsesApiStreamChunk {
+            content_delta: String::new(),
+            thinking_delta: String::new(),
+            content: String::new(),
+            thinking: String::new(),
+            retrying: false,
+            retry_attempt: None,
+            retry_error: None,
+            retry_backoff_ms: None,
+            stream_token_count: stream_token_count as i64,
+            thinking_token_count: thinking_tracker.token_count as i64,
+            thinking_duration_ms: thinking_tracker.duration_ms(),
+            elapsed_ms,
+            ttft_ms,
+            vision_status: None,
+            native_tool_events_json: Some(snapshot_json),
         },
         ThreadsafeFunctionCallMode::NonBlocking,
     );

@@ -1,6 +1,6 @@
 import { app, ipcMain, BrowserWindow, dialog } from "electron";
-import { writeFile } from "fs/promises";
-import { join } from "path";
+import { copyFile, realpath, writeFile } from "fs/promises";
+import { basename, join, resolve, sep } from "path";
 import type { NativeBridge } from "../../native/types";
 import { readImageSource } from "../../app/imageProxyProtocol";
 import { safeSend } from "../../utils/safeSend";
@@ -351,8 +351,42 @@ export const registerImageLibraryHandlers = (native: NativeBridge): void => {
         properties: ["openFile", "multiSelections"],
         filters: [
           {
+            name: "Media (Images, Videos, Audio)",
+            extensions: [
+              "png",
+              "jpg",
+              "jpeg",
+              "webp",
+              "gif",
+              "bmp",
+              "mp4",
+              "m4v",
+              "mov",
+              "webm",
+              "ogv",
+              "mkv",
+              "avi",
+              "mp3",
+              "m4a",
+              "aac",
+              "ogg",
+              "oga",
+              "opus",
+              "wav",
+              "flac",
+            ],
+          },
+          {
             name: "Images",
             extensions: ["png", "jpg", "jpeg", "webp", "gif", "bmp"],
+          },
+          {
+            name: "Videos",
+            extensions: ["mp4", "m4v", "mov", "webm", "ogv", "mkv", "avi"],
+          },
+          {
+            name: "Audio",
+            extensions: ["mp3", "m4a", "aac", "ogg", "oga", "opus", "wav", "flac"],
           },
         ],
       };
@@ -376,4 +410,62 @@ export const registerImageLibraryHandlers = (native: NativeBridge): void => {
       return native.importImageFiles(safePaths);
     },
   );
+
+  ipcMain.handle(
+    "images:save-library-file",
+    async (
+      event,
+      relativePath: unknown,
+      suggestedName?: unknown,
+    ): Promise<string | null> => {
+      if (typeof relativePath !== "string" || !relativePath.trim()) {
+        throw new Error("Invalid library relative path");
+      }
+      const normalized = relativePath.replace(/\\/g, "/").replace(/^\/+/, "");
+      let rootDir: string;
+      let subPath: string;
+      if (normalized.startsWith("image/")) {
+        rootDir = await native.getImageLibraryRoot();
+        subPath = normalized.slice("image/".length);
+      } else if (normalized.startsWith("upload/")) {
+        rootDir = await native.getUploadRoot();
+        subPath = normalized.slice("upload/".length);
+      } else {
+        throw new Error("Unsupported library path prefix");
+      }
+      if (!subPath) {
+        throw new Error("Invalid library relative path");
+      }
+      const candidate = resolve(rootDir, subPath);
+      const [realRoot, realCandidate] = await Promise.all([
+        realpath(rootDir),
+        realpath(candidate),
+      ]);
+      const prefix = realRoot.endsWith(sep) ? realRoot : `${realRoot}${sep}`;
+      if (realCandidate !== realRoot && !realCandidate.startsWith(prefix)) {
+        throw new Error("Access denied: path escapes storage root");
+      }
+
+      const defaultName =
+        typeof suggestedName === "string" && suggestedName.trim()
+          ? basename(suggestedName.trim())
+          : basename(realCandidate);
+      const browserWindow = BrowserWindow.fromWebContents(event.sender);
+      const options: Electron.SaveDialogOptions = {
+        defaultPath: join(app.getPath("downloads"), defaultName),
+      };
+      const result = browserWindow
+        ? await dialog.showSaveDialog(browserWindow, options)
+        : await dialog.showSaveDialog(options);
+      if (result.canceled || !result.filePath) {
+        return null;
+      }
+      await copyFile(realCandidate, result.filePath);
+      return result.filePath;
+    },
+  );
+
+  ipcMain.handle("images:migrate-legacy-native", async (): Promise<unknown> => {
+    return native.migrateLegacyNativeImages();
+  });
 };

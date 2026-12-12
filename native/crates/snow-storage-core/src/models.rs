@@ -877,6 +877,7 @@ pub struct ChatMessageRecord {
     pub model: String,
     pub response_id: String,
     pub checkpoint_id: String,
+    pub content_blocks_json: String,
     pub tool_calls_json: String,
     /// JSON object keyed by tool call id holding the correction-agent state of
     /// that call (`{}` when the call was never corrected). Persisted so the

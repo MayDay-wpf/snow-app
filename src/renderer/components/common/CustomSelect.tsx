@@ -51,6 +51,17 @@ type CustomSelectBaseProps = {
    */
   renderLabel?: (option: CustomSelectOption) => React.ReactNode;
   /**
+   * Optional secondary action per dropdown item (e.g. an edit shortcut).
+   * When `render` returns a node, the item is laid out with a sibling action
+   * button on its right; that button never selects the option and closes the
+   * dropdown before `onTrigger` runs. Returning null hides it for that option.
+   */
+  optionAction?: {
+    render: (option: CustomSelectOption) => React.ReactNode;
+    label: (option: CustomSelectOption) => string;
+    onTrigger: (option: CustomSelectOption) => void;
+  };
+  /**
    * When true, a filter input is shown at the top of the dropdown; typing
    * narrows the visible options by label/value (case-insensitive). The
    * filter resets every time the dropdown opens.
@@ -101,6 +112,7 @@ export function CustomSelect({
   dropdownMinWidth,
   renderOption,
   renderLabel,
+  optionAction,
   filterable = false,
   filterPlaceholder = "Filter...",
   noMatchText = "No matching options",
@@ -222,10 +234,7 @@ export function CustomSelect({
     : (selectedOption?.label ?? String(value));
 
   const handleSelect = useCallback(
-    (
-      event: React.MouseEvent<HTMLButtonElement>,
-      option: CustomSelectOption,
-    ) => {
+    (event: React.SyntheticEvent, option: CustomSelectOption) => {
       event.preventDefault();
       event.stopPropagation();
       if (option.disabled) return;
@@ -259,6 +268,27 @@ export function CustomSelect({
         )
       : options;
 
+  const renderItemBody = (opt: CustomSelectOption): React.ReactNode => (
+    <>
+      <span>{renderOption ? renderOption(opt) : opt.label}</span>
+      {(multiple
+        ? selectedValues?.includes(opt.value)
+        : opt.value === value) && (
+        <Check size={14} className="custom-select-check" />
+      )}
+    </>
+  );
+
+  const handleItemKeyDown = (
+    event: React.KeyboardEvent<HTMLDivElement>,
+    opt: CustomSelectOption,
+  ): void => {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      handleSelect(event, opt);
+    }
+  };
+
   const dropdownItems = (
     <>
       {filterable ? (
@@ -270,22 +300,48 @@ export function CustomSelect({
           value={filterText}
         />
       ) : null}
-      {visibleOptions.map((opt) => (
-        <button
-          key={opt.value}
-          type="button"
-          className={`custom-select-item${opt.disabled ? " disabled" : ""}`}
-          onClick={(event) => handleSelect(event, opt)}
-          disabled={opt.disabled}
-        >
-          <span>{renderOption ? renderOption(opt) : opt.label}</span>
-          {(multiple
-            ? selectedValues?.includes(opt.value)
-            : opt.value === value) && (
-            <Check size={14} className="custom-select-check" />
-          )}
-        </button>
-      ))}
+      {visibleOptions.map((opt) => {
+        const actionContent = optionAction?.render(opt);
+        if (!optionAction || !actionContent) {
+          return (
+            <button
+              key={opt.value}
+              type="button"
+              className={`custom-select-item${opt.disabled ? " disabled" : ""}`}
+              onClick={(event) => handleSelect(event, opt)}
+              disabled={opt.disabled}
+            >
+              {renderItemBody(opt)}
+            </button>
+          );
+        }
+        return (
+          <div
+            key={opt.value}
+            role="button"
+            tabIndex={opt.disabled ? -1 : 0}
+            aria-disabled={opt.disabled || undefined}
+            className={`custom-select-item${opt.disabled ? " disabled" : ""}`}
+            onClick={(event) => handleSelect(event, opt)}
+            onKeyDown={(event) => handleItemKeyDown(event, opt)}
+          >
+            {renderItemBody(opt)}
+            <button
+              type="button"
+              aria-label={optionAction.label(opt)}
+              className="custom-select-item-action"
+              onClick={(event) => {
+                event.stopPropagation();
+                changeOpen(false);
+                optionAction.onTrigger(opt);
+              }}
+              title={optionAction.label(opt)}
+            >
+              {actionContent}
+            </button>
+          </div>
+        );
+      })}
       {visibleOptions.length === 0 ? (
         <div className="custom-select-empty">{noMatchText}</div>
       ) : null}

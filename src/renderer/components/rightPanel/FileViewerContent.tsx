@@ -84,6 +84,8 @@ type FileViewerContentProps = {
   sshWorkspaceRoot?: string;
   sshWorkspaceId?: string;
   focusLine?: number;
+  /** 定位请求序号：同一行重复点击时 focusLine 不变，用它触发重新滚动。 */
+  focusRequest?: number;
   onDirtyChange?: (dirty: boolean) => void;
   /** 在文件所在目录打开终端。 */
   onOpenTerminal?: (cwd: string) => void;
@@ -223,6 +225,7 @@ export function FileViewerContent({
   sshWorkspaceRoot,
   sshWorkspaceId,
   focusLine,
+  focusRequest,
   onDirtyChange,
   onOpenTerminal,
   initialEditMode = false,
@@ -279,6 +282,13 @@ export function FileViewerContent({
 
   const isMarkdown = /\.(md|markdown)$/i.test(fileName);
 
+  // 带行号打开 Markdown 时切到源码视图：预览模式没有可定位的行。
+  useEffect(() => {
+    if (isMarkdown && focusLine != null && focusLine > 0) {
+      setMdMode("code");
+    }
+  }, [isMarkdown, focusLine, focusRequest]);
+
   // markdown 预览的相对图片基准目录：只有本地文件能经 img-proxy 读盘
   // （SSH 远端与虚拟文件没有本地路径）。
   const markdownImageBaseDir = useMemo(() => {
@@ -329,6 +339,9 @@ export function FileViewerContent({
   editedContentRef.current = editedContent;
   // 编辑器命令接口与最新文档状态（逐键只更新引用，不序列化全文）。
   const editorRef = useRef<CodeEditorHandle | null>(null);
+  // 行号跳转（当前值）：带行号打开时保持阅读视图，不自动进编辑模式。
+  const focusLineRef = useRef(focusLine);
+  focusLineRef.current = focusLine;
   const editorStateRef = useRef<EditorState | null>(null);
   const editorSyncTimerRef = useRef<number | null>(null);
   const onDirtyChangeRef = useRef(onDirtyChange);
@@ -383,6 +396,7 @@ export function FileViewerContent({
   }, [dirty]);
 
   const loadFile = useCallback(async () => {
+    const jumpToLine = focusLineRef.current;
     setLoading(true);
     setUnavailable(null);
     setPreview(null);
@@ -399,7 +413,8 @@ export function FileViewerContent({
     setDraftStatus(null);
     setEditedContent("");
     editorStateRef.current = null;
-    setMdMode("preview");
+    // 带行号跳转的 Markdown 直接进源码视图，预览模式没有可定位的行。
+    setMdMode(jumpToLine != null && isMarkdown ? "code" : "preview");
     setExternalChange(null);
     try {
       let result: FileContentResult;
@@ -436,7 +451,11 @@ export function FileViewerContent({
       originalContentRef.current = result.content;
       // 代码类文件默认直接进入编辑模式；Markdown 与 SVG 仍以阅读视图优先。
       const editable = isEditable(result);
-      if (editable && (initialEditMode || (!isMarkdown && !result.isSvg))) {
+      if (
+        editable &&
+        (initialEditMode ||
+          (jumpToLine == null && !isMarkdown && !result.isSvg))
+      ) {
         setEditMode(true);
         setEditedContent(result.content);
         setEditAutoFocus(initialEditMode);
@@ -1850,13 +1869,14 @@ export function FileViewerContent({
   // 查看模式与编辑模式共用 CodeMirror：只渲染视口内的行，滚动、折叠与复制由编辑器负责。
   const renderCodeBlock = () => (
     <CodeViewer
-      key={filePath}
+      key={`${filePath}:${focusRequest ?? 0}`}
       ref={viewerRef}
       text={content?.content ?? ""}
       language={getLanguageFromFileName(fileName)}
       search={searchMarks}
       reviewMarks={reviewMarks}
       focusLine={focusLine ?? null}
+      focusRequest={focusRequest ?? null}
       foldRegions={foldRegions}
       onSelectionChange={handleViewerSelection}
     />
@@ -1870,6 +1890,8 @@ export function FileViewerContent({
       language={getLanguageFromFileName(fileName)}
       autoFocus={editAutoFocus}
       search={searchMarks}
+      focusLine={focusLine ?? null}
+      focusRequest={focusRequest ?? null}
       onChange={handleEditorChange}
       onSave={handleEditorSave}
       onEscape={handleExitEditMode}

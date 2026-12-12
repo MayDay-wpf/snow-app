@@ -11,6 +11,7 @@
  */
 
 export const PLUGIN_MEDIA_SCHEME = "plugin-media";
+export const PLUGIN_MEDIA_LIBRARY_HOST = "library";
 
 export type PluginMediaKind = "video" | "audio" | "image";
 
@@ -28,10 +29,14 @@ const MEDIA_TYPES: Readonly<
 > = {
   mp4: ["video", "video/mp4"],
   m4v: ["video", "video/mp4"],
+  mov: ["video", "video/quicktime"],
   webm: ["video", "video/webm"],
   ogv: ["video", "video/ogg"],
+  mkv: ["video", "video/x-matroska"],
+  avi: ["video", "video/x-msvideo"],
   mp3: ["audio", "audio/mpeg"],
   m4a: ["audio", "audio/mp4"],
+  aac: ["audio", "audio/aac"],
   ogg: ["audio", "audio/ogg"],
   oga: ["audio", "audio/ogg"],
   opus: ["audio", "audio/ogg"],
@@ -78,4 +83,22 @@ export const pluginMediaUrl = (filePath: string): string | undefined => {
   if (!isAbsoluteLocalPath(normalized)) return undefined;
   if (!pluginMediaType(normalized)) return undefined;
   return `${PLUGIN_MEDIA_SCHEME}://localhost/${encodeURIComponent(normalized)}`;
+};
+
+/**
+ * 将媒体库 / 上传目录相对路径（`image/...` 或 `upload/...`）转换为支持 HTTP Range 流的
+ * `plugin-media://library/...` URL，供 <video> / <audio> / <img> 直接流式加载与拖动进度条。
+ */
+export const libraryMediaUrl = (relativePath: string): string | undefined => {
+  if (!relativePath || /[\u0000-\u001f]/.test(relativePath)) return undefined;
+  const normalized = relativePath.replace(/\\/g, "/").replace(/^\/+/, "");
+  if (!normalized.startsWith("image/") && !normalized.startsWith("upload/")) {
+    return undefined;
+  }
+  const segments = normalized.split("/");
+  if (segments.some((seg) => !seg || seg === "." || seg === "..")) {
+    return undefined;
+  }
+  if (!pluginMediaType(normalized)) return undefined;
+  return `${PLUGIN_MEDIA_SCHEME}://${PLUGIN_MEDIA_LIBRARY_HOST}/${encodeURIComponent(normalized)}`;
 };
