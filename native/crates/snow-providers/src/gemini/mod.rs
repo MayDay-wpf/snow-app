@@ -158,7 +158,15 @@ async fn create_gemini_response_async(
     )
     .await?;
 
-    let tools = allowed_tools
+    let filtered_tools = allowed_tools.map(|tools| {
+        crate::native_tools::filter_local_websearch_tools_if_native_active(
+            tools,
+            &request,
+            &api_config,
+            crate::native_tools::NativeToolProvider::Gemini,
+        )
+    });
+    let tools = filtered_tools
         .as_deref()
         .map(crate::mcp::tools::tools_as_gemini_json);
     let mut payload = payload::build_gemini_payload(
@@ -227,7 +235,7 @@ async fn create_gemini_response_async(
     )
     .await;
 
-    let streamed_response = match stream::collect_gemini_stream(
+    let mut streamed_response = match stream::collect_gemini_stream(
         &client,
         database_path.clone(),
         &endpoint,
@@ -286,7 +294,8 @@ async fn create_gemini_response_async(
     let raw_response_json = "{}";
     let has_response_payload = !streamed_response.content.is_empty()
         || !streamed_response.thinking.is_empty()
-        || streamed_response.tool_calls_json != "[]";
+        || streamed_response.tool_calls_json != "[]"
+        || streamed_response.native_tool_events_json.is_some();
     // 空响应重试预算耗尽：把「正常收尾但零载荷」显式标记为 empty_response /
     // retry_exhausted，避免落库后与正常完成同形（前端与日志都无从分辨）。
     let (terminal_reason, terminal_outcome) = resolve_empty_response_terminal(
@@ -338,6 +347,19 @@ async fn create_gemini_response_async(
         FinalStreamWarningDisposition::None => {}
     }
 
+    if !skip_context {
+        let conv_id = (!prepared_request.conversation_id.is_empty())
+            .then_some(prepared_request.conversation_id.as_str());
+        crate::native_tools::persist_native_tool_images_in_snapshot(
+            &database_path,
+            &mut streamed_response.native_tool_events_json,
+            &mut streamed_response.content_blocks_json,
+            &model,
+            "gemini",
+            conv_id,
+        );
+    }
+
     let persisted_exchange = if !skip_context {
         store_chat_exchange(
             &database_path,
@@ -364,7 +386,7 @@ async fn create_gemini_response_async(
                 token_usage: streamed_response.token_usage,
                 response_thinking: &streamed_response.thinking,
                 response_thinking_blocks_json: &streamed_response.thinking_blocks_json,
-                response_content_blocks_json: "[]",
+                response_content_blocks_json: &streamed_response.content_blocks_json,
                 response_thinking_duration_ms: streamed_response.thinking_duration_ms,
                 response_thinking_token_count: streamed_response.thinking_token_count,
                 tool_calls_json: &streamed_response.tool_calls_json,
@@ -403,5 +425,6 @@ async fn create_gemini_response_async(
         },
         persisted_user_message_ids: persisted_exchange.user_message_ids,
         persisted_assistant_message_id: persisted_exchange.assistant_message_id,
+        native_tool_events_json: streamed_response.native_tool_events_json,
     })
 }

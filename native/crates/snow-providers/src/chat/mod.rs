@@ -457,5 +457,6 @@ async fn create_chat_completion_response_async(
         },
         persisted_user_message_ids: persisted_exchange.user_message_ids,
         persisted_assistant_message_id: persisted_exchange.assistant_message_id,
+        native_tool_events_json: None,
     })
 }

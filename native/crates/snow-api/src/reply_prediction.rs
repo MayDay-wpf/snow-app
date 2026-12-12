@@ -463,6 +463,7 @@ async fn send(
         worktree_id: None,
         allowed_tools_json: None,
         plugin_tool_ids_json: None,
+        responses_native_tools_json: None,
     };
 
     let database_path = context.database_path;

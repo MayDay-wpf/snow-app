@@ -15,8 +15,11 @@ use serde_json::{json, Value};
 use tokio_util::sync::CancellationToken;
 
 use crate::api::common::StreamSink;
-use crate::api::common::{emit_stream_chunk, emit_tool_args_probe, ThinkingStreamTracker};
+use crate::api::common::{
+    emit_native_tool_chunk, emit_stream_chunk, emit_tool_args_probe, ThinkingStreamTracker,
+};
 use crate::api::responses::ResponsesApiStreamChunk;
+use crate::native_tools::{NativeToolProvider, NativeToolTracker};
 use crate::api::retry::{
     attempt_has_payload, decide_stream_recovery, log_retry_attempt, retry_backoff_ms, send_failure_cause, should_retry,
     should_retry_empty_response, visible_content_char_count,
@@ -64,6 +67,8 @@ pub(super) struct StreamingResponseResult {
     /// Wall-clock duration between the first and last thinking delta.
     pub thinking_duration_ms: i64,
     pub total_duration_ms: i64,
+    pub native_tool_events_json: Option<String>,
+    pub response_content_blocks_json: String,
 }
 
 pub(super) struct ResponsesAttemptState {
@@ -83,6 +88,7 @@ pub(super) struct ResponsesAttemptState {
     failure_reason: Option<super::event::ResponsesFailure>,
     failure_stop_reason: Option<&'static str>,
     replay_unsafe: bool,
+    pub(super) native_tool_tracker: NativeToolTracker,
 }
 
 #[derive(Clone, Copy)]
@@ -94,16 +100,30 @@ pub(super) enum ProviderFailureRecovery {
     },
 }
 
-/// Hosted/unknown tools and background requests cannot be safely replayed here.
+fn is_retry_safe_tool(tool: &Value) -> bool {
+    matches!(
+        tool.get("type").and_then(Value::as_str),
+        Some(
+            "function"
+                | "custom"
+                | "web_search"
+                | "web_search_preview"
+                | "web_search_preview_2025_03_11"
+                | "file_search"
+                | "video_read"
+        )
+    )
+}
+
+/// Stateful/billable hosted tools (`code_interpreter`, `image_generation`,
+/// `mcp`, unknown types) and background requests cannot be safely replayed here.
 pub(super) fn request_allows_failure_retry(payload: &Value) -> bool {
     payload.get("background").and_then(Value::as_bool) != Some(true)
         && payload.get("tools").is_none_or(|tools| {
             tools.is_null()
-                || tools.as_array().is_some_and(|items| {
-                    items
-                        .iter()
-                        .all(|tool| tool.get("type").and_then(Value::as_str) == Some("function"))
-                })
+                || tools
+                    .as_array()
+                    .is_some_and(|items| items.iter().all(is_retry_safe_tool))
         })
 }
 
@@ -147,32 +167,40 @@ impl Default for ResponsesAttemptState {
             failure_reason: None,
             failure_stop_reason: None,
             replay_unsafe: false,
+            native_tool_tracker: NativeToolTracker::default(),
         }
     }
 }
 
 impl ResponsesAttemptState {
-    pub(super) fn process_event_block(&mut self, event_block: &str) -> (String, String, String) {
+    pub(super) fn process_event_block(&mut self, event_block: &str) -> (String, String, String, bool) {
         let mut tool_args_delta_out = String::new();
-        let (content_delta, thinking_delta) = process_responses_sse_event_block(
-            event_block,
-            &mut self.content_chunks,
-            &mut self.thinking_chunks,
-            &mut self.tool_calls,
-            &mut self.reasoning_items,
-            &mut self.streaming_tool_items,
-            &mut tool_args_delta_out,
-            &mut self.response_id,
-            &mut self.response_model,
-            &mut self.response_status,
-            &mut self.token_usage,
-            &mut self.completed_response,
-            &mut self.stream_completed_normally,
-            &mut self.reasoning_stream_mode,
-            &mut self.failure_reason,
-            &mut self.replay_unsafe,
-        );
-        (content_delta, thinking_delta, tool_args_delta_out)
+        let (content_delta, thinking_delta, native_tool_updated) =
+            process_responses_sse_event_block(
+                event_block,
+                &mut self.content_chunks,
+                &mut self.thinking_chunks,
+                &mut self.tool_calls,
+                &mut self.reasoning_items,
+                &mut self.streaming_tool_items,
+                &mut tool_args_delta_out,
+                &mut self.response_id,
+                &mut self.response_model,
+                &mut self.response_status,
+                &mut self.token_usage,
+                &mut self.completed_response,
+                &mut self.stream_completed_normally,
+                &mut self.reasoning_stream_mode,
+                &mut self.failure_reason,
+                &mut self.replay_unsafe,
+                &mut self.native_tool_tracker,
+            );
+        (
+            content_delta,
+            thinking_delta,
+            tool_args_delta_out,
+            native_tool_updated,
+        )
     }
 
     pub(super) fn progress(&self, user_cancelled: bool) -> StreamAttemptProgress {
@@ -189,13 +217,16 @@ impl ResponsesAttemptState {
         attempt_has_payload(
             &self.content_chunks,
             &self.thinking_chunks,
-            !self.tool_calls.is_empty() || !self.reasoning_items.is_empty(),
+            !self.tool_calls.is_empty()
+                || !self.reasoning_items.is_empty()
+                || !self.native_tool_tracker.is_empty(),
         )
     }
 
     pub(super) fn failure_replay_safe(&self, request_replay_safe: bool) -> bool {
         request_replay_safe
             && !self.replay_unsafe
+            && self.native_tool_tracker.is_empty()
             && self
                 .content_chunks
                 .iter()
@@ -314,6 +345,7 @@ impl ResponsesAttemptState {
         self.tool_parse_errors.clear();
         self.failure_reason = None;
         self.failure_stop_reason = None;
+        self.native_tool_tracker.settle_in_progress(false, false);
     }
 
     pub(super) fn finalize_provider_terminal(
@@ -323,6 +355,10 @@ impl ResponsesAttemptState {
         Option<StreamRecoveryOutcome>,
     ) {
         self.streaming_tool_items.clear();
+        self.native_tool_tracker.settle_in_progress(
+            self.response_status == "failed",
+            self.response_status == "completed",
+        );
 
         if let Some(response) = self.completed_response.as_ref() {
             if self.content_chunks.is_empty() {
@@ -385,6 +421,7 @@ pub(super) fn finalize_transport_interruption(
 ) {
     state.response_status = String::from("incomplete");
     state.streaming_tool_items.clear();
+    state.native_tool_tracker.settle_in_progress(false, false);
     if matches!(decision, StreamRecoveryDecision::SurfaceInterrupted) {
         // Display text/reasoning may survive a final interruption, but neither
         // finalized nor pending tool state is trusted.
@@ -427,6 +464,8 @@ pub(super) fn cancelled_stream_result(
         thinking_token_count: thinking_tracker.token_count as i64,
         thinking_duration_ms: thinking_tracker.duration_ms(),
         total_duration_ms: stream_start.elapsed().as_millis() as i64,
+        native_tool_events_json: None,
+        response_content_blocks_json: "[]".to_string(),
     }
 }
 
@@ -457,12 +496,20 @@ pub(super) fn finalize_attempt_result(
         attempt_state.tool_parse_errors.clear();
     }
     if attempt_state.response_status != "failed" { attempt_state.failure_reason = None; }
+    attempt_state.native_tool_tracker.settle_in_progress(
+        attempt_state.response_status == "failed",
+        attempt_state.response_status == "completed",
+    );
     let content = attempt_state.content_chunks.join("").trim().to_string();
     let thinking = attempt_state.thinking_chunks.join("").trim().to_string();
     let tool_calls_json =
         serde_json::to_string(&attempt_state.tool_calls).unwrap_or_else(|_| "[]".to_string());
     let reasoning_items_json =
         serde_json::to_string(&attempt_state.reasoning_items).unwrap_or_else(|_| "[]".to_string());
+    let native_tool_events_json = attempt_state.native_tool_tracker.to_snapshot_json();
+    let response_content_blocks_json = attempt_state
+        .native_tool_tracker
+        .to_content_blocks_json(NativeToolProvider::Responses);
 
     StreamingResponseResult {
         id: attempt_state.response_id.clone(),
@@ -482,6 +529,8 @@ pub(super) fn finalize_attempt_result(
         thinking_token_count: thinking_tracker.token_count as i64,
         thinking_duration_ms: thinking_tracker.duration_ms(),
         total_duration_ms: stream_start.elapsed().as_millis() as i64,
+        native_tool_events_json,
+        response_content_blocks_json,
     }
 }
 
@@ -533,6 +582,7 @@ pub(super) async fn collect_streaming_response(
                     ttft_ms,
                     vision_status: None,
                     retry_backoff_ms: Some(retry_backoff_ms(retry_options, attempt)),
+                    native_tool_events_json: None,
                 },
                 ThreadsafeFunctionCallMode::NonBlocking,
             );
@@ -632,6 +682,7 @@ pub(super) async fn collect_streaming_response(
                                 ttft_ms,
                                 vision_status: None,
                                 retry_backoff_ms: Some(retry_backoff_ms(retry_options, attempt)),
+                                native_tool_events_json: None,
                             },
                             ThreadsafeFunctionCallMode::NonBlocking,
                         );
@@ -683,6 +734,7 @@ pub(super) async fn collect_streaming_response(
                             ttft_ms,
                             vision_status: None,
                             retry_backoff_ms: Some(retry_backoff_ms(retry_options, attempt)),
+                            native_tool_events_json: None,
                         },
                         ThreadsafeFunctionCallMode::NonBlocking,
                     );
@@ -725,18 +777,19 @@ pub(super) async fn collect_streaming_response(
             timeouts.first_byte(),
             timeouts.idle(),
             |event_block| {
-                let (content_delta, thinking_delta, tool_args_delta) =
+                let (content_delta, thinking_delta, tool_args_delta, native_tool_updated) =
                     attempt_state.process_event_block(event_block);
                 if ttft_ms == 0 {
                     ttft_ms = stream_start.elapsed().as_millis() as i64;
                 }
+                let elapsed_ms = stream_start.elapsed().as_millis() as i64;
                 emit_stream_chunk(
                     on_chunk,
                     content_delta,
                     thinking_delta,
                     &mut stream_token_count,
                     &mut thinking_tracker,
-                    stream_start.elapsed().as_millis() as i64,
+                    elapsed_ms,
                     ttft_ms,
                 );
                 emit_tool_args_probe(
@@ -744,9 +797,19 @@ pub(super) async fn collect_streaming_response(
                     &mut stream_token_count,
                     &thinking_tracker,
                     &tool_args_delta,
-                    stream_start.elapsed().as_millis() as i64,
+                    elapsed_ms,
                     ttft_ms,
                 );
+                if native_tool_updated {
+                    emit_native_tool_chunk(
+                        on_chunk,
+                        attempt_state.native_tool_tracker.to_snapshot_json(),
+                        stream_token_count,
+                        &thinking_tracker,
+                        elapsed_ms,
+                        ttft_ms,
+                    );
+                }
                 attempt_state.stream_completed_normally
             },
         )
@@ -869,6 +932,7 @@ pub(super) async fn collect_streaming_response(
                         ttft_ms,
                         vision_status: None,
                         retry_backoff_ms: Some(retry_backoff_ms(retry_options, attempt)),
+                        native_tool_events_json: None,
                     },
                     ThreadsafeFunctionCallMode::NonBlocking,
                 );
@@ -901,4 +965,98 @@ pub(super) async fn collect_streaming_response(
         &thinking_tracker,
         stream_start,
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::native_tools::NativeToolStatus;
+
+    #[test]
+    fn request_allows_failure_retry_allows_readonly_native_tools_and_blocks_stateful_tools() {
+        assert!(request_allows_failure_retry(&json!({
+            "tools": [
+                { "type": "function", "name": "fs_read" },
+                { "type": "custom", "name": "apply_patch" },
+                { "type": "web_search" },
+                { "type": "web_search_preview" },
+                { "type": "web_search_preview_2025_03_11" },
+                { "type": "file_search", "vector_store_ids": ["vs_1"] },
+                { "type": "video_read" }
+            ]
+        })));
+
+        assert!(!request_allows_failure_retry(&json!({
+            "background": true,
+            "tools": [{ "type": "web_search" }]
+        })));
+        assert!(!request_allows_failure_retry(&json!({
+            "tools": [{ "type": "code_interpreter" }]
+        })));
+        assert!(!request_allows_failure_retry(&json!({
+            "tools": [{ "type": "image_generation" }]
+        })));
+        assert!(!request_allows_failure_retry(&json!({
+            "tools": [{ "type": "mcp", "server_label": "deepwiki" }]
+        })));
+        assert!(!request_allows_failure_retry(&json!({
+            "tools": [{ "type": "unknown_future_tool" }]
+        })));
+    }
+
+    #[test]
+    fn native_tool_state_counts_as_payload_blocks_replay_and_settles_on_terminal() {
+        let mut state = ResponsesAttemptState::default();
+        assert!(!state.has_payload());
+        assert!(state.failure_replay_safe(true));
+
+        let added = json!({
+            "type": "response.output_item.added",
+            "output_index": 0,
+            "item": {
+                "type": "web_search_call",
+                "id": "ws_1",
+                "status": "in_progress",
+                "action": { "type": "search", "query": "rust" }
+            }
+        });
+        let (_, _, _, updated) = state.process_event_block(&format!("data: {added}\n\n"));
+        assert!(updated);
+        assert!(state.has_payload());
+        assert!(!state.failure_replay_safe(true));
+
+        // Simulate transport interruption before output_item.done -> settled to incomplete
+        let _ = finalize_transport_interruption(
+            &mut state,
+            StreamRecoveryDecision::SurfaceInterrupted,
+            StreamEndCause::UnexpectedEof,
+        );
+        let tracker_thinking = ThinkingStreamTracker::default();
+        let finalized = finalize_attempt_result(
+            &mut state,
+            Some(StreamInterruptionReason::UnexpectedEof),
+            Some(StreamRecoveryOutcome::NonRetriable),
+            &tracker_thinking,
+            std::time::Instant::now(),
+        );
+        assert!(finalized.native_tool_events_json.is_some());
+        let snapshot: Value =
+            serde_json::from_str(finalized.native_tool_events_json.as_deref().unwrap()).unwrap();
+        assert_eq!(snapshot["activities"][0]["status"], "incomplete");
+        let blocks: Value = serde_json::from_str(&finalized.response_content_blocks_json).unwrap();
+        assert_eq!(blocks[0]["type"], "snow_native_tool_snapshot");
+        assert_eq!(blocks[0]["provider"], "responses");
+        assert_eq!(blocks[0]["activities"][0]["status"], "incomplete");
+
+        // Also test failed settlement
+        let mut failed_state = ResponsesAttemptState::default();
+        let _ = failed_state.process_event_block(&format!("data: {added}\n\n"));
+        let failed_evt = json!({ "type": "response.failed", "response": { "id": "resp_1", "status": "failed" } });
+        let _ = failed_state.process_event_block(&format!("data: {failed_evt}\n\n"));
+        let _ = failed_state.finalize_provider_terminal();
+        assert_eq!(
+            failed_state.native_tool_tracker.activities()[0].status,
+            NativeToolStatus::Failed
+        );
+    }
 }

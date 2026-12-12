@@ -22,7 +22,10 @@ use crate::storage::services::workspace_directories::get_workspace_directory_pat
 use crate::storage::SubAgentConfigRecord;
 
 use super::tool_messages::ensure_tool_pairing;
-use super::{images::persist_inline_images_to_disk, ConversationContextRequest};
+use super::{
+    images::persist_inline_images_to_disk,
+    ConversationContextRequest,
+};
 use crate::api::responses::ResponsesApiMessage;
 
 pub use snow_tools::conversation::PreparedConversationRequest;
@@ -523,15 +526,31 @@ pub async fn prepare_context_request(
         normalize_messages(request.messages)
     };
     for message in &mut current_messages {
-        message.content = persist_inline_images_to_disk(&message.content, request.database_path)?;
-        // 工具结果同样可能内嵌图片 base64（filesystem-read 读图等）。前端在
+        let persisted_images =
+            persist_inline_images_to_disk(&message.content, request.database_path)?;
+        message.content = snow_storage::media::persist_inline_media_to_disk_for_conversation(
+            &persisted_images,
+            request.database_path,
+            request.conversation_id,
+        )?;
+        // 工具结果同样可能内嵌图片/媒体 base64（filesystem-read 读图等）。前端在
         // 工具轮把 tool 消息直接放进下一轮请求（内存态，未经持久层），若只
         // persist content，base64 会直达守卫被按文本计数（百万 token 级误拦）。
         // 落盘后 payload 层构建 vision part 时从磁盘读回，发送行为不变。
         if let Some(raw) = message.tool_results_json.as_deref() {
-            if raw.contains("@@image:data:") {
-                message.tool_results_json =
-                    Some(persist_inline_images_to_disk(raw, request.database_path)?);
+            if raw.contains("@@image:data:") || raw.contains("@@media:data:") {
+                let mut updated = raw.to_string();
+                if updated.contains("@@image:data:") {
+                    updated = persist_inline_images_to_disk(&updated, request.database_path)?;
+                }
+                if updated.contains("@@media:data:") {
+                    updated = snow_storage::media::persist_inline_media_to_disk_for_conversation(
+                        &updated,
+                        request.database_path,
+                        request.conversation_id,
+                    )?;
+                }
+                message.tool_results_json = Some(updated);
             }
         }
     }

@@ -731,11 +731,17 @@ pub fn store_chat_exchange(
                         let raw_json = if normalize_role(&message.role) == "tool" {
                             match message.tool_results_json.as_deref() {
                                 Some(raw) if raw != "{}" && !raw.is_empty() => {
-                                    crate::media::persist_inline_images_to_disk(
+                                    let persisted_images = crate::media::persist_inline_images_to_disk(
                                         raw,
                                         database_path,
                                     )
-                                    .unwrap_or_else(|_| raw.to_string())
+                                    .unwrap_or_else(|_| raw.to_string());
+                                    crate::media::persist_inline_media_to_disk_for_conversation(
+                                        &persisted_images,
+                                        database_path,
+                                        Some(input.conversation_id),
+                                    )
+                                    .unwrap_or(persisted_images)
                                 }
                                 _ => "{}".to_string(),
                             }
@@ -768,6 +774,12 @@ pub fn store_chat_exchange(
                         )?;
                         if normalize_role(&message.role) == "user" {
                             persisted_user_message_ids.push(message_id);
+                        } else if normalize_role(&message.role) == "tool" {
+                            crate::media_library::backfill_conversation_id_for_image_paths(
+                                &transaction,
+                                input.conversation_id,
+                                &raw_json,
+                            );
                         }
                     }
 
@@ -870,12 +882,24 @@ const FAILED_EXCHANGE_CONTENT_MAX_CHARS: usize = 200_000;
 ///    boundary, with an explicit marker.
 fn sanitize_failed_exchange_content(content: &str) -> String {
     const IMAGE_TAG_PREFIX: &str = "@@image:";
+    const MEDIA_TAG_PREFIX: &str = "@@media:";
 
     let mut result = String::with_capacity(content.len().min(FAILED_EXCHANGE_CONTENT_MAX_CHARS));
     let mut remaining = content;
-    while let Some(tag_start) = remaining.find(IMAGE_TAG_PREFIX) {
+    loop {
+        let next_image = remaining.find(IMAGE_TAG_PREFIX).map(|pos| (pos, IMAGE_TAG_PREFIX, "image"));
+        let next_media = remaining.find(MEDIA_TAG_PREFIX).map(|pos| (pos, MEDIA_TAG_PREFIX, "media"));
+        let Some((tag_start, prefix, kind_label)) = (match (next_image, next_media) {
+            (Some(a), Some(b)) => Some(if a.0 <= b.0 { a } else { b }),
+            (Some(a), None) => Some(a),
+            (None, Some(b)) => Some(b),
+            (None, None) => None,
+        }) else {
+            break;
+        };
+
         result.push_str(&remaining[..tag_start]);
-        let value_start = tag_start + IMAGE_TAG_PREFIX.len();
+        let value_start = tag_start + prefix.len();
         let value_and_rest = &remaining[value_start..];
         let Some(tag_end) = value_and_rest.find("@@") else {
             result.push_str(&remaining[tag_start..]);
@@ -886,7 +910,7 @@ fn sanitize_failed_exchange_content(content: &str) -> String {
         let full_tag_end = value_start + tag_end + 2;
         if value.starts_with("data:") && tag_end > FAILED_EXCHANGE_IMAGE_TAG_MAX_CHARS {
             result.push_str(&format!(
-                "[image attachment omitted (~{} KB) after failed request]",
+                "[{kind_label} attachment omitted (~{} KB) after failed request]",
                 tag_end / 1024
             ));
         } else {
@@ -1027,6 +1051,11 @@ pub fn append_tool_message(
         trimmed_content,
         database_path,
     )?;
+    let persisted_content = crate::media::persist_inline_media_to_disk_for_conversation(
+        &persisted_content,
+        database_path,
+        Some(conversation_id),
+    )?;
     let trimmed_content = persisted_content.trim();
 
     database::open_connection(database_path)
@@ -1056,6 +1085,11 @@ pub fn append_tool_message(
                 "",
                 ORIGIN_INTERNAL,
             )?;
+            crate::media_library::backfill_conversation_id_for_image_paths(
+                &transaction,
+                conversation_id,
+                trimmed_content,
+            );
             transaction.execute(
                 "UPDATE chat_conversations
                     SET message_count = (
@@ -1549,4 +1583,22 @@ pub fn reset_conversation_run_stats(database_path: &Path, conversation_id: &str)
         .map_err(|error| {
             database::database_error(database_path, "reset conversation run stats", error)
         })
+}
+
+#[cfg(test)]
+mod media_sanitization_tests {
+    use super::sanitize_failed_exchange_content;
+
+    #[test]
+    fn sanitize_failed_exchange_strips_oversized_image_and_media_tags() {
+        let big = "A".repeat(10_000);
+        let input = format!(
+            "before @@image:data:image/png;base64,{big}@@ mid @@media:data:video/mp4;base64,{big}@@ @@media:upload/2026-12-12/kept.mp4@@ after"
+        );
+        let sanitized = sanitize_failed_exchange_content(&input);
+        assert!(sanitized.contains("[image attachment omitted"));
+        assert!(sanitized.contains("[media attachment omitted"));
+        assert!(sanitized.contains("@@media:upload/2026-12-12/kept.mp4@@"));
+        assert!(!sanitized.contains(&big));
+    }
 }

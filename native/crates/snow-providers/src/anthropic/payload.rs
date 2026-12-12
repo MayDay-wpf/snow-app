@@ -12,7 +12,9 @@ use crate::api::config::{
     effective_max_tokens, normalize_base_url, resolve_advanced_model, resolve_sdk_api_base_url,
     DEFAULT_ANTHROPIC_BASE_URL, DEFAULT_OPENAI_BASE_URL,
 };
-use crate::api::conversation::images::{guard_inline_images, guard_tool_result_images};
+use crate::api::conversation::images::{
+    append_unsupported_media_fallback_text, guard_inline_images, guard_tool_result_images,
+};
 use crate::api::conversation::parse_chat_message_content;
 use crate::api::responses::ResponsesApiRequest;
 use crate::storage::services::chat_conversations::ChatContextMessage;
@@ -295,7 +297,15 @@ pub(super) fn build_anthropic_payload(
                 .as_deref()
                 .and_then(|raw| serde_json::from_str::<Value>(raw).ok())
                 .and_then(|value| value.as_array().cloned())
-                .unwrap_or_default();
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|block| {
+                    matches!(
+                        block.get("type").and_then(Value::as_str),
+                        Some("text" | "thinking" | "redacted_thinking" | "tool_use")
+                    )
+                })
+                .collect();
             if !stored_blocks.is_empty() {
                 anthropic_messages.push(json!({
                     "role": "assistant",
@@ -358,6 +368,11 @@ pub(super) fn build_anthropic_payload(
             parsed_content.text,
             parsed_content.images,
             api_config.supports_vision,
+        );
+        let parsed_text = append_unsupported_media_fallback_text(
+            parsed_text,
+            &parsed_content.media,
+            "unsupported provider: anthropic",
         );
         let content_value = if parsed_images.is_empty() {
             Value::String(parsed_text)
@@ -464,10 +479,27 @@ pub(super) fn build_anthropic_payload(
         }
     }
 
-    if let Some(tools) = tools {
-        if tools.as_array().is_some_and(|items| !items.is_empty()) {
-            payload["tools"] = tools;
+    let mut tool_entries = match tools {
+        Some(Value::Array(items)) => items,
+        _ => Vec::new(),
+    };
+    if crate::native_tools::resolve_effective_anthropic_web_search(api_config, request) {
+        let already_has_web_search = tool_entries.iter().any(|entry| {
+            entry.get("name").and_then(Value::as_str) == Some("web_search")
+                || entry
+                    .get("type")
+                    .and_then(Value::as_str)
+                    .is_some_and(|t| t == "web_search" || t.starts_with("web_search_"))
+        });
+        if !already_has_web_search {
+            tool_entries.push(json!({
+                "type": "web_search_20250305",
+                "name": "web_search",
+            }));
         }
+    }
+    if !tool_entries.is_empty() {
+        payload["tools"] = Value::Array(tool_entries);
     }
 
     // Fast Mode：beta 头由调用方（mod.rs）合并注入。
@@ -572,4 +604,312 @@ pub fn build_anthropic_thinking(config_json: &str) -> Option<(Value, Option<Stri
         json!({ "type": "adaptive", "display": "summarized" }),
         effort,
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_api_config(config_json: &str) -> ApiConfigRecord {
+        ApiConfigRecord {
+            id: "cfg-anth".to_string(),
+            profile_name: "anthropic".to_string(),
+            display_name: "Anthropic".to_string(),
+            is_active: true,
+            base_url: DEFAULT_ANTHROPIC_BASE_URL.to_string(),
+            base_url_mode: "custom".to_string(),
+            api_key: "sk-ant-test".to_string(),
+            request_method: "anthropic".to_string(),
+            advanced_model: "claude-sonnet-4-6".to_string(),
+            basic_model: "claude-haiku-4-5".to_string(),
+            supports_vision: true,
+            vision_base_url: String::new(),
+            vision_base_url_mode: "auto".to_string(),
+            vision_api_key: String::new(),
+            vision_request_method: "anthropic".to_string(),
+            vision_model: String::new(),
+            max_context_tokens: None,
+            max_tokens: None,
+            stream_idle_timeout_sec: None,
+            enable_auto_compress: true,
+            auto_compress_threshold: None,
+            max_retries: None,
+            retry_base_delay_ms: None,
+            partial_retry_max_chars: None,
+            system_prompt_ids_json: String::new(),
+            custom_header_scheme_id: String::new(),
+            proxy_id: String::new(),
+            config_json: config_json.to_string(),
+            source: "manual".to_string(),
+            sort_order: 0,
+            updated_at: String::new(),
+        }
+    }
+
+    fn base_request() -> ResponsesApiRequest {
+        ResponsesApiRequest {
+            messages: Vec::new(),
+            model: None,
+            api_profile: None,
+            conversation_id: None,
+            previous_response_id: None,
+            directory_id: None,
+            analysis_workspace_root: None,
+            checkpoint_id: None,
+            context_compaction: None,
+            context_fold: None,
+            resume_after_compaction: None,
+            compaction_tail_messages: None,
+            retry_failed_response: None,
+            sub_agent_tools_json: None,
+            sub_agent_system_prompt: None,
+            sub_agent_config_profile: None,
+            skip_context: None,
+            parse_inline_images: None,
+            disable_tools: None,
+            internal_recovery_prompt: None,
+            goal_mode: None,
+            worktree_mode: None,
+            workflow_mode: None,
+            thinking_strength: None,
+            responses_fast_mode: None,
+            remote_role_content: None,
+            remote_include_global_rules: None,
+            remote_override_builtin_prompt: None,
+            execution_workspace_root: None,
+            worktree_id: None,
+            allowed_tools_json: None,
+            plugin_tool_ids_json: None,
+            responses_native_tools_json: None,
+        }
+    }
+
+    #[test]
+    fn injects_web_search_20250305_with_dedup_guards_and_overrides() {
+        let api_cfg = test_api_config(r#"{"snowcfg":{"anthropicWebSearch":true}}"#);
+        let messages = vec![ChatContextMessage {
+            role: "user".to_string(),
+            origin: "user".to_string(),
+            content: "latest rust".to_string(),
+            tool_calls_json: None,
+            tool_results_json: None,
+            thinking: None,
+            thinking_blocks_json: None,
+            content_blocks_json: None,
+        }];
+
+        let payload = build_anthropic_payload(
+            &messages,
+            Path::new("test.db"),
+            &base_request(),
+            &api_cfg,
+            None,
+            &[],
+            &[],
+        )
+        .unwrap();
+        assert_eq!(
+            payload["tools"],
+            json!([{"type": "web_search_20250305", "name": "web_search"}])
+        );
+
+        // Deduplicates if web_search already exists
+        let existing_tools = json!([
+            {"name": "filesystem-read", "description": "read", "input_schema": {}},
+            {"type": "web_search_20250305", "name": "web_search"}
+        ]);
+        let dedup_payload = build_anthropic_payload(
+            &messages,
+            Path::new("test.db"),
+            &base_request(),
+            &api_cfg,
+            Some(existing_tools),
+            &[],
+            &[],
+        )
+        .unwrap();
+        assert_eq!(dedup_payload["tools"].as_array().unwrap().len(), 2);
+
+        // Skips on skip_context / disable_tools / context_compaction / strict allowlist
+        for mut guarded in [
+            {
+                let mut r = base_request();
+                r.skip_context = Some(true);
+                r
+            },
+            {
+                let mut r = base_request();
+                r.disable_tools = Some(true);
+                r
+            },
+            {
+                let mut r = base_request();
+                r.context_compaction = Some(true);
+                r
+            },
+            {
+                let mut r = base_request();
+                r.allowed_tools_json = Some(r#"["filesystem-read"]"#.to_string());
+                r
+            },
+        ] {
+            let guarded_payload = build_anthropic_payload(
+                &messages,
+                Path::new("test.db"),
+                &guarded,
+                &api_cfg,
+                None,
+                &[],
+                &[],
+            )
+            .unwrap();
+            assert!(guarded_payload.get("tools").is_none());
+
+            // Explicit override works for strict allowlist (not for lightweight guards)
+            if guarded.allowed_tools_json.is_some() {
+                guarded.responses_native_tools_json = Some(r#"{"webSearch":"live"}"#.to_string());
+                let overridden = build_anthropic_payload(
+                    &messages,
+                    Path::new("test.db"),
+                    &guarded,
+                    &api_cfg,
+                    None,
+                    &[],
+                    &[],
+                )
+                .unwrap();
+                assert_eq!(
+                    overridden["tools"],
+                    json!([{"type": "web_search_20250305", "name": "web_search"}])
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn replay_filters_snow_native_tool_snapshot_and_avoids_empty_content() {
+        let api_cfg = test_api_config("{}");
+        let messages = vec![
+            ChatContextMessage {
+                role: "user".to_string(),
+                origin: "user".to_string(),
+                content: "search rust".to_string(),
+                tool_calls_json: None,
+                tool_results_json: None,
+                thinking: None,
+                thinking_blocks_json: None,
+                content_blocks_json: None,
+            },
+            // Assistant turn from Anthropic with both text and snow_native_tool_snapshot
+            ChatContextMessage {
+                role: "assistant".to_string(),
+                origin: "assistant".to_string(),
+                content: "Here are results".to_string(),
+                tool_calls_json: None,
+                tool_results_json: None,
+                thinking: None,
+                thinking_blocks_json: None,
+                content_blocks_json: Some(
+                    json!([
+                        {"type": "text", "text": "Here are results"},
+                        {"type": "snow_native_tool_snapshot", "provider": "anthropic", "activities": [], "citations": []}
+                    ])
+                    .to_string(),
+                ),
+            },
+            // Cross-provider assistant turn (e.g. from Gemini/Responses) with ONLY snow_native_tool_snapshot
+            ChatContextMessage {
+                role: "assistant".to_string(),
+                origin: "assistant".to_string(),
+                content: "Gemini answer".to_string(),
+                tool_calls_json: None,
+                tool_results_json: None,
+                thinking: None,
+                thinking_blocks_json: None,
+                content_blocks_json: Some(
+                    json!([
+                        {"type": "snow_native_tool_snapshot", "provider": "gemini", "activities": [], "citations": []}
+                    ])
+                    .to_string(),
+                ),
+            },
+            // Snapshot-only turn with empty text too -> must NOT emit content: []
+            ChatContextMessage {
+                role: "assistant".to_string(),
+                origin: "assistant".to_string(),
+                content: String::new(),
+                tool_calls_json: None,
+                tool_results_json: None,
+                thinking: None,
+                thinking_blocks_json: None,
+                content_blocks_json: Some(
+                    json!([
+                        {"type": "snow_native_tool_snapshot", "provider": "responses", "activities": [], "citations": []}
+                    ])
+                    .to_string(),
+                ),
+            },
+            ChatContextMessage {
+                role: "user".to_string(),
+                origin: "user".to_string(),
+                content: "follow up".to_string(),
+                tool_calls_json: None,
+                tool_results_json: None,
+                thinking: None,
+                thinking_blocks_json: None,
+                content_blocks_json: None,
+            },
+        ];
+
+        let payload = build_anthropic_payload(
+            &messages,
+            Path::new("test.db"),
+            &base_request(),
+            &api_cfg,
+            None,
+            &[],
+            &[],
+        )
+        .unwrap();
+        let msgs = payload["messages"].as_array().unwrap();
+        assert_eq!(msgs.len(), 4);
+        assert_eq!(msgs[1]["content"], json!([{"type": "text", "text": "Here are results"}]));
+        assert_eq!(msgs[2]["content"], json!("Gemini answer"));
+        assert_eq!(msgs[3]["role"], "user");
+    }
+
+    #[test]
+    fn media_tag_falls_back_to_descriptive_text_on_anthropic() {
+        use base64::Engine;
+        let api_cfg = test_api_config("{}");
+        let mp4_bytes = b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isomiso2mp41";
+        let b64 = base64::engine::general_purpose::STANDARD.encode(mp4_bytes);
+        let messages = vec![ChatContextMessage {
+            role: "user".to_string(),
+            origin: "user".to_string(),
+            content: format!("Inspect @@media:data:video/mp4;base64,{b64}@@"),
+            tool_calls_json: None,
+            tool_results_json: None,
+            thinking: None,
+            thinking_blocks_json: None,
+            content_blocks_json: None,
+        }];
+
+        let payload = build_anthropic_payload(
+            &messages,
+            Path::new("test.db"),
+            &base_request(),
+            &api_cfg,
+            None,
+            &[],
+            &[],
+        )
+        .unwrap();
+        let text = payload["messages"][0]["content"][0]["text"]
+            .as_str()
+            .unwrap();
+        assert!(text.contains("Inspect"));
+        assert!(text.contains("Media attachment #1 omitted (unsupported provider: anthropic)"));
+        assert!(text.contains("video/mp4"));
+    }
 }

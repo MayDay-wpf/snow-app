@@ -715,6 +715,7 @@ pub async fn store_manual_tool_exchange(
             },
             persisted_user_message_ids: exchange.persisted_user_message_ids,
             persisted_assistant_message_id: exchange.persisted_assistant_message_id,
+            native_tool_events_json: None,
         })
     })
     .await

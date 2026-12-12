@@ -35,7 +35,9 @@ use tokio_util::sync::CancellationToken;
 use url::Url;
 
 use crate::api::common::StreamSink;
-use crate::api::common::{emit_stream_chunk, emit_tool_args_probe, ThinkingStreamTracker};
+use crate::api::common::{
+    emit_native_tool_chunk, emit_stream_chunk, emit_tool_args_probe, ThinkingStreamTracker,
+};
 use crate::api::http_client::{
     app_user_agent, load_proxy_config_for, resolve_transport_proxy_url,
 };
@@ -670,6 +672,19 @@ impl StreamProgress {
         );
     }
 
+    /// 推送原生工具活动快照（保留当前 `ttft_ms`）。
+    fn emit_native_tools(&self, on_chunk: StreamSink<'_>, snapshot_json: Option<String>) {
+        let elapsed_ms = self.elapsed_ms();
+        emit_native_tool_chunk(
+            on_chunk,
+            snapshot_json,
+            self.token_count,
+            &self.thinking,
+            elapsed_ms,
+            self.ttft_ms,
+        );
+    }
+
     /// 推送一次「请求重试中」状态。
     fn emit_retry(
         &self,
@@ -694,6 +709,7 @@ impl StreamProgress {
                 ttft_ms: self.ttft_ms,
                 vision_status: None,
                 retry_backoff_ms: Some(retry_backoff_ms(retry_options, attempt)),
+                native_tool_events_json: None,
             },
             ThreadsafeFunctionCallMode::NonBlocking,
         );
@@ -740,6 +756,7 @@ async fn process_frame(
     let mut content_delta = String::new();
     let mut thinking_delta = String::new();
     let mut tool_args_delta = String::new();
+    let mut native_tool_updated = false;
     let mut provider_error = false;
     for event in &events {
         if event.get("type").and_then(Value::as_str) == Some("error") {
@@ -748,10 +765,11 @@ async fn process_frame(
         // 共享解析器按 SSE 事件块解析，这里把帧包装成一个 data 行，
         // 保证两条传输路径的事件语义（含终态判定）完全一致。
         let block = format!("data: {event}\n\n");
-        let (content, thinking, tool_args) = attempt_state.process_event_block(&block);
+        let (content, thinking, tool_args, updated) = attempt_state.process_event_block(&block);
         content_delta.push_str(&content);
         thinking_delta.push_str(&thinking);
         tool_args_delta.push_str(&tool_args);
+        native_tool_updated |= updated;
         if attempt_state.stream_completed_normally() {
             break;
         }
@@ -759,6 +777,9 @@ async fn process_frame(
     progress.observe_first_event();
     progress.emit_deltas(on_chunk, content_delta, thinking_delta);
     progress.emit_tool_args(on_chunk, &tool_args_delta);
+    if native_tool_updated {
+        progress.emit_native_tools(on_chunk, attempt_state.native_tool_tracker.to_snapshot_json());
+    }
 
     if attempt_state.stream_completed_normally() {
         FrameOutcome::Terminal {
@@ -1309,4 +1330,84 @@ async fn log_empty_retry(database_path: &Path, attempt: u32, endpoint: &str, bac
         backoff_ms,
     )
     .await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::native_tools::{NativeToolKind, NativeToolStatus};
+
+    #[tokio::test]
+    async fn ws_process_frame_tracks_native_tools_and_settles_terminal() {
+        let mut attempt_state = ResponsesAttemptState::default();
+        let mut response_state = WsResponseState::default();
+        let mut progress = StreamProgress::new();
+        let cancel_token = CancellationToken::new();
+        let sink = StreamSink::new(None);
+
+        let added = json!({
+            "type": "response.output_item.added",
+            "response_id": "resp_ws_1",
+            "output_index": 0,
+            "item": {
+                "type": "web_search_call",
+                "id": "ws_1",
+                "status": "in_progress",
+                "action": { "type": "search", "query": "ws native tools" }
+            }
+        });
+        let outcome = process_frame(
+            &added.to_string(),
+            &mut attempt_state,
+            &mut response_state,
+            &mut progress,
+            sink,
+            &cancel_token,
+        )
+        .await;
+        assert!(matches!(outcome, FrameOutcome::Continue));
+        assert!(attempt_state.has_payload());
+        assert_eq!(attempt_state.native_tool_tracker.activities().len(), 1);
+        assert_eq!(
+            attempt_state.native_tool_tracker.activities()[0].kind,
+            NativeToolKind::WebSearch
+        );
+        assert_eq!(
+            attempt_state.native_tool_tracker.activities()[0].status,
+            NativeToolStatus::InProgress
+        );
+
+        let completed = json!({
+            "type": "response.completed",
+            "response": {
+                "id": "resp_ws_1",
+                "model": "gpt-5.4",
+                "status": "completed",
+                "output": []
+            }
+        });
+        let outcome = process_frame(
+            &completed.to_string(),
+            &mut attempt_state,
+            &mut response_state,
+            &mut progress,
+            sink,
+            &cancel_token,
+        )
+        .await;
+        assert!(matches!(outcome, FrameOutcome::Terminal { reusable: true }));
+        let _ = attempt_state.finalize_provider_terminal();
+        let result = finalize_attempt_result(
+            &mut attempt_state,
+            None,
+            None,
+            &progress.thinking,
+            progress.started_at,
+        );
+        assert!(result.native_tool_events_json.is_some());
+        let snapshot: Value =
+            serde_json::from_str(result.native_tool_events_json.as_deref().unwrap()).unwrap();
+        assert_eq!(snapshot["activities"][0]["status"], "completed");
+        assert_eq!(result.tool_calls_json, "[]");
+    }
 }

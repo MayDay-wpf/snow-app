@@ -14,7 +14,10 @@ use crate::api::conversation::tool_messages::{
     extract_tool_call_entries, parse_tool_results_with_images, remove_invalid_snow_tool_calls,
     ParsedToolResult,
 };
-use crate::api::conversation::images::{guard_inline_images, guard_tool_result_images};
+use crate::api::conversation::images::{
+    append_unsupported_media_fallback_text, guard_inline_images, guard_tool_result_images,
+    ChatMediaKind,
+};
 use crate::api::conversation::{parse_chat_message_content, ParsedChatMessageContent};
 use crate::api::oauth::antigravity as antigravity_oauth;
 use crate::api::oauth::provider::antigravity_profile_metadata;
@@ -130,7 +133,7 @@ fn sanitize_antigravity_tools(tools: &mut Value, require_placeholder: bool) {
     }
 }
 
-/// 构建一条文本消息的 Gemini parts（文本块 + 图片 inlineData）。
+/// 构建一条文本消息的 Gemini parts（文本块 + 图片 / 音视频 inlineData）。
 ///
 /// 解析后为空的标签消息用原始文本兜底：空 user 轮会被上游丢弃，丢弃后前
 /// 一条 model 轮成为请求尾轮（Gemini 400 "Requests ending with a model turn"）。
@@ -139,24 +142,53 @@ fn build_gemini_content_parts(
     database_path: &Path,
     skip_image_parsing: bool,
     supports_vision: bool,
+    allow_inline_media: bool,
 ) -> Result<Vec<Value>> {
     if skip_image_parsing {
         return Ok(vec![json!({ "text": content })]);
     }
-    let ParsedChatMessageContent { text, images } =
+    let ParsedChatMessageContent { text, images, media } =
         parse_chat_message_content(content, database_path)?;
     let (text, images) = guard_inline_images(text, images, supports_vision);
-    let text = if text.is_empty() {
+
+    let mut emitted_media = Vec::new();
+    let mut omitted_assistant = Vec::new();
+    let mut omitted_vision = Vec::new();
+    for item in media {
+        if !allow_inline_media {
+            omitted_assistant.push(item);
+        } else if item.kind == ChatMediaKind::Audio || supports_vision {
+            emitted_media.push(item);
+        } else {
+            omitted_vision.push(item);
+        }
+    }
+
+    let text = append_unsupported_media_fallback_text(text, &omitted_assistant, "assistant turn");
+    let text = append_unsupported_media_fallback_text(text, &omitted_vision, "vision disabled");
+    let text = if text.is_empty() && images.is_empty() && emitted_media.is_empty() {
         content.to_string()
     } else {
         text
     };
-    let mut parts = vec![json!({ "text": text })];
+
+    let mut parts = Vec::new();
+    if !text.is_empty() {
+        parts.push(json!({ "text": text }));
+    }
     parts.extend(images.iter().map(|image| {
         json!({
             "inlineData": {
                 "mimeType": image.media_type,
                 "data": image.data,
+            },
+        })
+    }));
+    parts.extend(emitted_media.iter().map(|item| {
+        json!({
+            "inlineData": {
+                "mimeType": item.media_type,
+                "data": item.data,
             },
         })
     }));
@@ -253,6 +285,7 @@ pub(super) fn build_gemini_payload(
                             database_path,
                             skip_image_parsing,
                             api_config.supports_vision,
+                            false,
                         )?,
                     }));
                 }
@@ -410,6 +443,7 @@ pub(super) fn build_gemini_payload(
                 database_path,
                 skip_image_parsing,
                 api_config.supports_vision,
+                role != "assistant",
             )?,
         }));
     }
@@ -477,10 +511,8 @@ pub(super) fn build_gemini_payload(
     // A duplicate-read recovery deliberately has no provider tools at all.
     // Google Search is a provider tool too, even though it is configured
     // independently from MCP function declarations.
-    let google_search_enabled = should_include_gemini_google_search(
-        &api_config.config_json,
-        request.disable_tools.unwrap_or(false),
-    );
+    let google_search_enabled =
+        should_include_gemini_google_search_for_request(&api_config.config_json, request);
     let is_cli_proxy_api = api_config
         .base_url
         .to_ascii_lowercase()
@@ -725,4 +757,272 @@ pub fn build_gemini_google_search_enabled(config_json: &str) -> bool {
 
 pub fn should_include_gemini_google_search(config_json: &str, disable_tools: bool) -> bool {
     !disable_tools && build_gemini_google_search_enabled(config_json)
+}
+
+fn parse_gemini_web_search_override(value: &Value) -> Option<bool> {
+    match value {
+        Value::Bool(enabled) => Some(*enabled),
+        Value::String(raw) => match raw.trim().to_ascii_lowercase().as_str() {
+            "off" | "false" | "disabled" => Some(false),
+            "cached" | "live" | "true" | "enabled" => Some(true),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+pub fn should_include_gemini_google_search_for_request(
+    config_json: &str,
+    request: &ResponsesApiRequest,
+) -> bool {
+    if request.skip_context.unwrap_or(false)
+        || request.disable_tools.unwrap_or(false)
+        || request.context_compaction.unwrap_or(false)
+    {
+        return false;
+    }
+
+    let override_obj = request
+        .responses_native_tools_json
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .and_then(|raw| serde_json::from_str::<Value>(raw).ok())
+        .and_then(|parsed| parsed.as_object().cloned())
+        .filter(|obj| !obj.is_empty());
+
+    let has_strict_allowlist = request.has_allowed_tools() || request.is_sub_agent_request();
+    if has_strict_allowlist && override_obj.is_none() {
+        return false;
+    }
+
+    if let Some(obj) = override_obj {
+        if let Some(enabled) = obj
+            .get("webSearch")
+            .or_else(|| obj.get("web_search"))
+            .and_then(parse_gemini_web_search_override)
+        {
+            return enabled;
+        }
+        if let Some(enabled) = obj
+            .get("googleSearch")
+            .or_else(|| obj.get("google_search"))
+            .and_then(Value::as_bool)
+        {
+            return enabled;
+        }
+    }
+
+    if has_strict_allowlist {
+        return false;
+    }
+
+    build_gemini_google_search_enabled(config_json)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_api_config(config_json: &str) -> ApiConfigRecord {
+        ApiConfigRecord {
+            id: "cfg-gemini".to_string(),
+            profile_name: "gemini".to_string(),
+            display_name: "Gemini".to_string(),
+            is_active: true,
+            base_url: DEFAULT_GEMINI_BASE_URL.to_string(),
+            base_url_mode: "custom".to_string(),
+            api_key: "key".to_string(),
+            request_method: "gemini".to_string(),
+            advanced_model: "gemini-2.5-pro".to_string(),
+            basic_model: "gemini-2.5-flash".to_string(),
+            supports_vision: true,
+            vision_base_url: String::new(),
+            vision_base_url_mode: "auto".to_string(),
+            vision_api_key: String::new(),
+            vision_request_method: "gemini".to_string(),
+            vision_model: String::new(),
+            max_context_tokens: None,
+            max_tokens: None,
+            stream_idle_timeout_sec: None,
+            enable_auto_compress: true,
+            auto_compress_threshold: None,
+            max_retries: None,
+            retry_base_delay_ms: None,
+            partial_retry_max_chars: None,
+            system_prompt_ids_json: String::new(),
+            custom_header_scheme_id: String::new(),
+            proxy_id: String::new(),
+            config_json: config_json.to_string(),
+            source: "manual".to_string(),
+            sort_order: 0,
+            updated_at: String::new(),
+        }
+    }
+
+    fn base_request() -> ResponsesApiRequest {
+        ResponsesApiRequest {
+            messages: Vec::new(),
+            model: None,
+            api_profile: None,
+            conversation_id: None,
+            previous_response_id: None,
+            directory_id: None,
+            analysis_workspace_root: None,
+            checkpoint_id: None,
+            context_compaction: None,
+            context_fold: None,
+            resume_after_compaction: None,
+            compaction_tail_messages: None,
+            retry_failed_response: None,
+            sub_agent_tools_json: None,
+            sub_agent_system_prompt: None,
+            sub_agent_config_profile: None,
+            skip_context: None,
+            parse_inline_images: None,
+            disable_tools: None,
+            internal_recovery_prompt: None,
+            goal_mode: None,
+            worktree_mode: None,
+            workflow_mode: None,
+            thinking_strength: None,
+            responses_fast_mode: None,
+            remote_role_content: None,
+            remote_include_global_rules: None,
+            remote_override_builtin_prompt: None,
+            execution_workspace_root: None,
+            worktree_id: None,
+            allowed_tools_json: None,
+            plugin_tool_ids_json: None,
+            responses_native_tools_json: None,
+        }
+    }
+
+    #[test]
+    fn google_search_for_request_respects_guards_allowlist_and_overrides() {
+        let cfg = r#"{"snowcfg":{"googleSearch":true}}"#;
+        let req = base_request();
+        assert!(should_include_gemini_google_search(cfg, false));
+        assert!(!should_include_gemini_google_search(cfg, true));
+        assert!(should_include_gemini_google_search_for_request(cfg, &req));
+
+        let mut skip_req = base_request();
+        skip_req.skip_context = Some(true);
+        assert!(!should_include_gemini_google_search_for_request(cfg, &skip_req));
+
+        let mut disable_req = base_request();
+        disable_req.disable_tools = Some(true);
+        assert!(!should_include_gemini_google_search_for_request(cfg, &disable_req));
+
+        let mut compact_req = base_request();
+        compact_req.context_compaction = Some(true);
+        assert!(!should_include_gemini_google_search_for_request(cfg, &compact_req));
+
+        let mut allowlist_req = base_request();
+        allowlist_req.allowed_tools_json = Some(r#"["filesystem-read"]"#.to_string());
+        assert!(!should_include_gemini_google_search_for_request(cfg, &allowlist_req));
+
+        allowlist_req.responses_native_tools_json = Some(r#"{"webSearch":"live"}"#.to_string());
+        assert!(should_include_gemini_google_search_for_request(cfg, &allowlist_req));
+
+        // Explicit webSearch: "off" overrides profile googleSearch: true
+        let mut off_req = base_request();
+        off_req.responses_native_tools_json = Some(r#"{"webSearch":"off"}"#.to_string());
+        assert!(!should_include_gemini_google_search_for_request(cfg, &off_req));
+
+        // Explicit webSearch: "live" overrides profile googleSearch: false
+        let off_cfg = r#"{"snowcfg":{"googleSearch":false}}"#;
+        let mut live_req = base_request();
+        live_req.responses_native_tools_json = Some(r#"{"webSearch":"live"}"#.to_string());
+        assert!(should_include_gemini_google_search_for_request(off_cfg, &live_req));
+    }
+
+    #[test]
+    fn build_gemini_payload_skips_google_search_on_skip_context() {
+        let api_cfg = test_api_config(r#"{"snowcfg":{"googleSearch":true}}"#);
+        let messages = vec![ChatContextMessage {
+            role: "user".to_string(),
+            origin: "user".to_string(),
+            content: "hello".to_string(),
+            tool_calls_json: None,
+            tool_results_json: None,
+            thinking: None,
+            thinking_blocks_json: None,
+            content_blocks_json: None,
+        }];
+        let mut req = base_request();
+        req.skip_context = Some(true);
+
+        let payload = build_gemini_payload(
+            &messages,
+            Path::new("test.db"),
+            &req,
+            &api_cfg,
+            None,
+            &[],
+            &[],
+        )
+        .unwrap();
+        assert!(payload.get("tools").is_none());
+
+        let normal_req = base_request();
+        let normal_payload = build_gemini_payload(
+            &messages,
+            Path::new("test.db"),
+            &normal_req,
+            &api_cfg,
+            None,
+            &[],
+            &[],
+        )
+        .unwrap();
+        assert_eq!(normal_payload["tools"], json!([{ "google_search": {} }]));
+    }
+
+    #[test]
+    fn gemini_emits_inline_data_for_user_video_and_audio_within_limit() {
+        use base64::Engine;
+
+        let mp4_bytes = b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isomiso2";
+        let wav_bytes = b"RIFF\x24\x00\x00\x00WAVEfmt ";
+        let mp4_b64 = base64::engine::general_purpose::STANDARD.encode(mp4_bytes);
+        let wav_b64 = base64::engine::general_purpose::STANDARD.encode(wav_bytes);
+        let content = format!(
+            "Analyze @@media:data:video/mp4;base64,{mp4_b64}@@ and @@media:data:audio/wav;base64,{wav_b64}@@"
+        );
+
+        let parts = build_gemini_content_parts(&content, Path::new("test.db"), false, true, true)
+            .unwrap();
+        assert_eq!(
+            parts[0]["text"],
+            json!("Analyze [Video #1 (video/mp4)] and [Audio #2 (audio/wav)]")
+        );
+        assert!(parts.iter().any(|p| p["inlineData"]["mimeType"] == "video/mp4"));
+        assert!(parts.iter().any(|p| p["inlineData"]["mimeType"] == "audio/wav"));
+
+        // Assistant turn omits media instead of re-sending inlineData.
+        let assistant_parts =
+            build_gemini_content_parts(&content, Path::new("test.db"), false, true, false).unwrap();
+        assert!(!assistant_parts
+            .iter()
+            .any(|p| p.get("inlineData").is_some()));
+        assert!(assistant_parts[0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("assistant turn"));
+
+        // Vision disabled keeps audio while omitting video.
+        let audio_only_parts =
+            build_gemini_content_parts(&content, Path::new("test.db"), false, false, true).unwrap();
+        assert!(!audio_only_parts
+            .iter()
+            .any(|p| p["inlineData"]["mimeType"] == "video/mp4"));
+        assert!(audio_only_parts
+            .iter()
+            .any(|p| p["inlineData"]["mimeType"] == "audio/wav"));
+        assert!(audio_only_parts[0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("vision disabled"));
+    }
 }

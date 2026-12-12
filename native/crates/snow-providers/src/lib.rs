@@ -16,6 +16,7 @@ pub mod common;
 pub mod context_port;
 pub mod gemini;
 pub mod interactions;
+pub mod native_tools;
 pub mod param_override;
 pub mod responses;
 pub mod tail_guard;

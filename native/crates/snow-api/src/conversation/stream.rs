@@ -404,6 +404,7 @@ pub async fn create_response_stream(
                     },
                     persisted_user_message_ids: Vec::new(),
                     persisted_assistant_message_id: String::new(),
+                    native_tool_events_json: None,
                 });
             }
             if failure_context_compaction {
@@ -510,6 +511,7 @@ pub async fn create_response_stream(
                 },
                 persisted_user_message_ids,
                 persisted_assistant_message_id: String::new(),
+                native_tool_events_json: None,
             })
         }
     }
