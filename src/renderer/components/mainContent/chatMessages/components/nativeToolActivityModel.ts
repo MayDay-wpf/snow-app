@@ -87,6 +87,7 @@ const KIND_LABEL_KEYS: Record<NativeToolKind, string> = {
   image_generation: "nativeTools.kind.imageGeneration",
   file_search: "nativeTools.kind.fileSearch",
   video_read: "nativeTools.kind.videoRead",
+  tool_search: "nativeTools.kind.toolSearch",
   mcp_call: "nativeTools.kind.mcpCall",
   mcp_list_tools: "nativeTools.kind.mcpListTools",
   unknown: "nativeTools.kind.unknown",
@@ -403,6 +404,16 @@ const buildCardViewModel = (
       ]
         .filter(Boolean)
         .join(" · ");
+      break;
+    case "tool_search":
+      summaryText =
+        queries[0] ||
+        (activity.tools?.length
+          ? activity.tools
+              .slice(0, 3)
+              .map((tool) => tool.name)
+              .join(", ")
+          : "");
       break;
     default:
       summaryText = [activity.rawType, activity.toolName]

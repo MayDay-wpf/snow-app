@@ -306,6 +306,8 @@ const renderSummaryChipIcon = (kind: NativeToolKind): React.JSX.Element => {
       return <FileSearch {...props} />;
     case "video_read":
       return <Film {...props} />;
+    case "tool_search":
+      return <Sparkles {...props} />;
     case "mcp_call":
       return <Server {...props} />;
     case "mcp_list_tools":
@@ -1107,7 +1109,7 @@ export const NativeToolActivityGroup = ({
             <ToolCallNode
               toolName={
                 card.kind === "mcp_list_tools"
-                  ? "toolSearch-discover"
+                  ? "native-mcp-list-tools"
                   : card.toolName || "mcp-call"
               }
               category={card.kind === "mcp_list_tools" ? "outline" : "generic"}
@@ -1196,6 +1198,105 @@ export const NativeToolActivityGroup = ({
       }
 
       default: {
+        if (card.kind === "tool_search") {
+          const displayName = card.queries[0] || card.summaryText || undefined;
+          const meta = (
+            <>
+              <span className="native-tool-origin-pill">
+                {t("nativeTools.toolSearch.originBadge", {
+                  defaultValue: "Model Native",
+                })}
+              </span>
+              {card.tools.length > 0 ? (
+                <span className="native-tool-meta-pill">
+                  {formatCountTemplate(
+                    t("nativeTools.count.tools", {
+                      defaultValue: "{count} tools",
+                    }),
+                    card.tools.length,
+                  )}
+                </span>
+              ) : null}
+              {incompleteMeta}
+            </>
+          );
+          return (
+            <div
+              key={card.id}
+              className="native-tool-node-wrap native-tool-node-wrap--tool-search"
+              data-native-tool-kind={card.kind}
+              data-native-tool-status={card.status}
+            >
+              <ToolCallNode
+                toolName="native-tool-search"
+                category="search"
+                className="native-tool-card--tool-search"
+                badgeIcon={
+                  <Sparkles
+                    size={10}
+                    className="tool-call-tool-name-icon"
+                    aria-hidden="true"
+                  />
+                }
+                badgeName={t(card.kindLabelKey, {
+                  defaultValue: "Native Tool Search",
+                })}
+                displayName={displayName}
+                displayNameTitle={displayName}
+                meta={meta}
+                status={nodeStatus}
+                defaultOpen={card.status === "failed"}
+              >
+                <div className="tool-call-body">
+                  {renderErrorBlock(card.error)}
+                  {card.queries.length > 0 ? (
+                    <div className="tool-call-websearch-params">
+                      {card.queries.map((query) => (
+                        <div key={query} className="tool-call-websearch-param-item">
+                          <Search size={11} aria-hidden="true" />
+                          <span className="tool-call-websearch-param-label">
+                            {t("nativeTools.label.query", {
+                              defaultValue: "Query",
+                            })}
+                          </span>
+                          <code className="tool-call-websearch-param-value">
+                            {query}
+                          </code>
+                        </div>
+                      ))}
+                    </div>
+                  ) : null}
+                  {card.tools.length > 0 ? (
+                    <section className="tool-call-section">
+                      <span className="tool-call-section-label">
+                        {t("nativeTools.label.tools", {
+                          defaultValue: "Discovered Tools",
+                        })}
+                      </span>
+                      <ul className="native-tool-activity-tools-list">
+                        {card.tools.map((tool) => (
+                          <li
+                            key={tool.name}
+                            className="native-tool-activity-tool-item"
+                          >
+                            <span className="native-tool-activity-mono">
+                              {tool.name}
+                            </span>
+                            {tool.description ? (
+                              <span className="native-tool-activity-tool-desc">
+                                {tool.description}
+                              </span>
+                            ) : null}
+                          </li>
+                        ))}
+                      </ul>
+                    </section>
+                  ) : null}
+                </div>
+              </ToolCallNode>
+            </div>
+          );
+        }
         const parsedArgs = tryParseJson(card.formattedArguments);
         const parsedRaw = tryParseJson(card.formattedRawFallback);
         const unknownDisplay =

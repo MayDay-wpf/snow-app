@@ -125,7 +125,12 @@ export const getToolCategory = (toolName: string): ToolCategory => {
   }
   if (lower.includes("copy")) return "copy";
   if (lower.includes("read")) return "read";
-  if (lower.includes("edit") || lower.includes("replace")) return "edit";
+  if (
+    lower.includes("edit") ||
+    lower.includes("replace") ||
+    lower.includes("apply_patch")
+  )
+    return "edit";
   if (lower.includes("create") || lower.includes("write")) return "create";
   if (
     lower.includes("search") ||

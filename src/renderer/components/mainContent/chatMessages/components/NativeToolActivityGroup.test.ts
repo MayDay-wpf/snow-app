@@ -1305,3 +1305,45 @@ test("video_read renders inline plugin-media player and seekable timestamp butto
   );
   assert.ok(fallbackHtml.includes("native-video-ts-badge--seek"));
 });
+
+test("tool_search renders dedicated search card with query and discovered tools", () => {
+  const html = renderWithI18n(
+    React.createElement(mods.NativeToolActivityGroup, {
+      activities: [
+        {
+          id: "ts-1",
+          kind: "tool_search",
+          rawType: "tool_search_output",
+          provider: "responses",
+          status: "completed",
+          query: "calendar events",
+          tools: [{ name: "gcal_list_events", description: "List events" }],
+        },
+      ],
+      isStreaming: false,
+      messageStatus: "sent",
+    }),
+  );
+
+  assert.ok(html.includes('data-native-tool-kind="tool_search"'));
+  assert.ok(html.includes("Native Tool Search"));
+  assert.ok(html.includes("native-tool-origin-pill"));
+  assert.ok(html.includes("Model Native"));
+  assert.ok(html.includes("native-tool-card--tool-search"));
+  assert.ok(html.includes("calendar events"));
+  assert.ok(html.includes("gcal_list_events"));
+
+  const noQueryVm = buildNativeToolActivityGroupViewModel({
+    activities: [
+      {
+        id: "ts-2",
+        kind: "tool_search",
+        rawType: "tool_search_output",
+        provider: "responses",
+        status: "completed",
+        tools: [{ name: "dbx_query" }, { name: "browser-open" }],
+      },
+    ],
+  });
+  assert.equal(noQueryVm.activities[0]?.summaryText, "dbx_query, browser-open");
+});

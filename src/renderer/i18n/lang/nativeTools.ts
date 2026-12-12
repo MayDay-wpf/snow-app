@@ -15,9 +15,9 @@ export const nativeToolTranslations: Record<Locale, Record<string, string>> = {
     "apiSettings.nativeTools.imageGeneration": "Image Generation",
     "apiSettings.nativeTools.imageGenerationHint":
       "Generate or edit images natively via Responses API.",
-    "apiSettings.nativeTools.fileSearch": "File Search",
+    "apiSettings.nativeTools.fileSearch": "Cloud File Search (Vector Store)",
     "apiSettings.nativeTools.fileSearchHint":
-      "Search uploaded OpenAI vector stores.",
+      "Search files uploaded to OpenAI Vector Stores (not local project code; use Codebase Search for local repos).",
     "apiSettings.nativeTools.vectorStoreIds": "Vector Store IDs",
     "apiSettings.nativeTools.vectorStoreIdsPlaceholder":
       "vs_..., vs_... (comma or newline separated)",
@@ -26,6 +26,12 @@ export const nativeToolTranslations: Record<Locale, Record<string, string>> = {
     "apiSettings.nativeTools.videoRead": "Video / Audio Input",
     "apiSettings.nativeTools.videoReadHint":
       "Allow inline video and audio attachments (video_read).",
+    "apiSettings.nativeTools.toolSearch": "Native Tool Search (Responses)",
+    "apiSettings.nativeTools.toolSearchHint":
+      "Enable OpenAI Responses server-side tool_search (GPT-5.4+) for deferred request tools (distinct from Snow's local plugin search).",
+    "apiSettings.nativeTools.applyPatch": "Apply Patch (Diff)",
+    "apiSettings.nativeTools.applyPatchHint":
+      "Enable OpenAI Responses native apply_patch structured diff editing (executed locally on client).",
     "apiSettings.nativeTools.anthropicWebSearch": "Web Search (Anthropic)",
     "apiSettings.nativeTools.anthropicWebSearchHint":
       "Enable Anthropic native web_search_20250305 server tool.",
@@ -42,12 +48,16 @@ export const nativeToolTranslations: Record<Locale, Record<string, string>> = {
     "chatInput.nativeTools.live": "Live",
     "chatInput.nativeTools.codeInterpreter": "Code Interpreter",
     "chatInput.nativeTools.imageGeneration": "Image Generation",
-    "chatInput.nativeTools.fileSearch": "File Search",
+    "chatInput.nativeTools.fileSearch": "Cloud File Search",
     "chatInput.nativeTools.videoRead": "Video / Audio",
+    "chatInput.nativeTools.toolSearch": "Native Tool Search",
+    "chatInput.nativeTools.applyPatch": "Apply Patch",
     "chatInput.nativeTools.noVectorStores":
       "No vector store IDs configured in profile",
     "chatInput.media.unsupportedProviderHint":
       "Video/audio attachments are natively supported by Gemini / Interactions, or Responses API with video_read enabled; other providers receive a text placeholder unless converted to keyframes.",
+    "chatInput.media.responsesKeyframeHint":
+      "If your relay / Codex endpoint does not support native input_video (video_read), convert the video to timestamped keyframes for universal vision support.",
     "chatInput.media.videoLabel": "Video",
     "chatInput.media.audioLabel": "Audio",
     "chatInput.media.tooLarge": "Media file exceeds the 20 MB limit.",
@@ -72,8 +82,11 @@ export const nativeToolTranslations: Record<Locale, Record<string, string>> = {
     "nativeTools.kind.webSearch": "Web Search",
     "nativeTools.kind.codeInterpreter": "Code Interpreter",
     "nativeTools.kind.imageGeneration": "Image Generation",
-    "nativeTools.kind.fileSearch": "File Search",
+    "nativeTools.kind.fileSearch": "Cloud File Search",
     "nativeTools.kind.videoRead": "Video / Audio Read",
+    "nativeTools.kind.toolSearch": "Native Tool Search",
+    "nativeTools.toolSearch.originBadge": "Model Native",
+    "nativeTools.count.tools": "{count} tools",
     "nativeTools.kind.mcpCall": "Hosted MCP Call",
     "nativeTools.kind.mcpListTools": "Hosted MCP Tools",
     "nativeTools.kind.unknown": "Native Tool",
@@ -139,9 +152,9 @@ export const nativeToolTranslations: Record<Locale, Record<string, string>> = {
     "apiSettings.nativeTools.imageGeneration": "图像生成",
     "apiSettings.nativeTools.imageGenerationHint":
       "通过 Responses API 原生生成或编辑图像。",
-    "apiSettings.nativeTools.fileSearch": "文件检索",
+    "apiSettings.nativeTools.fileSearch": "云端文件搜索 (Vector Store)",
     "apiSettings.nativeTools.fileSearchHint":
-      "检索已上传到 OpenAI 的向量存储。",
+      "检索已上传到 OpenAI 向量存储的文档（非本地项目代码；搜本地项目请使用代码库检索）。",
     "apiSettings.nativeTools.vectorStoreIds": "向量存储 ID",
     "apiSettings.nativeTools.vectorStoreIdsPlaceholder":
       "vs_..., vs_...（逗号或换行分隔）",
@@ -150,6 +163,12 @@ export const nativeToolTranslations: Record<Locale, Record<string, string>> = {
     "apiSettings.nativeTools.videoRead": "视频 / 音频理解",
     "apiSettings.nativeTools.videoReadHint":
       "允许在请求中内联视频和音频附件（video_read）。",
+    "apiSettings.nativeTools.toolSearch": "云端工具检索 (Tool Search)",
+    "apiSettings.nativeTools.toolSearchHint":
+      "开启 OpenAI Responses 模型端原生 tool_search（GPT-5.4+）按需检索延迟加载工具（区别于 Snow 本地插件搜索）。",
+    "apiSettings.nativeTools.applyPatch": "应用补丁 (Apply Patch)",
+    "apiSettings.nativeTools.applyPatchHint":
+      "开启 OpenAI Responses 原生 apply_patch 结构化 Diff 补丁编辑（本地执行）。",
     "apiSettings.nativeTools.anthropicWebSearch": "联网搜索 (Anthropic)",
     "apiSettings.nativeTools.anthropicWebSearchHint":
       "启用 Anthropic 原生 web_search_20250305 服务端工具。",
@@ -165,11 +184,15 @@ export const nativeToolTranslations: Record<Locale, Record<string, string>> = {
     "chatInput.nativeTools.live": "实时",
     "chatInput.nativeTools.codeInterpreter": "代码解释器",
     "chatInput.nativeTools.imageGeneration": "图像生成",
-    "chatInput.nativeTools.fileSearch": "文件检索",
+    "chatInput.nativeTools.fileSearch": "云端文件搜索",
     "chatInput.nativeTools.videoRead": "视频 / 音频",
+    "chatInput.nativeTools.toolSearch": "云端工具检索",
+    "chatInput.nativeTools.applyPatch": "应用补丁",
     "chatInput.nativeTools.noVectorStores": "当前档案未配置向量存储 ID",
     "chatInput.media.unsupportedProviderHint":
       "视频/音频附件原生支持 Gemini / Interactions 或已启用 video_read 的 Responses API；其他协议可一键转为带时间戳关键帧。",
+    "chatInput.media.responsesKeyframeHint":
+      "若当前中转 / Codex 端点不支持原生 input_video（video_read），可一键转为带时间戳关键帧供所有视觉模型理解。",
     "chatInput.media.videoLabel": "视频",
     "chatInput.media.audioLabel": "音频",
     "chatInput.media.tooLarge": "媒体文件超过 20 MB 限制。",
@@ -192,8 +215,11 @@ export const nativeToolTranslations: Record<Locale, Record<string, string>> = {
     "nativeTools.kind.webSearch": "联网搜索",
     "nativeTools.kind.codeInterpreter": "代码解释器",
     "nativeTools.kind.imageGeneration": "图像生成",
-    "nativeTools.kind.fileSearch": "文件检索",
+    "nativeTools.kind.fileSearch": "云端文件搜索",
     "nativeTools.kind.videoRead": "音视频理解",
+    "nativeTools.kind.toolSearch": "云端工具检索",
+    "nativeTools.toolSearch.originBadge": "模型原生",
+    "nativeTools.count.tools": "{count} 个工具",
     "nativeTools.kind.mcpCall": "托管 MCP 调用",
     "nativeTools.kind.mcpListTools": "托管 MCP 工具列表",
     "nativeTools.kind.unknown": "原生工具",
@@ -259,9 +285,9 @@ export const nativeToolTranslations: Record<Locale, Record<string, string>> = {
     "apiSettings.nativeTools.imageGeneration": "圖像生成",
     "apiSettings.nativeTools.imageGenerationHint":
       "透過 Responses API 原生生成或編輯圖像。",
-    "apiSettings.nativeTools.fileSearch": "檔案檢索",
+    "apiSettings.nativeTools.fileSearch": "雲端檔案搜尋 (Vector Store)",
     "apiSettings.nativeTools.fileSearchHint":
-      "檢索已上傳至 OpenAI 的向量儲存庫。",
+      "檢索已上傳至 OpenAI 向量儲存庫的文件（非本地專案程式碼；搜尋本地專案請使用程式碼庫檢索）。",
     "apiSettings.nativeTools.vectorStoreIds": "向量儲存庫 ID",
     "apiSettings.nativeTools.vectorStoreIdsPlaceholder":
       "vs_..., vs_...（逗號或換行分隔）",
@@ -270,6 +296,12 @@ export const nativeToolTranslations: Record<Locale, Record<string, string>> = {
     "apiSettings.nativeTools.videoRead": "影片 / 音訊理解",
     "apiSettings.nativeTools.videoReadHint":
       "允許在請求中內嵌影片和音訊附件（video_read）。",
+    "apiSettings.nativeTools.toolSearch": "雲端工具檢索 (Tool Search)",
+    "apiSettings.nativeTools.toolSearchHint":
+      "開啟 OpenAI Responses 模型端原生 tool_search（GPT-5.4+）依需求檢索延遲載入工具（區別於 Snow 本地外掛搜尋）。",
+    "apiSettings.nativeTools.applyPatch": "套用修補檔 (Apply Patch)",
+    "apiSettings.nativeTools.applyPatchHint":
+      "開啟 OpenAI Responses 原生 apply_patch 結構化 Diff 修補編輯（本地執行）。",
     "apiSettings.nativeTools.anthropicWebSearch": "聯網搜尋 (Anthropic)",
     "apiSettings.nativeTools.anthropicWebSearchHint":
       "啟用 Anthropic 原生 web_search_20250305 伺服器工具。",
@@ -285,11 +317,15 @@ export const nativeToolTranslations: Record<Locale, Record<string, string>> = {
     "chatInput.nativeTools.live": "即時",
     "chatInput.nativeTools.codeInterpreter": "程式碼解譯器",
     "chatInput.nativeTools.imageGeneration": "圖像生成",
-    "chatInput.nativeTools.fileSearch": "檔案檢索",
+    "chatInput.nativeTools.fileSearch": "雲端檔案搜尋",
     "chatInput.nativeTools.videoRead": "影片 / 音訊",
+    "chatInput.nativeTools.toolSearch": "雲端工具檢索",
+    "chatInput.nativeTools.applyPatch": "套用修補檔",
     "chatInput.nativeTools.noVectorStores": "目前設定檔未設定向量儲存庫 ID",
     "chatInput.media.unsupportedProviderHint":
       "影片/音訊附件原生支援 Gemini / Interactions 或已啟用 video_read 的 Responses API；其他協定可一鍵轉為帶時間戳關鍵影格。",
+    "chatInput.media.responsesKeyframeHint":
+      "若目前中轉 / Codex 端點不支援原生 input_video（video_read），可一鍵轉為帶時間戳關鍵影格供所有視覺模型理解。",
     "chatInput.media.videoLabel": "影片",
     "chatInput.media.audioLabel": "音訊",
     "chatInput.media.tooLarge": "媒體檔案超過 20 MB 限制。",
@@ -312,8 +348,11 @@ export const nativeToolTranslations: Record<Locale, Record<string, string>> = {
     "nativeTools.kind.webSearch": "聯網搜尋",
     "nativeTools.kind.codeInterpreter": "程式碼解譯器",
     "nativeTools.kind.imageGeneration": "圖像生成",
-    "nativeTools.kind.fileSearch": "檔案檢索",
+    "nativeTools.kind.fileSearch": "雲端檔案搜尋",
     "nativeTools.kind.videoRead": "音影片理解",
+    "nativeTools.kind.toolSearch": "雲端工具檢索",
+    "nativeTools.toolSearch.originBadge": "模型原生",
+    "nativeTools.count.tools": "{count} 個工具",
     "nativeTools.kind.mcpCall": "託管 MCP 呼叫",
     "nativeTools.kind.mcpListTools": "託管 MCP 工具列表",
     "nativeTools.kind.unknown": "原生工具",
