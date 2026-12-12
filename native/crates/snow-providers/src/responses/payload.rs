@@ -16,6 +16,7 @@ use crate::api::conversation::images::{
     ChatMediaKind,
 };
 use crate::api::conversation::parse_chat_message_content;
+use crate::api::oauth::provider::{OAuthProfileMetadata, OAuthProviderId};
 use crate::api::responses::ResponsesApiRequest;
 use crate::storage::services::chat_conversations::ChatContextMessage;
 use crate::storage::ApiConfigRecord;
@@ -453,7 +454,11 @@ pub(super) fn build_responses_payload(
     }
 
     if let Some(max_tokens) = effective_max_tokens(api_config, &model) {
-        if max_tokens > 0 {
+        // Sign in with ChatGPT omits the automatic limit; explicit overrides run later.
+        let is_builtin_chatgpt = OAuthProfileMetadata::from_config_json(&api_config.config_json)
+            .is_some_and(|metadata| metadata.provider == OAuthProviderId::ChatGpt)
+            && !crate::api::oauth::plugin::is_plugin_profile(&api_config.config_json);
+        if max_tokens > 0 && !is_builtin_chatgpt {
             payload["max_output_tokens"] = json!(max_tokens);
         }
     }
@@ -738,6 +743,49 @@ mod tests {
             thinking_blocks_json: None,
             content_blocks_json: None,
         }
+    }
+
+    #[test]
+    fn only_builtin_chatgpt_omits_automatic_max_output_tokens() {
+        let model = "gpt-6.3-astra";
+        let msgs = [user_msg("hello")];
+        let db = Path::new("snow.db");
+        let request = test_request();
+        let build = |config: &Value, budget| {
+            let mut cfg = test_api_config(&config.to_string());
+            cfg.advanced_model = model.to_string();
+            cfg.max_tokens = Some(128_000);
+            assert_eq!(effective_max_tokens(&cfg, model), Some(budget));
+            let mut payload =
+                build_responses_payload(&msgs, db, &request, &cfg, None, &[], &[], "conv-1")
+                    .unwrap();
+            crate::param_override::apply_api_config_param_override(&cfg, model, &mut payload)
+                .unwrap();
+            assert_eq!(payload["model"], model);
+            assert_eq!(payload["stream"], true);
+            assert_eq!(payload["store"], false);
+            payload
+        };
+
+        let mut config = json!({"snowcfg": {
+            "maxTokensFollowModel": true, "responsesWebSocket": false, "responsesFastMode": false
+        }});
+        assert_eq!(build(&config, 128_000)["max_output_tokens"], 128_000);
+        config["oauth"] = json!({"provider": "codex"});
+        assert_eq!(build(&config, 128_000)["max_output_tokens"], 128_000);
+
+        config["oauth"] = json!({"provider": "chatgpt"});
+        let mut plugin = config.clone();
+        plugin["oauthPlugin"] = json!({"provider": "custom"});
+        assert_eq!(build(&plugin, 128_000)["max_output_tokens"], 128_000);
+        assert_eq!(build(&config, 128_000).get("max_output_tokens"), None);
+
+        config["snowcfg"]["modelOverrides"] = json!({(model): {"maxTokens": 8192}});
+        assert_eq!(build(&config, 8192).get("max_output_tokens"), None);
+        let api_key = json!({"snowcfg": config["snowcfg"]});
+        assert_eq!(build(&api_key, 8192)["max_output_tokens"], 8192);
+        config["snowcfg"]["paramOverride"] = json!({"max_output_tokens": 512});
+        assert_eq!(build(&config, 8192)["max_output_tokens"], 512);
     }
 
     #[test]
