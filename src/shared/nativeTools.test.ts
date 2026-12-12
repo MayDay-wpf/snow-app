@@ -14,11 +14,10 @@ import {
   parseNativeToolEventsSnapshot,
   parseNativeToolSnapshotFromContentBlocksJson,
   parseResponsesNativeToolsConfig,
-  parseVectorStoreIdsText,
   serializeResponsesNativeToolsOverride,
 } from "./nativeTools.ts";
 
-test("parseResponsesNativeToolsConfig parses defaults, aliases, and vector stores", () => {
+test("parseResponsesNativeToolsConfig parses defaults and aliases", () => {
   assert.deepEqual(
     parseResponsesNativeToolsConfig(""),
     createDefaultResponsesNativeToolsConfig(),
@@ -29,14 +28,10 @@ test("parseResponsesNativeToolsConfig parses defaults, aliases, and vector store
       snowcfg: {
         responsesNativeTools: {
           webSearch: true,
-          codeInterpreter: true,
           imageGeneration: false,
-          fileSearch: {
-            enabled: true,
-            vectorStoreIds: [" vs_1 ", "vs_2", "vs_1"],
-            maxNumResults: 10,
-          },
           videoRead: true,
+          toolSearch: true,
+          applyPatch: true,
         },
         anthropicWebSearch: true,
         googleSearch: true,
@@ -45,12 +40,10 @@ test("parseResponsesNativeToolsConfig parses defaults, aliases, and vector store
   );
 
   assert.equal(parsed.webSearch, "live");
-  assert.equal(parsed.codeInterpreter, true);
   assert.equal(parsed.imageGeneration, false);
-  assert.equal(parsed.fileSearch.enabled, true);
-  assert.deepEqual(parsed.fileSearch.vectorStoreIds, ["vs_1", "vs_2"]);
-  assert.equal(parsed.fileSearch.maxNumResults, 10);
   assert.equal(parsed.videoRead, true);
+  assert.equal(parsed.toolSearch, true);
+  assert.equal(parsed.applyPatch, true);
   assert.equal(parseAnthropicWebSearchConfig(JSON.stringify({ snowcfg: { anthropicWebSearch: true } })), true);
   assert.equal(parseGoogleSearchConfig(JSON.stringify({ snowcfg: { googleSearch: true } })), true);
 });
@@ -61,8 +54,7 @@ test("mergeResponsesNativeToolsConfig and serializeResponsesNativeToolsOverride"
       snowcfg: {
         responsesNativeTools: {
           webSearch: "cached",
-          codeInterpreter: true,
-          fileSearch: { enabled: true, vectorStoreIds: ["vs_abc"] },
+          toolSearch: true,
         },
       },
     }),
@@ -70,11 +62,12 @@ test("mergeResponsesNativeToolsConfig and serializeResponsesNativeToolsOverride"
   const merged = mergeResponsesNativeToolsConfig(base, {
     webSearch: "live",
     videoRead: true,
+    applyPatch: true,
   });
   assert.equal(merged.webSearch, "live");
-  assert.equal(merged.codeInterpreter, true);
-  assert.deepEqual(merged.fileSearch.vectorStoreIds, ["vs_abc"]);
+  assert.equal(merged.toolSearch, true);
   assert.equal(merged.videoRead, true);
+  assert.equal(merged.applyPatch, true);
 
   assert.equal(serializeResponsesNativeToolsOverride(null), undefined);
   assert.equal(serializeResponsesNativeToolsOverride({}), undefined);
@@ -148,7 +141,7 @@ test("parseNativeToolEventsSnapshot and contentBlocksJson replay settle stale in
   assert.equal(hasNativeToolSnapshotPayload({ contentBlocksJson: "[]" }), false);
 });
 
-test("deduplicateNativeToolCitations and media/vector-store helpers", () => {
+test("deduplicateNativeToolCitations and media helpers", () => {
   const deduped = deduplicateNativeToolCitations([
     { id: "1", kind: "file_citation", fileId: "file-1", quote: "abc" },
     { id: "2", kind: "file_citation", fileId: "file-1", quote: "abc" },
@@ -156,11 +149,6 @@ test("deduplicateNativeToolCitations and media/vector-store helpers", () => {
   ]);
   assert.equal(deduped.length, 2);
 
-  assert.deepEqual(parseVectorStoreIdsText("vs_1, vs_2\nvs_1 vs_3"), [
-    "vs_1",
-    "vs_2",
-    "vs_3",
-  ]);
   assert.equal(classifyMediaKindFromPath("clip.MP4"), "video");
   assert.equal(classifyMediaKindFromPath("voice.m4a"), "audio");
   assert.equal(classifyMediaKindFromPath("doc.pdf"), null);

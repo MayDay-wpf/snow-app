@@ -25,6 +25,7 @@ export type NativeToolKind =
   | "image_generation"
   | "file_search"
   | "video_read"
+  | "tool_search"
   | "mcp_call"
   | "mcp_list_tools"
   | "unknown";
@@ -115,26 +116,20 @@ export type NativeToolEventsSnapshot = {
 
 export type WebSearchMode = "off" | "cached" | "live";
 
-export type FileSearchConfig = {
-  enabled: boolean;
-  vectorStoreIds: string[];
-  maxNumResults?: number;
-};
-
 export type ResponsesNativeToolsConfig = {
   webSearch: WebSearchMode;
-  codeInterpreter: boolean;
   imageGeneration: boolean;
-  fileSearch: FileSearchConfig;
   videoRead: boolean;
+  toolSearch: boolean;
+  applyPatch: boolean;
 };
 
 export type ResponsesNativeToolsOverride = {
   webSearch?: WebSearchMode;
-  codeInterpreter?: boolean;
   imageGeneration?: boolean;
-  fileSearch?: Partial<FileSearchConfig>;
   videoRead?: boolean;
+  toolSearch?: boolean;
+  applyPatch?: boolean;
   googleSearch?: boolean;
   anthropicWebSearch?: boolean;
 };
@@ -145,6 +140,7 @@ const VALID_KINDS = new Set<NativeToolKind>([
   "image_generation",
   "file_search",
   "video_read",
+  "tool_search",
   "mcp_call",
   "mcp_list_tools",
   "unknown",
@@ -191,13 +187,10 @@ const asOptionalNumber = (value: unknown): number | undefined =>
 export const createDefaultResponsesNativeToolsConfig =
   (): ResponsesNativeToolsConfig => ({
     webSearch: "off",
-    codeInterpreter: false,
     imageGeneration: false,
-    fileSearch: {
-      enabled: false,
-      vectorStoreIds: [],
-    },
     videoRead: false,
+    toolSearch: false,
+    applyPatch: false,
   });
 
 export const parseWebSearchMode = (value: unknown): WebSearchMode | undefined => {
@@ -217,37 +210,6 @@ export const parseWebSearchMode = (value: unknown): WebSearchMode | undefined =>
   return undefined;
 };
 
-export const parseVectorStoreIdsText = (text: string): string[] => {
-  const seen = new Set<string>();
-  const result: string[] = [];
-  for (const part of text.split(/[\s,;\r\n]+/)) {
-    const trimmed = part.trim();
-    if (!trimmed || seen.has(trimmed)) continue;
-    seen.add(trimmed);
-    result.push(trimmed);
-  }
-  return result;
-};
-
-export const normalizeVectorStoreIds = (value: unknown): string[] => {
-  if (typeof value === "string") {
-    return parseVectorStoreIdsText(value);
-  }
-  if (!Array.isArray(value)) {
-    return [];
-  }
-  const seen = new Set<string>();
-  const result: string[] = [];
-  for (const item of value) {
-    if (typeof item !== "string") continue;
-    const trimmed = item.trim();
-    if (!trimmed || seen.has(trimmed)) continue;
-    seen.add(trimmed);
-    result.push(trimmed);
-  }
-  return result;
-};
-
 const parseSnowcfg = (configJson: string | null | undefined): Record<string, unknown> | null => {
   if (!configJson || !configJson.trim()) {
     return null;
@@ -258,35 +220,6 @@ const parseSnowcfg = (configJson: string | null | undefined): Record<string, unk
   } catch {
     return null;
   }
-};
-
-const applyFileSearchConfig = (
-  target: FileSearchConfig,
-  value: unknown,
-): FileSearchConfig => {
-  if (typeof value === "boolean") {
-    return value
-      ? { ...target, enabled: true }
-      : { enabled: false, vectorStoreIds: [] };
-  }
-  if (!isRecord(value)) {
-    return target;
-  }
-  const enabled =
-    typeof value.enabled === "boolean" ? value.enabled : target.enabled;
-  const rawIds = value.vectorStoreIds ?? value.vector_store_ids;
-  const vectorStoreIds =
-    rawIds !== undefined ? normalizeVectorStoreIds(rawIds) : target.vectorStoreIds;
-  const rawMax = value.maxNumResults ?? value.max_num_results;
-  const maxNumResults =
-    typeof rawMax === "number" && Number.isFinite(rawMax) && rawMax > 0
-      ? Math.floor(rawMax)
-      : target.maxNumResults;
-  return {
-    enabled,
-    vectorStoreIds,
-    ...(maxNumResults !== undefined ? { maxNumResults } : {}),
-  };
 };
 
 export const parseResponsesNativeToolsConfig = (
@@ -302,20 +235,17 @@ export const parseResponsesNativeToolsConfig = (
   if (webSearch !== undefined) {
     result.webSearch = webSearch;
   }
-  if (typeof (raw.codeInterpreter ?? raw.code_interpreter) === "boolean") {
-    result.codeInterpreter = Boolean(raw.codeInterpreter ?? raw.code_interpreter);
-  }
   if (typeof (raw.imageGeneration ?? raw.image_generation) === "boolean") {
     result.imageGeneration = Boolean(raw.imageGeneration ?? raw.image_generation);
   }
-  if ((raw.fileSearch ?? raw.file_search) !== undefined) {
-    result.fileSearch = applyFileSearchConfig(
-      result.fileSearch,
-      raw.fileSearch ?? raw.file_search,
-    );
-  }
   if (typeof (raw.videoRead ?? raw.video_read) === "boolean") {
     result.videoRead = Boolean(raw.videoRead ?? raw.video_read);
+  }
+  if (typeof (raw.toolSearch ?? raw.tool_search) === "boolean") {
+    result.toolSearch = Boolean(raw.toolSearch ?? raw.tool_search);
+  }
+  if (typeof (raw.applyPatch ?? raw.apply_patch) === "boolean") {
+    result.applyPatch = Boolean(raw.applyPatch ?? raw.apply_patch);
   }
   return result;
 };
@@ -343,25 +273,14 @@ export const mergeResponsesNativeToolsConfig = (
     | undefined,
 ): ResponsesNativeToolsConfig => {
   if (!override) {
-    return {
-      ...base,
-      fileSearch: {
-        ...base.fileSearch,
-        vectorStoreIds: [...base.fileSearch.vectorStoreIds],
-      },
-    };
+    return { ...base };
   }
   return {
     webSearch: override.webSearch ?? base.webSearch,
-    codeInterpreter: override.codeInterpreter ?? base.codeInterpreter,
     imageGeneration: override.imageGeneration ?? base.imageGeneration,
-    fileSearch: override.fileSearch
-      ? applyFileSearchConfig(base.fileSearch, override.fileSearch)
-      : {
-          ...base.fileSearch,
-          vectorStoreIds: [...base.fileSearch.vectorStoreIds],
-        },
     videoRead: override.videoRead ?? base.videoRead,
+    toolSearch: override.toolSearch ?? base.toolSearch,
+    applyPatch: override.applyPatch ?? base.applyPatch,
   };
 };
 
@@ -375,17 +294,17 @@ export const serializeResponsesNativeToolsOverride = (
   if (override.webSearch !== undefined) {
     payload.webSearch = override.webSearch;
   }
-  if (override.codeInterpreter !== undefined) {
-    payload.codeInterpreter = override.codeInterpreter;
-  }
   if (override.imageGeneration !== undefined) {
     payload.imageGeneration = override.imageGeneration;
   }
-  if (override.fileSearch !== undefined) {
-    payload.fileSearch = override.fileSearch;
-  }
   if (override.videoRead !== undefined) {
     payload.videoRead = override.videoRead;
+  }
+  if (override.toolSearch !== undefined) {
+    payload.toolSearch = override.toolSearch;
+  }
+  if (override.applyPatch !== undefined) {
+    payload.applyPatch = override.applyPatch;
   }
   if (override.googleSearch !== undefined) {
     payload.googleSearch = override.googleSearch;
@@ -400,10 +319,10 @@ export const hasAnyResponsesNativeToolEnabled = (
   config: ResponsesNativeToolsConfig,
 ): boolean =>
   config.webSearch !== "off" ||
-  config.codeInterpreter ||
   config.imageGeneration ||
-  (config.fileSearch.enabled && config.fileSearch.vectorStoreIds.length > 0) ||
-  config.videoRead;
+  config.videoRead ||
+  config.toolSearch ||
+  config.applyPatch;
 
 const normalizeSource = (value: unknown): NativeToolSource | null => {
   if (!isRecord(value)) return null;

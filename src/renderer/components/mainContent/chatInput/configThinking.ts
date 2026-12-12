@@ -281,37 +281,28 @@ export const normalizeResponsesNativeToolsOverride = (
     next.webSearch = candidate.webSearch;
   }
   if (
-    candidate.codeInterpreter !== undefined &&
-    candidate.codeInterpreter !== base.codeInterpreter
-  ) {
-    next.codeInterpreter = candidate.codeInterpreter;
-  }
-  if (
     candidate.imageGeneration !== undefined &&
     candidate.imageGeneration !== base.imageGeneration
   ) {
     next.imageGeneration = candidate.imageGeneration;
   }
   if (
-    candidate.fileSearch !== undefined &&
-    candidate.fileSearch.enabled !== undefined &&
-    candidate.fileSearch.enabled !== base.fileSearch.enabled
-  ) {
-    next.fileSearch = {
-      enabled: candidate.fileSearch.enabled,
-      ...(candidate.fileSearch.vectorStoreIds !== undefined
-        ? { vectorStoreIds: candidate.fileSearch.vectorStoreIds }
-        : {}),
-      ...(candidate.fileSearch.maxNumResults !== undefined
-        ? { maxNumResults: candidate.fileSearch.maxNumResults }
-        : {}),
-    };
-  }
-  if (
     candidate.videoRead !== undefined &&
     candidate.videoRead !== base.videoRead
   ) {
     next.videoRead = candidate.videoRead;
+  }
+  if (
+    candidate.toolSearch !== undefined &&
+    candidate.toolSearch !== base.toolSearch
+  ) {
+    next.toolSearch = candidate.toolSearch;
+  }
+  if (
+    candidate.applyPatch !== undefined &&
+    candidate.applyPatch !== base.applyPatch
+  ) {
+    next.applyPatch = candidate.applyPatch;
   }
   if (candidate.googleSearch !== undefined) {
     next.googleSearch = candidate.googleSearch;

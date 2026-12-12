@@ -65,7 +65,7 @@ import { useChipInteractions } from "./useChipInteractions";
 import { useComposerResize } from "./useComposerResize";
 import { useContentEditableInteractions } from "./useContentEditableInteractions";
 import { useInputFileOperations } from "./useInputFileOperations";
-import { hasMediaContent } from "./fileTagUtils";
+import { hasMediaContent, hasVideoMediaContent } from "./fileTagUtils";
 import { registerPluginDraftHost } from "../../../plugins/pluginDraft";
 import { registerChatInputDraftSink } from "./chatInputDraftBridge";
 import { runtimeSnapshot } from "../../../plugins/runtimeSnapshot";
@@ -725,6 +725,10 @@ export const ChatInputView = ({
     convertMediaToKeyframes,
   } = inputFileOperations;
   const hasMediaAttachment = useMemo(() => hasMediaContent(value), [value]);
+  const hasVideoAttachment = useMemo(
+    () => hasVideoMediaContent(value),
+    [value],
+  );
   const showUnsupportedMediaHint =
     hasMediaAttachment &&
     !isLoadingApiConfig &&
@@ -732,6 +736,12 @@ export const ChatInputView = ({
     requestMethod !== "gemini" &&
     requestMethod !== "interactions" &&
     (requestMethod !== "responses" || !responsesNativeToolsConfig?.videoRead);
+  const showRelayVideoKeyframeHint =
+    hasVideoAttachment &&
+    !showUnsupportedMediaHint &&
+    !isLoadingApiConfig &&
+    Boolean(runtimeApiConfig) &&
+    requestMethod === "responses";
   const {
     mentionAnchorRef,
     mentionPopupRef,
@@ -1023,7 +1033,10 @@ export const ChatInputView = ({
             ) : null}
           </div>
         ) : null}
-        {(mediaError || mediaNotice || showUnsupportedMediaHint) && (
+        {(mediaError ||
+          mediaNotice ||
+          showUnsupportedMediaHint ||
+          showRelayVideoKeyframeHint) && (
           <div
             className={`chat-input-media-hint${mediaError ? " is-error" : ""}`}
             role="status"
@@ -1036,9 +1049,14 @@ export const ChatInputView = ({
             <span className="chat-input-media-hint-text">
               {mediaError ??
                 mediaNotice ??
-                t("chatInput.media.unsupportedProviderHint")}
+                (showUnsupportedMediaHint
+                  ? t("chatInput.media.unsupportedProviderHint")
+                  : t("chatInput.media.responsesKeyframeHint"))}
             </span>
-            {showUnsupportedMediaHint && !mediaError && !mediaNotice ? (
+            {hasVideoAttachment &&
+            (showUnsupportedMediaHint || showRelayVideoKeyframeHint) &&
+            !mediaError &&
+            !mediaNotice ? (
               <button
                 type="button"
                 className="chat-input-media-hint-action"

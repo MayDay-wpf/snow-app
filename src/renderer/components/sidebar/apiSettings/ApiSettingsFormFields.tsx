@@ -41,7 +41,6 @@ import {
   normalizeToolResultLimitPercent,
 } from "./toolResultLimit";
 import { resolveThinkingValue } from "./apiSettingsUtils";
-import { parseVectorStoreIdsText } from "../../../../shared/nativeTools";
 import type {
   ApiConfigRecord,
   Model,
@@ -759,30 +758,6 @@ export function ApiSettingsFormFields({
             </label>
             <div className="api-settings-field">
               <ApiSettingsFieldLabel
-                hint={t("apiSettings.nativeTools.codeInterpreterHint")}
-              >
-                {t("apiSettings.nativeTools.codeInterpreter")}
-              </ApiSettingsFieldLabel>
-              <label className="toggle-switch">
-                <input
-                  type="checkbox"
-                  checked={data.responsesCodeInterpreter}
-                  onChange={changeField("responsesCodeInterpreter")}
-                  disabled={disabled}
-                  hidden
-                />
-                <span className="toggle-slider" />
-                <span>
-                  {t(
-                    data.responsesCodeInterpreter
-                      ? "settings.enabled"
-                      : "settings.disabled",
-                  )}
-                </span>
-              </label>
-            </div>
-            <div className="api-settings-field">
-              <ApiSettingsFieldLabel
                 hint={t("apiSettings.nativeTools.imageGenerationHint")}
               >
                 {t("apiSettings.nativeTools.imageGeneration")}
@@ -831,55 +806,52 @@ export function ApiSettingsFormFields({
             </div>
             <div className="api-settings-field">
               <ApiSettingsFieldLabel
-                hint={t("apiSettings.nativeTools.fileSearchHint")}
+                hint={t("apiSettings.nativeTools.toolSearchHint")}
               >
-                {t("apiSettings.nativeTools.fileSearch")}
+                {t("apiSettings.nativeTools.toolSearch")}
               </ApiSettingsFieldLabel>
               <label className="toggle-switch">
                 <input
                   type="checkbox"
-                  checked={data.responsesFileSearchEnabled}
-                  onChange={changeField("responsesFileSearchEnabled")}
+                  checked={data.responsesToolSearch}
+                  onChange={changeField("responsesToolSearch")}
                   disabled={disabled}
                   hidden
                 />
                 <span className="toggle-slider" />
                 <span>
                   {t(
-                    data.responsesFileSearchEnabled
+                    data.responsesToolSearch
                       ? "settings.enabled"
                       : "settings.disabled",
                   )}
                 </span>
               </label>
             </div>
-            {data.responsesFileSearchEnabled && (
-              <label className="api-settings-field span-2">
-                <ApiSettingsFieldLabel
-                  hint={t("apiSettings.nativeTools.vectorStoreIdsHint")}
-                >
-                  {t("apiSettings.nativeTools.vectorStoreIds")}
-                </ApiSettingsFieldLabel>
-                <textarea
-                  className="api-settings-field-textarea"
-                  rows={2}
-                  value={data.responsesVectorStoreIdsText}
-                  onChange={(event) =>
-                    onChange("responsesVectorStoreIdsText", event.target.value)
-                  }
-                  placeholder={t(
-                    "apiSettings.nativeTools.vectorStoreIdsPlaceholder",
-                  )}
+            <div className="api-settings-field">
+              <ApiSettingsFieldLabel
+                hint={t("apiSettings.nativeTools.applyPatchHint")}
+              >
+                {t("apiSettings.nativeTools.applyPatch")}
+              </ApiSettingsFieldLabel>
+              <label className="toggle-switch">
+                <input
+                  type="checkbox"
+                  checked={data.responsesApplyPatch}
+                  onChange={changeField("responsesApplyPatch")}
                   disabled={disabled}
+                  hidden
                 />
-                {parseVectorStoreIdsText(data.responsesVectorStoreIdsText)
-                  .length === 0 && (
-                  <span className="api-settings-field-hint is-warning">
-                    {t("apiSettings.nativeTools.vectorStoreIdsHint")}
-                  </span>
-                )}
+                <span className="toggle-slider" />
+                <span>
+                  {t(
+                    data.responsesApplyPatch
+                      ? "settings.enabled"
+                      : "settings.disabled",
+                  )}
+                </span>
               </label>
-            )}
+            </div>
           </div>
         </div>
       )}

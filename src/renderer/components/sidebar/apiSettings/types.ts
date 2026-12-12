@@ -62,11 +62,10 @@ export type ApiConfigFormData = {
   responsesWebSocket: boolean;
   /** Responses 原生工具配置（snowcfg.responsesNativeTools）。 */
   responsesWebSearch: WebSearchMode;
-  responsesCodeInterpreter: boolean;
   responsesImageGeneration: boolean;
-  responsesFileSearchEnabled: boolean;
-  responsesVectorStoreIdsText: string;
   responsesVideoRead: boolean;
+  responsesToolSearch: boolean;
+  responsesApplyPatch: boolean;
   /** Anthropic 原生联网搜索开关（snowcfg.anthropicWebSearch）。 */
   anthropicWebSearch: boolean;
   googleSearch: boolean;

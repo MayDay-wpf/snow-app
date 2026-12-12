@@ -2303,6 +2303,12 @@ export const hasMediaContent = (content: string): boolean =>
   content.includes("@@media:") &&
   parseContentSegments(content).some((segment) => segment.type === "media");
 
+export const hasVideoMediaContent = (content: string): boolean =>
+  content.includes("@@media:") &&
+  parseContentSegments(content).some(
+    (segment) => segment.type === "media" && segment.tag.kind === "video",
+  );
+
 export const renumberImageChips = (el: HTMLElement): void => {
   const chips = el.querySelectorAll<HTMLElement>("[data-image-tag='true']");
   chips.forEach((chip, i) => {

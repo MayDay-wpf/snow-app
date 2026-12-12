@@ -117,11 +117,10 @@ const fileTagUtils = await import("./fileTagUtils.ts");
 test("apiSettingsUtils serializes and deserializes responsesNativeTools and anthropicWebSearch", () => {
   const empty = apiSettingsUtils.emptyApiConfigForm(1, true);
   assert.equal(empty.responsesWebSearch, "off");
-  assert.equal(empty.responsesCodeInterpreter, false);
   assert.equal(empty.responsesImageGeneration, false);
-  assert.equal(empty.responsesFileSearchEnabled, false);
-  assert.equal(empty.responsesVectorStoreIdsText, "");
   assert.equal(empty.responsesVideoRead, false);
+  assert.equal(empty.responsesToolSearch, false);
+  assert.equal(empty.responsesApplyPatch, false);
   assert.equal(empty.anthropicWebSearch, false);
   assert.equal(empty.googleSearch, false);
 
@@ -154,14 +153,10 @@ test("apiSettingsUtils serializes and deserializes responsesNativeTools and anth
       snowcfg: {
         responsesNativeTools: {
           webSearch: "cached",
-          codeInterpreter: true,
           imageGeneration: true,
-          fileSearch: {
-            enabled: true,
-            vectorStoreIds: ["vs_123", "vs_456"],
-            maxNumResults: 8,
-          },
           videoRead: true,
+          toolSearch: true,
+          applyPatch: false,
         },
       },
     }),
@@ -170,27 +165,21 @@ test("apiSettingsUtils serializes and deserializes responsesNativeTools and anth
 
   const form = apiSettingsUtils.apiConfigToForm(responsesRecord as never);
   assert.equal(form.responsesWebSearch, "cached");
-  assert.equal(form.responsesCodeInterpreter, true);
   assert.equal(form.responsesImageGeneration, true);
-  assert.equal(form.responsesFileSearchEnabled, true);
-  assert.equal(form.responsesVectorStoreIdsText, "vs_123, vs_456");
   assert.equal(form.responsesVideoRead, true);
+  assert.equal(form.responsesToolSearch, true);
+  assert.equal(form.responsesApplyPatch, false);
 
   form.responsesWebSearch = "live";
-  form.responsesCodeInterpreter = false;
-  form.responsesVectorStoreIdsText = "vs_123\nvs_789, vs_123";
+  form.responsesApplyPatch = true;
   const payload = apiSettingsUtils.toApiConfigPayload(form, true, 1, "manual");
   const savedSnowcfg = JSON.parse(payload.configJson).snowcfg;
   assert.deepEqual(savedSnowcfg.responsesNativeTools, {
     webSearch: "live",
-    codeInterpreter: false,
     imageGeneration: true,
-    fileSearch: {
-      enabled: true,
-      vectorStoreIds: ["vs_123", "vs_789"],
-      maxNumResults: 8,
-    },
     videoRead: true,
+    toolSearch: true,
+    applyPatch: true,
   });
 
   const anthropicForm = {

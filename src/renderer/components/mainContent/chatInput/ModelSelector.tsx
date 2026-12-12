@@ -5,8 +5,7 @@ import {
   ChevronLeft,
   ChevronRight,
   CircleOff,
-  Code2,
-  FileSearch,
+  FileDiff,
   Globe,
   GlobeLock,
   GripVertical,
@@ -490,10 +489,10 @@ export const ModelSelector = ({
     effectiveNativeTools.webSearch === "cached";
   const activeNativeToolsCount =
     (effectiveNativeTools.webSearch !== "off" ? 1 : 0) +
-    (effectiveNativeTools.codeInterpreter ? 1 : 0) +
     (effectiveNativeTools.imageGeneration ? 1 : 0) +
-    (effectiveNativeTools.fileSearch.enabled ? 1 : 0) +
-    (effectiveNativeTools.videoRead ? 1 : 0);
+    (effectiveNativeTools.videoRead ? 1 : 0) +
+    (effectiveNativeTools.toolSearch ? 1 : 0) +
+    (effectiveNativeTools.applyPatch ? 1 : 0);
 
   // 快捷图标：直接打开对应子菜单，再次点击同一图标则收起
   const handleOpenMenuView = (view: "thinking" | "fastMode"): void => {
@@ -1307,26 +1306,6 @@ export const ModelSelector = ({
                 </div>
                 <button
                   className={`model-dropdown-item ${
-                    effectiveNativeTools.codeInterpreter ? "active" : ""
-                  }`}
-                  onClick={() =>
-                    handleUpdateResponsesNativeToolsOverride?.((prev) => ({
-                      ...(prev ?? {}),
-                      codeInterpreter: !effectiveNativeTools.codeInterpreter,
-                    }))
-                  }
-                  type="button"
-                >
-                  <span className="model-dropdown-item-name with-icon">
-                    <Code2 size={14} className="thinking-option-icon" />
-                    <span>{t("chatInput.nativeTools.codeInterpreter")}</span>
-                  </span>
-                  {effectiveNativeTools.codeInterpreter && (
-                    <Check size={14} className="model-dropdown-check" />
-                  )}
-                </button>
-                <button
-                  className={`model-dropdown-item ${
                     effectiveNativeTools.imageGeneration ? "active" : ""
                   }`}
                   onClick={() =>
@@ -1347,35 +1326,6 @@ export const ModelSelector = ({
                 </button>
                 <button
                   className={`model-dropdown-item ${
-                    effectiveNativeTools.fileSearch.enabled ? "active" : ""
-                  }`}
-                  onClick={() =>
-                    handleUpdateResponsesNativeToolsOverride?.((prev) => ({
-                      ...(prev ?? {}),
-                      fileSearch: {
-                        ...effectiveNativeTools.fileSearch,
-                        enabled: !effectiveNativeTools.fileSearch.enabled,
-                      },
-                    }))
-                  }
-                  type="button"
-                >
-                  <span className="model-dropdown-item-name with-icon">
-                    <FileSearch size={14} className="thinking-option-icon" />
-                    <span>{t("chatInput.nativeTools.fileSearch")}</span>
-                  </span>
-                  {effectiveNativeTools.fileSearch.enabled && (
-                    <Check size={14} className="model-dropdown-check" />
-                  )}
-                </button>
-                {effectiveNativeTools.fileSearch.vectorStoreIds.length ===
-                  0 && (
-                  <div className="native-tools-row-hint">
-                    {t("chatInput.nativeTools.noVectorStores")}
-                  </div>
-                )}
-                <button
-                  className={`model-dropdown-item ${
                     effectiveNativeTools.videoRead ? "active" : ""
                   }`}
                   onClick={() =>
@@ -1391,6 +1341,46 @@ export const ModelSelector = ({
                     <span>{t("chatInput.nativeTools.videoRead")}</span>
                   </span>
                   {effectiveNativeTools.videoRead && (
+                    <Check size={14} className="model-dropdown-check" />
+                  )}
+                </button>
+                <button
+                  className={`model-dropdown-item ${
+                    effectiveNativeTools.toolSearch ? "active" : ""
+                  }`}
+                  onClick={() =>
+                    handleUpdateResponsesNativeToolsOverride?.((prev) => ({
+                      ...(prev ?? {}),
+                      toolSearch: !effectiveNativeTools.toolSearch,
+                    }))
+                  }
+                  type="button"
+                >
+                  <span className="model-dropdown-item-name with-icon">
+                    <Search size={14} className="thinking-option-icon" />
+                    <span>{t("chatInput.nativeTools.toolSearch")}</span>
+                  </span>
+                  {effectiveNativeTools.toolSearch && (
+                    <Check size={14} className="model-dropdown-check" />
+                  )}
+                </button>
+                <button
+                  className={`model-dropdown-item ${
+                    effectiveNativeTools.applyPatch ? "active" : ""
+                  }`}
+                  onClick={() =>
+                    handleUpdateResponsesNativeToolsOverride?.((prev) => ({
+                      ...(prev ?? {}),
+                      applyPatch: !effectiveNativeTools.applyPatch,
+                    }))
+                  }
+                  type="button"
+                >
+                  <span className="model-dropdown-item-name with-icon">
+                    <FileDiff size={14} className="thinking-option-icon" />
+                    <span>{t("chatInput.nativeTools.applyPatch")}</span>
+                  </span>
+                  {effectiveNativeTools.applyPatch && (
                     <Check size={14} className="model-dropdown-check" />
                   )}
                 </button>

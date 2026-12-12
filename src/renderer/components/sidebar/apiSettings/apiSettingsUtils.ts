@@ -10,7 +10,6 @@ import {
   createDefaultResponsesNativeToolsConfig,
   parseAnthropicWebSearchConfig,
   parseResponsesNativeToolsConfig,
-  parseVectorStoreIdsText,
 } from "../../../../shared/nativeTools";
 import {
   DEFAULT_API_BASE_URL,
@@ -378,11 +377,10 @@ export function apiConfigToForm(config: ApiConfigRecord): ApiConfigFormData {
       config.configJson,
     ),
     responsesWebSearch: nativeTools.webSearch,
-    responsesCodeInterpreter: nativeTools.codeInterpreter,
     responsesImageGeneration: nativeTools.imageGeneration,
-    responsesFileSearchEnabled: nativeTools.fileSearch.enabled,
-    responsesVectorStoreIdsText: nativeTools.fileSearch.vectorStoreIds.join(", "),
     responsesVideoRead: nativeTools.videoRead,
+    responsesToolSearch: nativeTools.toolSearch,
+    responsesApplyPatch: nativeTools.applyPatch,
     anthropicWebSearch: parseAnthropicWebSearchConfig(config.configJson),
     googleSearch: extractGoogleSearchFromConfigJson(config.configJson),
     oneMContext: extractOneMContextFromConfigJson(config.configJson),
@@ -495,11 +493,10 @@ export const emptyApiConfigForm = (
   responsesServiceTier: "",
   responsesWebSocket: false,
   responsesWebSearch: nativeToolDefaults.webSearch,
-  responsesCodeInterpreter: nativeToolDefaults.codeInterpreter,
   responsesImageGeneration: nativeToolDefaults.imageGeneration,
-  responsesFileSearchEnabled: nativeToolDefaults.fileSearch.enabled,
-  responsesVectorStoreIdsText: "",
   responsesVideoRead: nativeToolDefaults.videoRead,
+  responsesToolSearch: nativeToolDefaults.toolSearch,
+  responsesApplyPatch: nativeToolDefaults.applyPatch,
   anthropicWebSearch: false,
   googleSearch: false,
   visionGoogleSearch: false,
@@ -568,10 +565,6 @@ export function toApiConfigPayload(
     autoCompressThresholdPercent,
   );
   const paramOverride = parseParamOverrideText(data.paramOverride);
-  const existingNativeTools = parseResponsesNativeToolsConfig(data.configJson);
-  const vectorStoreIds = parseVectorStoreIdsText(
-    data.responsesVectorStoreIdsText,
-  );
   const configJson = buildConfigJsonWithThinking(
     data.thinkingValue || DEFAULT_THINKING_VALUE,
     requestMethod,
@@ -616,19 +609,10 @@ export function toApiConfigPayload(
       responsesNativeTools: isResponses
         ? {
             webSearch: data.responsesWebSearch,
-            codeInterpreter: data.responsesCodeInterpreter,
             imageGeneration: data.responsesImageGeneration,
-            fileSearch: {
-              enabled: data.responsesFileSearchEnabled,
-              vectorStoreIds,
-              ...(existingNativeTools.fileSearch.maxNumResults !== undefined
-                ? {
-                    maxNumResults:
-                      existingNativeTools.fileSearch.maxNumResults,
-                  }
-                : {}),
-            },
             videoRead: data.responsesVideoRead,
+            toolSearch: data.responsesToolSearch,
+            applyPatch: data.responsesApplyPatch,
           }
         : null,
       anthropicWebSearch: isAnthropic ? data.anthropicWebSearch : null,
