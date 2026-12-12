@@ -83,17 +83,17 @@ export function SidebarToolDock({
           >
             <span className="ws-tool-dock-icon">
               {item.icon}
+              {item.showUpdate ? (
+                <span className="ws-tool-dock-update" aria-hidden="true">
+                  <CircleArrowUp size={10} />
+                </span>
+              ) : null}
               {item.count > 0 ? (
                 <span className="ws-tool-dock-badge" aria-hidden="true">
                   {formatBadgeCount(item.count)}
                 </span>
               ) : null}
             </span>
-            {item.showUpdate ? (
-              <span className="ws-tool-dock-update" aria-hidden="true">
-                <CircleArrowUp size={10} />
-              </span>
-            ) : null}
             <span className="ws-tool-dock-label">{item.label}</span>
           </button>
         );
