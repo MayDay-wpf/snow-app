@@ -1,5 +1,6 @@
 import type { ApiConfigRecord } from "../../../../preload";
 import type { ModelParamOverrideRow } from "../../../../shared/modelParamOverrides";
+import type { WebSearchMode } from "../../../../shared/nativeTools";
 
 /** API 配置页标签页：LLM 对话模型 / 图像生成 / 决策模型 / 嵌入模型 / 重排模型 / 重试策略。 */
 export type ApiSettingsTab =
@@ -59,6 +60,15 @@ export type ApiConfigFormData = {
   /** Responses WebSocket 开关（snowcfg.responsesWebSocket）。开启后 Responses
    *  请求改用 WebSocket 传输，并在多轮之间复用同一条连接。 */
   responsesWebSocket: boolean;
+  /** Responses 原生工具配置（snowcfg.responsesNativeTools）。 */
+  responsesWebSearch: WebSearchMode;
+  responsesCodeInterpreter: boolean;
+  responsesImageGeneration: boolean;
+  responsesFileSearchEnabled: boolean;
+  responsesVectorStoreIdsText: string;
+  responsesVideoRead: boolean;
+  /** Anthropic 原生联网搜索开关（snowcfg.anthropicWebSearch）。 */
+  anthropicWebSearch: boolean;
   googleSearch: boolean;
   visionGoogleSearch: boolean;
   visionThinkingEnabled: boolean;

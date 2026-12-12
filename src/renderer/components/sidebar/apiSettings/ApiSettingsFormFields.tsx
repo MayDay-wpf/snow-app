@@ -41,6 +41,7 @@ import {
   normalizeToolResultLimitPercent,
 } from "./toolResultLimit";
 import { resolveThinkingValue } from "./apiSettingsUtils";
+import { parseVectorStoreIdsText } from "../../../../shared/nativeTools";
 import type {
   ApiConfigRecord,
   Model,
@@ -620,6 +621,32 @@ export function ApiSettingsFormFields({
               </label>
             </div>
           )}
+          {data.requestMethod === "anthropic" && (
+            <div className="api-settings-field">
+              <ApiSettingsFieldLabel
+                hint={t("apiSettings.nativeTools.anthropicWebSearchHint")}
+              >
+                {t("apiSettings.nativeTools.anthropicWebSearch")}
+              </ApiSettingsFieldLabel>
+              <label className="toggle-switch">
+                <input
+                  type="checkbox"
+                  checked={data.anthropicWebSearch}
+                  onChange={changeField("anthropicWebSearch")}
+                  disabled={disabled}
+                  hidden
+                />
+                <span className="toggle-slider" />
+                <span>
+                  {t(
+                    data.anthropicWebSearch
+                      ? "settings.enabled"
+                      : "settings.disabled",
+                  )}
+                </span>
+              </label>
+            </div>
+          )}
           {data.requestMethod === "responses" && (
             <>
               <label className="api-settings-field">
@@ -697,6 +724,165 @@ export function ApiSettingsFormFields({
           )}
         </div>
       </div>
+
+      {data.requestMethod === "responses" && (
+        <div className="api-settings-form-section">
+          <strong className="api-settings-form-section-title">
+            {t("apiSettings.nativeTools.sectionTitle")}
+          </strong>
+          <div className="api-settings-form-grid">
+            <label className="api-settings-field">
+              <ApiSettingsFieldLabel
+                hint={t("apiSettings.nativeTools.webSearchHint")}
+              >
+                {t("apiSettings.nativeTools.webSearch")}
+              </ApiSettingsFieldLabel>
+              <CustomSelect
+                value={data.responsesWebSearch}
+                options={[
+                  {
+                    value: "off",
+                    label: t("apiSettings.nativeTools.webSearchOff"),
+                  },
+                  {
+                    value: "cached",
+                    label: t("apiSettings.nativeTools.webSearchCached"),
+                  },
+                  {
+                    value: "live",
+                    label: t("apiSettings.nativeTools.webSearchLive"),
+                  },
+                ]}
+                onChange={(value) => onChange("responsesWebSearch", value)}
+                disabled={disabled}
+              />
+            </label>
+            <div className="api-settings-field">
+              <ApiSettingsFieldLabel
+                hint={t("apiSettings.nativeTools.codeInterpreterHint")}
+              >
+                {t("apiSettings.nativeTools.codeInterpreter")}
+              </ApiSettingsFieldLabel>
+              <label className="toggle-switch">
+                <input
+                  type="checkbox"
+                  checked={data.responsesCodeInterpreter}
+                  onChange={changeField("responsesCodeInterpreter")}
+                  disabled={disabled}
+                  hidden
+                />
+                <span className="toggle-slider" />
+                <span>
+                  {t(
+                    data.responsesCodeInterpreter
+                      ? "settings.enabled"
+                      : "settings.disabled",
+                  )}
+                </span>
+              </label>
+            </div>
+            <div className="api-settings-field">
+              <ApiSettingsFieldLabel
+                hint={t("apiSettings.nativeTools.imageGenerationHint")}
+              >
+                {t("apiSettings.nativeTools.imageGeneration")}
+              </ApiSettingsFieldLabel>
+              <label className="toggle-switch">
+                <input
+                  type="checkbox"
+                  checked={data.responsesImageGeneration}
+                  onChange={changeField("responsesImageGeneration")}
+                  disabled={disabled}
+                  hidden
+                />
+                <span className="toggle-slider" />
+                <span>
+                  {t(
+                    data.responsesImageGeneration
+                      ? "settings.enabled"
+                      : "settings.disabled",
+                  )}
+                </span>
+              </label>
+            </div>
+            <div className="api-settings-field">
+              <ApiSettingsFieldLabel
+                hint={t("apiSettings.nativeTools.videoReadHint")}
+              >
+                {t("apiSettings.nativeTools.videoRead")}
+              </ApiSettingsFieldLabel>
+              <label className="toggle-switch">
+                <input
+                  type="checkbox"
+                  checked={data.responsesVideoRead}
+                  onChange={changeField("responsesVideoRead")}
+                  disabled={disabled}
+                  hidden
+                />
+                <span className="toggle-slider" />
+                <span>
+                  {t(
+                    data.responsesVideoRead
+                      ? "settings.enabled"
+                      : "settings.disabled",
+                  )}
+                </span>
+              </label>
+            </div>
+            <div className="api-settings-field">
+              <ApiSettingsFieldLabel
+                hint={t("apiSettings.nativeTools.fileSearchHint")}
+              >
+                {t("apiSettings.nativeTools.fileSearch")}
+              </ApiSettingsFieldLabel>
+              <label className="toggle-switch">
+                <input
+                  type="checkbox"
+                  checked={data.responsesFileSearchEnabled}
+                  onChange={changeField("responsesFileSearchEnabled")}
+                  disabled={disabled}
+                  hidden
+                />
+                <span className="toggle-slider" />
+                <span>
+                  {t(
+                    data.responsesFileSearchEnabled
+                      ? "settings.enabled"
+                      : "settings.disabled",
+                  )}
+                </span>
+              </label>
+            </div>
+            {data.responsesFileSearchEnabled && (
+              <label className="api-settings-field span-2">
+                <ApiSettingsFieldLabel
+                  hint={t("apiSettings.nativeTools.vectorStoreIdsHint")}
+                >
+                  {t("apiSettings.nativeTools.vectorStoreIds")}
+                </ApiSettingsFieldLabel>
+                <textarea
+                  className="api-settings-field-textarea"
+                  rows={2}
+                  value={data.responsesVectorStoreIdsText}
+                  onChange={(event) =>
+                    onChange("responsesVectorStoreIdsText", event.target.value)
+                  }
+                  placeholder={t(
+                    "apiSettings.nativeTools.vectorStoreIdsPlaceholder",
+                  )}
+                  disabled={disabled}
+                />
+                {parseVectorStoreIdsText(data.responsesVectorStoreIdsText)
+                  .length === 0 && (
+                  <span className="api-settings-field-hint is-warning">
+                    {t("apiSettings.nativeTools.vectorStoreIdsHint")}
+                  </span>
+                )}
+              </label>
+            )}
+          </div>
+        </div>
+      )}
 
       <div className="api-settings-form-section">
         <strong className="api-settings-form-section-title">

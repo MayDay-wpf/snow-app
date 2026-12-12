@@ -110,6 +110,7 @@ const CHIP_TAG_MARKERS = [
   "@@file-selection:",
   "@@file:",
   "@@dir:",
+  "@@media:",
   "@@image:",
   "@@commit:",
   "@@change:",

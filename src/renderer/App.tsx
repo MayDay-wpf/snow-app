@@ -1147,6 +1147,19 @@ export const App = (): React.JSX.Element => {
     });
   }, [isRightPanelCollapsed]);
 
+  useEffect(() => {
+    const handleSetReference = (event: Event): void => {
+      const detail = (event as CustomEvent<{ openPanel?: unknown }>).detail;
+      if (detail?.openPanel === true) {
+        handleOpenDrawing();
+      }
+    };
+    window.addEventListener("drawing:set-reference", handleSetReference);
+    return () => {
+      window.removeEventListener("drawing:set-reference", handleSetReference);
+    };
+  }, [handleOpenDrawing]);
+
   const handleOpenTaskManager = useCallback(() => {
     if (isRightPanelCollapsed) {
       setIsRightPanelCollapsed(false);
