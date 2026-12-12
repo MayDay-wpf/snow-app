@@ -86,6 +86,22 @@ Some advanced parameters can be configured in the Runtime area of the UI (such a
 
 > **DeepSeek thinking-mode compatibility**: in DeepSeek V4 thinking mode, stream processing fills in the `reasoning_content` field for every assistant message to avoid 400 errors from providers that reject a missing field; the `showThinking` toggle and `chatThinking.reasoning_effort` setting apply in this mode too.
 
+### 4.1 Native Tools (Responses / Gemini / Anthropic)
+
+Both the API profile form and the chat input model selector (`src/renderer/components/mainContent/chatInput/ModelSelector.tsx`) support protocol-specific **native tools**. Profile defaults are stored in `snowcfg.responsesNativeTools` (Responses), `snowcfg.googleSearch` (Gemini), and `snowcfg.anthropicWebSearch` (Anthropic), while per-session overrides apply in-memory per request:
+
+| Protocol  | Setting                                      | Behavior |
+| --------- | -------------------------------------------- | -------- |
+| Responses | `webSearch` (`off` / `cached` / `live`)      | Native web search (live or cached). Automatically suppresses local `websearch-*` tools unless explicitly whitelisted |
+| Responses | `imageGeneration`                            | Native image generation and editing (`image_generation`); results persist automatically to the Media Library |
+| Responses | `videoRead`                                  | Allows inline video/audio attachments (`input_video` / `input_audio` + `video_read`) |
+| Responses | `toolSearch`                                 | Enables server-side `tool_search`: automatically marks non-core tools (`lsp-*`, `memory-*`, `html-render`, `browser-*`, external MCP, etc.) with `defer_loading: true` while keeping core workspace tools (`filesystem-*`, `grep-*`, `bash-*`, `terminal-*`, `codebase-*`, `todo-*`, `toolSearch-*`) eager; automatically omits `tool_search` when 0 tools are deferred to avoid 400 errors |
+| Responses | `applyPatch`                                 | Endpoint-aware structured diff editing: official `api.openai.com` endpoints receive native `{"type":"apply_patch"}`; Codex OAuth and third-party relays receive a standard `function` tool (`filesystem-apply_patch`) and replay as `function_call` / `function_call_output` to prevent `Unsupported tool type: apply_patch` errors |
+| Gemini    | `googleSearch`                               | Enables Gemini native Google Search grounding |
+| Anthropic | `anthropicWebSearch`                         | Enables Anthropic native `web_search_20250305` server tool |
+
+Source anchors: `src/shared/nativeTools.ts`, `native/crates/snow-providers/src/native_tools.rs`, `src/renderer/components/sidebar/apiSettings/ApiSettingsFormFields.tsx`, `src/renderer/components/mainContent/chatInput/ModelSelector.tsx`.
+
 ## 5. AI / CLI Configuration (config-manage tool)
 
 Snow App ships a built-in `config-manage` tool (one tool with an `action`
