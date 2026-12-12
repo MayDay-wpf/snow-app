@@ -378,7 +378,12 @@ async fn load_api_config(profile_name: String) -> Result<ApiConfigRecord> {
 #[napi(js_name = "getOAuthQuota")]
 pub async fn get_oauth_quota(profile_name: String) -> Result<OAuthQuotaSnapshot> {
     let config = load_api_config(profile_name.trim().to_string()).await?;
-    let config = refresh_if_needed(config).await?;
+    // 本地 CLI 查询不使用 Snow 登录令牌，也不应触发续期或回写。
+    let config = if quota::uses_local_cli(&config.source, &config.config_json) {
+        config
+    } else {
+        refresh_if_needed(config).await?
+    };
     let snapshot = quota::fetch_snapshot(&config).await?;
     Ok(to_quota_snapshot(snapshot))
 }
