@@ -562,10 +562,11 @@ export function ProjectLibraryView({
       );
       const trimmedPath = selectedPath?.trim() ?? "";
       if (trimmedPath) {
+        const directoryId = `local:${trimmedPath}`;
         const name =
           trimmedPath.split(/[\\/]/).filter(Boolean).pop() || trimmedPath;
         await window.snow.upsertWorkspaceDirectory({
-          directoryId: `local:${trimmedPath}`,
+          directoryId,
           name,
           path: trimmedPath,
           kind: "local",
@@ -573,6 +574,20 @@ export function ProjectLibraryView({
           sortOrder: 0,
           source: "manual",
         });
+        // 按当前选中的合集归组，避免新项目落到未分类
+        const targetCollection =
+          collectionFilter === "all"
+            ? null
+            : (catalog.collections.find(
+                (collection) => collection.collectionId === collectionFilter,
+              ) ?? null);
+        if (targetCollection) {
+          await window.snow.moveProjectToCollection(
+            targetCollection.collectionId,
+            directoryId,
+            [...targetCollection.memberDirectoryIds, directoryId],
+          );
+        }
         await reloadWorkspaceCatalog();
       }
     } catch {

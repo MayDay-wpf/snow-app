@@ -141,6 +141,7 @@ export function WorkspaceProjectsSection({
         completedCountByProject={counts.completedCountByProject}
         onOpenAllProjects={onOpenAllProjects}
         onAddProject={addFlow.openAddMenu}
+        onAddProjectToCollection={addFlow.handleCollectionAddProjectOpen}
         onEditSshConnection={onEditSshConnection}
         onMoveToCollection={handleMoveToCollection}
         onArchiveProject={handleArchiveProject}

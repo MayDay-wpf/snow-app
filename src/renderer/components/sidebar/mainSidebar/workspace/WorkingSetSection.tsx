@@ -66,6 +66,8 @@ type WorkingSetSectionProps = {
   completedCountByProject?: Record<string, number>;
   onOpenAllProjects: () => void;
   onAddProject: () => void;
+  /** 已选中合集时，添加的项目自动加入该合集 */
+  onAddProjectToCollection: (collection: ProjectCollectionRecord) => void;
   onEditSshConnection?: (directory: WorkspaceDirectoryRecord) => void;
   onMoveToCollection: (
     directoryId: string,
@@ -133,6 +135,7 @@ export function WorkingSetSection({
   completedCountByProject = {},
   onOpenAllProjects,
   onAddProject,
+  onAddProjectToCollection,
   onEditSshConnection,
   onMoveToCollection,
   onArchiveProject,
@@ -786,7 +789,13 @@ export function WorkingSetSection({
           <button
             type="button"
             className="ws-icon-btn"
-            onClick={onAddProject}
+            onClick={() => {
+              if (activeCollection) {
+                onAddProjectToCollection(activeCollection);
+                return;
+              }
+              onAddProject();
+            }}
             aria-label={t("sidebar.addProject")}
           >
             <Plus size={14} aria-hidden="true" />
