@@ -2473,13 +2473,13 @@ export const zhCN = {
   "settings.imagegenExecutionModeAsync": "总是异步（后台生成后唤起）",
   "toolCall.imagegen.asyncPendingNotice":
     "任务已提交至后台队列异步生成，生成完成后将自动通知。",
-  "settings.imageLibrary": "图片库",
+  "settings.imageLibrary": "媒体库",
   "settings.imageLibraryAlbums": "相册",
   "settings.imageLibraryDescription":
-    "管理 AI 生成的图片（自动落盘存储，删除会同步移除会话中的对应图片）",
+    "统一管理 AI 生成与聊天上传的图片、视频和音频（自动落盘存储，删除会同步移除会话中的对应引用）",
   "settings.imageLibraryRefresh": "刷新",
-  "settings.imageLibraryImport": "导入图片",
-  "settings.imageLibrarySelectImages": "选择要导入的图片",
+  "settings.imageLibraryImport": "导入媒体",
+  "settings.imageLibrarySelectImages": "选择要导入的媒体文件",
   "settings.imageLibraryAlbumAll": "全部",
   "settings.imageLibraryAlbumNone": "未分类",
   "settings.imageLibraryAlbumCreate": "新建相册",

@@ -10,6 +10,7 @@ import { subAgentToolTranslations } from "./lang/subAgentTools";
 import { markdownAcceptanceTranslations } from "./lang/markdownAcceptance";
 import { toolResultTranslations } from "./lang/toolResults";
 import { responseFailureTranslations } from "./lang/responseFailures";
+import { nativeToolTranslations } from "./lang/nativeTools";
 
 // 语言集合与归一化规则与主进程、Mobile 远控页共用同一份实现
 // （src/shared/locale.ts），这里仅保留 Renderer 专有的词典与展示名。
@@ -40,6 +41,7 @@ export const resources: Record<Locale, Record<string, string>> = {
     ...subAgentExecutionModeTranslations.en,
     ...subAgentToolTranslations.en,
     ...responseFailureTranslations.en,
+    ...nativeToolTranslations.en,
   },
   "zh-CN": {
     ...markdownAcceptanceTranslations["zh-CN"],
@@ -51,6 +53,7 @@ export const resources: Record<Locale, Record<string, string>> = {
     ...subAgentExecutionModeTranslations["zh-CN"],
     ...subAgentToolTranslations["zh-CN"],
     ...responseFailureTranslations["zh-CN"],
+    ...nativeToolTranslations["zh-CN"],
   },
   "zh-TW": {
     ...markdownAcceptanceTranslations["zh-TW"],
@@ -62,5 +65,6 @@ export const resources: Record<Locale, Record<string, string>> = {
     ...subAgentExecutionModeTranslations["zh-TW"],
     ...subAgentToolTranslations["zh-TW"],
     ...responseFailureTranslations["zh-TW"],
+    ...nativeToolTranslations["zh-TW"],
   },
 };

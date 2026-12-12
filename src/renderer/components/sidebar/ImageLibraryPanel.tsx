@@ -1,26 +1,32 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
+  ArrowUpRight,
   Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   ChevronUp,
   Copy,
+  Database,
   Download,
   FileText,
+  Film,
   FolderOpen,
   FolderPlus,
   Image as ImageIcon,
+  Layers,
   Loader2,
   MoreVertical,
   Pencil,
+  Play,
   RefreshCw,
   Search,
   Send,
   Sparkles,
   Trash2,
   Upload,
+  Volume2,
   X,
 } from "lucide-react";
 import { useI18n } from "../../i18n";
@@ -34,11 +40,175 @@ import {
   type SettingsPageAction,
 } from "../TopBar/settingsPageActionsStore";
 import type { ImageAlbumRecord, ImageLibraryRecord } from "../../../preload";
+import {
+  dispatchDrawingReference,
+  IMAGE_LIBRARY_CHANGED_EVENT,
+} from "../../utils/drawingReferenceBus";
 import { copyImageToClipboard } from "../../utils/imageClipboard";
+import { libraryMediaUrl } from "../../utils/pluginMediaUrl";
+import {
+  dispatchChatInputImages,
+  dispatchChatInputMedia,
+} from "../../utils/chatInputInsertBus";
+import { MAX_INLINE_MEDIA_BYTES } from "../../../shared/nativeTools";
+import {
+  buildKeyframeImageName,
+  extractVideoKeyframes,
+} from "../../utils/videoKeyframeExtractor";
 
+const formatMediaDuration = (totalSeconds: number): string => {
+  if (!Number.isFinite(totalSeconds) || totalSeconds <= 0) return "";
+  const secs = Math.floor(totalSeconds);
+  const h = Math.floor(secs / 3600);
+  const m = Math.floor((secs % 3600) / 60);
+  const s = secs % 60;
+  if (h > 0) {
+    return `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+  }
+  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+};
+
+type ImageLibraryPanelProps = {
+  onNavigateToConversation?: (target: {
+    conversationId: string;
+    directoryId: string;
+  }) => Promise<unknown> | void;
+  onSwitchToChat?: () => void;
+};
+
+const LazyVideoThumb = ({
+  streamUrl,
+  durationLabel,
+  onDuration,
+}: {
+  streamUrl: string;
+  durationLabel: string;
+  onDuration: (durationSeconds: number) => void;
+}): React.JSX.Element => {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const [inView, setInView] = useState(
+    () => typeof IntersectionObserver === "undefined",
+  );
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          setInView(entry.isIntersecting);
+        }
+      },
+      { rootMargin: "200px" },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  return (
+    <div ref={containerRef} className="media-library-video-thumb">
+      {inView ? (
+        <video
+          className="media-library-card-video"
+          muted
+          playsInline
+          preload="metadata"
+          src={`${streamUrl}#t=0.1`}
+          onLoadedMetadata={(event) => {
+            const dur = event.currentTarget.duration;
+            if (Number.isFinite(dur) && dur > 0) {
+              onDuration(dur);
+            }
+          }}
+        />
+      ) : null}
+      <span className="media-library-video-play-badge" aria-hidden="true">
+        <Play size={14} fill="currentColor" />
+      </span>
+      {durationLabel ? (
+        <span className="media-library-duration-badge">{durationLabel}</span>
+      ) : null}
+    </div>
+  );
+};
+
+type MediaKindFilter = "all" | "image" | "video" | "audio";
+type SourceKindValue =
+  | "native_imagegen"
+  | "mcp_imagegen"
+  | "code_interpreter"
+  | "chat_upload"
+  | "imported";
+type SourceKindFilter = "all" | SourceKindValue;
 type RatioFilter = "all" | "landscape" | "square" | "portrait";
 type TimeFilter = "all" | "today" | "7d" | "30d";
 type SortBy = "newest" | "oldest" | "name";
+
+const resolveMediaKind = (
+  record: ImageLibraryRecord,
+): "image" | "video" | "audio" => {
+  const kind = record.mediaKind?.toLowerCase();
+  if (kind === "video" || kind === "audio" || kind === "image") {
+    return kind;
+  }
+  const mime = record.mimeType?.toLowerCase() ?? "";
+  if (mime.startsWith("video/")) return "video";
+  if (mime.startsWith("audio/")) return "audio";
+  return "image";
+};
+
+const resolveSourceKind = (record: ImageLibraryRecord): SourceKindValue => {
+  switch (record.sourceKind) {
+    case "native_imagegen":
+    case "mcp_imagegen":
+    case "code_interpreter":
+    case "chat_upload":
+    case "imported":
+      return record.sourceKind;
+    default:
+      if (record.prompt || record.model || record.provider) {
+        return "mcp_imagegen";
+      }
+      return "imported";
+  }
+};
+
+const sourceLabelKey = (source: SourceKindValue): string => {
+  switch (source) {
+    case "native_imagegen":
+      return "mediaLibrary.source.nativeImageGen";
+    case "mcp_imagegen":
+      return "mediaLibrary.source.mcpImageGen";
+    case "code_interpreter":
+      return "mediaLibrary.source.codeInterpreter";
+    case "chat_upload":
+      return "mediaLibrary.source.chatUpload";
+    case "imported":
+      return "mediaLibrary.source.imported";
+  }
+};
+
+const sourceBadgeModifier = (source: SourceKindValue): string => {
+  switch (source) {
+    case "native_imagegen":
+      return "native";
+    case "mcp_imagegen":
+      return "mcp";
+    case "code_interpreter":
+      return "code";
+    case "chat_upload":
+      return "upload";
+    case "imported":
+      return "imported";
+  }
+};
+
+const mediaExtLabel = (record: ImageLibraryRecord): string => {
+  const ext = record.fileName.split(".").pop()?.trim().toUpperCase();
+  if (ext && ext.length <= 5) return ext;
+  const sub = record.mimeType.split("/")[1]?.split(";")[0]?.trim().toUpperCase();
+  return sub || resolveMediaKind(record).toUpperCase();
+};
 
 /** data URL → Blob（不走 fetch：CSP connect-src 不允许 data:） */
 const dataUrlToBlob = (dataUrl: string): Blob => {
@@ -108,10 +278,17 @@ const readDraggedImageIds = (dataTransfer: DataTransfer): string[] => {
   }
 };
 
-export const ImageLibraryPanel = (): React.JSX.Element => {
+export const ImageLibraryPanel = ({
+  onNavigateToConversation,
+  onSwitchToChat,
+}: ImageLibraryPanelProps): React.JSX.Element => {
   const { t } = useI18n();
   const [items, setItems] = useState<ImageLibraryRecord[]>([]);
   const [albums, setAlbums] = useState<ImageAlbumRecord[]>([]);
+  const [videoDurations, setVideoDurations] = useState<Record<string, number>>(
+    {},
+  );
+  const [migratingLegacy, setMigratingLegacy] = useState(false);
   /**
    * 扁平层级视图：默认直接展示「全部」图片网格，
    * 顶部相册栏（全部 / 未分类 / 相册）一键切换浏览范围。
@@ -183,12 +360,17 @@ export const ImageLibraryPanel = (): React.JSX.Element => {
   const cardRefs = useRef<Map<string, HTMLDivElement | null>>(new Map());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [mediaFilter, setMediaFilter] = useState<MediaKindFilter>("all");
+  const [sourceFilter, setSourceFilter] = useState<SourceKindFilter>("all");
   const [ratioFilter, setRatioFilter] = useState<RatioFilter>("all");
   const [timeFilter, setTimeFilter] = useState<TimeFilter>("all");
   const [modelFilter, setModelFilter] = useState("all");
   const [providerFilter, setProviderFilter] = useState("all");
   const [dataUrls, setDataUrls] = useState<Record<string, string>>({});
   const [lightbox, setLightbox] = useState<ImageLibraryRecord | null>(null);
+  const [lightboxMediaUrl, setLightboxMediaUrl] = useState<string | null>(null);
+  const [lightboxMediaLoading, setLightboxMediaLoading] = useState(false);
+  const [lightboxMediaError, setLightboxMediaError] = useState(false);
   /** 灯箱详情面板是否展开（收起可避免遮挡图片） */
   const [lightboxDetailsOpen, setLightboxDetailsOpen] = useState(true);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -218,20 +400,35 @@ export const ImageLibraryPanel = (): React.JSX.Element => {
     void load();
   }, [load]);
 
-  // 批量解析缩略图 data URL（带缓存；6 路并发，避免大图库串行拉取卡顿）
+  useEffect(() => {
+    const handleLibraryChanged = (): void => {
+      void load();
+    };
+    window.addEventListener(IMAGE_LIBRARY_CHANGED_EVENT, handleLibraryChanged);
+    return () =>
+      window.removeEventListener(
+        IMAGE_LIBRARY_CHANGED_EVENT,
+        handleLibraryChanged,
+      );
+  }, [load]);
+
+  // 批量解析图片缩略图 data URL（跳过视频/音频，避免预加载大体积音视频）
   useEffect(() => {
     let cancelled = false;
     void (async () => {
+      const imageItems = items.filter(
+        (record) => resolveMediaKind(record) === "image",
+      );
       const next: Record<string, string> = {};
       // 先回填进程内缓存：组件重挂载后 dataUrls 已清空但缓存仍在，
       // 若不回填，pending 为空时 setDataUrls 不会被调用，图片会一直卡在占位符
-      for (const record of items) {
+      for (const record of imageItems) {
         const cached = imageDataCache.get(record.relativePath);
         if (cached) {
           next[record.relativePath] = cached;
         }
       }
-      const pending = items.filter(
+      const pending = imageItems.filter(
         (record) => !imageDataCache.has(record.relativePath),
       );
       let cursor = 0;
@@ -314,6 +511,26 @@ export const ImageLibraryPanel = (): React.JSX.Element => {
     [items],
   );
 
+  const mediaCounts = useMemo(() => {
+    const counts = { all: items.length, image: 0, video: 0, audio: 0 };
+    for (const item of items) {
+      counts[resolveMediaKind(item)] += 1;
+    }
+    return counts;
+  }, [items]);
+
+  const availableSources = useMemo(() => {
+    const order: SourceKindValue[] = [
+      "native_imagegen",
+      "mcp_imagegen",
+      "code_interpreter",
+      "chat_upload",
+      "imported",
+    ];
+    const present = new Set(items.map(resolveSourceKind));
+    return order.filter((source) => present.has(source));
+  }, [items]);
+
   const filtered = useMemo(() => {
     const now = Date.now();
     const todayStart = new Date();
@@ -321,6 +538,16 @@ export const ImageLibraryPanel = (): React.JSX.Element => {
     const dayMs = 24 * 60 * 60 * 1000;
     const keyword = searchQuery.trim().toLowerCase();
     const matched = items.filter((item) => {
+      const mediaKind = resolveMediaKind(item);
+      if (mediaFilter !== "all" && mediaKind !== mediaFilter) {
+        return false;
+      }
+      if (
+        sourceFilter !== "all" &&
+        resolveSourceKind(item) !== sourceFilter
+      ) {
+        return false;
+      }
       // 搜索：文件名 / prompt / 模型 / 服务商 模糊匹配
       if (keyword) {
         const haystack = [item.fileName, item.prompt, item.model, item.provider]
@@ -338,7 +565,11 @@ export const ImageLibraryPanel = (): React.JSX.Element => {
       } else if (activeAlbum !== "all" && item.albumId !== activeAlbum) {
         return false;
       }
-      if (ratioFilter !== "all" && ratioKind(item) !== ratioFilter) {
+      if (
+        (mediaFilter === "all" || mediaFilter === "image") &&
+        ratioFilter !== "all" &&
+        ratioKind(item) !== ratioFilter
+      ) {
         return false;
       }
       if (modelFilter !== "all" && item.model !== modelFilter) {
@@ -375,6 +606,8 @@ export const ImageLibraryPanel = (): React.JSX.Element => {
     return matched; // newest：后端已按 created_at DESC 返回
   }, [
     items,
+    mediaFilter,
+    sourceFilter,
     activeAlbum,
     ratioFilter,
     timeFilter,
@@ -576,43 +809,139 @@ export const ImageLibraryPanel = (): React.JSX.Element => {
     await copyText(texts.join("\n\n"), "batch-prompts");
   }, [selectedIds, items]);
 
-  /** 灯箱/卡片：发送当前图片到聊天输入框（异步解析 data URL 后插入 chip）。 */
+  /** 灯箱/卡片：发送当前媒体到聊天输入框（>20 MB 视频自动抽取带时间戳关键帧；通过队列总线防卸载丢事件，并切回聊天视图）。 */
   const sendToChat = useCallback(
     async (record: ImageLibraryRecord): Promise<void> => {
+      const kind = resolveMediaKind(record);
+      if (kind === "video" && record.sizeBytes > MAX_INLINE_MEDIA_BYTES) {
+        const streamUrl = libraryMediaUrl(record.relativePath);
+        if (!streamUrl) {
+          return;
+        }
+        const fileName = record.fileName || "video.mp4";
+        try {
+          const result = await extractVideoKeyframes({
+            src: streamUrl,
+            fileName,
+          });
+          dispatchChatInputImages(
+            result.frames.map((frame) => ({
+              name: buildKeyframeImageName(fileName, frame.timestampLabel),
+              dataUrl: frame.dataUrl,
+            })),
+            { prefixText: result.caption },
+          );
+          setLightbox(null);
+          showActionToast(
+            t("chatInput.media.keyframesExtracted", {
+              defaultValue:
+                "Converted video into {{count}} timestamped keyframe(s).",
+              values: { count: result.frames.length },
+            }),
+          );
+          onSwitchToChat?.();
+        } catch {
+          showActionToast(
+            t("chatInput.media.keyframeFailed", {
+              defaultValue: "Unable to sample keyframes from this video.",
+            }),
+          );
+        }
+        return;
+      }
+      if (kind === "video" || kind === "audio") {
+        dispatchChatInputMedia([
+          {
+            kind,
+            name:
+              record.fileName ||
+              (kind === "video" ? "video.mp4" : "audio.mp3"),
+            source: record.relativePath,
+            mimeType: record.mimeType,
+          },
+        ]);
+        setLightbox(null);
+        showActionToast(t("settings.imageLibrarySentToChat"));
+        onSwitchToChat?.();
+        return;
+      }
       const dataUrl =
         dataUrls[record.relativePath] ??
         (await window.snow.resolveLibraryImage(record.relativePath));
       if (!dataUrl) {
         return;
       }
-      window.dispatchEvent(
-        new CustomEvent("chat-input:insert-images", {
-          detail: {
-            images: [
-              {
-                name: record.fileName || "image.png",
-                dataUrl,
-              },
-            ],
-          },
-        }),
-      );
+      dispatchChatInputImages([
+        {
+          name: record.fileName || "image.png",
+          dataUrl,
+        },
+      ]);
+      setLightbox(null);
       showActionToast(t("settings.imageLibrarySentToChat"));
+      onSwitchToChat?.();
     },
-    [dataUrls, showActionToast, t],
+    [dataUrls, onSwitchToChat, showActionToast, t],
   );
 
-  /** 灯箱/卡片：设为绘图工作台参考图（工作台常驻监听全局事件）。 */
+  /** 跳转到生成/上传该媒体的来源会话。 */
+  const handleJumpToConversation = useCallback(
+    async (record: ImageLibraryRecord): Promise<void> => {
+      const conversationId = record.conversationId?.trim();
+      if (!conversationId || !onNavigateToConversation) {
+        return;
+      }
+      let directoryId = "";
+      try {
+        const conv = await window.snow.getChatConversation(conversationId);
+        directoryId = conv?.directoryId ?? "";
+      } catch {
+        directoryId = "";
+      }
+      if (!directoryId) {
+        return;
+      }
+      setLightbox(null);
+      await onNavigateToConversation({ conversationId, directoryId });
+    },
+    [onNavigateToConversation],
+  );
+
+  /** 一键将旧消息中内嵌 base64 的原生生图迁移落盘到媒体库。 */
+  const handleMigrateLegacy = useCallback(async (): Promise<void> => {
+    if (migratingLegacy) return;
+    setMigratingLegacy(true);
+    try {
+      const result = await window.snow.migrateLegacyNativeImages();
+      if (result.migratedImages > 0) {
+        await load();
+        showActionToast(
+          t("mediaLibrary.migrateLegacyDone", {
+            defaultValue: "Migrated {{count}} legacy image(s) to disk",
+            values: { count: result.migratedImages },
+          }),
+        );
+      } else {
+        showActionToast(
+          t("mediaLibrary.migrateLegacyNone", {
+            defaultValue: "No legacy embedded images found",
+          }),
+        );
+      }
+    } catch (migrationError) {
+      console.warn("[image-library] legacy migration failed", migrationError);
+    } finally {
+      setMigratingLegacy(false);
+    }
+  }, [load, migratingLegacy, showActionToast, t]);
+
+  /** 灯箱/卡片：设为绘图工作台参考图（通过队列总线保证首次懒加载不丢事件）。 */
   const setAsReference = useCallback(
     (record: ImageLibraryRecord): void => {
-      window.dispatchEvent(
-        new CustomEvent("drawing:set-reference", {
-          detail: {
-            path: record.relativePath,
-            mimeType: record.mimeType,
-          },
-        }),
-      );
+      dispatchDrawingReference({
+        path: record.relativePath,
+        mimeType: record.mimeType,
+      });
       showActionToast(t("settings.imageLibraryRefSet"));
     },
     [showActionToast, t],
@@ -837,13 +1166,30 @@ export const ImageLibraryPanel = (): React.JSX.Element => {
           onClick: () => void handleImport(),
         },
         {
+          id: "migrate-legacy",
+          label: t("mediaLibrary.migrateLegacy", {
+            defaultValue: "Migrate Legacy",
+          }),
+          icon: migratingLegacy ? Loader2 : Database,
+          disabled: migratingLegacy,
+          spinning: migratingLegacy,
+          onClick: () => void handleMigrateLegacy(),
+        },
+        {
           id: "refresh",
           label: t("settings.imageLibraryRefresh"),
           icon: RefreshCw,
           onClick: () => void load(),
         },
       ],
-      [t, importing, handleImport, load],
+      [
+        t,
+        importing,
+        handleImport,
+        migratingLegacy,
+        handleMigrateLegacy,
+        load,
+      ],
     ),
   );
 
@@ -886,18 +1232,20 @@ export const ImageLibraryPanel = (): React.JSX.Element => {
         return;
       }
       const entries = await window.snow.resolveDroppedFiles(files);
-      const imagePaths = entries.filter(
+      const mediaPaths = entries.filter(
         (entry) =>
           !entry.isDirectory &&
-          /\.(png|jpe?g|gif|webp|bmp|svg|ico|avif|tiff?)$/i.test(entry.path),
+          /\.(png|jpe?g|gif|webp|bmp|avif|ico|mp4|m4v|mov|webm|ogv|mkv|avi|mp3|m4a|aac|ogg|oga|opus|wav|flac)$/i.test(
+            entry.path,
+          ),
       );
-      if (imagePaths.length === 0) {
+      if (mediaPaths.length === 0) {
         return;
       }
       setImporting(true);
       try {
         const imported = await window.snow.importImageFiles(
-          imagePaths.map((entry) => entry.path),
+          mediaPaths.map((entry) => entry.path),
         );
         if (imported.length > 0) {
           await load();
@@ -942,6 +1290,8 @@ export const ImageLibraryPanel = (): React.JSX.Element => {
     setVisibleLimit(60);
   }, [
     searchQuery,
+    mediaFilter,
+    sourceFilter,
     activeAlbum,
     ratioFilter,
     timeFilter,
@@ -1020,16 +1370,22 @@ export const ImageLibraryPanel = (): React.JSX.Element => {
   };
 
   const handleDownload = async (record: ImageLibraryRecord): Promise<void> => {
+    const kind = resolveMediaKind(record);
+    const suggestedName =
+      record.fileName ||
+      record.relativePath.split("/").pop() ||
+      (kind === "video" ? "video.mp4" : kind === "audio" ? "audio.mp3" : "image.png");
+    if (kind !== "image") {
+      await window.snow.saveLibraryMediaFile(record.relativePath, suggestedName);
+      return;
+    }
     const dataUrl =
       dataUrls[record.relativePath] ??
       (await window.snow.resolveLibraryImage(record.relativePath));
     if (!dataUrl) {
       return;
     }
-    await saveBlob(
-      dataUrl,
-      record.fileName || record.relativePath.split("/").pop() || "image.png",
-    );
+    await saveBlob(dataUrl, suggestedName);
   };
 
   /** 复制图片到系统剪贴板（可直接粘贴到 QQ / 微信分享）。 */
@@ -1046,8 +1402,69 @@ export const ImageLibraryPanel = (): React.JSX.Element => {
     }
   };
 
+  // 灯箱懒加载：图片走 data URL 缓存；视频/音频直接走 plugin-media://library/... HTTP Range 流式播放（支持 >20 MB 大视频拖动进度条）
+  useEffect(() => {
+    if (!lightbox) {
+      setLightboxMediaUrl(null);
+      setLightboxMediaLoading(false);
+      setLightboxMediaError(false);
+      return;
+    }
+    const kind = resolveMediaKind(lightbox);
+    if (kind !== "image") {
+      const streamUrl = libraryMediaUrl(lightbox.relativePath);
+      setLightboxMediaUrl(streamUrl ?? null);
+      setLightboxMediaLoading(false);
+      setLightboxMediaError(!streamUrl);
+      return;
+    }
+    const cached = dataUrls[lightbox.relativePath];
+    if (cached) {
+      setLightboxMediaUrl(cached);
+      setLightboxMediaLoading(false);
+      setLightboxMediaError(false);
+      return;
+    }
+    let cancelled = false;
+    setLightboxMediaUrl(null);
+    setLightboxMediaLoading(true);
+    setLightboxMediaError(false);
+
+    void (async () => {
+      try {
+        const dataUrl = await window.snow.resolveLibraryImage(
+          lightbox.relativePath,
+        );
+        if (cancelled) return;
+        if (!dataUrl) {
+          setLightboxMediaError(true);
+          return;
+        }
+        imageDataCache.set(lightbox.relativePath, dataUrl);
+        setDataUrls((prev) => ({
+          ...prev,
+          [lightbox.relativePath]: dataUrl,
+        }));
+        setLightboxMediaUrl(dataUrl);
+      } catch {
+        if (!cancelled) {
+          setLightboxMediaError(true);
+        }
+      } finally {
+        if (!cancelled) {
+          setLightboxMediaLoading(false);
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [lightbox]);
+
+  const lightboxKind = lightbox ? resolveMediaKind(lightbox) : "image";
   const lightboxDataUrl = lightbox
-    ? (dataUrls[lightbox.relativePath] ?? "")
+    ? (lightboxMediaUrl ?? dataUrls[lightbox.relativePath] ?? "")
     : "";
   /** 灯箱图片在过滤结果中的位置（-1 = 不在结果中） */
   const lightboxIndex = lightbox
@@ -1068,6 +1485,8 @@ export const ImageLibraryPanel = (): React.JSX.Element => {
   /** 重置全部搜索/筛选条件（保留排序） */
   const clearFilters = (): void => {
     setSearchQuery("");
+    setMediaFilter("all");
+    setSourceFilter("all");
     setActiveAlbum("all");
     setRatioFilter("all");
     setTimeFilter("all");
@@ -1424,24 +1843,69 @@ export const ImageLibraryPanel = (): React.JSX.Element => {
         <div className="image-library-filter-group">
           {(
             [
-              ["all", t("settings.imageLibraryFilterAll")],
-              ["landscape", t("settings.imageLibraryFilterLandscape")],
-              ["square", t("settings.imageLibraryFilterSquare")],
-              ["portrait", t("settings.imageLibraryFilterPortrait")],
-            ] as [RatioFilter, string][]
-          ).map(([value, label]) => (
+              ["all", t("mediaLibrary.kind.all", { defaultValue: "All" }), Layers, mediaCounts.all],
+              ["image", t("mediaLibrary.kind.image", { defaultValue: "Images" }), ImageIcon, mediaCounts.image],
+              ["video", t("mediaLibrary.kind.video", { defaultValue: "Videos" }), Film, mediaCounts.video],
+              ["audio", t("mediaLibrary.kind.audio", { defaultValue: "Audio" }), Volume2, mediaCounts.audio],
+            ] as const
+          ).map(([value, label, Icon, count]) => (
             <button
               key={value}
               type="button"
-              className={`image-library-filter-btn${
-                ratioFilter === value ? " active" : ""
+              className={`image-library-filter-btn media-library-kind-btn${
+                mediaFilter === value ? " active" : ""
               }`}
-              onClick={() => setRatioFilter(value)}
+              onClick={() => setMediaFilter(value)}
             >
-              {label}
+              <Icon size={11} aria-hidden="true" />
+              <span>{label}</span>
+              {value !== "all" && count > 0 ? (
+                <span className="media-library-kind-count">{count}</span>
+              ) : null}
             </button>
           ))}
         </div>
+        {mediaFilter === "all" || mediaFilter === "image" ? (
+          <div className="image-library-filter-group">
+            {(
+              [
+                ["all", t("settings.imageLibraryFilterAll")],
+                ["landscape", t("settings.imageLibraryFilterLandscape")],
+                ["square", t("settings.imageLibraryFilterSquare")],
+                ["portrait", t("settings.imageLibraryFilterPortrait")],
+              ] as [RatioFilter, string][]
+            ).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                className={`image-library-filter-btn${
+                  ratioFilter === value ? " active" : ""
+                }`}
+                onClick={() => setRatioFilter(value)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        ) : null}
+        {availableSources.length > 1 ? (
+          <CustomSelect
+            value={sourceFilter}
+            options={[
+              {
+                value: "all",
+                label: t("mediaLibrary.source.all", {
+                  defaultValue: "All sources",
+                }),
+              },
+              ...availableSources.map((source) => ({
+                value: source,
+                label: t(sourceLabelKey(source)),
+              })),
+            ]}
+            onChange={(value) => setSourceFilter(value as SourceKindFilter)}
+          />
+        ) : null}
         <div className="image-library-filter-group">
           {(
             [
@@ -1487,9 +1951,17 @@ export const ImageLibraryPanel = (): React.JSX.Element => {
           />
         ) : null}
         <span className="image-library-count">
-          {t("settings.imageLibraryCount", {
-            values: { count: filtered.length },
-          })}
+          {mediaFilter === "image" ||
+          (mediaFilter === "all" &&
+            mediaCounts.video === 0 &&
+            mediaCounts.audio === 0)
+            ? t("settings.imageLibraryCount", {
+                values: { count: filtered.length },
+              })
+            : t("mediaLibrary.itemCount", {
+                defaultValue: "{{count}} item(s)",
+                values: { count: filtered.length },
+              })}
         </span>
         <CustomSelect
           value={sortBy}
@@ -1563,7 +2035,11 @@ export const ImageLibraryPanel = (): React.JSX.Element => {
           <>
             <div className="image-library-grid masonry" ref={gridRef}>
               {filtered.slice(0, visibleLimit).map((record) => {
-                const src = dataUrls[record.relativePath];
+                const mediaKind = resolveMediaKind(record);
+                const sourceKind = resolveSourceKind(record);
+                const sourceLabel = t(sourceLabelKey(sourceKind));
+                const src =
+                  mediaKind === "image" ? dataUrls[record.relativePath] : "";
                 const selected = selectedIds.has(record.id);
                 return (
                   <div
@@ -1628,18 +2104,96 @@ export const ImageLibraryPanel = (): React.JSX.Element => {
                     >
                       {selected ? <Check size={10} aria-hidden="true" /> : null}
                     </span>
-                    {src ? (
-                      <img src={src} alt={record.prompt || record.fileName} />
-                    ) : (
-                      <div className="image-library-card-placeholder">
-                        <Loader2
-                          className="tool-call-icon-spinning"
-                          size={16}
-                          aria-hidden="true"
+                    {mediaKind === "image" ? (
+                      src ? (
+                        <img
+                          src={src}
+                          alt={record.prompt || record.fileName}
                         />
+                      ) : (
+                        <div className="image-library-card-placeholder">
+                          <Loader2
+                            className="tool-call-icon-spinning"
+                            size={16}
+                            aria-hidden="true"
+                          />
+                        </div>
+                      )
+                    ) : mediaKind === "video" ? (
+                      (() => {
+                        const streamUrl = libraryMediaUrl(record.relativePath);
+                        const durationSec =
+                          record.durationMs != null && record.durationMs > 0
+                            ? record.durationMs / 1000
+                            : videoDurations[record.id];
+                        const durationLabel = durationSec
+                          ? formatMediaDuration(durationSec)
+                          : "";
+                        return streamUrl ? (
+                          <LazyVideoThumb
+                            streamUrl={streamUrl}
+                            durationLabel={durationLabel}
+                            onDuration={(dur) => {
+                              if (!record.durationMs) {
+                                setVideoDurations((prev) =>
+                                  prev[record.id] === dur
+                                    ? prev
+                                    : { ...prev, [record.id]: dur },
+                                );
+                              }
+                            }}
+                          />
+                        ) : (
+                          <div
+                            className="media-library-av-tile"
+                            data-media-kind={mediaKind}
+                          >
+                            <span className="media-library-av-orb">
+                              <Film size={22} aria-hidden="true" />
+                            </span>
+                            <span className="media-library-av-ext">
+                              {mediaExtLabel(record)}
+                            </span>
+                            <span
+                              className="media-library-av-name"
+                              title={record.fileName}
+                            >
+                              {record.fileName}
+                            </span>
+                            <span className="media-library-av-size">
+                              {formatBytes(record.sizeBytes)}
+                            </span>
+                          </div>
+                        );
+                      })()
+                    ) : (
+                      <div
+                        className="media-library-av-tile"
+                        data-media-kind={mediaKind}
+                      >
+                        <span className="media-library-av-orb">
+                          <Volume2 size={22} aria-hidden="true" />
+                        </span>
+                        <span className="media-library-av-ext">
+                          {mediaExtLabel(record)}
+                        </span>
+                        <span
+                          className="media-library-av-name"
+                          title={record.fileName}
+                        >
+                          {record.fileName}
+                        </span>
+                        <span className="media-library-av-size">
+                          {formatBytes(record.sizeBytes)}
+                        </span>
                       </div>
                     )}
                     <div className="image-library-card-meta">
+                      <span
+                        className={`media-library-source-badge media-library-source-badge--${sourceBadgeModifier(sourceKind)}`}
+                      >
+                        {sourceLabel}
+                      </span>
                       <span className="image-library-card-model">
                         {record.model || record.provider || "—"}
                       </span>
@@ -1728,7 +2282,7 @@ export const ImageLibraryPanel = (): React.JSX.Element => {
         )}
       </div>
 
-      {lightbox && lightboxDataUrl
+      {lightbox
         ? createPortal(
             <div
               className="tool-call-imagegen-lightbox"
@@ -1748,12 +2302,65 @@ export const ImageLibraryPanel = (): React.JSX.Element => {
               >
                 <ChevronLeft size={22} aria-hidden="true" />
               </button>
-              <img
-                key={lightbox.id}
-                src={lightboxDataUrl}
-                alt={lightbox.prompt || lightbox.fileName}
-                onClick={(event) => event.stopPropagation()}
-              />
+              {lightboxMediaLoading ? (
+                <div
+                  className="tool-call-imagegen-lightbox-loading"
+                  onClick={(event) => event.stopPropagation()}
+                  role="status"
+                >
+                  <Loader2
+                    className="tool-call-icon-spinning"
+                    size={26}
+                    aria-hidden="true"
+                  />
+                  <span>
+                    {t("mediaLibrary.loadingMedia", {
+                      defaultValue: "Loading media...",
+                    })}
+                  </span>
+                </div>
+              ) : lightboxMediaError || !lightboxDataUrl ? (
+                <div
+                  className="tool-call-imagegen-lightbox-loading"
+                  onClick={(event) => event.stopPropagation()}
+                  role="status"
+                >
+                  <span>
+                    {t("mediaLibrary.loadMediaFailed", {
+                      defaultValue: "Unable to load media file",
+                    })}
+                  </span>
+                </div>
+              ) : lightboxKind === "video" ? (
+                <video
+                  key={lightbox.id}
+                  className="media-library-lightbox-video"
+                  controls
+                  playsInline
+                  src={lightboxDataUrl}
+                  onClick={(event) => event.stopPropagation()}
+                />
+              ) : lightboxKind === "audio" ? (
+                <div
+                  className="media-library-lightbox-audio-card"
+                  onClick={(event) => event.stopPropagation()}
+                >
+                  <span className="media-library-av-orb">
+                    <Volume2 size={28} aria-hidden="true" />
+                  </span>
+                  <span className="media-library-lightbox-audio-title">
+                    {lightbox.fileName}
+                  </span>
+                  <audio controls src={lightboxDataUrl} />
+                </div>
+              ) : (
+                <img
+                  key={lightbox.id}
+                  src={lightboxDataUrl}
+                  alt={lightbox.prompt || lightbox.fileName}
+                  onClick={(event) => event.stopPropagation()}
+                />
+              )}
               <button
                 type="button"
                 className="image-library-lightbox-nav next"
@@ -1777,19 +2384,23 @@ export const ImageLibraryPanel = (): React.JSX.Element => {
                   {lightboxIndex >= 0
                     ? `${lightboxIndex + 1} / ${filtered.length} · `
                     : ""}
+                  {t(sourceLabelKey(resolveSourceKind(lightbox)))}
+                  {" · "}
                   {lightbox.model ? `${lightbox.model} · ` : ""}
                   {lightbox.provider ? `${lightbox.provider} · ` : ""}
                   {lightbox.createdAt}
                 </span>
-                <button
-                  type="button"
-                  className="tool-call-imagegen-download"
-                  onClick={() => void handleCopyImage(lightbox)}
-                  title={t("toolCall.imagegen.copyImageHint")}
-                >
-                  <Copy size={13} aria-hidden="true" />
-                  {t("toolCall.imagegen.copyImage")}
-                </button>
+                {lightboxKind === "image" ? (
+                  <button
+                    type="button"
+                    className="tool-call-imagegen-download"
+                    onClick={() => void handleCopyImage(lightbox)}
+                    title={t("toolCall.imagegen.copyImageHint")}
+                  >
+                    <Copy size={13} aria-hidden="true" />
+                    {t("toolCall.imagegen.copyImage")}
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   className="tool-call-imagegen-download"
@@ -1798,15 +2409,17 @@ export const ImageLibraryPanel = (): React.JSX.Element => {
                   <Download size={13} aria-hidden="true" />
                   {t("toolCall.imagegen.download")}
                 </button>
-                <button
-                  type="button"
-                  className="image-library-lightbox-action"
-                  title={t("settings.imageLibrarySetAsReference")}
-                  onClick={() => setAsReference(lightbox)}
-                >
-                  <Sparkles size={13} aria-hidden="true" />
-                  {t("settings.imageLibrarySetAsReference")}
-                </button>
+                {lightboxKind === "image" ? (
+                  <button
+                    type="button"
+                    className="image-library-lightbox-action"
+                    title={t("settings.imageLibrarySetAsReference")}
+                    onClick={() => setAsReference(lightbox)}
+                  >
+                    <Sparkles size={13} aria-hidden="true" />
+                    {t("settings.imageLibrarySetAsReference")}
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   className="image-library-lightbox-action"
@@ -1816,6 +2429,21 @@ export const ImageLibraryPanel = (): React.JSX.Element => {
                   <Send size={13} aria-hidden="true" />
                   {t("settings.imageLibrarySendToChat")}
                 </button>
+                {lightbox.conversationId && onNavigateToConversation ? (
+                  <button
+                    type="button"
+                    className="image-library-lightbox-action"
+                    title={t("mediaLibrary.jumpToConversation", {
+                      defaultValue: "Open conversation",
+                    })}
+                    onClick={() => void handleJumpToConversation(lightbox)}
+                  >
+                    <ArrowUpRight size={13} aria-hidden="true" />
+                    {t("mediaLibrary.jumpToConversation", {
+                      defaultValue: "Open conversation",
+                    })}
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   className="tool-call-imagegen-lightbox-close"
@@ -1945,15 +2573,19 @@ export const ImageLibraryPanel = (): React.JSX.Element => {
           y={contextMenu.y}
           onClose={() => setContextMenu(null)}
           items={[
-            {
-              id: "copy-image",
-              label: t("toolCall.imagegen.copyImage"),
-              icon: <Copy size={12} aria-hidden="true" />,
-              onClick: () => {
-                setContextMenu(null);
-                void handleCopyImage(contextMenu.record);
-              },
-            },
+            ...(resolveMediaKind(contextMenu.record) === "image"
+              ? [
+                  {
+                    id: "copy-image",
+                    label: t("toolCall.imagegen.copyImage"),
+                    icon: <Copy size={12} aria-hidden="true" />,
+                    onClick: () => {
+                      setContextMenu(null);
+                      void handleCopyImage(contextMenu.record);
+                    },
+                  },
+                ]
+              : []),
             {
               id: "download",
               label: t("toolCall.imagegen.download"),
@@ -1963,15 +2595,22 @@ export const ImageLibraryPanel = (): React.JSX.Element => {
                 void handleDownload(contextMenu.record);
               },
             },
-            {
-              id: "copy-prompt",
-              label: t("settings.imageLibraryCopyPrompt"),
-              icon: <Copy size={12} aria-hidden="true" />,
-              onClick: () => {
-                setContextMenu(null);
-                void copyText(contextMenu.record.prompt, "context-prompt");
-              },
-            },
+            ...(contextMenu.record.prompt
+              ? [
+                  {
+                    id: "copy-prompt",
+                    label: t("settings.imageLibraryCopyPrompt"),
+                    icon: <Copy size={12} aria-hidden="true" />,
+                    onClick: () => {
+                      setContextMenu(null);
+                      void copyText(
+                        contextMenu.record.prompt,
+                        "context-prompt",
+                      );
+                    },
+                  },
+                ]
+              : []),
             {
               id: "copy-name",
               label: t("settings.imageLibraryCopyFileName"),
@@ -1990,7 +2629,24 @@ export const ImageLibraryPanel = (): React.JSX.Element => {
                 void sendToChat(contextMenu.record);
               },
             },
-            ...(contextMenu.record.albumId
+            ...(contextMenu.record.conversationId && onNavigateToConversation
+              ? [
+                  {
+                    id: "jump-conversation",
+                    label: t("mediaLibrary.jumpToConversation", {
+                      defaultValue: "Open conversation",
+                    }),
+                    icon: <ArrowUpRight size={12} aria-hidden="true" />,
+                    onClick: () => {
+                      const rec = contextMenu.record;
+                      setContextMenu(null);
+                      void handleJumpToConversation(rec);
+                    },
+                  },
+                ]
+              : []),
+            ...(resolveMediaKind(contextMenu.record) === "image" &&
+            contextMenu.record.albumId
               ? [
                   {
                     id: "set-cover",
@@ -2024,15 +2680,45 @@ export const ImageLibraryPanel = (): React.JSX.Element => {
           y={cardMenu.y}
           onClose={() => setCardMenu(null)}
           items={[
+            ...(resolveMediaKind(cardMenu.record) === "image"
+              ? [
+                  {
+                    id: "copy-image",
+                    label: t("toolCall.imagegen.copyImage"),
+                    icon: <Copy size={12} aria-hidden="true" />,
+                    onClick: () => {
+                      setCardMenu(null);
+                      void handleCopyImage(cardMenu.record);
+                    },
+                  },
+                ]
+              : []),
             {
-              id: "copy-image",
-              label: t("toolCall.imagegen.copyImage"),
-              icon: <Copy size={12} aria-hidden="true" />,
+              id: "send-chat",
+              label: t("settings.imageLibrarySendToChat"),
+              icon: <Send size={12} aria-hidden="true" />,
               onClick: () => {
+                const rec = cardMenu.record;
                 setCardMenu(null);
-                void handleCopyImage(cardMenu.record);
+                void sendToChat(rec);
               },
             },
+            ...(cardMenu.record.conversationId && onNavigateToConversation
+              ? [
+                  {
+                    id: "jump-conversation",
+                    label: t("mediaLibrary.jumpToConversation", {
+                      defaultValue: "Open conversation",
+                    }),
+                    icon: <ArrowUpRight size={12} aria-hidden="true" />,
+                    onClick: () => {
+                      const rec = cardMenu.record;
+                      setCardMenu(null);
+                      void handleJumpToConversation(rec);
+                    },
+                  },
+                ]
+              : []),
             {
               id: "download",
               label: t("toolCall.imagegen.download"),

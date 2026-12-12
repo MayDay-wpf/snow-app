@@ -42,6 +42,10 @@ import {
   XCircle,
 } from "lucide-react";
 import { useI18n } from "../../i18n";
+import {
+  IMAGE_LIBRARY_CHANGED_EVENT,
+  subscribeDrawingReference,
+} from "../../utils/drawingReferenceBus";
 import { CustomSelect } from "../common/CustomSelect";
 import { ModelBrandIcon } from "../common/ModelBrandIcon";
 import {
@@ -814,27 +818,14 @@ export function DrawingPanelContent({
     [],
   );
 
-  // 图库面板「设为参考图」事件（跨组件联动；组件常驻渲染，挂载即监听）。
-  useEffect(() => {
-    const handleSetReference = (event: Event): void => {
-      const detail = (
-        event as CustomEvent<{ path?: unknown; mimeType?: unknown }>
-      ).detail;
-      if (typeof detail?.path !== "string" || !detail.path) {
-        return;
-      }
-      appendRefImages([
-        {
-          path: detail.path,
-          mimeType:
-            typeof detail.mimeType === "string" ? detail.mimeType : "image/png",
-        },
-      ]);
-    };
-    window.addEventListener("drawing:set-reference", handleSetReference);
-    return () =>
-      window.removeEventListener("drawing:set-reference", handleSetReference);
-  }, [appendRefImages]);
+  // 图库面板 / 对话原生生图卡片「设为参考图」事件（含懒加载挂载前的队列兜底）。
+  useEffect(
+    () =>
+      subscribeDrawingReference((ref) => {
+        appendRefImages([ref]);
+      }),
+    [appendRefImages],
+  );
 
   const [gen, setGen] = useState<GenerationState>({ status: "idle" });
   /** 用户已取消当前生成：IPC 完成后丢弃结果（后端无中断通道，仅前端放弃）。 */
@@ -1867,13 +1858,15 @@ export function DrawingPanelContent({
     try {
       const records = await window.snow.listImageLibrary();
       setLibrary(
-        records.map((record) => ({
-          id: record.id,
-          relativePath: record.relativePath,
-          mimeType: record.mimeType,
-          prompt: record.prompt,
-          createdAt: record.createdAt,
-        })),
+        records
+          .filter((record) => (record.mediaKind ?? "image") === "image")
+          .map((record) => ({
+            id: record.id,
+            relativePath: record.relativePath,
+            mimeType: record.mimeType,
+            prompt: record.prompt,
+            createdAt: record.createdAt,
+          })),
       );
     } catch (error) {
       console.warn("[ai-drawing] list image library failed", error);
@@ -1882,6 +1875,18 @@ export function DrawingPanelContent({
 
   useEffect(() => {
     void loadLibrary();
+  }, [loadLibrary]);
+
+  useEffect(() => {
+    const handleLibraryChanged = (): void => {
+      void loadLibrary();
+    };
+    window.addEventListener(IMAGE_LIBRARY_CHANGED_EVENT, handleLibraryChanged);
+    return () =>
+      window.removeEventListener(
+        IMAGE_LIBRARY_CHANGED_EVENT,
+        handleLibraryChanged,
+      );
   }, [loadLibrary]);
 
   // tab 重新激活（false → true）时刷新配置/模型/图库，跟随设置页变更。

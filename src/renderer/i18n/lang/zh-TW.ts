@@ -2474,13 +2474,13 @@ export const zhTW = {
   "settings.imagegenExecutionModeAsync": "總是異步（後台生成後喚起）",
   "toolCall.imagegen.asyncPendingNotice":
     "任務已提交至後台隊列異步生成，生成完成後將自動通知。",
-  "settings.imageLibrary": "圖片庫",
+  "settings.imageLibrary": "媒體庫",
   "settings.imageLibraryAlbums": "相冊",
   "settings.imageLibraryDescription":
-    "管理 AI 生成的圖片（自動落盤儲存，刪除會同步移除會話中的對應圖片）",
+    "統一管理 AI 生成與對話上傳的圖片、影片和音訊（自動落盤儲存，刪除會同步移除會話中的對應引用）",
   "settings.imageLibraryRefresh": "重新整理",
-  "settings.imageLibraryImport": "匯入圖片",
-  "settings.imageLibrarySelectImages": "選擇要匯入的圖片",
+  "settings.imageLibraryImport": "匯入媒體",
+  "settings.imageLibrarySelectImages": "選擇要匯入的媒體檔案",
   "settings.imageLibraryAlbumAll": "全部",
   "settings.imageLibraryAlbumNone": "未分類",
   "settings.imageLibraryAlbumCreate": "新增相冊",

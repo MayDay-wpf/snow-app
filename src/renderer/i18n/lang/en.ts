@@ -2615,13 +2615,13 @@ export const en = {
     "Always Async (Background with wakeup)",
   "toolCall.imagegen.asyncPendingNotice":
     "Task submitted to background queue for async generation; you will be notified upon completion.",
-  "settings.imageLibrary": "Image library",
+  "settings.imageLibrary": "Media library",
   "settings.imageLibraryAlbums": "Albums",
   "settings.imageLibraryDescription":
-    "Manage AI-generated images (stored on disk; deleting one also removes it from conversations)",
+    "Manage AI-generated and uploaded images, videos, and audio (stored on disk; deleting removes references from conversations)",
   "settings.imageLibraryRefresh": "Refresh",
-  "settings.imageLibraryImport": "Import images",
-  "settings.imageLibrarySelectImages": "Select images to import",
+  "settings.imageLibraryImport": "Import media",
+  "settings.imageLibrarySelectImages": "Select media files to import",
   "settings.imageLibraryAlbumAll": "All",
   "settings.imageLibraryAlbumNone": "Uncategorized",
   "settings.imageLibraryAlbumCreate": "New album",
