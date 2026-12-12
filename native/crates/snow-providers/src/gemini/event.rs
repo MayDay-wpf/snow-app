@@ -5,6 +5,10 @@ use crate::diagnostic as eprintln;
 use serde_json::Value;
 
 use crate::api::common::{read_first_i64, read_string};
+use crate::native_tools::{
+    NativeToolActivity, NativeToolCitation, NativeToolCitationKind, NativeToolKind,
+    NativeToolProvider, NativeToolSource, NativeToolStatus, NativeToolTracker,
+};
 use crate::storage::services::chat_conversations::ChatTokenUsage;
 
 fn unwrap_response_envelope(event: &Value) -> &Value {
@@ -76,6 +80,7 @@ pub(super) fn process_gemini_sse_event_block(
     thinking_chunks: &mut Vec<String>,
     tool_calls: &mut Vec<Value>,
     signature_parts: &mut Vec<Value>,
+    native_tool_tracker: &mut NativeToolTracker,
     response_id: &mut String,
     response_model: &mut String,
     response_status: &mut String,
@@ -117,6 +122,7 @@ pub(super) fn process_gemini_sse_event_block(
             thinking_chunks,
             tool_calls,
             signature_parts,
+            native_tool_tracker,
             response_id,
             response_model,
             response_status,
@@ -166,6 +172,7 @@ pub(super) fn process_gemini_sse_event_block(
                 thinking_chunks,
                 tool_calls,
                 signature_parts,
+                native_tool_tracker,
                 response_id,
                 response_model,
                 response_status,
@@ -204,6 +211,7 @@ fn process_gemini_event(
     thinking_chunks: &mut Vec<String>,
     tool_calls: &mut Vec<Value>,
     signature_parts: &mut Vec<Value>,
+    native_tool_tracker: &mut NativeToolTracker,
     response_id: &mut String,
     response_model: &mut String,
     response_status: &mut String,
@@ -243,6 +251,9 @@ fn process_gemini_event(
             return Ok(());
         }
     }
+
+    let mut saw_candidate_grounding = false;
+    let mut any_finish_reason = false;
 
     if let Some(candidates) = event.get("candidates").and_then(Value::as_array) {
         for candidate in candidates {
@@ -298,21 +309,260 @@ fn process_gemini_event(
                 }
             }
 
-            if let Some(finish_reason) = candidate
+            let candidate_finish_reason = candidate
                 .get("finishReason")
+                .or_else(|| candidate.get("finish_reason"))
                 .and_then(Value::as_str)
-                .filter(|value| !value.is_empty())
-            {
+                .filter(|value| !value.is_empty());
+
+            if let Some(finish_reason) = candidate_finish_reason {
+                any_finish_reason = true;
                 *response_status = match finish_reason {
                     "STOP" => "completed".to_string(),
                     "MAX_TOKENS" => "max_tokens".to_string(),
                     other => other.to_lowercase(),
                 };
             }
+
+            if let Some(grounding) = candidate
+                .get("groundingMetadata")
+                .or_else(|| candidate.get("grounding_metadata"))
+                .filter(|value| value.is_object())
+            {
+                saw_candidate_grounding = true;
+                apply_gemini_grounding_metadata(
+                    grounding,
+                    candidate_finish_reason.is_some(),
+                    native_tool_tracker,
+                );
+            } else if candidate_finish_reason.is_some() {
+                if let Some(activity) = native_tool_tracker
+                    .get_activity_mut(&NativeToolTracker::gemini_google_search_id())
+                {
+                    if activity.status == NativeToolStatus::InProgress {
+                        activity.status = NativeToolStatus::Completed;
+                    }
+                }
+            }
+        }
+    }
+
+    if !saw_candidate_grounding {
+        if let Some(grounding) = event
+            .get("groundingMetadata")
+            .or_else(|| event.get("grounding_metadata"))
+            .filter(|value| value.is_object())
+        {
+            apply_gemini_grounding_metadata(grounding, any_finish_reason, native_tool_tracker);
         }
     }
 
     Ok(())
+}
+
+fn apply_gemini_grounding_metadata(
+    grounding: &Value,
+    completed: bool,
+    tracker: &mut NativeToolTracker,
+) {
+    let queries: Vec<String> = grounding
+        .get("webSearchQueries")
+        .or_else(|| grounding.get("web_search_queries"))
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| item.as_str().map(str::trim))
+                .filter(|q| !q.is_empty())
+                .map(ToString::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let chunk_entries: Vec<Option<(Option<String>, String)>> = grounding
+        .get("groundingChunks")
+        .or_else(|| grounding.get("grounding_chunks"))
+        .and_then(Value::as_array)
+        .map(|chunks| {
+            chunks
+                .iter()
+                .map(|chunk| {
+                    let web = chunk.get("web")?;
+                    let uri = web
+                        .get("uri")
+                        .or_else(|| web.get("url"))
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .filter(|value| !value.is_empty())?
+                        .to_string();
+                    let title = web
+                        .get("title")
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .filter(|value| !value.is_empty())
+                        .map(ToString::to_string);
+                    Some((title, uri))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let supports = grounding
+        .get("groundingSupports")
+        .or_else(|| grounding.get("grounding_supports"))
+        .and_then(Value::as_array);
+
+    let has_chunks = chunk_entries.iter().any(Option::is_some);
+    let has_supports = supports.is_some_and(|items| !items.is_empty());
+    if queries.is_empty() && !has_chunks && !has_supports {
+        return;
+    }
+
+    let search_id = NativeToolTracker::gemini_google_search_id();
+    let status = if completed
+        || tracker
+            .get_activity(&search_id)
+            .is_some_and(|existing| existing.status == NativeToolStatus::Completed)
+    {
+        NativeToolStatus::Completed
+    } else {
+        NativeToolStatus::InProgress
+    };
+
+    let sources: Vec<NativeToolSource> = chunk_entries
+        .iter()
+        .flatten()
+        .map(|(title, uri)| NativeToolSource {
+            title: title.clone(),
+            url: uri.clone(),
+            domain: None,
+            snippet: None,
+        })
+        .collect();
+
+    tracker.upsert_activity(NativeToolActivity {
+        id: search_id.clone(),
+        kind: NativeToolKind::WebSearch,
+        raw_type: "google_search".to_string(),
+        provider: NativeToolProvider::Gemini,
+        status,
+        output_index: None,
+        action: Some("search".to_string()),
+        query: queries.first().cloned(),
+        queries: (!queries.is_empty()).then_some(queries),
+        target_url: None,
+        pattern: None,
+        sources: (!sources.is_empty()).then_some(sources),
+        code: None,
+        container_id: None,
+        outputs: None,
+        server_label: None,
+        tool_name: None,
+        arguments_json: None,
+        tools: None,
+        error: None,
+        prompt: None,
+        raw_item: None,
+    });
+
+    for (title, uri) in chunk_entries.iter().flatten() {
+        tracker.add_citation(NativeToolCitation {
+            id: String::new(),
+            kind: NativeToolCitationKind::UrlCitation,
+            url: Some(uri.clone()),
+            title: title.clone(),
+            domain: None,
+            file_id: None,
+            filename: None,
+            container_id: None,
+            start_index: None,
+            end_index: None,
+            quote: None,
+            text: None,
+        });
+    }
+
+    if let Some(supports) = supports {
+        let accumulated_sources = tracker
+            .get_activity(&search_id)
+            .and_then(|activity| activity.sources.clone())
+            .unwrap_or_default();
+        for support in supports {
+            let segment = support.get("segment");
+            let segment_text = segment
+                .and_then(|seg| seg.get("text"))
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(ToString::to_string);
+            let start_index = segment
+                .and_then(|seg| seg.get("startIndex").or_else(|| seg.get("start_index")))
+                .and_then(Value::as_u64);
+            let end_index = segment
+                .and_then(|seg| seg.get("endIndex").or_else(|| seg.get("end_index")))
+                .and_then(Value::as_u64);
+
+            let chunk_indices: Vec<usize> = support
+                .get("groundingChunkIndices")
+                .or_else(|| support.get("grounding_chunk_indices"))
+                .and_then(Value::as_array)
+                .map(|items| {
+                    items
+                        .iter()
+                        .filter_map(Value::as_u64)
+                        .filter_map(|idx| usize::try_from(idx).ok())
+                        .collect()
+                })
+                .unwrap_or_default();
+
+            let mut emitted_for_support = false;
+            for chunk_idx in chunk_indices {
+                let resolved = chunk_entries
+                    .get(chunk_idx)
+                    .and_then(|entry| entry.as_ref())
+                    .map(|(title, uri)| (title.clone(), uri.clone()))
+                    .or_else(|| {
+                        accumulated_sources
+                            .get(chunk_idx)
+                            .map(|source| (source.title.clone(), source.url.clone()))
+                    });
+                if let Some((title, uri)) = resolved {
+                    emitted_for_support = true;
+                    tracker.add_citation(NativeToolCitation {
+                        id: String::new(),
+                        kind: NativeToolCitationKind::GroundingSupport,
+                        url: Some(uri),
+                        title,
+                        domain: None,
+                        file_id: None,
+                        filename: None,
+                        container_id: None,
+                        start_index,
+                        end_index,
+                        quote: segment_text.clone(),
+                        text: segment_text.clone(),
+                    });
+                }
+            }
+
+            if !emitted_for_support && (segment_text.is_some() || start_index.is_some()) {
+                tracker.add_citation(NativeToolCitation {
+                    id: String::new(),
+                    kind: NativeToolCitationKind::GroundingSupport,
+                    url: None,
+                    title: None,
+                    domain: None,
+                    file_id: None,
+                    filename: None,
+                    container_id: None,
+                    start_index,
+                    end_index,
+                    quote: segment_text.clone(),
+                    text: segment_text,
+                });
+            }
+        }
+    }
 }
 
 /// 将一条 functionCall 合并进工具调用列表，兼容流式 relay 的增量返回：
@@ -392,5 +642,140 @@ fn merge_function_call_args(target: &mut Value, incoming: &Value) {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn grounding_metadata_merges_additively_across_chunks_and_supports_snake_case() {
+        let mut content_chunks = Vec::new();
+        let mut thinking_chunks = Vec::new();
+        let mut tool_calls = Vec::new();
+        let mut signature_parts = Vec::new();
+        let mut tracker = NativeToolTracker::default();
+        let mut response_id = String::new();
+        let mut response_model = String::new();
+        let mut response_status = String::from("completed");
+        let mut token_usage = ChatTokenUsage::default();
+        let mut tool_args_delta = String::new();
+        let mut stream_finished = false;
+
+        // Chunk 1: queries + groundingChunks (no finishReason)
+        let chunk1 = concat!(
+            "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Rust 2024\"}]},",
+            "\"groundingMetadata\":{\"webSearchQueries\":[\"rust 2024 edition\"],",
+            "\"groundingChunks\":[{\"web\":{\"uri\":\"https://www.rust-lang.org/\",\"title\":\"Rust Lang\"}}]}}]}"
+        );
+        process_gemini_sse_event_block(
+            chunk1,
+            &mut content_chunks,
+            &mut thinking_chunks,
+            &mut tool_calls,
+            &mut signature_parts,
+            &mut tracker,
+            &mut response_id,
+            &mut response_model,
+            &mut response_status,
+            &mut token_usage,
+            &mut tool_args_delta,
+            &mut stream_finished,
+        );
+        assert!(!stream_finished);
+        assert!(tool_calls.is_empty());
+        assert_eq!(tracker.activities().len(), 1);
+        assert_eq!(tracker.activities()[0].id, "gemini-google-search");
+        assert_eq!(tracker.activities()[0].status, NativeToolStatus::InProgress);
+        assert_eq!(
+            tracker.activities()[0].queries.as_deref(),
+            Some(&["rust 2024 edition".to_string()][..])
+        );
+        assert_eq!(tracker.activities()[0].sources.as_ref().unwrap().len(), 1);
+
+        // Chunk 2: only groundingSupports + finishReason (must preserve prior queries and sources!)
+        let chunk2 = concat!(
+            "data: {\"candidates\":[{\"finishReason\":\"STOP\",",
+            "\"grounding_metadata\":{\"grounding_supports\":[{\"segment\":{\"text\":\"Rust 2024 is out\",\"start_index\":0,\"end_index\":16},\"grounding_chunk_indices\":[0]}]}}]}"
+        );
+        process_gemini_sse_event_block(
+            chunk2,
+            &mut content_chunks,
+            &mut thinking_chunks,
+            &mut tool_calls,
+            &mut signature_parts,
+            &mut tracker,
+            &mut response_id,
+            &mut response_model,
+            &mut response_status,
+            &mut token_usage,
+            &mut tool_args_delta,
+            &mut stream_finished,
+        );
+        assert!(stream_finished);
+        assert!(tool_calls.is_empty());
+        assert_eq!(tracker.activities().len(), 1);
+        let activity = &tracker.activities()[0];
+        assert_eq!(activity.status, NativeToolStatus::Completed);
+        assert_eq!(
+            activity.queries.as_deref(),
+            Some(&["rust 2024 edition".to_string()][..])
+        );
+        assert_eq!(activity.sources.as_ref().unwrap().len(), 1);
+        assert_eq!(
+            activity.sources.as_ref().unwrap()[0].url,
+            "https://www.rust-lang.org/"
+        );
+
+        // Should have both url_citation (from chunk 1) and grounding_support (from chunk 2)
+        assert_eq!(tracker.citations().len(), 2);
+        assert_eq!(tracker.citations()[0].kind, NativeToolCitationKind::UrlCitation);
+        assert_eq!(
+            tracker.citations()[1].kind,
+            NativeToolCitationKind::GroundingSupport
+        );
+        assert_eq!(
+            tracker.citations()[1].url.as_deref(),
+            Some("https://www.rust-lang.org/")
+        );
+        assert_eq!(
+            tracker.citations()[1].quote.as_deref(),
+            Some("Rust 2024 is out")
+        );
+        assert_eq!(tracker.citations()[1].start_index, Some(0));
+        assert_eq!(tracker.citations()[1].end_index, Some(16));
+    }
+
+    #[test]
+    fn empty_grounding_metadata_does_not_create_activity() {
+        let mut content_chunks = Vec::new();
+        let mut thinking_chunks = Vec::new();
+        let mut tool_calls = Vec::new();
+        let mut signature_parts = Vec::new();
+        let mut tracker = NativeToolTracker::default();
+        let mut response_id = String::new();
+        let mut response_model = String::new();
+        let mut response_status = String::from("completed");
+        let mut token_usage = ChatTokenUsage::default();
+        let mut tool_args_delta = String::new();
+        let mut stream_finished = false;
+
+        let chunk = r#"data: {"candidates":[{"content":{"parts":[{"text":"hi"}]},"groundingMetadata":{},"finishReason":"STOP"}]}"#;
+        process_gemini_sse_event_block(
+            chunk,
+            &mut content_chunks,
+            &mut thinking_chunks,
+            &mut tool_calls,
+            &mut signature_parts,
+            &mut tracker,
+            &mut response_id,
+            &mut response_model,
+            &mut response_status,
+            &mut token_usage,
+            &mut tool_args_delta,
+            &mut stream_finished,
+        );
+        assert!(tracker.is_empty());
     }
 }

@@ -36,6 +36,7 @@ const EDIT_TOOLS = new Set([
   "filesystem-replace_edit",
   "filesystem-create",
   "filesystem-copy",
+  "filesystem-apply_patch",
 ]);
 
 const classifyTool = (name: string): ActivityKind => {
@@ -106,7 +107,12 @@ const extractTarget = (
   switch (kind) {
     case "read":
     case "edit": {
-      const path = pickString(args, "filePath", "path");
+      const op = args?.operation;
+      const opPath =
+        op && typeof op === "object" && !Array.isArray(op)
+          ? pickString(op as Record<string, unknown>, "path")
+          : null;
+      const path = pickString(args, "filePath", "path") ?? opPath;
       return path ? fileLabel(path) : null;
     }
     case "search": {

@@ -176,6 +176,7 @@ pub async fn call_mcp_tool(
                 | "filesystem-replace_edit"
                 | "filesystem-create"
                 | "filesystem-copy"
+                | "filesystem-apply_patch"
                 | "grep-search"
                 | "grep-find"
                 | "bash-terminal-execute"
@@ -357,6 +358,26 @@ pub async fn call_mcp_tool(
         ensure_project_tool_enabled(project_id.as_deref(), &tool_full_name, project_override).await?;
     }
 
+    let mut args = args;
+    if tool_full_name == "filesystem-apply_patch"
+        && args
+            .get("filePath")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .unwrap_or("")
+            .is_empty()
+    {
+        if let Some(op_path) = args
+            .get("operation")
+            .and_then(|op| op.get("path"))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            args["filePath"] = Value::String(op_path.to_string());
+        }
+    }
+
     let (args, uses_remote_workspace) =
         prepare_remote_workspace_args(&tool_full_name, args, project_id.as_deref()).await?;
 
@@ -381,6 +402,16 @@ pub async fn call_mcp_tool(
                 )
                 .await?;
                 resolved["sourceFilePath"] = source_args["filePath"].clone();
+            }
+        } else if tool_full_name == "filesystem-apply_patch" {
+            if let Some(fp) = resolved
+                .get("filePath")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+            {
+                if let Some(op) = resolved.get_mut("operation").and_then(Value::as_object_mut) {
+                    op.insert("path".to_string(), Value::String(fp));
+                }
             }
         }
         resolved

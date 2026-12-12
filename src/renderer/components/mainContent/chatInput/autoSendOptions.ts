@@ -8,11 +8,13 @@ import type { ChatInputSendOptions } from "./types";
 type AutoSendChatInputSendOptions = ChatInputSendOptions & {
   /** One-shot effective Fast Mode resolved from the scheduled profile. */
   responsesFastMode?: string | null;
+  responsesNativeToolsJson?: string | null;
 };
 
 type AutoSendRunOverride = ScheduledTaskRunOptions & {
   /** Optional future/bridge-provided one-shot Fast Mode override. */
   responsesFastMode?: string | null;
+  responsesNativeToolsJson?: string | null;
 };
 
 type AutoSendApiConfig = Pick<
@@ -75,6 +77,14 @@ export const resolveAutoSendOptions = ({
             selectedProfileConfig as ApiConfigRecord,
           )
         : undefined;
+  const explicitNativeToolsJson = (
+    autoSendOverride as AutoSendRunOverride | null
+  )?.responsesNativeToolsJson;
+  const responsesNativeToolsJson =
+    typeof explicitNativeToolsJson === "string" &&
+    explicitNativeToolsJson.trim()
+      ? explicitNativeToolsJson.trim()
+      : undefined;
   const basicModel = nonEmpty(autoSendOverride?.basicModel);
   const thinkingStrength = nonEmpty(autoSendOverride?.thinkingStrength);
   const options: AutoSendChatInputSendOptions = { origin: "internal" };
@@ -85,6 +95,9 @@ export const resolveAutoSendOptions = ({
   if (thinkingStrength) options.thinkingStrength = thinkingStrength;
   if (responsesFastMode !== undefined) {
     options.responsesFastMode = responsesFastMode;
+  }
+  if (responsesNativeToolsJson !== undefined) {
+    options.responsesNativeToolsJson = responsesNativeToolsJson;
   }
 
   return options;

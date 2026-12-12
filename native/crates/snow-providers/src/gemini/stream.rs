@@ -16,7 +16,8 @@ use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
 use crate::api::common::{
-    emit_stream_chunk, emit_tool_args_probe, inject_custom_headers, ThinkingStreamTracker,
+    emit_native_tool_chunk, emit_stream_chunk, emit_tool_args_probe, inject_custom_headers,
+    ThinkingStreamTracker,
 };
 use crate::api::common::StreamSink;
 use crate::api::responses::ResponsesApiStreamChunk;
@@ -29,6 +30,7 @@ use crate::api::retry::{
 use crate::api::oauth::plugin::response as plugin_response;
 use crate::api::request_proxy;
 use crate::api::sse::{read_sse_stream_until_terminal, SseStreamEnd};
+use crate::native_tools::{NativeToolProvider, NativeToolTracker};
 use crate::storage::services::chat_conversations::ChatTokenUsage;
 
 pub(super) struct GeminiStreamResult {
@@ -36,6 +38,8 @@ pub(super) struct GeminiStreamResult {
     pub content: String,
     pub thinking: String,
     pub thinking_blocks_json: String,
+    pub content_blocks_json: String,
+    pub native_tool_events_json: Option<String>,
     pub model: String,
     pub status: String,
     pub interruption_reason: Option<StreamInterruptionReason>,
@@ -89,6 +93,7 @@ pub(super) async fn collect_gemini_stream(
                     ttft_ms,
                     vision_status: None,
                     retry_backoff_ms: Some(retry_backoff_ms(retry_options, attempt)),
+                    native_tool_events_json: None,
                 },
                 ThreadsafeFunctionCallMode::NonBlocking,
             );
@@ -119,6 +124,8 @@ pub(super) async fn collect_gemini_stream(
                 content: String::new(),
                 thinking: String::new(),
                 thinking_blocks_json: "[]".to_string(),
+                content_blocks_json: "[]".to_string(),
+                native_tool_events_json: None,
                 model: String::new(),
                 status: String::from("cancelled"),
                 interruption_reason: None,
@@ -138,6 +145,8 @@ pub(super) async fn collect_gemini_stream(
                     content: String::new(),
                     thinking: String::new(),
                     thinking_blocks_json: "[]".to_string(),
+                    content_blocks_json: "[]".to_string(),
+                    native_tool_events_json: None,
                     model: String::new(),
                     status: String::from("cancelled"),
                     interruption_reason: None,
@@ -169,6 +178,8 @@ pub(super) async fn collect_gemini_stream(
                         content: String::new(),
                         thinking: String::new(),
                         thinking_blocks_json: "[]".to_string(),
+                        content_blocks_json: "[]".to_string(),
+                        native_tool_events_json: None,
                         model: String::new(),
                         status: String::from("cancelled"),
                         interruption_reason: None,
@@ -221,6 +232,7 @@ pub(super) async fn collect_gemini_stream(
                                 ttft_ms,
                                 vision_status: None,
                                 retry_backoff_ms: Some(retry_backoff_ms(retry_options, attempt)),
+                                native_tool_events_json: None,
                             },
                             ThreadsafeFunctionCallMode::NonBlocking,
                         );
@@ -272,6 +284,7 @@ pub(super) async fn collect_gemini_stream(
                             ttft_ms,
                             vision_status: None,
                             retry_backoff_ms: Some(retry_backoff_ms(retry_options, attempt)),
+                            native_tool_events_json: None,
                         },
                         ThreadsafeFunctionCallMode::NonBlocking,
                     );
@@ -308,6 +321,7 @@ pub(super) async fn collect_gemini_stream(
         let mut thinking_chunks = Vec::new();
         let mut tool_calls = Vec::new();
         let mut signature_parts = Vec::new();
+        let mut native_tool_tracker = NativeToolTracker::default();
         let mut response_id = String::new();
         let mut response_model = String::new();
         let mut response_status = String::from("completed");
@@ -323,6 +337,7 @@ pub(super) async fn collect_gemini_stream(
             ($event_block:expr) => {{
                 let content_start_index = content_chunks.len();
                 let thinking_start_index = thinking_chunks.len();
+                let prev_native_snapshot = native_tool_tracker.to_snapshot_json();
                 let mut tool_args_delta = String::new();
                 super::event::process_gemini_sse_event_block(
                     $event_block,
@@ -330,6 +345,7 @@ pub(super) async fn collect_gemini_stream(
                     &mut thinking_chunks,
                     &mut tool_calls,
                     &mut signature_parts,
+                    &mut native_tool_tracker,
                     &mut response_id,
                     &mut response_model,
                     &mut response_status,
@@ -342,13 +358,14 @@ pub(super) async fn collect_gemini_stream(
                 if ttft_ms == 0 {
                     ttft_ms = stream_start.elapsed().as_millis() as i64;
                 }
+                let elapsed_ms = stream_start.elapsed().as_millis() as i64;
                 emit_stream_chunk(
                     on_chunk,
                     content_delta,
                     thinking_delta,
                     &mut stream_token_count,
                     &mut thinking_tracker,
-                    stream_start.elapsed().as_millis() as i64,
+                    elapsed_ms,
                     ttft_ms,
                 );
                 emit_tool_args_probe(
@@ -356,9 +373,20 @@ pub(super) async fn collect_gemini_stream(
                     &mut stream_token_count,
                     &thinking_tracker,
                     &tool_args_delta,
-                    stream_start.elapsed().as_millis() as i64,
+                    elapsed_ms,
                     ttft_ms,
                 );
+                let next_native_snapshot = native_tool_tracker.to_snapshot_json();
+                if next_native_snapshot.is_some() && next_native_snapshot != prev_native_snapshot {
+                    emit_native_tool_chunk(
+                        on_chunk,
+                        next_native_snapshot,
+                        stream_token_count,
+                        &thinking_tracker,
+                        elapsed_ms,
+                        ttft_ms,
+                    );
+                }
             }};
         }
 
@@ -408,7 +436,11 @@ pub(super) async fn collect_gemini_stream(
                 && should_retry_empty_response(
                     attempt,
                     retry_options,
-                    attempt_has_payload(&content_chunks, &thinking_chunks, !tool_calls.is_empty()),
+                    attempt_has_payload(
+                        &content_chunks,
+                        &thinking_chunks,
+                        !tool_calls.is_empty() || !native_tool_tracker.is_empty(),
+                    ),
                 )
             {
                 retry_empty_attempt!();
@@ -425,7 +457,7 @@ pub(super) async fn collect_gemini_stream(
             ));
             let progress = StreamAttemptProgress {
                 visible_content_chars: visible_content_char_count(&content_chunks),
-                has_tool_state: !tool_calls.is_empty(),
+                has_tool_state: !tool_calls.is_empty() || !native_tool_tracker.is_empty(),
                 has_pending_tool_fragments: false,
                 provider_terminal: stream_finished,
                 user_cancelled: cancel_token.is_cancelled(),
@@ -458,6 +490,7 @@ pub(super) async fn collect_gemini_stream(
                             ttft_ms,
                             vision_status: None,
                             retry_backoff_ms: Some(retry_backoff_ms(retry_options, attempt)),
+                            native_tool_events_json: None,
                         },
                         ThreadsafeFunctionCallMode::NonBlocking,
                     );
@@ -505,6 +538,13 @@ pub(super) async fn collect_gemini_stream(
             }
         }
 
+        let failed = response_status == "failed";
+        let completed = response_status == "completed";
+        native_tool_tracker.settle_in_progress(failed, completed);
+        let native_tool_events_json = native_tool_tracker.to_snapshot_json();
+        let content_blocks_json =
+            native_tool_tracker.to_content_blocks_json(NativeToolProvider::Gemini);
+
         let content = content_chunks.join("").trim().to_string();
         let thinking = thinking_chunks.join("").trim().to_string();
         let tool_calls_json =
@@ -517,6 +557,8 @@ pub(super) async fn collect_gemini_stream(
             content,
             thinking,
             thinking_blocks_json,
+            content_blocks_json,
+            native_tool_events_json,
             model: response_model,
             status: response_status,
             interruption_reason,
@@ -548,4 +590,62 @@ pub(super) fn build_header_map(custom_headers: &HashMap<String, String>) -> Resu
     )?;
 
     Ok(headers)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::native_tools::{NativeToolStatus, SNOW_NATIVE_TOOL_SNAPSHOT_BLOCK_TYPE};
+
+    #[test]
+    fn gemini_native_tool_counts_as_payload_and_settles_at_stream_end() {
+        let mut content_chunks = Vec::new();
+        let mut thinking_chunks = Vec::new();
+        let mut tool_calls = Vec::new();
+        let mut signature_parts = Vec::new();
+        let mut tracker = NativeToolTracker::default();
+        let mut response_id = String::new();
+        let mut response_model = String::new();
+        let mut response_status = String::from("completed");
+        let mut token_usage = ChatTokenUsage::default();
+        let mut tool_args_delta = String::new();
+        let mut stream_finished = false;
+
+        let chunk = r#"data: {"candidates":[{"groundingMetadata":{"webSearchQueries":["snow app"]}}]}"#;
+        super::super::event::process_gemini_sse_event_block(
+            chunk,
+            &mut content_chunks,
+            &mut thinking_chunks,
+            &mut tool_calls,
+            &mut signature_parts,
+            &mut tracker,
+            &mut response_id,
+            &mut response_model,
+            &mut response_status,
+            &mut token_usage,
+            &mut tool_args_delta,
+            &mut stream_finished,
+        );
+
+        assert!(!tracker.is_empty());
+        assert!(attempt_has_payload(
+            &content_chunks,
+            &thinking_chunks,
+            !tool_calls.is_empty() || !tracker.is_empty(),
+        ));
+        assert_eq!(tracker.activities()[0].status, NativeToolStatus::InProgress);
+
+        // Stream finishes without finishReason -> incomplete on transport cut, completed on completed
+        tracker.settle_in_progress(false, false);
+        assert_eq!(tracker.activities()[0].status, NativeToolStatus::Incomplete);
+
+        let blocks: Value =
+            serde_json::from_str(&tracker.to_content_blocks_json(NativeToolProvider::Gemini))
+                .unwrap();
+        assert_eq!(
+            blocks[0]["type"].as_str(),
+            Some(SNOW_NATIVE_TOOL_SNAPSHOT_BLOCK_TYPE)
+        );
+        assert_eq!(blocks[0]["provider"].as_str(), Some("gemini"));
+    }
 }

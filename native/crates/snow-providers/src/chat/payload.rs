@@ -8,7 +8,9 @@ use serde_json::{json, Value};
 use crate::api::config::{
     effective_max_tokens, normalize_base_url, resolve_advanced_model, resolve_sdk_api_base_url,
 };
-use crate::api::conversation::images::{guard_inline_images, guard_tool_result_images};
+use crate::api::conversation::images::{
+    append_unsupported_media_fallback_text, guard_inline_images, guard_tool_result_images,
+};
 use crate::api::conversation::{parse_chat_message_content, ParsedChatMessageContent};
 use crate::api::responses::ResponsesApiRequest;
 use crate::storage::services::chat_conversations::ChatContextMessage;
@@ -333,9 +335,10 @@ fn build_chat_content(
     if skip_image_parsing {
         return Ok(Value::String(content.to_string()));
     }
-    let ParsedChatMessageContent { text, images } =
+    let ParsedChatMessageContent { text, images, media } =
         parse_chat_message_content(content, database_path)?;
     let (text, images) = guard_inline_images(text, images, supports_vision);
+    let text = append_unsupported_media_fallback_text(text, &media, "unsupported provider: chat");
     let text = if text.is_empty() {
         content.to_string()
     } else {

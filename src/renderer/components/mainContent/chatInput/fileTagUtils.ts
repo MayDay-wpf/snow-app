@@ -1,3 +1,7 @@
+import {
+  classifyMediaKindFromPath,
+  getMediaMimeTypeFromPath,
+} from "../../../../shared/nativeTools";
 import { getActiveLocale } from "../../../i18n";
 import { getPluginChipIconHtml } from "../../../plugins/pluginChipIcon";
 import {
@@ -46,6 +50,14 @@ export type MentionTag = FileTag | SkillTag | PluginTag;
 export type ImageTag = {
   name: string;
   dataUrl: string;
+  index?: number;
+};
+
+export type MediaTag = {
+  kind: "video" | "audio";
+  name: string;
+  source: string;
+  mimeType?: string;
   index?: number;
 };
 
@@ -262,6 +274,7 @@ export type ContentSegment =
   | { type: "text"; content: string }
   | { type: "file"; tag: FileTag }
   | { type: "image"; tag: ImageTag }
+  | { type: "media"; tag: MediaTag }
   | { type: "commit"; tag: CommitTag }
   | { type: "change"; tag: ChangeTag }
   | { type: "text-snippet"; tag: TextSnippetTag }
@@ -395,6 +408,9 @@ export const encodeFileTag = (tag: FileTag): string => {
 
 export const encodeImageTag = (tag: ImageTag): string =>
   `@@image:${tag.dataUrl}@@`;
+
+export const encodeMediaTag = (tag: MediaTag): string =>
+  `@@media:${tag.source}@@`;
 
 export const encodeCommitTag = (tag: CommitTag): string =>
   `@@commit:${JSON.stringify({
@@ -649,8 +665,65 @@ export const buildTextSnippetSummary = (text: string, maxLen = 30): string => {
   return summary.length > maxLen ? `${summary.slice(0, maxLen)}...` : summary;
 };
 
+const MEDIA_EXT_BY_MIME: Record<string, string> = {
+  "video/mp4": "mp4",
+  "video/webm": "webm",
+  "video/quicktime": "mov",
+  "video/x-m4v": "m4v",
+  "video/x-msvideo": "avi",
+  "video/avi": "avi",
+  "video/x-matroska": "mkv",
+  "audio/mpeg": "mp3",
+  "audio/mp3": "mp3",
+  "audio/wav": "wav",
+  "audio/x-wav": "wav",
+  "audio/wave": "wav",
+  "audio/mp4": "m4a",
+  "audio/x-m4a": "m4a",
+  "audio/ogg": "ogg",
+  "audio/flac": "flac",
+  "audio/x-flac": "flac",
+  "audio/aac": "aac",
+};
+
+const parseMediaTagSegment = (rawValue: string, index: number): MediaTag => {
+  const source = rawValue.trim();
+  if (source.startsWith("data:")) {
+    const mimeMatch = source.match(/^data:([^;]+);/i);
+    const mimeType = mimeMatch ? mimeMatch[1].trim().toLowerCase() : undefined;
+    const kind: "video" | "audio" = mimeType?.startsWith("audio/")
+      ? "audio"
+      : "video";
+    const ext =
+      (mimeType && MEDIA_EXT_BY_MIME[mimeType]) ??
+      (kind === "audio" ? "mp3" : "mp4");
+    return {
+      kind,
+      name: `${kind}.${ext}`,
+      source,
+      ...(mimeType ? { mimeType } : {}),
+      index,
+    };
+  }
+  const kind = classifyMediaKindFromPath(source) ?? "video";
+  const mimeType = getMediaMimeTypeFromPath(source) ?? undefined;
+  const hashedUploadMatch = source.match(
+    /^upload\/\d{4}-\d{2}-\d{2}\/[0-9a-f]{64}\.([a-z0-9]+)$/i,
+  );
+  const name = hashedUploadMatch
+    ? `${kind}.${hashedUploadMatch[1].toLowerCase()}`
+    : source.split(/[\\/]/).filter(Boolean).pop() || source;
+  return {
+    kind,
+    name,
+    source,
+    ...(mimeType ? { mimeType } : {}),
+    index,
+  };
+};
+
 const contentTagPattern =
-  /@@(selection|file-selection|file|dir|image|commit|change|text-snippet|review|element|web|conversation|quote|command|skill|plugin|annotation|workflow):(.+?)@@/g;
+  /@@(selection|file-selection|file|dir|media|image|commit|change|text-snippet|review|element|web|conversation|quote|command|skill|plugin|annotation|workflow):(.+?)@@/g;
 
 /** Treat chips as opaque encoded spans: no attachment loading or re-encoding. */
 export const splitDraftText = (
@@ -677,6 +750,7 @@ export const parseContentSegments = (content: string): ContentSegment[] => {
   const regex = new RegExp(contentTagPattern);
   let lastIndex = 0;
   let imageCounter = 0;
+  let mediaCounter = 0;
   let match: RegExpExecArray | null;
 
   while ((match = regex.exec(content)) !== null) {
@@ -1029,6 +1103,12 @@ export const parseContentSegments = (content: string): ContentSegment[] => {
       } catch {
         segments.push({ type: "text", content: match[0] });
       }
+    } else if (kind === "media") {
+      mediaCounter += 1;
+      segments.push({
+        type: "media",
+        tag: parseMediaTagSegment(value, mediaCounter),
+      });
     } else if (kind === "image") {
       imageCounter += 1;
       // 图片统一显示为 image.<ext>，避免磁盘存储路径里冗长的文件名
@@ -1093,15 +1173,16 @@ export const summarizeContentAsPlainText = (content: string): string => {
   for (const segment of parseContentSegments(content)) {
     if (segment.type === "text") {
       // 历史数据里可能混有未编码的 data URL，替换掉避免长串 base64 污染摘要。
-      const text = segment.content.replace(
-        /data:image\/[^;]+;base64,[^\s)]+/g,
-        "[image]",
-      );
+      const text = segment.content
+        .replace(/data:image\/[^;]+;base64,[^\s)]+/g, "[image]")
+        .replace(/data:(?:video|audio)\/[^;]+;base64,[^\s)]+/g, "[media]");
       const trimmed = text.trim();
       if (trimmed) {
         parts.push(trimmed);
       }
     } else if (segment.type === "image") {
+      parts.push(`[${segment.tag.name}]`);
+    } else if (segment.type === "media") {
       parts.push(`[${segment.tag.name}]`);
     } else if (segment.type === "commit") {
       parts.push(segment.tag.shortHash);
@@ -1177,6 +1258,10 @@ type ChipSegment = Exclude<ContentSegment, { type: "text" }>;
 export const getChipDisplayLabel = (segment: ChipSegment): string => {
   switch (segment.type) {
     case "image": {
+      const index = segment.tag.index ?? 0;
+      return index > 0 ? `${segment.tag.name} #${index}` : segment.tag.name;
+    }
+    case "media": {
       const index = segment.tag.index ?? 0;
       return index > 0 ? `${segment.tag.name} #${index}` : segment.tag.name;
     }
@@ -1275,6 +1360,26 @@ export const createImageChipHtml = (tag: ImageTag): string => {
     tag.name,
   )}" data-image-data-url="${escapeHtml(
     tag.dataUrl,
+  )}"><span class="file-chip-icon">${icon}</span><span class="file-chip-name">${escapeHtml(
+    `${tag.name}${indexSuffix}`,
+  )}</span><span class="file-chip-remove" data-chip-remove="true">${CLOSE_ICON_SVG}</span></span>`;
+};
+
+export const createMediaChipHtml = (tag: MediaTag): string => {
+  const icon = getFileTypeIconHtml(tag.name, false, false, 12);
+  const indexSuffix =
+    typeof tag.index === "number" && tag.index > 0 ? ` #${tag.index}` : "";
+  const mimeAttr = tag.mimeType
+    ? ` data-media-mime="${escapeHtml(tag.mimeType)}"`
+    : "";
+  return `<span class="file-chip media-chip" contenteditable="false" data-media-tag="true" data-media-kind="${escapeHtml(
+    tag.kind,
+  )}" data-media-name="${escapeHtml(
+    tag.name,
+  )}" data-media-source="${escapeHtml(
+    tag.source,
+  )}"${mimeAttr} title="${escapeHtml(
+    `${tag.name} (${tag.kind})`,
   )}"><span class="file-chip-icon">${icon}</span><span class="file-chip-name">${escapeHtml(
     `${tag.name}${indexSuffix}`,
   )}</span><span class="file-chip-remove" data-chip-remove="true">${CLOSE_ICON_SVG}</span></span>`;
@@ -1590,6 +1695,9 @@ export const buildSegmentsHtml = (segments: ContentSegment[]): string =>
       if (segment.type === "image") {
         return createImageChipHtml(segment.tag);
       }
+      if (segment.type === "media") {
+        return createMediaChipHtml(segment.tag);
+      }
       if (segment.type === "commit") {
         return createCommitChipHtml(segment.tag);
       }
@@ -1643,6 +1751,7 @@ export const buildSegmentsHtml = (segments: ContentSegment[]): string =>
 type ChipSerializers = {
   file: (tag: FileTag) => string;
   image: (tag: ImageTag) => string;
+  media: (tag: MediaTag) => string;
   commit: (tag: CommitTag) => string;
   change: (tag: ChangeTag) => string;
   textSnippet: (tag: TextSnippetTag) => string;
@@ -1684,6 +1793,19 @@ const readEditableContentWith = (
           name: elem.dataset.imageName || "image.png",
           dataUrl: elem.dataset.imageDataUrl || "",
         });
+      } else if (elem.dataset.mediaTag === "true") {
+        const kind = elem.dataset.mediaKind === "audio" ? "audio" : "video";
+        const source = elem.dataset.mediaSource || "";
+        if (source) {
+          result += serializers.media({
+            kind,
+            name:
+              elem.dataset.mediaName ||
+              (kind === "audio" ? "audio.mp3" : "video.mp4"),
+            source,
+            mimeType: elem.dataset.mediaMime || undefined,
+          });
+        }
       } else if (elem.dataset.commitTag === "true") {
         try {
           const data = JSON.parse(
@@ -1985,6 +2107,7 @@ export const readEditableContent = (el: HTMLElement): string =>
   readEditableContentWith(el, {
     file: encodeFileTag,
     image: encodeImageTag,
+    media: encodeMediaTag,
     commit: encodeCommitTag,
     change: encodeChangeTag,
     textSnippet: encodeTextSnippetTag,
@@ -2039,6 +2162,7 @@ export const readEditableContentAsPlainText = (el: HTMLElement): string =>
       return linesStr ? `${tag.path}:${linesStr}` : tag.path;
     },
     image: (tag) => `[${tag.name}]`,
+    media: (tag) => `[${tag.name}]`,
     commit: (tag) => tag.shortHash,
     change: (tag) => tag.path,
     textSnippet: (tag) => tag.content,
@@ -2175,6 +2299,16 @@ export const insertLineBreak = (): void => {
   document.execCommand("insertLineBreak");
 };
 
+export const hasMediaContent = (content: string): boolean =>
+  content.includes("@@media:") &&
+  parseContentSegments(content).some((segment) => segment.type === "media");
+
+export const hasVideoMediaContent = (content: string): boolean =>
+  content.includes("@@media:") &&
+  parseContentSegments(content).some(
+    (segment) => segment.type === "media" && segment.tag.kind === "video",
+  );
+
 export const renumberImageChips = (el: HTMLElement): void => {
   const chips = el.querySelectorAll<HTMLElement>("[data-image-tag='true']");
   chips.forEach((chip, i) => {
@@ -2185,6 +2319,17 @@ export const renumberImageChips = (el: HTMLElement): void => {
       nameEl.textContent = `${name} #${index}`;
     }
     chip.dataset.imageIndex = String(index);
+  });
+
+  const mediaChips = el.querySelectorAll<HTMLElement>("[data-media-tag='true']");
+  mediaChips.forEach((chip, i) => {
+    const index = i + 1;
+    const name = chip.dataset.mediaName || "";
+    const nameEl = chip.querySelector<HTMLElement>(".file-chip-name");
+    if (nameEl) {
+      nameEl.textContent = `${name} #${index}`;
+    }
+    chip.dataset.mediaIndex = String(index);
   });
 
   const allChips = el.querySelectorAll<HTMLElement>(".file-chip");

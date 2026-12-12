@@ -12,6 +12,7 @@ import {
   FilesystemEditToolCall,
   FilesystemCreateToolCall,
   FilesystemCopyToolCall,
+  FilesystemApplyPatchToolCall,
   TodoToolCall,
   GrepToolCall,
   FindToolCall,
@@ -104,6 +105,10 @@ const renderToolCall = ({
     return <FilesystemCopyToolCall toolCall={toolCall} />;
   }
 
+  if (toolCall.name === "filesystem-apply_patch") {
+    return <FilesystemApplyPatchToolCall toolCall={toolCall} />;
+  }
+
   if (toolCall.name === "bash-terminal-execute") {
     return (
       <BashToolCall
@@ -127,7 +132,10 @@ const renderToolCall = ({
     return <FindToolCall toolCall={toolCall} />;
   }
 
-  if (toolCall.name === "toolSearch-discover") {
+  if (
+    toolCall.name === "toolSearch-discover" ||
+    toolCall.name === "toolSearch-tool-search"
+  ) {
     return <ToolSearchToolCall toolCall={toolCall} />;
   }
 

@@ -5,17 +5,29 @@ import {
   ChevronLeft,
   ChevronRight,
   CircleOff,
+  FileDiff,
+  Globe,
+  GlobeLock,
   GripVertical,
+  Image as ImageIcon,
   Keyboard,
   Loader2,
   Pencil,
   Pin,
   RefreshCw,
+  RotateCcw,
   Search,
   Settings,
+  SlidersHorizontal,
+  Video,
   X,
   Zap,
 } from "lucide-react";
+import {
+  createDefaultResponsesNativeToolsConfig,
+  type WebSearchMode,
+} from "../../../../shared/nativeTools";
+import { supportsNativeWebSearchToggle } from "./configThinking";
 import { ModelBrandIcon } from "../../common/ModelBrandIcon";
 import { DoubleZapIcon } from "../../common/DoubleZapIcon";
 import { Tooltip } from "../../common/Tooltip";
@@ -60,6 +72,9 @@ type ModelSelectorProps = Pick<
   | "thinkingError"
   | "responsesFastMode"
   | "fastModeError"
+  | "responsesNativeToolsConfig"
+  | "responsesNativeToolsOverride"
+  | "effectiveWebSearchEnabled"
   | "labels"
   | "isStreaming"
 > &
@@ -78,6 +93,9 @@ type ModelSelectorProps = Pick<
     | "handleSelectApiProfile"
     | "handleSelectThinking"
     | "handleSelectResponsesFastMode"
+    | "handleToggleNativeWebSearch"
+    | "handleUpdateResponsesNativeToolsOverride"
+    | "handleResetResponsesNativeToolsOverride"
   > & {
     dropdownRef: RefObject<HTMLDivElement | null>;
     onNavigateToView?: (view: MainContentView) => void;
@@ -106,6 +124,9 @@ export const ModelSelector = ({
   thinkingError,
   responsesFastMode,
   fastModeError,
+  responsesNativeToolsConfig,
+  responsesNativeToolsOverride,
+  effectiveWebSearchEnabled,
   labels,
   isStreaming,
   dropdownRef,
@@ -122,6 +143,9 @@ export const ModelSelector = ({
   handleSelectApiProfile,
   handleSelectThinking,
   handleSelectResponsesFastMode,
+  handleToggleNativeWebSearch,
+  handleUpdateResponsesNativeToolsOverride,
+  handleResetResponsesNativeToolsOverride,
   onNavigateToView,
 }: ModelSelectorProps): React.JSX.Element => {
   const { t } = useI18n();
@@ -454,6 +478,22 @@ export const ModelSelector = ({
   const activeFastModeLabel = activeFastModeOption?.label ?? responsesFastMode;
   const ActiveFastModeIcon = activeFastModeOption?.icon ?? Zap;
 
+  const effectiveNativeTools =
+    responsesNativeToolsConfig ?? createDefaultResponsesNativeToolsConfig();
+  const supportsWebSearch = supportsNativeWebSearchToggle(requestMethod);
+  const hasNativeToolsOverride =
+    responsesNativeToolsOverride !== null &&
+    responsesNativeToolsOverride !== undefined;
+  const isCachedWebSearch =
+    requestMethod === "responses" &&
+    effectiveNativeTools.webSearch === "cached";
+  const activeNativeToolsCount =
+    (effectiveNativeTools.webSearch !== "off" ? 1 : 0) +
+    (effectiveNativeTools.imageGeneration ? 1 : 0) +
+    (effectiveNativeTools.videoRead ? 1 : 0) +
+    (effectiveNativeTools.toolSearch ? 1 : 0) +
+    (effectiveNativeTools.applyPatch ? 1 : 0);
+
   // 快捷图标：直接打开对应子菜单，再次点击同一图标则收起
   const handleOpenMenuView = (view: "thinking" | "fastMode"): void => {
     if (isModelMenuOpen) {
@@ -564,6 +604,51 @@ export const ModelSelector = ({
             </span>
           </Tooltip>
         )}
+        {supportsWebSearch && effectiveWebSearchEnabled && (
+          <Tooltip
+            content={`${t("chatInput.nativeTools.webSearch")}: ${
+              requestMethod === "responses"
+                ? t(
+                    isCachedWebSearch
+                      ? "chatInput.nativeTools.cached"
+                      : "chatInput.nativeTools.live",
+                  )
+                : t("settings.enabled")
+            } · ${t("chatInput.nativeTools.webSearchTooltip")}`}
+          >
+            <span
+              className={`model-trigger-web-search ${
+                isCachedWebSearch ? "is-cached" : "is-live"
+              }`}
+              title=""
+              role="button"
+              aria-label={t("chatInput.nativeTools.webSearchTooltip")}
+              aria-pressed={true}
+              onClick={(event) => {
+                event.stopPropagation();
+                if (
+                  !isLoadingApiConfig &&
+                  !isStreaming &&
+                  !isSubAgentConversation
+                ) {
+                  handleToggleNativeWebSearch?.();
+                }
+              }}
+            >
+              {isCachedWebSearch ? (
+                <GlobeLock size={12} aria-hidden="true" />
+              ) : (
+                <span className="model-trigger-web-search-live-wrap">
+                  <Globe size={12} aria-hidden="true" />
+                  <span
+                    className="model-trigger-web-search-live-dot"
+                    aria-hidden="true"
+                  />
+                </span>
+              )}
+            </span>
+          </Tooltip>
+        )}
         <ChevronDown size={12} />
       </button>
       {(isModelMenuOpen || isMenuClosing) && (
@@ -642,6 +727,63 @@ export const ModelSelector = ({
                     </span>
                     <ChevronRight size={12} />
                   </span>
+                </button>
+              )}
+              {requestMethod === "responses" && (
+                <button
+                  className="model-dropdown-item"
+                  disabled={
+                    !runtimeApiConfig ||
+                    isLoadingApiConfig ||
+                    isStreaming ||
+                    isSubAgentConversation
+                  }
+                  onClick={() => setModelMenuView("nativeTools")}
+                  type="button"
+                >
+                  <span className="model-dropdown-item-name with-icon">
+                    <SlidersHorizontal
+                      size={14}
+                      className="thinking-option-icon"
+                    />
+                    <span>{t("chatInput.nativeTools.title")}</span>
+                    {hasNativeToolsOverride && (
+                      <span className="native-tools-override-badge">
+                        {t("chatInput.nativeTools.overrideActive")}
+                      </span>
+                    )}
+                  </span>
+                  <span className="model-menu-value">
+                    <span className="model-menu-value-text">
+                      {activeNativeToolsCount > 0
+                        ? `${activeNativeToolsCount}`
+                        : t("chatInput.nativeTools.off")}
+                    </span>
+                    <ChevronRight size={12} />
+                  </span>
+                </button>
+              )}
+              {supportsWebSearch && requestMethod !== "responses" && (
+                <button
+                  className={`model-dropdown-item ${
+                    effectiveWebSearchEnabled ? "active" : ""
+                  }`}
+                  disabled={
+                    !runtimeApiConfig ||
+                    isLoadingApiConfig ||
+                    isStreaming ||
+                    isSubAgentConversation
+                  }
+                  onClick={() => handleToggleNativeWebSearch?.()}
+                  type="button"
+                >
+                  <span className="model-dropdown-item-name with-icon">
+                    <Globe size={14} className="thinking-option-icon" />
+                    <span>{t("chatInput.nativeTools.webSearch")}</span>
+                  </span>
+                  {effectiveWebSearchEnabled && (
+                    <Check size={14} className="model-dropdown-check" />
+                  )}
                 </button>
               )}
               {!isSubAgentConversation && effectiveApiConfigs.length > 0 && (
@@ -1091,6 +1233,170 @@ export const ModelSelector = ({
                   );
                 })}
               </div>
+            </>
+          )}
+          {displayView === "nativeTools" && (
+            <>
+              <div className="model-menu-header">
+                <button
+                  aria-label={t("common.back")}
+                  className="model-menu-back"
+                  onClick={() => setModelMenuView("root")}
+                  type="button"
+                >
+                  <ChevronLeft size={14} />
+                </button>
+                <span>{t("chatInput.nativeTools.title")}</span>
+                <small>
+                  {hasNativeToolsOverride
+                    ? t("chatInput.nativeTools.overrideActive")
+                    : t("chatInput.nativeTools.followDefault")}
+                </small>
+              </div>
+              <div className="model-dropdown-list native-tools-menu">
+                <div className="native-tools-row">
+                  <div className="native-tools-row-main">
+                    <span className="model-dropdown-item-name with-icon">
+                      <Globe size={14} className="thinking-option-icon" />
+                      <span>{t("chatInput.nativeTools.webSearch")}</span>
+                    </span>
+                    <div
+                      className="native-tools-segmented"
+                      role="group"
+                      aria-label={t("chatInput.nativeTools.webSearch")}
+                    >
+                      {(["off", "cached", "live"] as WebSearchMode[]).map(
+                        (mode) => (
+                          <button
+                            key={mode}
+                            type="button"
+                            className={`native-tools-segment-btn is-${mode}${
+                              effectiveNativeTools.webSearch === mode
+                                ? " is-active"
+                                : ""
+                            }`}
+                            onClick={() =>
+                              handleUpdateResponsesNativeToolsOverride?.(
+                                (prev) => ({
+                                  ...(prev ?? {}),
+                                  webSearch: mode,
+                                }),
+                              )
+                            }
+                          >
+                            {mode === "cached" ? (
+                              <GlobeLock size={11} aria-hidden="true" />
+                            ) : mode === "live" ? (
+                              <Globe size={11} aria-hidden="true" />
+                            ) : null}
+                            <span>
+                              {t(
+                                mode === "off"
+                                  ? "chatInput.nativeTools.off"
+                                  : mode === "cached"
+                                    ? "chatInput.nativeTools.cached"
+                                    : "chatInput.nativeTools.live",
+                              )}
+                            </span>
+                          </button>
+                        ),
+                      )}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  className={`model-dropdown-item ${
+                    effectiveNativeTools.imageGeneration ? "active" : ""
+                  }`}
+                  onClick={() =>
+                    handleUpdateResponsesNativeToolsOverride?.((prev) => ({
+                      ...(prev ?? {}),
+                      imageGeneration: !effectiveNativeTools.imageGeneration,
+                    }))
+                  }
+                  type="button"
+                >
+                  <span className="model-dropdown-item-name with-icon">
+                    <ImageIcon size={14} className="thinking-option-icon" />
+                    <span>{t("chatInput.nativeTools.imageGeneration")}</span>
+                  </span>
+                  {effectiveNativeTools.imageGeneration && (
+                    <Check size={14} className="model-dropdown-check" />
+                  )}
+                </button>
+                <button
+                  className={`model-dropdown-item ${
+                    effectiveNativeTools.videoRead ? "active" : ""
+                  }`}
+                  onClick={() =>
+                    handleUpdateResponsesNativeToolsOverride?.((prev) => ({
+                      ...(prev ?? {}),
+                      videoRead: !effectiveNativeTools.videoRead,
+                    }))
+                  }
+                  type="button"
+                >
+                  <span className="model-dropdown-item-name with-icon">
+                    <Video size={14} className="thinking-option-icon" />
+                    <span>{t("chatInput.nativeTools.videoRead")}</span>
+                  </span>
+                  {effectiveNativeTools.videoRead && (
+                    <Check size={14} className="model-dropdown-check" />
+                  )}
+                </button>
+                <button
+                  className={`model-dropdown-item ${
+                    effectiveNativeTools.toolSearch ? "active" : ""
+                  }`}
+                  onClick={() =>
+                    handleUpdateResponsesNativeToolsOverride?.((prev) => ({
+                      ...(prev ?? {}),
+                      toolSearch: !effectiveNativeTools.toolSearch,
+                    }))
+                  }
+                  type="button"
+                >
+                  <span className="model-dropdown-item-name with-icon">
+                    <Search size={14} className="thinking-option-icon" />
+                    <span>{t("chatInput.nativeTools.toolSearch")}</span>
+                  </span>
+                  {effectiveNativeTools.toolSearch && (
+                    <Check size={14} className="model-dropdown-check" />
+                  )}
+                </button>
+                <button
+                  className={`model-dropdown-item ${
+                    effectiveNativeTools.applyPatch ? "active" : ""
+                  }`}
+                  onClick={() =>
+                    handleUpdateResponsesNativeToolsOverride?.((prev) => ({
+                      ...(prev ?? {}),
+                      applyPatch: !effectiveNativeTools.applyPatch,
+                    }))
+                  }
+                  type="button"
+                >
+                  <span className="model-dropdown-item-name with-icon">
+                    <FileDiff size={14} className="thinking-option-icon" />
+                    <span>{t("chatInput.nativeTools.applyPatch")}</span>
+                  </span>
+                  {effectiveNativeTools.applyPatch && (
+                    <Check size={14} className="model-dropdown-check" />
+                  )}
+                </button>
+              </div>
+              {hasNativeToolsOverride && (
+                <div className="model-dropdown-footer">
+                  <button
+                    className="model-dropdown-action"
+                    onClick={() => handleResetResponsesNativeToolsOverride?.()}
+                    type="button"
+                  >
+                    <RotateCcw size={14} />
+                    <span>{t("chatInput.nativeTools.resetToDefault")}</span>
+                  </button>
+                </div>
+              )}
             </>
           )}
         </div>

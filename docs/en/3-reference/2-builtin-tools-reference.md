@@ -45,6 +45,7 @@ Listed in registration order:
 | `filesystem-replace_edit` | Fuzzy search-and-replace editing                                   | `filePath`, `searchContent`, `replaceContent`, `occurrence`                                                                         |
 | `filesystem-create`       | Create a new file (auto-creates parent directories)                | `filePath`, `content`, `overwrite`, `encoding`                                                                                      |
 | `filesystem-copy`         | Copy (or cut, with deleteSource) a line range into the target file | `filePath`, `sourceFilePath`, `sourceStartLine`, `sourceEndLine`, `targetLine`, `position`, `mode`, `targetEndLine`, `deleteSource` |
+| `filesystem-apply_patch`  | Apply a V4A structured diff patch (`create_file`, `update_file`, or `delete_file`), triggered by Responses `apply_patch_call` or relay function fallback | `operation` (`type`, `path`, `diff`) |
 
 ### bash
 
@@ -594,8 +595,8 @@ Tool search, exposed when the project has an enabled tool plugin or an MCP serve
 
 | Full tool name           | Purpose                                                                                                                                                                            | Key parameters                                                                                                            |
 | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `toolSearch-tool-search` | Read-only listing of installed tool plugin metadata and enabled state; does not start plugin servers                                                                               | `action` (fixed to `list`)                                                                                                |
-| `toolSearch-discover`    | Searches enabled tool plugins and deferred MCP servers by keyword. Searching may connect servers and uses its own approval; matched tools are added to `tools` in the next request | `query` (required), `server` (exact public server name returned by an earlier search), `limit` (positive integer, capped) |
+| `toolSearch-tool-search` | Read-only listing of installed tool plugin metadata and enabled state (rendered as **Plugin Directory**); does not start plugin servers | `action` (fixed to `list`)                                                                                                |
+| `toolSearch-discover`    | Searches enabled tool plugins, deferred MCP servers, and deferred built-in tools by keyword (rendered as **Discover Local Tools**); matched tools are added to `tools` in the next request | `query` (required), `server` (exact public server name returned by an earlier search), `limit` (positive integer, capped) |
 
 > `toolSearch-discover` only changes which tools are visible; it grants no permission. Plugin tools and deferred server tools still go through the normal tool approval flow.
 

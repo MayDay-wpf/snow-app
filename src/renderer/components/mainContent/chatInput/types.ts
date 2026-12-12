@@ -1,6 +1,10 @@
 import type { RefObject } from "react";
 import type { LucideIcon } from "lucide-react";
 import type { ApiConfigRecord, Model, TokenUsage } from "../../../../preload";
+import type {
+  ResponsesNativeToolsConfig,
+  ResponsesNativeToolsOverride,
+} from "../../../../shared/nativeTools";
 import type { MainContentView } from "../types";
 
 export type ConversationInputRuntimeState = {
@@ -62,6 +66,9 @@ export type ChatInputSendOptions = {
    *  `null` means use the profile default and is ignored by non-Responses
    *  request methods. */
   responsesFastMode?: string | null;
+  /** Per-request Responses native tools override JSON; omitted or null follows
+   *  the active profile defaults. */
+  responsesNativeToolsJson?: string | null;
   /** Snapshot of the conversation-level overrides to persist after a pending
    *  session receives its first real conversation id. `null` means inherit the
    *  selected profile default for that field. */
@@ -195,7 +202,7 @@ export type SendKeyMode = "enter" | "ctrlEnter";
 
 /** 模型选择菜单的二级视图。 */
 export type ModelMenuView =
-  "root" | "model" | "thinking" | "fastMode" | "apiProfile";
+  "root" | "model" | "thinking" | "fastMode" | "nativeTools" | "apiProfile";
 
 export type ThinkingOption = {
   value: string;
@@ -234,6 +241,9 @@ export type ChatInputState = {
   responsesFastMode: string;
   responsesFastModeOverride: string | null;
   fastModeError: string | null;
+  responsesNativeToolsConfig?: ResponsesNativeToolsConfig;
+  responsesNativeToolsOverride?: ResponsesNativeToolsOverride | null;
+  effectiveWebSearchEnabled?: boolean;
   labels: ChatInputLabels;
   isStreaming: boolean;
   isAborting: boolean;
@@ -282,6 +292,16 @@ export type ChatInputActions = {
   handleSelectApiProfile: (profileName: string) => void;
   handleSelectThinking: (nextValue: string) => void;
   handleSelectResponsesFastMode: (tier: string) => void;
+  handleToggleNativeWebSearch?: () => void;
+  handleUpdateResponsesNativeToolsOverride?: (
+    next:
+      | ResponsesNativeToolsOverride
+      | null
+      | ((
+          prev: ResponsesNativeToolsOverride | null,
+        ) => ResponsesNativeToolsOverride | null),
+  ) => void;
+  handleResetResponsesNativeToolsOverride?: () => void;
   setSendKeyMode: (mode: SendKeyMode) => void;
   restoreContent: (content: string) => void;
 };

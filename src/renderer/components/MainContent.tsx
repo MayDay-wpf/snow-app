@@ -275,7 +275,10 @@ export const MainContent = ({
             // 「图像生成」并入 API 设置页标签页：独立视图 id 作为别名直达该 tab。
             <ApiSettingsTreePanel initialTab="imagegen" />
           ) : activeView === "image-library" ? (
-            <ImageLibraryPanel />
+            <ImageLibraryPanel
+              onNavigateToConversation={navigateToConversation}
+              onSwitchToChat={() => onSelectView?.("chat")}
+            />
           ) : activeView === "browser-settings" ? (
             <BrowserSettingsPanel />
           ) : activeView === "browser-devices" ? (

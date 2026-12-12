@@ -5,9 +5,28 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
+  useState,
 } from "react";
 import type { RefObject } from "react";
 import { useI18n } from "../../../i18n";
+import { subscribeChatInputInsert } from "../../../utils/chatInputInsertBus";
+import { libraryMediaUrl, pluginMediaUrl } from "../../../utils/pluginMediaUrl";
+import {
+  buildKeyframeImageName,
+  extractVideoKeyframes,
+} from "../../../utils/videoKeyframeExtractor";
+
+const escapeHtmlText = (text: string): string =>
+  text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+import {
+  MAX_INLINE_MEDIA_BYTES,
+  classifyMediaKindFromPath,
+  getMediaMimeTypeFromPath,
+} from "../../../../shared/nativeTools";
 import {
   INSERT_ELEMENT_TAG_EVENT,
   INSERT_FILE_TAGS_EVENT,
@@ -18,6 +37,7 @@ import {
   createElementChipHtml,
   createFileSelectionChipHtml,
   createImageChipHtml,
+  createMediaChipHtml,
   createMentionChipHtml,
   createQuoteChipHtml,
   createSelectionChipHtml,
@@ -31,6 +51,7 @@ import {
   type FileSelectionTag,
   type FileTag,
   type ImageTag,
+  type MediaTag,
   type MentionTag,
   type QuoteTag,
   type SelectionTag,
@@ -72,6 +93,12 @@ export type InputFileOperationsResult = {
   handleSelectFiles: () => Promise<void>;
   handleSelectFolders: () => Promise<void>;
   plusMenuSections: PlusMenuSection[];
+  mediaError: string | null;
+  clearMediaError: () => void;
+  mediaNotice: string | null;
+  clearMediaNotice: () => void;
+  extractingVideoKeyframes: boolean;
+  convertMediaToKeyframes: () => Promise<void>;
 };
 
 const findWebChipByUrl = (
@@ -120,11 +147,98 @@ const readImageChipHtml = (file: File): Promise<string | null> =>
     reader.readAsDataURL(file);
   });
 
+const readMediaChipHtml = (
+  file: File,
+  onTooLarge: () => void,
+): Promise<string | null> => {
+  if (file.size > MAX_INLINE_MEDIA_BYTES) {
+    onTooLarge();
+    return Promise.resolve(null);
+  }
+  const kind =
+    classifyMediaKindFromPath(file.name) ??
+    (file.type.startsWith("audio/") ? "audio" : "video");
+  const mimeType =
+    (file.type && file.type.trim()) ||
+    getMediaMimeTypeFromPath(file.name) ||
+    undefined;
+  const fallbackName = `${kind}.${kind === "audio" ? "mp3" : "mp4"}`;
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = typeof reader.result === "string" ? reader.result : "";
+      if (!dataUrl) {
+        resolve(null);
+        return;
+      }
+      const mediaTag: MediaTag = {
+        kind,
+        name: file.name || fallbackName,
+        source: dataUrl,
+        ...(mimeType ? { mimeType } : {}),
+      };
+      resolve(createMediaChipHtml(mediaTag));
+    };
+    reader.onerror = () => resolve(null);
+    reader.readAsDataURL(file);
+  });
+};
+
 export const useInputFileOperations = ({
   textareaRef,
   handleChange,
 }: UseInputFileOperationsOptions): InputFileOperationsResult => {
   const { t } = useI18n();
+  const [mediaError, setMediaError] = useState<string | null>(null);
+  const clearMediaError = useCallback(() => setMediaError(null), []);
+  const [mediaNotice, setMediaNotice] = useState<string | null>(null);
+  const clearMediaNotice = useCallback(() => setMediaNotice(null), []);
+  const [extractingVideoKeyframes, setExtractingVideoKeyframes] =
+    useState(false);
+
+  const extractLargeVideoToChipsHtml = useCallback(
+    async (
+      src: string,
+      fileName: string,
+      revokeAfter = false,
+    ): Promise<string | null> => {
+      setExtractingVideoKeyframes(true);
+      setMediaError(null);
+      setMediaNotice(
+        t("chatInput.media.extractingKeyframes", {
+          defaultValue: "Sampling timestamped keyframes for large video...",
+        }),
+      );
+      try {
+        const result = await extractVideoKeyframes({ src, fileName });
+        const chips = result.frames.map((frame) =>
+          createImageChipHtml({
+            name: buildKeyframeImageName(fileName, frame.timestampLabel),
+            dataUrl: frame.dataUrl,
+          }),
+        );
+        setMediaNotice(
+          t("chatInput.media.keyframesExtracted", {
+            defaultValue: "Converted video into {{count}} timestamped keyframe(s).",
+            values: { count: result.frames.length },
+          }),
+        );
+        return [escapeHtmlText(result.caption), ...chips].join(" ");
+      } catch {
+        setMediaNotice(null);
+        setMediaError(t("chatInput.media.keyframeFailed", {
+          defaultValue: "Unable to sample keyframes from this video.",
+        }));
+        return null;
+      } finally {
+        if (revokeAfter) {
+          URL.revokeObjectURL(src);
+        }
+        setExtractingVideoKeyframes(false);
+      }
+    },
+    [t],
+  );
   const pendingWebSnapshotRef = useRef<
     Map<number, { url: string; instanceId: string; title?: string }>
   >(new Map());
@@ -386,6 +500,46 @@ export const useInputFileOperations = ({
   }, [insertFileTags, restoreCaret, textareaRef]);
 
   useEffect(() => {
+    const insertChips = (parts: string[]): void => {
+      if (parts.length === 0) return;
+      textareaRef.current?.focus();
+      restoreCaret();
+      const el = textareaRef.current;
+      const html = parts.join(" ");
+      if (!el || !html) return;
+      const anchor =
+        captureSelectionIn(el) ?? lastCaretRangeRef.current?.cloneRange() ?? null;
+      placeSelectionAt(el, anchor);
+      insertHtmlAtSelection(html);
+      syncContent();
+    };
+
+    return subscribeChatInputInsert({
+      onImages: (images, prefixText) => {
+        const chips = images.map((item) =>
+          createImageChipHtml({ name: item.name, dataUrl: item.dataUrl }),
+        );
+        if (prefixText) {
+          chips.unshift(escapeHtmlText(prefixText));
+        }
+        insertChips(chips);
+      },
+      onMedia: (media) => {
+        insertChips(
+          media.map((item) =>
+            createMediaChipHtml({
+              kind: item.kind,
+              name: item.name,
+              source: item.source,
+              ...(item.mimeType ? { mimeType: item.mimeType } : {}),
+            }),
+          ),
+        );
+      },
+    });
+  }, [restoreCaret, syncContent, textareaRef]);
+
+  useEffect(() => {
     return window.snow.onElementTagInserted((tag) => {
       insertElementTag({
         url: tag.url,
@@ -518,8 +672,38 @@ export const useInputFileOperations = ({
       const anchor = captureAnchor(target);
       void window.snow
         .resolveDroppedFiles(files)
-        .then((entries) =>
-          Promise.all(
+        .then((entries) => {
+          if (entries.length === 0) {
+            return Promise.all(
+              files.map((file): Promise<string | null> => {
+                if (file.type.startsWith("image/")) {
+                  return readImageChipHtml(file);
+                }
+                const isMedia =
+                  classifyMediaKindFromPath(file.name) !== null ||
+                  file.type.startsWith("video/") ||
+                  file.type.startsWith("audio/");
+                if (isMedia) {
+                  const kind =
+                    classifyMediaKindFromPath(file.name) ??
+                    (file.type.startsWith("audio/") ? "audio" : "video");
+                  if (kind === "video" && file.size > MAX_INLINE_MEDIA_BYTES) {
+                    const objUrl = URL.createObjectURL(file);
+                    return extractLargeVideoToChipsHtml(
+                      objUrl,
+                      file.name || "video.mp4",
+                      true,
+                    );
+                  }
+                  return readMediaChipHtml(file, () =>
+                    setMediaError(t("chatInput.media.tooLarge")),
+                  );
+                }
+                return Promise.resolve(null);
+              }),
+            );
+          }
+          return Promise.all(
             entries.map((entry, idx): Promise<string | null> => {
               const matchedFile = files[idx];
               const isImage =
@@ -528,6 +712,44 @@ export const useInputFileOperations = ({
                   /\.(png|jpe?g|gif|webp|bmp|svg|avif|ico)$/i.test(entry.path));
               if (isImage && matchedFile) {
                 return readImageChipHtml(matchedFile);
+              }
+              const mediaKind = !entry.isDirectory
+                ? (classifyMediaKindFromPath(entry.path) ??
+                  (matchedFile?.type.startsWith("video/")
+                    ? "video"
+                    : matchedFile?.type.startsWith("audio/")
+                      ? "audio"
+                      : null))
+                : null;
+              if (mediaKind) {
+                const name =
+                  entry.path.split(/[\\/]/).filter(Boolean).pop() || entry.path;
+                if (matchedFile && matchedFile.size > MAX_INLINE_MEDIA_BYTES) {
+                  if (mediaKind === "video") {
+                    const localStreamUrl = pluginMediaUrl(entry.path);
+                    const src = localStreamUrl ?? URL.createObjectURL(matchedFile);
+                    return extractLargeVideoToChipsHtml(
+                      src,
+                      name,
+                      !localStreamUrl,
+                    );
+                  }
+                  setMediaError(t("chatInput.media.tooLarge"));
+                  return Promise.resolve(null);
+                }
+                setMediaError(null);
+                const mimeType =
+                  (matchedFile?.type && matchedFile.type.trim()) ||
+                  getMediaMimeTypeFromPath(entry.path) ||
+                  undefined;
+                return Promise.resolve(
+                  createMediaChipHtml({
+                    kind: mediaKind,
+                    name,
+                    source: entry.path,
+                    ...(mimeType ? { mimeType } : {}),
+                  }),
+                );
               }
               const name =
                 entry.path.split(/[\\/]/).filter(Boolean).pop() || entry.path;
@@ -538,8 +760,8 @@ export const useInputFileOperations = ({
               };
               return Promise.resolve(createChipHtml(tag));
             }),
-          ),
-        )
+          );
+        })
         .then((parts) => {
           insertChipsAt(parts, anchor);
         })
@@ -547,7 +769,7 @@ export const useInputFileOperations = ({
           // Ignore path resolution failures
         });
     },
-    [captureAnchor, insertChipsAt],
+    [extractLargeVideoToChipsHtml, captureAnchor, insertChipsAt, t],
   );
 
   const insertDroppedPlainText = useCallback(
@@ -611,16 +833,33 @@ export const useInputFileOperations = ({
       if (!selected || selected.length === 0) {
         return;
       }
-      const tags: FileTag[] = selected.map((item) => {
+      const parts = selected.map((item) => {
         const path = item.path;
-        const name = path.split("/").filter(Boolean).pop() || path;
-        return { path, name, isDirectory: item.isDirectory };
+        const name = path.split(/[\\/]/).filter(Boolean).pop() || path;
+        if (!item.isDirectory) {
+          const mediaKind = classifyMediaKindFromPath(path);
+          if (mediaKind) {
+            const mimeType = getMediaMimeTypeFromPath(path) ?? undefined;
+            return createMediaChipHtml({
+              kind: mediaKind,
+              name,
+              source: path,
+              ...(mimeType ? { mimeType } : {}),
+            });
+          }
+        }
+        return createChipHtml({ path, name, isDirectory: item.isDirectory });
       });
-      insertFileTags(tags);
+      setMediaError(null);
+      if (textareaRef.current) {
+        textareaRef.current.focus();
+      }
+      insertHtmlAtSelection(parts.join(" "));
+      syncContent();
     } catch {
       // Dialog cancelled or failed
     }
-  }, [insertFileTags, t]);
+  }, [syncContent, t, textareaRef]);
 
   const handleSelectFolders = useCallback(async () => {
     try {
@@ -630,16 +869,33 @@ export const useInputFileOperations = ({
       if (!selected || selected.length === 0) {
         return;
       }
-      const tags: FileTag[] = selected.map((item) => {
+      const parts = selected.map((item) => {
         const path = item.path;
-        const name = path.split("/").filter(Boolean).pop() || path;
-        return { path, name, isDirectory: item.isDirectory };
+        const name = path.split(/[\\/]/).filter(Boolean).pop() || path;
+        if (!item.isDirectory) {
+          const mediaKind = classifyMediaKindFromPath(path);
+          if (mediaKind) {
+            const mimeType = getMediaMimeTypeFromPath(path) ?? undefined;
+            return createMediaChipHtml({
+              kind: mediaKind,
+              name,
+              source: path,
+              ...(mimeType ? { mimeType } : {}),
+            });
+          }
+        }
+        return createChipHtml({ path, name, isDirectory: item.isDirectory });
       });
-      insertFileTags(tags);
+      setMediaError(null);
+      if (textareaRef.current) {
+        textareaRef.current.focus();
+      }
+      insertHtmlAtSelection(parts.join(" "));
+      syncContent();
     } catch {
       // Dialog cancelled or failed
     }
-  }, [insertFileTags, t]);
+  }, [syncContent, t, textareaRef]);
 
   const plusMenuSections = useMemo<PlusMenuSection[]>(
     () => [
@@ -665,6 +921,81 @@ export const useInputFileOperations = ({
     [t, handleSelectFiles, handleSelectFolders],
   );
 
+  const convertMediaToKeyframes = useCallback(async (): Promise<void> => {
+    const el = textareaRef.current;
+    if (!el || extractingVideoKeyframes) return;
+    const videoChips = Array.from(
+      el.querySelectorAll<HTMLElement>(
+        '[data-media-tag="true"][data-media-kind="video"]',
+      ),
+    );
+    if (videoChips.length === 0) return;
+
+    setExtractingVideoKeyframes(true);
+    setMediaError(null);
+    setMediaNotice(
+      t("chatInput.media.extractingKeyframes", {
+        defaultValue: "Sampling timestamped keyframes for large video...",
+      }),
+    );
+    let totalFrames = 0;
+    try {
+      for (const chip of videoChips) {
+        const source = chip.getAttribute("data-media-source")?.trim() ?? "";
+        const name = chip.getAttribute("data-media-name")?.trim() || "video.mp4";
+        const playableSrc = source.startsWith("data:")
+          ? source
+          : (libraryMediaUrl(source) ?? pluginMediaUrl(source) ?? "");
+        if (!playableSrc) continue;
+        const result = await extractVideoKeyframes({
+          src: playableSrc,
+          fileName: name,
+        });
+        totalFrames += result.frames.length;
+        const html = [
+          escapeHtmlText(result.caption),
+          ...result.frames.map((frame) =>
+            createImageChipHtml({
+              name: buildKeyframeImageName(name, frame.timestampLabel),
+              dataUrl: frame.dataUrl,
+            }),
+          ),
+        ].join(" ");
+        const tpl = document.createElement("template");
+        tpl.innerHTML = html;
+        if (chip.isConnected) {
+          chip.replaceWith(tpl.content);
+        }
+      }
+      if (totalFrames > 0) {
+        syncContent();
+        setMediaNotice(
+          t("chatInput.media.keyframesExtracted", {
+            defaultValue:
+              "Converted video into {{count}} timestamped keyframe(s).",
+            values: { count: totalFrames },
+          }),
+        );
+      } else {
+        setMediaNotice(null);
+        setMediaError(
+          t("chatInput.media.keyframeFailed", {
+            defaultValue: "Unable to sample keyframes from this video.",
+          }),
+        );
+      }
+    } catch {
+      setMediaNotice(null);
+      setMediaError(
+        t("chatInput.media.keyframeFailed", {
+          defaultValue: "Unable to sample keyframes from this video.",
+        }),
+      );
+    } finally {
+      setExtractingVideoKeyframes(false);
+    }
+  }, [extractingVideoKeyframes, syncContent, t, textareaRef]);
+
   return {
     syncContent,
     insertFileTag,
@@ -678,5 +1009,11 @@ export const useInputFileOperations = ({
     handleSelectFiles,
     handleSelectFolders,
     plusMenuSections,
+    mediaError,
+    clearMediaError,
+    mediaNotice,
+    clearMediaNotice,
+    extractingVideoKeyframes,
+    convertMediaToKeyframes,
   };
 };

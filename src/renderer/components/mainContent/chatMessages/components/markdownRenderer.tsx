@@ -41,6 +41,7 @@ import { downloadImageSrc } from "../../../../utils/imageDownload";
 import { getFileTypeIconHtml } from "../../../../utils/fileIconHtml";
 import { isFileLinkHref } from "../../../../utils/browserFileOpen";
 import { Tooltip } from "../../../common/Tooltip";
+import { stripOpenAiInternalCitations } from "../../../../../shared/nativeTools";
 
 /**
  * Singleton Web Worker that performs markdown-it + highlight.js rendering off
@@ -1084,7 +1085,8 @@ export const MarkdownBlock = memo(
     const committedRef = useRef<CommittedChunk[]>([]);
     // 尾块最后一个非空文本节点的文本：流式增量追加时判断新文本是否为旧文本的延长。
     const lastTailTextRef = useRef("");
-    const { pending, version } = useMarkdownRender(content, {
+    const sanitizedContent = stripOpenAiInternalCitations(content, streaming);
+    const { pending, version } = useMarkdownRender(sanitizedContent, {
       committedRef,
       streaming,
       paused,

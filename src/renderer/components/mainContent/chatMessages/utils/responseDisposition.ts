@@ -2,10 +2,15 @@ import type {
   StreamInterruptionReason,
   StreamRecoveryOutcome,
 } from "../../../../../preload";
+import { hasNativeToolSnapshotPayload } from "../../../../../shared/nativeTools";
 import { isStreamIdleTimeoutReason } from "../../../../../shared/streamFailure";
 
 export type IncompleteVariant =
-  "partial_content" | "thinking_only" | "tool_call" | "empty";
+  | "partial_content"
+  | "thinking_only"
+  | "tool_call"
+  | "native_tool_only"
+  | "empty";
 
 export type NormalizedInterruptionReason = StreamInterruptionReason | "unknown";
 
@@ -17,6 +22,8 @@ export type ResponseDispositionInput = {
   content?: string | null;
   thinking?: string | null;
   toolCallsJson?: string | null;
+  nativeToolEventsJson?: string | null;
+  contentBlocksJson?: string | null;
   interruptionReason?: string | null;
   recoveryOutcome?: string | null;
   /** Rust 侧给出的失败分类（仅 `status=error` 时存在）。 */
@@ -119,10 +126,17 @@ const CANCELLED_STATUSES = new Set(["cancelled", "canceled"]);
 const INCOMPLETE_STATUSES = new Set(["incomplete", "length", "max_tokens"]);
 const COMPLETED_STATUS = "completed";
 
+const hasNativeToolPayload = (input: ResponseDispositionInput): boolean =>
+  hasNativeToolSnapshotPayload({
+    nativeToolEventsJson: input.nativeToolEventsJson,
+    contentBlocksJson: input.contentBlocksJson,
+  });
+
 const hasResponsePayload = (input: ResponseDispositionInput): boolean =>
   Boolean(input.content?.trim()) ||
   Boolean(input.thinking?.trim()) ||
-  hasUnsafeToolPayload(input.toolCallsJson);
+  hasUnsafeToolPayload(input.toolCallsJson) ||
+  hasNativeToolPayload(input);
 
 /**
  * 空响应终态：Provider 以 `completed` 正常收尾，但正文、思考与工具调用全为空。
@@ -190,6 +204,8 @@ export const resolveResponseDisposition = (
     variant = "partial_content";
   } else if (input.thinking?.trim()) {
     variant = "thinking_only";
+  } else if (hasNativeToolPayload(input)) {
+    variant = "native_tool_only";
   } else {
     variant = "empty";
   }

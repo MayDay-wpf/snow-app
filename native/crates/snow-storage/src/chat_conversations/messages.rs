@@ -988,7 +988,8 @@ pub fn list_chat_messages(
                         tool_corrections_json,
                         CASE WHEN role = 'assistant' AND status IN ('failed', 'error')
                              THEN raw_json ELSE '{}' END,
-                        origin
+                        origin,
+                        content_blocks_json
                    FROM chat_messages
                   WHERE conversation_id = ?1
                   ORDER BY id ASC",
@@ -1007,6 +1008,7 @@ pub fn list_chat_messages(
                     model: row.get(7)?,
                     response_id: row.get(8)?,
                     checkpoint_id: row.get(9)?,
+                    content_blocks_json: row.get(23)?,
                     tool_calls_json: row.get(10)?,
                     interruption_reason: row.get(11)?,
                     recovery_outcome: row.get(12)?,
@@ -1174,7 +1176,8 @@ pub fn list_chat_messages_paginated(
                         tool_corrections_json,
                         CASE WHEN role = 'assistant' AND status IN ('failed', 'error')
                              THEN raw_json ELSE '{}' END,
-                        origin
+                        origin,
+                        content_blocks_json
                    FROM chat_messages
                   WHERE conversation_id = ?1
                     AND (?2 = '' OR id < ?2)
@@ -1197,6 +1200,7 @@ pub fn list_chat_messages_paginated(
                         model: row.get(7)?,
                         response_id: row.get(8)?,
                         checkpoint_id: row.get(9)?,
+                        content_blocks_json: row.get(23)?,
                         tool_calls_json: row.get(10)?,
                         interruption_reason: row.get(11)?,
                         recovery_outcome: row.get(12)?,
@@ -1395,82 +1399,85 @@ pub fn get_conversation_directory_id(
         })
 }
 
-/// 收集消息中的内联图片标签路径（`@@image:upload/...@@`），去重。
+/// 收集消息中的内联图片/音视频标签路径（`@@image:upload/...@@` / `@@media:upload/...@@`），去重。
 /// 仅匹配 `upload/` 前缀标签；图库图片标签（`@@image:image/...@@`）由
 /// image_library 的级联删除单独处理。
+fn extract_upload_paths_from_content(content: &str, out: &mut Vec<String>) {
+    for prefix in ["@@image:upload/", "@@media:upload/"] {
+        let mut rest = content;
+        while let Some(tag_start) = rest.find(prefix) {
+            let value_start = tag_start + prefix.len();
+            let value_and_rest = &rest[value_start..];
+            let Some(tag_end) = value_and_rest.find("@@") else {
+                break;
+            };
+            let relative = format!("upload/{}", &value_and_rest[..tag_end]);
+            if !out.contains(&relative) {
+                out.push(relative);
+            }
+            rest = &value_and_rest[tag_end + 2..];
+        }
+    }
+}
+
 fn collect_inline_upload_paths(
     connection: &rusqlite::Connection,
     conversation_ids: &[String],
 ) -> rusqlite::Result<Vec<String>> {
-    const TAG_PREFIX: &str = "@@image:upload/";
     let mut paths: Vec<String> = Vec::new();
     for conversation_id in conversation_ids {
         let mut statement = connection.prepare(
             "SELECT content
                FROM chat_messages
               WHERE conversation_id = ?1
-                AND content LIKE '%@@image:upload/%@@%'",
+                AND (content LIKE '%@@image:upload/%@@%' OR content LIKE '%@@media:upload/%@@%')",
         )?;
         let rows = statement.query_map(params![conversation_id], |row| {
             row.get::<_, String>(0)
         })?;
         for row in rows {
             let content = row?;
-            let mut rest = content.as_str();
-            while let Some(tag_start) = rest.find(TAG_PREFIX) {
-                let value_start = tag_start + TAG_PREFIX.len();
-                let value_and_rest = &rest[value_start..];
-                let Some(tag_end) = value_and_rest.find("@@") else {
-                    break;
-                };
-                let relative = format!("upload/{}", &value_and_rest[..tag_end]);
-                if !paths.contains(&relative) {
-                    paths.push(relative);
-                }
-                rest = &value_and_rest[tag_end + 2..];
-            }
+            extract_upload_paths_from_content(&content, &mut paths);
         }
     }
     Ok(paths)
 }
 
-/// 收集仍被任意消息引用的内联图片路径：把逐文件的全表 LIKE 合并为一次
-/// （按 SQLite 变量上限分块的）扫描，避免按图片数叠加 N 次全表扫描。
+/// 收集仍被任意消息引用的内联图片/音视频路径：把逐文件的全表 LIKE 合并为一次
+/// （按 SQLite 变量上限分块的）扫描，避免按文件数叠加 N 次全表扫描。
 fn collect_referenced_upload_paths(
     connection: &rusqlite::Connection,
     relative_paths: &[String],
 ) -> HashSet<String> {
-    const TAG_PREFIX: &str = "@@image:upload/";
     let mut referenced = HashSet::new();
-    for chunk in relative_paths.chunks(MAX_VARIABLES) {
-        let conditions = (1..=chunk.len())
-            .map(|index| format!("content LIKE ?{index}"))
-            .collect::<Vec<_>>()
-            .join(" OR ");
+    // 每个路径生成 image / media 两个 LIKE 条件，分块上限减半以控制在 SQLite 变量限制内。
+    for chunk in relative_paths.chunks(MAX_VARIABLES / 2) {
+        let mut conditions = Vec::with_capacity(chunk.len() * 2);
+        let mut patterns = Vec::with_capacity(chunk.len() * 2);
+        for path in chunk {
+            let idx1 = patterns.len() + 1;
+            patterns.push(format!("%@@image:{path}@@%"));
+            conditions.push(format!("content LIKE ?{idx1}"));
+            let idx2 = patterns.len() + 1;
+            patterns.push(format!("%@@media:{path}@@%"));
+            conditions.push(format!("content LIKE ?{idx2}"));
+        }
+        let conditions_sql = conditions.join(" OR ");
         let Ok(mut statement) =
-            connection.prepare(&format!("SELECT content FROM chat_messages WHERE {conditions}"))
+            connection.prepare(&format!("SELECT content FROM chat_messages WHERE {conditions_sql}"))
         else {
             continue;
         };
-        let patterns: Vec<String> = chunk
-            .iter()
-            .map(|path| format!("%@@image:{path}@@%"))
-            .collect();
         let Ok(rows) =
             statement.query_map(params_from_iter(patterns.iter()), |row| row.get::<_, String>(0))
         else {
             continue;
         };
         for content in rows.flatten() {
-            let mut rest = content.as_str();
-            while let Some(tag_start) = rest.find(TAG_PREFIX) {
-                let value_start = tag_start + TAG_PREFIX.len();
-                let value_and_rest = &rest[value_start..];
-                let Some(tag_end) = value_and_rest.find("@@") else {
-                    break;
-                };
-                referenced.insert(format!("upload/{}", &value_and_rest[..tag_end]));
-                rest = &value_and_rest[tag_end + 2..];
+            let mut found = Vec::new();
+            extract_upload_paths_from_content(&content, &mut found);
+            for path in found {
+                referenced.insert(path);
             }
         }
     }
@@ -1513,6 +1520,10 @@ fn cleanup_orphan_upload_files(
         };
         if canonical_file.starts_with(&canonical_root) {
             let _ = fs::remove_file(&canonical_file);
+            let _ = connection.execute(
+                "DELETE FROM image_library WHERE relative_path = ?1",
+                params![relative],
+            );
         }
         on_step();
     }
@@ -1586,5 +1597,48 @@ pub fn cleanup_orphan_checkpoint_files_with(
     for checkpoint_id in checkpoint_ids {
         let _ = crate::checkpoint::delete_checkpoint(checkpoint_id.clone());
         on_step();
+    }
+}
+
+#[cfg(test)]
+mod upload_cleanup_tests {
+    use super::*;
+
+    #[test]
+    fn collect_upload_paths_scans_both_image_and_media_tags() {
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE chat_messages (
+                id TEXT PRIMARY KEY,
+                conversation_id TEXT NOT NULL,
+                content TEXT NOT NULL
+            );",
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO chat_messages (id, conversation_id, content) VALUES
+             ('1', 'c1', 'hi @@image:upload/2026-12-12/img.png@@ and @@media:upload/2026-12-12/vid.mp4@@'),
+             ('2', 'c2', 'still used @@media:upload/2026-12-12/shared.mp3@@'),
+             ('3', 'c1', 'also in c1 @@media:upload/2026-12-12/shared.mp3@@')",
+            [],
+        )
+        .unwrap();
+
+        let paths = collect_inline_upload_paths(&conn, &["c1".to_string()]).unwrap();
+        assert_eq!(
+            paths,
+            vec![
+                "upload/2026-12-12/img.png",
+                "upload/2026-12-12/vid.mp4",
+                "upload/2026-12-12/shared.mp3",
+            ]
+        );
+
+        conn.execute("DELETE FROM chat_messages WHERE conversation_id = 'c1'", [])
+            .unwrap();
+        let referenced = collect_referenced_upload_paths(&conn, &paths);
+        assert!(!referenced.contains("upload/2026-12-12/img.png"));
+        assert!(!referenced.contains("upload/2026-12-12/vid.mp4"));
+        assert!(referenced.contains("upload/2026-12-12/shared.mp3"));
     }
 }

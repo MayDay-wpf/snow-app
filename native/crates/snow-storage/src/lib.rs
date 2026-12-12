@@ -12,6 +12,7 @@ pub mod gitignore;
 pub mod i18n;
 pub mod image_optimize;
 pub mod media;
+pub mod media_library;
 pub mod mcp_server_configs;
 pub mod migrations;
 pub mod ports;

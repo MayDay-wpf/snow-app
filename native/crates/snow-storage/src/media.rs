@@ -17,6 +17,37 @@ pub struct ChatImage {
     pub source: Option<String>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChatMediaKind {
+    Video,
+    Audio,
+}
+
+impl ChatMediaKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ChatMediaKind::Video => "video",
+            ChatMediaKind::Audio => "audio",
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct ChatMedia {
+    pub kind: ChatMediaKind,
+    pub media_type: String,
+    pub format: String,
+    pub data: String,
+    pub data_url: String,
+    pub source: Option<String>,
+}
+
+/// 音视频内联附件上限（字节，20 MiB）。
+pub const MAX_INLINE_MEDIA_BYTES: usize = 20 * 1024 * 1024;
+
+/// 落盘/解析失败后的媒体占位：base64 绝不留在正文里。
+pub const OMITTED_MEDIA_MARKER: &str = "[media omitted: payload could not be persisted]";
+
 /// 单张内联图片随请求发送的 data URL 上限（字符数）。
 ///
 /// 请求路径本会把图片降采样到长边 1568px / ≤1MB；超过上限说明降采样没生效
@@ -333,11 +364,25 @@ pub fn persist_inline_images_to_disk(content: &str, database_path: &Path) -> Res
 }
 
 /// 当天的图片落盘目录：`<数据库所在目录>/upload/<YYYY-MM-DD>`。
-fn upload_date_dir(database_path: &Path) -> PathBuf {
+fn upload_root_for(database_path: &Path) -> PathBuf {
+    if let Ok(custom_dir) = crate::storage_locations::get_custom_dir(
+        database_path,
+        &crate::storage_locations::StorageLocationKind::Upload,
+    ) {
+        let trimmed = custom_dir.trim();
+        if !trimmed.is_empty() {
+            let candidate = PathBuf::from(trimmed);
+            if fs::create_dir_all(&candidate).is_ok() {
+                return candidate;
+            }
+        }
+    }
     let parent = database_path.parent().unwrap_or_else(|| Path::new("."));
-    parent
-        .join("upload")
-        .join(chrono::Local::now().format("%Y-%m-%d").to_string())
+    parent.join("upload")
+}
+
+fn upload_date_dir(database_path: &Path) -> PathBuf {
+    upload_root_for(database_path).join(chrono::Local::now().format("%Y-%m-%d").to_string())
 }
 
 fn persist_base64_image(data_url: &str, date_dir: &Path) -> Result<Option<String>> {
@@ -528,4 +573,557 @@ fn is_hashed_upload_path(path: &str) -> bool {
         && hash.bytes().all(|byte| byte.is_ascii_hexdigit())
         && !extension.is_empty()
         && extension.bytes().all(|byte| byte.is_ascii_alphanumeric())
+}
+
+// ---------------------------------------------------------------------------
+// Video & Audio media (`@@media:...@@`) support
+// ---------------------------------------------------------------------------
+
+pub(super) enum ParsedMediaTag {
+    Media(ChatMedia),
+    Omitted(String),
+    Literal,
+}
+
+pub fn is_oversized_inline_media_value(value: &str) -> bool {
+    value.starts_with("data:") && value.len() > MAX_PRESERVED_IMAGE_DATA_URL_CHARS
+}
+
+pub fn media_kind_and_mime_for_extension(
+    extension: &str,
+) -> Option<(ChatMediaKind, &'static str, &'static str)> {
+    match extension.trim().trim_start_matches('.').to_ascii_lowercase().as_str() {
+        "mp4" => Some((ChatMediaKind::Video, "video/mp4", "mp4")),
+        "webm" => Some((ChatMediaKind::Video, "video/webm", "webm")),
+        "mov" => Some((ChatMediaKind::Video, "video/quicktime", "mov")),
+        "m4v" => Some((ChatMediaKind::Video, "video/x-m4v", "m4v")),
+        "avi" => Some((ChatMediaKind::Video, "video/x-msvideo", "avi")),
+        "mkv" => Some((ChatMediaKind::Video, "video/x-matroska", "mkv")),
+        "mp3" => Some((ChatMediaKind::Audio, "audio/mpeg", "mp3")),
+        "wav" => Some((ChatMediaKind::Audio, "audio/wav", "wav")),
+        "m4a" => Some((ChatMediaKind::Audio, "audio/mp4", "m4a")),
+        "ogg" => Some((ChatMediaKind::Audio, "audio/ogg", "ogg")),
+        "flac" => Some((ChatMediaKind::Audio, "audio/flac", "flac")),
+        "aac" => Some((ChatMediaKind::Audio, "audio/aac", "aac")),
+        _ => None,
+    }
+}
+
+pub fn media_kind_and_format_for_mime(
+    mime: &str,
+) -> Option<(ChatMediaKind, &'static str, &'static str)> {
+    let normalized = mime
+        .split(';')
+        .next()
+        .unwrap_or(mime)
+        .trim()
+        .to_ascii_lowercase();
+    match normalized.as_str() {
+        "video/mp4" => Some((ChatMediaKind::Video, "video/mp4", "mp4")),
+        "video/webm" => Some((ChatMediaKind::Video, "video/webm", "webm")),
+        "video/quicktime" => Some((ChatMediaKind::Video, "video/quicktime", "mov")),
+        "video/x-m4v" => Some((ChatMediaKind::Video, "video/x-m4v", "m4v")),
+        "video/x-msvideo" | "video/avi" => Some((ChatMediaKind::Video, "video/x-msvideo", "avi")),
+        "video/x-matroska" => Some((ChatMediaKind::Video, "video/x-matroska", "mkv")),
+        "audio/mpeg" | "audio/mp3" => Some((ChatMediaKind::Audio, "audio/mpeg", "mp3")),
+        "audio/wav" | "audio/x-wav" | "audio/wave" => Some((ChatMediaKind::Audio, "audio/wav", "wav")),
+        "audio/mp4" | "audio/x-m4a" => Some((ChatMediaKind::Audio, "audio/mp4", "m4a")),
+        "audio/ogg" => Some((ChatMediaKind::Audio, "audio/ogg", "ogg")),
+        "audio/flac" | "audio/x-flac" => Some((ChatMediaKind::Audio, "audio/flac", "flac")),
+        "audio/aac" => Some((ChatMediaKind::Audio, "audio/aac", "aac")),
+        _ => None,
+    }
+}
+
+pub fn media_type_for_media_upload_path(
+    path: &str,
+) -> Option<(ChatMediaKind, &'static str, &'static str)> {
+    let extension = Path::new(path).extension()?.to_str()?;
+    media_kind_and_mime_for_extension(extension)
+}
+
+fn sniff_media_bytes(
+    bytes: &[u8],
+    declared_hint: Option<(ChatMediaKind, &'static str, &'static str)>,
+) -> Option<(ChatMediaKind, &'static str, &'static str)> {
+    if bytes.len() < 4 {
+        return None;
+    }
+    if bytes.len() >= 12 && bytes.starts_with(b"RIFF") {
+        if &bytes[8..12] == b"WAVE" {
+            return Some((ChatMediaKind::Audio, "audio/wav", "wav"));
+        }
+        if &bytes[8..12] == b"AVI " {
+            return Some((ChatMediaKind::Video, "video/x-msvideo", "avi"));
+        }
+    }
+    if bytes.starts_with(b"OggS") {
+        return Some((ChatMediaKind::Audio, "audio/ogg", "ogg"));
+    }
+    if bytes.starts_with(b"fLaC") {
+        return Some((ChatMediaKind::Audio, "audio/flac", "flac"));
+    }
+    if bytes.starts_with(b"\x1A\x45\xDF\xA3") {
+        if let Some((ChatMediaKind::Video, "video/webm", "webm")) = declared_hint {
+            return declared_hint;
+        }
+        return Some((ChatMediaKind::Video, "video/x-matroska", "mkv"));
+    }
+    if bytes.starts_with(b"ID3")
+        || (bytes[0] == 0xFF && matches!(bytes[1] & 0xFE, 0xFA | 0xF2 | 0xE2))
+    {
+        return Some((ChatMediaKind::Audio, "audio/mpeg", "mp3"));
+    }
+    if bytes[0] == 0xFF && matches!(bytes[1] & 0xF6, 0xF0) {
+        return Some((ChatMediaKind::Audio, "audio/aac", "aac"));
+    }
+    if bytes.len() >= 12 && &bytes[4..8] == b"ftyp" {
+        let brand = &bytes[8..12];
+        if brand == b"qt  " {
+            return Some((ChatMediaKind::Video, "video/quicktime", "mov"));
+        }
+        if brand == b"M4A " {
+            return Some((ChatMediaKind::Audio, "audio/mp4", "m4a"));
+        }
+        if brand == b"M4V " {
+            return Some((ChatMediaKind::Video, "video/x-m4v", "m4v"));
+        }
+        if let Some(hint) = declared_hint {
+            if matches!(hint.2, "mp4" | "mov" | "m4v" | "m4a") {
+                return Some(hint);
+            }
+        }
+        return Some((ChatMediaKind::Video, "video/mp4", "mp4"));
+    }
+    declared_hint
+}
+
+fn is_safe_relative_media_path(value: &str) -> bool {
+    if value.is_empty()
+        || value.contains('{')
+        || !value.contains('/')
+        || value.starts_with('/')
+        || value.starts_with('\\')
+    {
+        return false;
+    }
+    // Reject Windows drive-letter prefixes such as `C:foo/bar.mp4`.
+    if value.as_bytes().get(1) == Some(&b':') && value.as_bytes()[0].is_ascii_alphabetic() {
+        return false;
+    }
+    let path = Path::new(value);
+    if path.is_absolute() {
+        return false;
+    }
+    !path.components().any(|component| {
+        matches!(
+            component,
+            std::path::Component::ParentDir
+                | std::path::Component::RootDir
+                | std::path::Component::Prefix(_)
+        )
+    })
+}
+
+pub(super) fn parse_media_tag_outcome(
+    value: &str,
+    database_path: &Path,
+) -> Result<ParsedMediaTag> {
+    let value = value.trim();
+    if value.starts_with("data:") {
+        let Some((metadata, data)) = value.strip_prefix("data:").and_then(|v| v.split_once(','))
+        else {
+            return Ok(if is_oversized_inline_media_value(value) {
+                ParsedMediaTag::Omitted(OMITTED_MEDIA_MARKER.to_string())
+            } else {
+                ParsedMediaTag::Literal
+            });
+        };
+        let Some(media_type_raw) = metadata.strip_suffix(";base64") else {
+            return Ok(if is_oversized_inline_media_value(value) {
+                ParsedMediaTag::Omitted(OMITTED_MEDIA_MARKER.to_string())
+            } else {
+                ParsedMediaTag::Literal
+            });
+        };
+        let declared = media_kind_and_format_for_mime(media_type_raw);
+        let Some(declared_tuple) = declared else {
+            return Ok(if is_oversized_inline_media_value(value) {
+                ParsedMediaTag::Omitted(
+                    "[Video/Audio omitted: unsupported inline media format]".to_string(),
+                )
+            } else {
+                ParsedMediaTag::Literal
+            });
+        };
+        let data = data.trim();
+        if data.is_empty() {
+            return Ok(ParsedMediaTag::Literal);
+        }
+        // Fast upper-bound check before allocating huge decoded buffer.
+        if (data.len() / 4) * 3 > MAX_INLINE_MEDIA_BYTES + 3 {
+            return Ok(ParsedMediaTag::Omitted(
+                "[Video/Audio omitted: payload exceeds 20 MB inline limit]".to_string(),
+            ));
+        }
+        let Ok(decoded) = base64::engine::general_purpose::STANDARD.decode(data) else {
+            return Ok(if is_oversized_inline_media_value(value) {
+                ParsedMediaTag::Omitted(OMITTED_MEDIA_MARKER.to_string())
+            } else {
+                ParsedMediaTag::Literal
+            });
+        };
+        if decoded.len() > MAX_INLINE_MEDIA_BYTES {
+            return Ok(ParsedMediaTag::Omitted(
+                "[Video/Audio omitted: payload exceeds 20 MB inline limit]".to_string(),
+            ));
+        }
+        let Some((kind, canonical_mime, format)) = sniff_media_bytes(&decoded, Some(declared_tuple))
+        else {
+            return Ok(if is_oversized_inline_media_value(value) {
+                ParsedMediaTag::Omitted(OMITTED_MEDIA_MARKER.to_string())
+            } else {
+                ParsedMediaTag::Literal
+            });
+        };
+        let data_url = format!("data:{};base64,{}", canonical_mime, data);
+        return Ok(ParsedMediaTag::Media(ChatMedia {
+            kind,
+            media_type: canonical_mime.to_string(),
+            format: format.to_string(),
+            data: data.to_string(),
+            data_url,
+            source: None,
+        }));
+    }
+
+    if value.is_empty() || value.contains('{') {
+        return Ok(ParsedMediaTag::Literal);
+    }
+
+    let path_candidate = Path::new(value);
+    let (file_path, source_label, ext_hint) = if path_candidate.is_absolute() {
+        let Some(hint) = media_type_for_media_upload_path(value) else {
+            return Ok(ParsedMediaTag::Literal);
+        };
+        (path_candidate.to_path_buf(), value.to_string(), hint)
+    } else if is_safe_relative_media_path(value) {
+        let Some(hint) = media_type_for_media_upload_path(value) else {
+            return Ok(ParsedMediaTag::Literal);
+        };
+        let resolved = if let Some(sub) = value.strip_prefix("image/") {
+            crate::media_library::image_library_root_for(database_path)
+                .map(|root| root.join(sub))
+                .unwrap_or_else(|_| {
+                    database_path
+                        .parent()
+                        .unwrap_or_else(|| Path::new("."))
+                        .join(value)
+                })
+        } else if let Some(sub) = value.strip_prefix("upload/") {
+            upload_root_for(database_path).join(sub)
+        } else {
+            database_path
+                .parent()
+                .unwrap_or_else(|| Path::new("."))
+                .join(value)
+        };
+        (resolved, value.to_string(), hint)
+    } else {
+        return Ok(ParsedMediaTag::Literal);
+    };
+
+    let Ok(metadata) = fs::metadata(&file_path) else {
+        return Ok(ParsedMediaTag::Omitted(format!(
+            "[Video/Audio omitted: file not found ({source_label})]"
+        )));
+    };
+    if metadata.len() > MAX_INLINE_MEDIA_BYTES as u64 {
+        return Ok(ParsedMediaTag::Omitted(format!(
+            "[Video/Audio omitted: file exceeds 20 MB inline limit ({source_label})]"
+        )));
+    }
+    let Ok(bytes) = fs::read(&file_path) else {
+        return Ok(ParsedMediaTag::Omitted(format!(
+            "[Video/Audio omitted: failed to read file ({source_label})]"
+        )));
+    };
+    if bytes.is_empty() {
+        return Ok(ParsedMediaTag::Omitted(format!(
+            "[Video/Audio omitted: empty media file ({source_label})]"
+        )));
+    }
+    if bytes.len() > MAX_INLINE_MEDIA_BYTES {
+        return Ok(ParsedMediaTag::Omitted(format!(
+            "[Video/Audio omitted: file exceeds 20 MB inline limit ({source_label})]"
+        )));
+    }
+    let Some((kind, canonical_mime, format)) = sniff_media_bytes(&bytes, Some(ext_hint)) else {
+        return Ok(ParsedMediaTag::Omitted(format!(
+            "[Video/Audio omitted: unsupported media format ({source_label})]"
+        )));
+    };
+    let data = base64::engine::general_purpose::STANDARD.encode(&bytes);
+    let data_url = format!("data:{};base64,{}", canonical_mime, data);
+    Ok(ParsedMediaTag::Media(ChatMedia {
+        kind,
+        media_type: canonical_mime.to_string(),
+        format: format.to_string(),
+        data,
+        data_url,
+        source: Some(source_label),
+    }))
+}
+
+pub fn parse_media_tag_value(value: &str, database_path: &Path) -> Result<Option<ChatMedia>> {
+    match parse_media_tag_outcome(value, database_path)? {
+        ParsedMediaTag::Media(media) => Ok(Some(media)),
+        ParsedMediaTag::Omitted(_) | ParsedMediaTag::Literal => Ok(None),
+    }
+}
+
+pub fn persist_inline_media_to_disk(content: &str, database_path: &Path) -> Result<String> {
+    persist_inline_media_to_disk_for_conversation(content, database_path, None)
+}
+
+pub fn persist_inline_media_to_disk_for_conversation(
+    content: &str,
+    database_path: &Path,
+    conversation_id: Option<&str>,
+) -> Result<String> {
+    const MEDIA_TAG_PREFIX: &str = "@@media:";
+    if !content.contains(MEDIA_TAG_PREFIX) {
+        return Ok(content.to_string());
+    }
+
+    let date_dir = upload_date_dir(database_path);
+    let mut result = String::with_capacity(content.len());
+    let mut remaining = content;
+
+    while let Some(tag_start) = remaining.find(MEDIA_TAG_PREFIX) {
+        result.push_str(&remaining[..tag_start]);
+
+        let tag_value_start = tag_start + MEDIA_TAG_PREFIX.len();
+        let tag_value_and_rest = &remaining[tag_value_start..];
+        let Some(tag_end) = tag_value_and_rest.find("@@") else {
+            result.push_str(&remaining[tag_start..]);
+            return Ok(result);
+        };
+
+        let raw_value = &tag_value_and_rest[..tag_end];
+        let full_tag_end = tag_value_start + tag_end + 2;
+        match persist_base64_media(raw_value, &date_dir) {
+            Ok(Some((media_path, kind, mime, size_bytes))) => {
+                let _ = crate::media_library::index_uploaded_media_asset(
+                    database_path,
+                    &media_path,
+                    kind.as_str(),
+                    &mime,
+                    size_bytes,
+                    conversation_id,
+                );
+                result.push_str(&format!("@@media:{}@@", media_path));
+            }
+            Ok(None) | Err(_) => {
+                if is_oversized_inline_media_value(raw_value) {
+                    result.push_str(OMITTED_MEDIA_MARKER);
+                } else {
+                    result.push_str(&remaining[tag_start..full_tag_end]);
+                }
+            }
+        }
+
+        remaining = &remaining[full_tag_end..];
+    }
+
+    result.push_str(remaining);
+    Ok(result)
+}
+
+fn persist_base64_media(
+    data_url: &str,
+    date_dir: &Path,
+) -> Result<Option<(String, ChatMediaKind, String, usize)>> {
+    let value = data_url.trim();
+    let Some((metadata, data)) = value.strip_prefix("data:").and_then(|v| v.split_once(',')) else {
+        return Ok(None);
+    };
+    let Some(media_type) = metadata.strip_suffix(";base64").map(str::trim) else {
+        return Ok(None);
+    };
+    let Some(declared) = media_kind_and_format_for_mime(media_type) else {
+        return Ok(None);
+    };
+    let data = data.trim();
+    if data.is_empty() || (data.len() / 4) * 3 > MAX_INLINE_MEDIA_BYTES + 3 {
+        return Ok(None);
+    }
+    let decoded = match base64::engine::general_purpose::STANDARD.decode(data) {
+        Ok(bytes) => bytes,
+        Err(_) => return Ok(None),
+    };
+    if decoded.is_empty() || decoded.len() > MAX_INLINE_MEDIA_BYTES {
+        return Ok(None);
+    }
+    let Some((kind, canonical_mime, ext)) = sniff_media_bytes(&decoded, Some(declared)) else {
+        return Ok(None);
+    };
+
+    fs::create_dir_all(date_dir).map_err(|error| {
+        Error::from_reason(format!(
+            "Failed to create upload directory '{}': {}",
+            date_dir.display(),
+            error
+        ))
+    })?;
+
+    let hash = blake3::hash(&decoded).to_hex().to_string();
+    let filename = format!("{}.{}", hash, ext);
+    let file_path = date_dir.join(&filename);
+
+    if !file_path.exists() {
+        let mut file = fs::File::create(&file_path).map_err(|error| {
+            Error::from_reason(format!(
+                "Failed to create media file '{}': {}",
+                file_path.display(),
+                error
+            ))
+        })?;
+        file.write_all(&decoded).map_err(|error| {
+            Error::from_reason(format!(
+                "Failed to write media file '{}': {}",
+                file_path.display(),
+                error
+            ))
+        })?;
+    }
+
+    let relative = Path::new("upload")
+        .join(date_dir.file_name().unwrap_or_default())
+        .join(&filename);
+    Ok(Some((
+        relative.to_string_lossy().replace('\\', "/"),
+        kind,
+        canonical_mime.to_string(),
+        decoded.len(),
+    )))
+}
+
+/// Append fallback text notes when video/audio media cannot be inlined
+/// (either `video_read` is disabled on Responses, or the active provider does
+/// not support `input_video`/`input_audio` blocks).
+pub fn append_unsupported_media_fallback_text(
+    mut text: String,
+    media: &[ChatMedia],
+    reason: &str,
+) -> String {
+    if media.is_empty() {
+        return text;
+    }
+    for (index, item) in media.iter().enumerate() {
+        let location = match item.source.as_deref() {
+            Some(path) => path.to_string(),
+            None => format!("inline {} attachment", item.media_type),
+        };
+        let note = format!(
+            "[Media attachment #{} omitted ({}): {} ({}) - {}]",
+            index + 1,
+            reason,
+            item.kind.as_str(),
+            item.media_type,
+            location
+        );
+        if !text.is_empty() && !text.ends_with('\n') {
+            text.push('\n');
+        }
+        text.push_str(&note);
+    }
+    text
+}
+
+#[cfg(test)]
+mod media_tests {
+    use super::*;
+
+    fn temp_db_path() -> (PathBuf, PathBuf) {
+        let dir = std::env::temp_dir().join(format!("snow-media-test-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        let db = dir.join("snow.db");
+        (dir, db)
+    }
+
+    #[test]
+    fn persist_inline_media_writes_upload_file_and_rewrites_tag() {
+        let (dir, db) = temp_db_path();
+        // Minimal valid ftyp mp4 header
+        let mp4_bytes = b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isomiso2mp41";
+        let b64 = base64::engine::general_purpose::STANDARD.encode(mp4_bytes);
+        let content = format!("Check this video @@media:data:video/mp4;base64,{b64}@@ please");
+
+        let persisted = persist_inline_media_to_disk(&content, &db).unwrap();
+        assert!(persisted.contains("@@media:upload/"));
+        assert!(persisted.contains(".mp4@@"));
+        assert!(!persisted.contains("data:video/mp4"));
+
+        let parsed = parse_media_tag_value(
+            persisted
+                .split("@@media:")
+                .nth(1)
+                .unwrap()
+                .split("@@")
+                .next()
+                .unwrap(),
+            &db,
+        )
+        .unwrap()
+        .expect("persisted media should parse back");
+        assert_eq!(parsed.kind, ChatMediaKind::Video);
+        assert_eq!(parsed.media_type, "video/mp4");
+        assert_eq!(parsed.format, "mp4");
+        assert!(parsed.source.as_deref().unwrap().starts_with("upload/"));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn persist_inline_media_replaces_oversized_invalid_payload_with_marker() {
+        let (dir, db) = temp_db_path();
+        let junk = "A".repeat(MAX_PRESERVED_IMAGE_DATA_URL_CHARS + 64);
+        let content = format!("@@media:data:video/unknown;base64,{junk}@@");
+        let persisted = persist_inline_media_to_disk(&content, &db).unwrap();
+        assert_eq!(persisted, OMITTED_MEDIA_MARKER);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn append_unsupported_media_fallback_text_preserves_media_info() {
+        let media = vec![ChatMedia {
+            kind: ChatMediaKind::Audio,
+            media_type: "audio/mpeg".to_string(),
+            format: "mp3".to_string(),
+            data: "SUQz".to_string(),
+            data_url: "data:audio/mpeg;base64,SUQz".to_string(),
+            source: Some("upload/2026-12-12/abc.mp3".to_string()),
+        }];
+        let out = append_unsupported_media_fallback_text(
+            "Transcribe".to_string(),
+            &media,
+            "unsupported provider: chat",
+        );
+        assert!(out.contains("Transcribe"));
+        assert!(out.contains("Media attachment #1 omitted"));
+        assert!(out.contains("audio/mpeg"));
+        assert!(out.contains("upload/2026-12-12/abc.mp3"));
+    }
+
+    #[test]
+    fn is_safe_relative_media_path_rejects_rooted_and_traversal_paths() {
+        assert!(is_safe_relative_media_path("upload/2026-12-12/clip.mp4"));
+        assert!(!is_safe_relative_media_path("/secret.mp4"));
+        assert!(!is_safe_relative_media_path("/etc/secret.mp4"));
+        assert!(!is_safe_relative_media_path("\\secret\\clip.mp4"));
+        assert!(!is_safe_relative_media_path("../escape/clip.mp4"));
+        assert!(!is_safe_relative_media_path("upload/../clip.mp4"));
+        assert!(!is_safe_relative_media_path("C:relative/clip.mp4"));
+    }
 }

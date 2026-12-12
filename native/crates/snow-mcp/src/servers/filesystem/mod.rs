@@ -12,6 +12,7 @@ use super::remote_workspace::{
     execute_remote_workspace_command, is_ssh_path, RemoteWorkspaceCallback,
 };
 
+mod apply_patch;
 mod copy;
 mod file_lock;
 mod format;
@@ -191,6 +192,7 @@ impl McpService for FilesystemService {
             "replace_edit" => self.execute_replace_edit(args),
             "create" => self.execute_create(args),
             "copy" => copy::execute(args),
+            "apply_patch" => apply_patch::execute(args),
             _ => Err(Error::new(
                 Status::GenericFailure,
                 format!(
@@ -218,6 +220,7 @@ impl FilesystemService {
     ) -> napi::Result<Value> {
         let file_path = args
             .get("filePath")
+            .or_else(|| args.get("operation").and_then(|op| op.get("path")))
             .and_then(Value::as_str)
             .map(io::normalize_path);
         if file_path.as_deref().is_some_and(is_ssh_path) {
@@ -297,7 +300,10 @@ impl FilesystemService {
             // Successful explicit writes remain evidence even without isolation.
             let before = crate::mcp::tools::file_tracking::filesystem_before(&tracking_paths);
             let mut result = FilesystemService::new().execute(&tool_name_owned, &args_owned)?;
-            if matches!(tool_name_owned.as_str(), "create" | "replace_edit" | "copy") {
+            if matches!(
+                tool_name_owned.as_str(),
+                "create" | "replace_edit" | "copy" | "apply_patch"
+            ) {
                 // Keep legacy path fields, but make their values agree with the
                 // physical identity in the tracking envelope (including symlinks).
                 for field in ["path", "filePath", "targetFilePath", "sourceFilePath"] {
@@ -921,7 +927,7 @@ impl FilesystemService {
 /// 文件；剪切会同时改写源文件，因此源与目标都要登记加锁。
 fn write_target_paths(tool_name: &str, args: &Value, file_path: Option<&str>) -> Vec<String> {
     match tool_name {
-        "replace_edit" | "create" => file_path
+        "replace_edit" | "create" | "apply_patch" => file_path
             .map(|path| vec![path.to_string()])
             .unwrap_or_default(),
         "copy" => {

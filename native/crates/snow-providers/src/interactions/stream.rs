@@ -82,6 +82,7 @@ pub(super) async fn collect_interactions_stream(
                     ttft_ms,
                     vision_status: None,
                     retry_backoff_ms: Some(retry_backoff_ms(retry_options, attempt)),
+                    native_tool_events_json: None,
                 },
                 ThreadsafeFunctionCallMode::NonBlocking,
             );
@@ -221,6 +222,7 @@ pub(super) async fn collect_interactions_stream(
                                 ttft_ms,
                                 vision_status: None,
                                 retry_backoff_ms: Some(retry_backoff_ms(retry_options, attempt)),
+                                native_tool_events_json: None,
                             },
                             ThreadsafeFunctionCallMode::NonBlocking,
                         );
@@ -271,6 +273,7 @@ pub(super) async fn collect_interactions_stream(
                             ttft_ms,
                             vision_status: None,
                             retry_backoff_ms: Some(retry_backoff_ms(retry_options, attempt)),
+                            native_tool_events_json: None,
                         },
                         ThreadsafeFunctionCallMode::NonBlocking,
                     );
@@ -452,6 +455,7 @@ pub(super) async fn collect_interactions_stream(
                             ttft_ms,
                             vision_status: None,
                             retry_backoff_ms: Some(retry_backoff_ms(retry_options, attempt)),
+                            native_tool_events_json: None,
                         },
                         ThreadsafeFunctionCallMode::NonBlocking,
                     );

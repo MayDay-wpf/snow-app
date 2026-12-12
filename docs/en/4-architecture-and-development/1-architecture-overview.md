@@ -111,7 +111,7 @@ Rust `api/conversation/stream.rs` dispatches by `request_method` to four protoco
 
 ### 5.2 Native
 
-Rust is split into <!-- docs-fact:native-crate-count -->20<!-- /docs-fact --> business crates under `native/crates/`; `native/src` only keeps `lib.rs` (`pub use snow_exports::*`). The napi export surface is centralized in `native/crates/snow-exports`, which re-exports every business crate through domain modules and currently carries <!-- docs-fact:napi-export-count -->678<!-- /docs-fact --> `#[napi]` annotations (functions, types, and members).
+Rust is split into <!-- docs-fact:native-crate-count -->20<!-- /docs-fact --> business crates under `native/crates/`; `native/src` only keeps `lib.rs` (`pub use snow_exports::*`). The napi export surface is centralized in `native/crates/snow-exports`, which re-exports every business crate through domain modules and currently carries <!-- docs-fact:napi-export-count -->680<!-- /docs-fact --> `#[napi]` annotations (functions, types, and members).
 
 The direct batch in `native/crates/snow-storage-services/src/database.rs::create_schema` creates 43 tables, followed by `image_library::ensure_image_library_table`; the current core business schema is therefore **44 tables including `image_library`**. Codebase indexing also creates auxiliary or per-project dynamic tables. `native/crates/snow-storage-services/src/services/` currently contains **42 service implementation entries (36 single-file modules plus 6 directory modules) and `mod.rs`**.
 

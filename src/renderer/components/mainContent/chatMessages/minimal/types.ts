@@ -1,4 +1,8 @@
 import type {
+  NativeToolActivity,
+  NativeToolCitation,
+} from "../../../../../shared/nativeTools";
+import type {
   ChatConversationMessage,
   HookExecutionRecord,
   ToolCallInfo,
@@ -37,6 +41,13 @@ export type MinimalUserRow = MinimalRowBase & {
 export type MinimalResponseRow = MinimalRowBase & {
   kind: "response";
   message: ChatConversationMessage;
+};
+
+export type MinimalNativeToolsRow = MinimalRowBase & {
+  kind: "native-tools";
+  message: ChatConversationMessage;
+  activities?: NativeToolActivity[];
+  citations?: NativeToolCitation[];
 };
 
 /**
@@ -96,6 +107,7 @@ export type MinimalDividerRow = MinimalRowBase & {
 export type MinimalRow =
   | MinimalUserRow
   | MinimalResponseRow
+  | MinimalNativeToolsRow
   | MinimalResponseTailRow
   | MinimalToolRunHeaderRow
   | MinimalSameRunHeaderRow

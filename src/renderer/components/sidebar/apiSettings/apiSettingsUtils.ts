@@ -7,6 +7,11 @@ import {
   profileParamOverrideText,
 } from "../../../../shared/modelParamOverrides";
 import {
+  createDefaultResponsesNativeToolsConfig,
+  parseAnthropicWebSearchConfig,
+  parseResponsesNativeToolsConfig,
+} from "../../../../shared/nativeTools";
+import {
   DEFAULT_API_BASE_URL,
   DEFAULT_REQUEST_METHOD,
 } from "./apiSettingsConstants";
@@ -310,6 +315,7 @@ export const extractThinkingValueFromConfigJson = (
 };
 
 export function apiConfigToForm(config: ApiConfigRecord): ApiConfigFormData {
+  const nativeTools = parseResponsesNativeToolsConfig(config.configJson);
   return {
     profileName: config.profileName,
     displayName: config.displayName,
@@ -370,6 +376,12 @@ export function apiConfigToForm(config: ApiConfigRecord): ApiConfigFormData {
     responsesWebSocket: extractResponsesWebSocketFromConfigJson(
       config.configJson,
     ),
+    responsesWebSearch: nativeTools.webSearch,
+    responsesImageGeneration: nativeTools.imageGeneration,
+    responsesVideoRead: nativeTools.videoRead,
+    responsesToolSearch: nativeTools.toolSearch,
+    responsesApplyPatch: nativeTools.applyPatch,
+    anthropicWebSearch: parseAnthropicWebSearchConfig(config.configJson),
     googleSearch: extractGoogleSearchFromConfigJson(config.configJson),
     oneMContext: extractOneMContextFromConfigJson(config.configJson),
     anthropicCacheTtl: extractAnthropicCacheTtlFromConfigJson(
@@ -441,8 +453,10 @@ export const serializeRetryPolicy = (state: RetryConfigState): string =>
 export const emptyApiConfigForm = (
   index: number,
   active: boolean,
-): ApiConfigFormData => ({
-  profileName: `manual-${index}`,
+): ApiConfigFormData => {
+  const nativeToolDefaults = createDefaultResponsesNativeToolsConfig();
+  return {
+    profileName: `manual-${index}`,
   displayName: "",
   baseUrl: DEFAULT_API_BASE_URL,
   baseUrlMode: "auto",
@@ -478,6 +492,12 @@ export const emptyApiConfigForm = (
   responsesVerbosity: "",
   responsesServiceTier: "",
   responsesWebSocket: false,
+  responsesWebSearch: nativeToolDefaults.webSearch,
+  responsesImageGeneration: nativeToolDefaults.imageGeneration,
+  responsesVideoRead: nativeToolDefaults.videoRead,
+  responsesToolSearch: nativeToolDefaults.toolSearch,
+  responsesApplyPatch: nativeToolDefaults.applyPatch,
+  anthropicWebSearch: false,
   googleSearch: false,
   visionGoogleSearch: false,
   visionThinkingEnabled: false,
@@ -486,7 +506,8 @@ export const emptyApiConfigForm = (
   visionMaxConcurrency: "",
   proxyId: "",
   configJson: "{}",
-});
+  };
+};
 
 export const parseOptionalInteger = (value: string): number | null => {
   const parsed = Number.parseInt(value, 10);
@@ -585,6 +606,16 @@ export function toApiConfigPayload(
             : "off"
           : undefined,
       responsesWebSocket: data.responsesWebSocket,
+      responsesNativeTools: isResponses
+        ? {
+            webSearch: data.responsesWebSearch,
+            imageGeneration: data.responsesImageGeneration,
+            videoRead: data.responsesVideoRead,
+            toolSearch: data.responsesToolSearch,
+            applyPatch: data.responsesApplyPatch,
+          }
+        : null,
+      anthropicWebSearch: isAnthropic ? data.anthropicWebSearch : null,
       googleSearch: data.googleSearch,
       enable1mContext: data.oneMContext,
       anthropicCacheTtl: data.anthropicCacheTtl === "1h" ? "1h" : "5m",

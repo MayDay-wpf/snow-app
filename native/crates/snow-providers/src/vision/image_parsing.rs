@@ -55,6 +55,7 @@ fn emit_vision_status(
             ttft_ms: 0,
             vision_status: Some(payload.to_string()),
             retry_backoff_ms: None,
+            native_tool_events_json: None,
         },
         ThreadsafeFunctionCallMode::NonBlocking,
     );

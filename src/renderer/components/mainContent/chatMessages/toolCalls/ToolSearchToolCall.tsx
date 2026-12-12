@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { AlertCircle, Check, Copy, Info, Search, Wrench } from "lucide-react";
+import { AlertCircle, Check, Copy, Info, Plug, Search, Wrench } from "lucide-react";
 import { useI18n } from "../../../../i18n";
 import { loadPluginMessages } from "../../../../plugins/manifest";
 import { usePluginStore } from "../../../../plugins/pluginStore";
@@ -31,8 +31,57 @@ type DiscoveryResult = {
   hint: string;
 };
 
+type PluginDirectoryEntry = {
+  pluginId: string;
+  name: string;
+  description: string;
+  enabled: boolean;
+};
+
+type PluginDirectoryResult = {
+  plugins: PluginDirectoryEntry[];
+};
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
+
+const resolveEntryText = (value: unknown, locale: string): string => {
+  if (typeof value === "string") return value;
+  if (!isRecord(value)) return "";
+  const localized = value[locale];
+  if (typeof localized === "string" && localized.trim()) return localized;
+  const fallback = value.default;
+  return typeof fallback === "string" ? fallback : "";
+};
+
+const parsePluginListResult = (
+  raw: string | undefined,
+  locale: string,
+): PluginDirectoryResult | null => {
+  if (!raw) return null;
+  try {
+    const value: unknown = JSON.parse(raw);
+    if (!isRecord(value) || !Array.isArray(value.plugins)) {
+      return null;
+    }
+    const plugins = value.plugins.flatMap((entry): PluginDirectoryEntry[] => {
+      if (!isRecord(entry) || typeof entry.pluginId !== "string") return [];
+      const name = resolveEntryText(entry.name, locale) || entry.pluginId;
+      const description = resolveEntryText(entry.description, locale);
+      return [
+        {
+          pluginId: entry.pluginId,
+          name,
+          description,
+          enabled: entry.enabled !== false,
+        },
+      ];
+    });
+    return { plugins };
+  } catch {
+    return null;
+  }
+};
 
 const parseArguments = (
   raw: string | undefined,
@@ -200,12 +249,116 @@ const DiscoveredToolRow = ({
 export const ToolSearchToolCall = ({
   toolCall,
 }: ToolSearchToolCallProps): React.JSX.Element => {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const isPluginList = toolCall.name === "toolSearch-tool-search";
+  const pluginListResult = useMemo(
+    () => (isPluginList ? parsePluginListResult(toolCall.result, locale) : null),
+    [isPluginList, toolCall.result, locale],
+  );
   const args = useMemo(
     () => parseArguments(toolCall.arguments),
     [toolCall.arguments],
   );
-  const result = useMemo(() => parseResult(toolCall.result), [toolCall.result]);
+  const result = useMemo(
+    () => (isPluginList ? null : parseResult(toolCall.result)),
+    [isPluginList, toolCall.result],
+  );
+
+  if (isPluginList) {
+    if (toolCall.result && !pluginListResult) {
+      return <GenericToolCall toolCall={toolCall} />;
+    }
+    const running = toolCall.status === "running";
+    return (
+      <ToolCallNode
+        toolName={toolCall.name}
+        category="outline"
+        badgeIcon={
+          <Plug
+            size={10}
+            className="tool-call-tool-name-icon"
+            aria-hidden="true"
+          />
+        }
+        status={toolCall.status}
+        meta={
+          <>
+            <span className="tool-search-origin-tag">
+              {t("toolCall.toolSearch.pluginDirOrigin", {
+                defaultValue: "Local",
+              })}
+            </span>
+            {pluginListResult ? (
+              <span className="tool-search-count">
+                {t("toolCall.toolSearch.pluginCount", {
+                  defaultValue: "{{count}} plugins",
+                  values: { count: pluginListResult.plugins.length },
+                })}
+              </span>
+            ) : null}
+          </>
+        }
+        className="tool-search-call"
+        lazyBody
+      >
+        <div className="tool-search-result">
+          {pluginListResult && pluginListResult.plugins.length > 0 ? (
+            <div className="tool-search-tools" role="list">
+              {pluginListResult.plugins.map((plugin) => (
+                <article
+                  key={plugin.pluginId}
+                  className="tool-search-tool"
+                  role="listitem"
+                >
+                  <div className="tool-search-tool-header">
+                    <Plug
+                      className="tool-search-tool-icon"
+                      size={14}
+                      aria-hidden="true"
+                    />
+                    <span className="tool-search-tool-name">
+                      {plugin.name}
+                    </span>
+                    <code className="tool-search-server">{plugin.pluginId}</code>
+                    {!plugin.enabled ? (
+                      <span className="tool-search-origin-tag">
+                        {t("common.disabled", { defaultValue: "Disabled" })}
+                      </span>
+                    ) : null}
+                  </div>
+                  {plugin.description ? (
+                    <p className="tool-search-description">
+                      {plugin.description}
+                    </p>
+                  ) : null}
+                </article>
+              ))}
+            </div>
+          ) : null}
+          {pluginListResult && pluginListResult.plugins.length === 0 ? (
+            <div className="tool-search-empty">
+              <Plug size={16} aria-hidden="true" />
+              <span>
+                {t("toolCall.toolSearch.noPlugins", {
+                  defaultValue: "No tool plugins installed",
+                })}
+              </span>
+            </div>
+          ) : null}
+          {!pluginListResult && running ? (
+            <div className="tool-search-empty">
+              <Plug size={16} aria-hidden="true" />
+              <span>
+                {t("toolCall.toolSearch.searching", {
+                  defaultValue: "Discovering local tools...",
+                })}
+              </span>
+            </div>
+          ) : null}
+        </div>
+      </ToolCallNode>
+    );
+  }
 
   if (toolCall.result && !result) {
     return <GenericToolCall toolCall={toolCall} />;
@@ -224,17 +377,31 @@ export const ToolSearchToolCall = ({
     <ToolCallNode
       toolName={toolCall.name}
       category="search"
+      badgeIcon={
+        <Search
+          size={10}
+          className="tool-call-tool-name-icon"
+          aria-hidden="true"
+        />
+      }
       displayName={summary}
       displayNameTitle={query}
       status={failed ? "error" : toolCall.status}
       meta={
-        result ? (
-          <span className="tool-search-count">
-            {t("toolCall.toolSearch.toolCount", {
-              values: { count: result.tools.length },
+        <>
+          <span className="tool-search-origin-tag">
+            {t("toolCall.toolSearch.localDeferredOrigin", {
+              defaultValue: "Deferred",
             })}
           </span>
-        ) : null
+          {result ? (
+            <span className="tool-search-count">
+              {t("toolCall.toolSearch.toolCount", {
+                values: { count: result.tools.length },
+              })}
+            </span>
+          ) : null}
+        </>
       }
       className="tool-search-call"
       lazyBody
