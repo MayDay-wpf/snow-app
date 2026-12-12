@@ -5,6 +5,7 @@ import { AiErrorNotice } from "./AiErrorNotice";
 import { AiResponseActions } from "./AiResponseActions";
 import { StreamRetryNotice } from "./StreamRetryNotice";
 import { ThinkingBlock } from "./ThinkingBlock";
+import { NativeToolActivityGroup } from "./NativeToolActivityGroup";
 import { ToolCallItem } from "./ToolCallItem";
 import { ToolCallGroup } from "./ToolCallGroup";
 import { SameToolRun } from "./SameToolRun";
@@ -134,6 +135,9 @@ export const AiResponse = memo(
     showActions = true,
     footerContent,
     artifactWorkspace,
+    messageStatus,
+    nativeToolActivities,
+    nativeToolCitations,
     toolCalls = [],
     hookExecutions = [],
     pendingToolAuthorizations = [],
@@ -147,6 +151,7 @@ export const AiResponse = memo(
     updateSessionMessages,
     onFork,
     runStats,
+    fallbackMediaSource,
   }: AiResponseProps): React.JSX.Element => {
     const { t } = useI18n();
     const openHtmlArtifact = useHtmlArtifactOpen();
@@ -167,9 +172,11 @@ export const AiResponse = memo(
           ? t("chat.incomplete.variant.thinkingOnly")
           : incompleteVariant === "tool_call"
             ? t("chat.incomplete.variant.toolCall")
-            : incompleteVariant === "empty"
-              ? t("chat.incomplete.variant.empty")
-              : null;
+            : incompleteVariant === "native_tool_only"
+              ? t("chat.incomplete.variant.nativeToolOnly")
+              : incompleteVariant === "empty"
+                ? t("chat.incomplete.variant.empty")
+                : null;
     // 空响应终态（Rust 标记 empty_response / 前端「completed 且完全无载荷」兜底）
     // 由下方重试提示以终态形态承载，原因与结果文案不再重复一行。
     const isRetryExhaustedTerminal = interruptionReason === "empty_response";
@@ -298,6 +305,18 @@ export const AiResponse = memo(
               }
               durationMs={thinkingDurationMs}
               tokenCount={thinkingTokenCount}
+            />
+          ) : null}
+
+          {/* 1b. Native tool activities & citations (server-side turn activities) */}
+          {(nativeToolActivities && nativeToolActivities.length > 0) ||
+          (nativeToolCitations && nativeToolCitations.length > 0) ? (
+            <NativeToolActivityGroup
+              activities={nativeToolActivities}
+              citations={nativeToolCitations}
+              isStreaming={isStreaming}
+              messageStatus={messageStatus}
+              fallbackMediaSource={fallbackMediaSource}
             />
           ) : null}
 

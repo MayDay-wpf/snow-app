@@ -2,6 +2,10 @@ import type {
   ResponsesApiStreamChunk,
   TokenUsage,
 } from "../../../../../preload/types/api";
+import {
+  parseNativeToolEventsSnapshot,
+  settleInProgressNativeToolActivities,
+} from "../../../../../shared/nativeTools";
 import type {
   ConversationContextValue,
   ChatConversationMessage,
@@ -9,6 +13,7 @@ import type {
   VisionAnalysisState,
 } from "../utils/conversationTypes";
 import { formatMessageTime } from "../utils/conversationHelpers";
+import { dispatchImageLibraryChanged } from "../../../../utils/drawingReferenceBus";
 import { appendHookExecutionToMessage } from "./hookOutcome";
 
 // ---------------------------------------------------------------------------
@@ -367,6 +372,8 @@ export const applyStreamChunkToMessage = (
       content: "",
       thinking: undefined,
       isThinkingActive: false,
+      nativeToolActivities: undefined,
+      nativeToolCitations: undefined,
       isRetrying: true,
       retryAttempt: nextAttempt,
       retryError: chunk.retryError ?? undefined,
@@ -414,6 +421,18 @@ export const applyStreamChunkToMessage = (
           ? false
           : (ordinaryStreamingMessage.isThinkingActive ?? false);
 
+  let nextNativeToolActivities = ordinaryStreamingMessage.nativeToolActivities;
+  let nextNativeToolCitations = ordinaryStreamingMessage.nativeToolCitations;
+  if (chunk.nativeToolEventsJson) {
+    const snapshot = parseNativeToolEventsSnapshot(chunk.nativeToolEventsJson);
+    if (snapshot) {
+      nextNativeToolActivities =
+        snapshot.activities.length > 0 ? snapshot.activities : undefined;
+      nextNativeToolCitations =
+        snapshot.citations.length > 0 ? snapshot.citations : undefined;
+    }
+  }
+
   return {
     ...ordinaryStreamingMessage,
     failureReason: undefined,
@@ -422,8 +441,57 @@ export const applyStreamChunkToMessage = (
     thinkingDurationMs: nextThinkingDurationMs || undefined,
     thinkingTokenCount: nextThinkingTokenCount || undefined,
     isThinkingActive: nextIsThinkingActive,
+    nativeToolActivities: nextNativeToolActivities,
+    nativeToolCitations: nextNativeToolCitations,
     timestamp,
     status: "sending",
+  };
+};
+
+export const reconcileNativeToolEventsOnMessage = (
+  message: ChatConversationMessage,
+  nativeToolEventsJson: string | null | undefined,
+  terminalStatus: ChatConversationMessage["status"],
+): Pick<
+  ChatConversationMessage,
+  "nativeToolActivities" | "nativeToolCitations"
+> => {
+  if (nativeToolEventsJson) {
+    const snapshot = parseNativeToolEventsSnapshot(nativeToolEventsJson, {
+      settleForStatus: terminalStatus,
+    });
+    if (snapshot) {
+      const hasPersistedImage = snapshot.activities.some(
+        (activity) =>
+          activity.status === "completed" &&
+          (activity.kind === "image_generation" ||
+            activity.kind === "code_interpreter") &&
+          Boolean(
+            activity.outputs?.some(
+              (output) => output.type === "image" && Boolean(output.path),
+            ),
+          ),
+      );
+      if (hasPersistedImage) {
+        dispatchImageLibraryChanged();
+      }
+      return {
+        nativeToolActivities:
+          snapshot.activities.length > 0 ? snapshot.activities : undefined,
+        nativeToolCitations:
+          snapshot.citations.length > 0 ? snapshot.citations : undefined,
+      };
+    }
+  }
+  const settledActivities = message.nativeToolActivities?.length
+    ? settleInProgressNativeToolActivities(
+        message.nativeToolActivities,
+        terminalStatus,
+      )
+    : undefined;
+  return {
+    nativeToolActivities: settledActivities,
+    nativeToolCitations: message.nativeToolCitations,
   };
 };
 
@@ -445,10 +513,11 @@ type MergedStreamBatch = {
   thinkingDurationMs: number;
   ttftMs: number;
   thinkingActive: boolean | null;
+  nativeToolEventsJson?: string | null;
   last: ResponsesApiStreamChunk;
 };
 
-const mergeStreamChunks = (
+export const mergeStreamChunks = (
   batch: ResponsesApiStreamChunk[],
 ): MergedStreamBatch => {
   let contentOverride = "";
@@ -459,6 +528,7 @@ const mergeStreamChunks = (
   let thinkingDurationMs = 0;
   let ttftMs = 0;
   let thinkingActive: boolean | null = null;
+  let nativeToolEventsJson: string | null | undefined;
   for (const chunk of batch) {
     if (chunk.content) {
       contentOverride = chunk.content;
@@ -486,6 +556,9 @@ const mergeStreamChunks = (
     if (ttftMs === 0 && chunk.ttftMs > 0) {
       ttftMs = chunk.ttftMs;
     }
+    if (chunk.nativeToolEventsJson) {
+      nativeToolEventsJson = chunk.nativeToolEventsJson;
+    }
   }
   return {
     contentOverride,
@@ -496,6 +569,7 @@ const mergeStreamChunks = (
     thinkingDurationMs,
     ttftMs,
     thinkingActive,
+    nativeToolEventsJson,
     last: batch[batch.length - 1],
   };
 };
@@ -629,6 +703,7 @@ export const createStreamChunkHandler = (
         thinkingTokenCount: merged.thinkingTokenCount,
         thinkingDurationMs: merged.thinkingDurationMs,
         ttftMs: merged.ttftMs,
+        nativeToolEventsJson: merged.nativeToolEventsJson,
         retrying: false,
       },
       merged.thinkingActive,

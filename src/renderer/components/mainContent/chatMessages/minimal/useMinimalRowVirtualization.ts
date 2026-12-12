@@ -36,6 +36,7 @@ const HEIGHT_CACHE_LIMIT = 4000;
 const DEFAULT_ROW_HEIGHTS: Record<MinimalRow["kind"], number> = {
   user: 72,
   response: 120,
+  "native-tools": 64,
   // 尾部行大多为空（非最后一条且带工具时没有操作栏）。
   "response-tail": 0,
   // 集合标题行 = 24px 标题 + 12px 与上一行的间距（非 group-start 时）。
@@ -67,6 +68,8 @@ const rowSignature = (row: MinimalRow): string => {
   switch (row.kind) {
     case "response":
       return `response:${row.message.status ?? ""}`;
+    case "native-tools":
+      return `native-tools:${row.message.status ?? ""}:${row.activities?.length ?? 0}:${row.citations?.length ?? 0}`;
     case "response-tail":
       return `tail:${row.message.status ?? ""}:${row.showActions ? "actions" : ""}:${
         row.message.isRetrying ? "retry" : ""
@@ -81,6 +84,7 @@ const rowSignature = (row: MinimalRow): string => {
 
 const isStreamingRow = (row: MinimalRow): boolean =>
   (row.kind === "response" && row.message.status === "sending") ||
+  (row.kind === "native-tools" && row.message.status === "sending") ||
   (row.kind === "response-tail" &&
     (row.message.status === "sending" || Boolean(row.runTailIsSending)));
 

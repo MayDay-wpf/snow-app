@@ -16,6 +16,10 @@ import type {
 } from "../../../../../preload";
 import type { NotificationConversationTarget } from "../../../../../shared/notification";
 import type { ImageGenerationTaskStatus } from "../../../../../shared/imageGeneration";
+import type {
+  NativeToolActivity,
+  NativeToolCitation,
+} from "../../../../../shared/nativeTools";
 import type { Dispatch, SetStateAction } from "react";
 import type {
   IncompleteVariant,
@@ -240,6 +244,8 @@ export type ChatConversationMessage = {
   responseId?: string;
   model?: string;
   toolCalls?: ToolCallInfo[];
+  nativeToolActivities?: NativeToolActivity[];
+  nativeToolCitations?: NativeToolCitation[];
   toolCallId?: string;
   toolName?: string;
   isRetrying?: boolean;

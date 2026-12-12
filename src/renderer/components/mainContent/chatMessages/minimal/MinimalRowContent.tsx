@@ -8,6 +8,7 @@ import { CompactionMessage } from "../components/CompactionMessage";
 import { useHtmlArtifactOpen } from "../components/HtmlArtifactOpenContext";
 import { MarkdownBlock } from "../components/markdownRenderer";
 import { MessageTimestamp } from "../components/MessageTimestamp";
+import { NativeToolActivityGroup } from "../components/NativeToolActivityGroup";
 import { PluginMessageFooters } from "../components/PluginMessageFooters";
 import { StreamRetryNotice } from "../components/StreamRetryNotice";
 import { ToolCallItem } from "../components/ToolCallItem";
@@ -195,6 +196,17 @@ export const MinimalRowContent = ({
     );
   }
 
+  if (row.kind === "native-tools") {
+    return (
+      <NativeToolActivityGroup
+        activities={row.activities}
+        citations={row.citations}
+        isStreaming={row.message.status === "sending"}
+        messageStatus={row.message.status}
+      />
+    );
+  }
+
   if (row.kind === "response-tail") {
     const message = row.message;
     const normalizedSummary = message.content.trim();
@@ -212,9 +224,11 @@ export const MinimalRowContent = ({
           ? t("chat.incomplete.variant.thinkingOnly")
           : message.incompleteVariant === "tool_call"
             ? t("chat.incomplete.variant.toolCall")
-            : message.incompleteVariant === "empty"
-              ? t("chat.incomplete.variant.empty")
-              : null;
+            : message.incompleteVariant === "native_tool_only"
+              ? t("chat.incomplete.variant.nativeToolOnly")
+              : message.incompleteVariant === "empty"
+                ? t("chat.incomplete.variant.empty")
+                : null;
     const isRetryExhaustedTerminal =
       message.interruptionReason === "empty_response";
     const incompleteReasonMessage = isRetryExhaustedTerminal

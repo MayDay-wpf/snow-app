@@ -1,5 +1,10 @@
 import type { ReactNode } from "react";
 import type {
+  NativeToolActivity,
+  NativeToolCitation,
+} from "../../../../../shared/nativeTools";
+import type {
+  ChatConversationMessage,
   ConversationContextValue,
   HookExecutionRecord,
   TokenUsage,
@@ -87,6 +92,10 @@ export type AiResponseProps = {
   footerContent?: ReactNode;
   /** 会话工作目录：正文里的 HTML 文件链接据此解析后在内置浏览器打开。 */
   artifactWorkspace?: string;
+  messageStatus?: ChatConversationMessage["status"];
+  fallbackMediaSource?: string;
+  nativeToolActivities?: NativeToolActivity[];
+  nativeToolCitations?: NativeToolCitation[];
   toolCalls?: ToolCallInfo[];
   /** Hook execution records bound to tool calls in this message (via
    *  toolCallInteractionId).  Rendered attached to the matching tool card

@@ -597,3 +597,17 @@
 .minimal-row .tcn {
   animation: none;
 }
+
+/* ---------- 原生工具活动（极简模式兼容：与 .tcg / .tcn 保持一致） ---------- */
+
+:root[data-tool-card-style="minimal"] .native-tool-activity {
+  margin: 0;
+}
+
+:root[data-tool-card-style="minimal"] .native-tool-citations-bar {
+  padding-top: 6px;
+}
+
+.minimal-row--native-tools:not(.minimal-row--group-start) {
+  padding-top: 8px;
+}
