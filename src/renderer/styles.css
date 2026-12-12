@@ -14638,10 +14638,29 @@ body.is-panel-resizing * {
   color: inherit;
 }
 
+/* 底栏常驻、高度用 grid 行过渡展开：操作栏在 run 收尾瞬间出现，直接挂载
+   会让消息高度硬切。隐藏时负 margin 抵消 .ai-message 的 12px 行间距，
+   不留空档。 */
 .ai-message-footer {
+  display: grid;
+  grid-template-rows: 0fr;
+  margin-top: -12px;
+  transition:
+    grid-template-rows 0.18s ease,
+    margin-top 0.18s ease;
+}
+
+.ai-message-footer.is-visible {
+  grid-template-rows: 1fr;
+  margin-top: 0;
+}
+
+.ai-message-footer-inner {
   display: flex;
+  min-height: 0;
   align-items: center;
   gap: 10px;
+  overflow: hidden;
 }
 
 .previous-messages {
@@ -15951,7 +15970,7 @@ body.is-panel-resizing * {
 /* Mermaid diagrams (rendered on the main thread from worker-emitted placeholders).
    The worker emits a `.mermaid-block` with:
      - `.mermaid-toolbar` (copy + view-toggle buttons)
-     - `.mermaid-view-code` (highlighted source, visible during streaming)
+     - `.mermaid-view-code` (highlighted source)
      - `.mermaid-view-diagram` (SVG filled by mermaidRenderer once parsed)
    `data-mermaid-view` on the block controls which view is visible. */
 :is(.ai-message, .file-viewer-code, .context-compaction-markdown)
@@ -15961,6 +15980,13 @@ body.is-panel-resizing * {
   border-radius: var(--radius-md);
   overflow: hidden;
   background: var(--bg-tertiary);
+}
+
+/* 流式中的 mermaid 块：围栏尚未闭合时不占位，闭合后与渲染完成的图表一起
+   出现，避免源码先上屏、闭合后再被替换造成的上下跳动。 */
+:is(.ai-message, .file-viewer-code, .context-compaction-markdown)
+  .mermaid-block[data-mermaid-view="pending"] {
+  display: none;
 }
 
 :is(.ai-message, .file-viewer-code, .context-compaction-markdown)

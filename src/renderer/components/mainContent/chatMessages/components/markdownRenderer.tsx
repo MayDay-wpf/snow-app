@@ -77,6 +77,31 @@ const getMarkdownWorker = (): Worker => {
 let sharedRequestId = 0;
 const nextRequestId = (): number => ++sharedRequestId;
 
+/**
+ * 同一帧内的状态提交队列。
+ *
+ * 一次回答的正文与多个 section 是彼此独立的 MarkdownBlock，各自的 worker
+ * 响应落在不同 task 里。若逐个提交，消息总高度会在一帧内变化多次，平滑
+ * 视口的目标跟着反复切换，观感就是上下弹跳。统一攒到本帧的 rAF 末尾提交，
+ * React 只渲染一次，浏览器也只做一次布局。
+ */
+type CommitJob = () => void;
+
+const pendingCommitJobs: CommitJob[] = [];
+let commitFrameId = 0;
+
+const scheduleCommit = (job: CommitJob): void => {
+  pendingCommitJobs.push(job);
+  if (commitFrameId === 0) {
+    commitFrameId = requestAnimationFrame(() => {
+      commitFrameId = 0;
+      for (const pendingJob of pendingCommitJobs.splice(0)) {
+        pendingJob();
+      }
+    });
+  }
+};
+
 /** 一次渲染请求的结果：changedFrom 起（含）的块需要重建。 */
 type RenderedChunks = {
   changedFrom: number;
@@ -560,6 +585,8 @@ const useMarkdownRender = (
   const scheduledFrameRef = useRef<number | null>(null);
   // Timestamp of the last time a render result was committed to state.
   const lastRenderAtRef = useRef(0);
+  // 提交被排进共享帧队列，组件先一步卸载时由它丢弃迟到的结果。
+  const mountedRef = useRef(true);
 
   const scheduleRender = useCallback((): void => {
     if (scheduledFrameRef.current !== null) {
@@ -650,16 +677,22 @@ const useMarkdownRender = (
             contentCacheSet(requestScope, dispatchContent, chunks);
           }
           // Even an unchanged chunk list confirms the current content snapshot.
-          setState((prev) => ({
-            pending: {
-              content: dispatchContent,
-              changedFrom,
-              chunks,
-              streaming: isLive,
-              options: requestOptions,
-            },
-            version: prev.version + 1,
-          }));
+          scheduleCommit(() => {
+            // 同一帧里多个实例一起提交：本实例已卸载则只丢弃自己这一份。
+            if (!mountedRef.current) {
+              return;
+            }
+            setState((prev) => ({
+              pending: {
+                content: dispatchContent,
+                changedFrom,
+                chunks,
+                streaming: isLive,
+                options: requestOptions,
+              },
+              version: prev.version + 1,
+            }));
+          });
         }
         if (needsNextRender) {
           scheduleRender();
@@ -708,7 +741,9 @@ const useMarkdownRender = (
   // alive (singleton) so other MarkdownBlock instances keep their warm cache;
   // it is cheap to keep around and avoids re-spawn churn when switching chats.
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
       if (scheduledFrameRef.current !== null) {
         cancelAnimationFrame(scheduledFrameRef.current);
         scheduledFrameRef.current = null;
@@ -1190,25 +1225,22 @@ export const MarkdownBlock = memo(
       };
     }, []);
 
-    // While output is live, skip all mermaid operations entirely — only the
-    // code view is shown. Once the final render lands (`isLive` flips to
-    // false), both phases fire in a single pass to render every diagram at
-    // once. This avoids any flicker from repeatedly attempting to parse
-    // incomplete code.
+    // 图表块一出现就尝试上屏：缓存命中在 paint 前同步注入，未命中走下面的
+    // 异步渲染。流式期间同样执行——闭合的块不再等整段回答结束（未闭合的
+    // mermaid 围栏在 worker 侧就不输出）。
     //
     // Phase 1 — synchronous cache injection (before browser paint) so that
     // already-rendered diagrams appear right after a chunk commit.
     useLayoutEffect(() => {
-      if (isLive) return;
       const node = containerRef.current;
       if (node && version > 0) {
         injectCachedDiagrams(node);
       }
-    }, [version, isLive]);
+    }, [version]);
 
     // Phase 2 — async rendering of uncached diagrams, debounced via rAF.
+    // 已渲染/已失败的块由 mermaidRenderer 的标记跳过，重复调用是幂等的。
     useEffect(() => {
-      if (isLive) return;
       const node = containerRef.current;
       if (!node || version === 0) return;
 
@@ -1216,7 +1248,7 @@ export const MarkdownBlock = memo(
         void renderMermaidBlocks(node);
       });
       return () => cancelAnimationFrame(frame);
-    }, [version, isLive]);
+    }, [version]);
 
     // Attach the global theme-change observer once for the whole app so that
     // diagrams re-render when the user switches between light/dark.

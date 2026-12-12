@@ -205,6 +205,9 @@ export const MinimalRowContent = ({
       !row.hasToolCalls &&
       showMessageTime &&
       Boolean(message.timestamp);
+    const footerEligible = Boolean(activeConversationId) || showMessageTime;
+    const footerVisible =
+      showFooterTime || Boolean(row.showActions && activeConversationId);
     const incompleteVariantMessage =
       message.incompleteVariant === "partial_content"
         ? t("chat.incomplete.variant.partialContent")
@@ -306,25 +309,29 @@ export const MinimalRowContent = ({
           </>
         ) : null}
 
-        {showFooterTime || (row.showActions && activeConversationId) ? (
-          <div className="ai-message-footer">
-            {showFooterTime ? (
-              <MessageTimestamp
-                timestamp={message.timestamp}
-                className="ai-message-time"
-              />
-            ) : null}
-            {row.showActions && activeConversationId ? (
-              <AiResponseActions
-                content={normalizedSummary}
-                conversationId={activeConversationId}
-                responseId={responseId}
-                showRawMarkdown={rawMarkdown}
-                onToggleRawMarkdown={() => onToggleRawMarkdown(row.renderKey)}
-                onFork={onFork}
-                runStats={row.isLastAssistant ? runStats : null}
-              />
-            ) : null}
+        {footerEligible ? (
+          <div
+            className={`ai-message-footer${footerVisible ? " is-visible" : ""}`}
+          >
+            <div className="ai-message-footer-inner">
+              {showFooterTime ? (
+                <MessageTimestamp
+                  timestamp={message.timestamp}
+                  className="ai-message-time"
+                />
+              ) : null}
+              {row.showActions && activeConversationId ? (
+                <AiResponseActions
+                  content={normalizedSummary}
+                  conversationId={activeConversationId}
+                  responseId={responseId}
+                  showRawMarkdown={rawMarkdown}
+                  onToggleRawMarkdown={() => onToggleRawMarkdown(row.renderKey)}
+                  onFork={onFork}
+                  runStats={row.isLastAssistant ? runStats : null}
+                />
+              ) : null}
+            </div>
           </div>
         ) : null}
 

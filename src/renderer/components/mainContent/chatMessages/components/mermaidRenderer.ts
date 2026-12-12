@@ -30,6 +30,9 @@ const RENDERED_ATTR = "data-mermaid-rendered";
 /** Attribute controlling which view (code/diagram) is visible. */
 const VIEW_ATTR = "data-mermaid-view";
 
+/** 渲染失败标记：同一段源码不再重复尝试，源码视图回退为可见。 */
+const ERROR_ATTR = "data-mermaid-error";
+
 const isDarkTheme = (): boolean =>
   document.documentElement.getAttribute("data-theme") === "dark";
 
@@ -228,6 +231,8 @@ export const injectCachedDiagrams = (root: ParentNode): void => {
   const themeKey = currentThemeKey();
   blocks.forEach((block) => {
     localizeMermaidToolbar(block);
+    // 流式提交会反复走到这里：已渲染的块不能重复写入 SVG（会重建节点）。
+    if (block.getAttribute(RENDERED_ATTR) === themeKey) return;
     const source = safeDecode(block.getAttribute("data-mermaid"));
     applyCache(block, source, themeKey);
   });
@@ -288,6 +293,7 @@ export const renderMermaidBlocks = (root: ParentNode): Promise<void> =>
     blocks.forEach((block) => {
       localizeMermaidToolbar(block);
       if (block.getAttribute(RENDERED_ATTR) === themeKey) return;
+      if (block.hasAttribute(ERROR_ATTR)) return;
 
       const source = safeDecode(block.getAttribute("data-mermaid"));
       if (applyCache(block, source, themeKey)) return;
@@ -320,7 +326,10 @@ export const renderMermaidBlocks = (root: ParentNode): Promise<void> =>
           block.setAttribute(VIEW_ATTR, "diagram");
         }
       } catch {
-        // Keep the source view visible when Mermaid rejects incomplete or invalid syntax.
+        // 语法错误：pending 状态下源码视图是隐藏的，这里回退为可见，并打上
+        // 失败标记，避免每次流式提交都重复解析同一段错误语法。
+        block.setAttribute(ERROR_ATTR, "1");
+        block.setAttribute(VIEW_ATTR, "code");
       }
     }
   });

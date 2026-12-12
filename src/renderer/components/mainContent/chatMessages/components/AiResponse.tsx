@@ -160,6 +160,11 @@ export const AiResponse = memo(
     const hasToolCalls = toolCalls.length > 0;
     const showFooterTime =
       !isStreaming && !hasToolCalls && showMessageTime && Boolean(timestamp);
+    // 底栏容器常驻、按 is-visible 过渡展开：操作栏在 run 收尾瞬间出现，
+    // 直接挂载会让消息高度硬切一截，视口随之跳一下。
+    const footerEligible = Boolean(conversationId && onFork) || showMessageTime;
+    const footerVisible =
+      showFooterTime || Boolean(showActions && conversationId && onFork);
     const incompleteVariantMessage =
       incompleteVariant === "partial_content"
         ? t("chat.incomplete.variant.partialContent")
@@ -456,25 +461,29 @@ export const AiResponse = memo(
 
         {footerContent}
         {/* 7. Actions */}
-        {showFooterTime || (showActions && conversationId && onFork) ? (
-          <div className="ai-message-footer">
-            {showFooterTime ? (
-              <MessageTimestamp
-                timestamp={timestamp}
-                className="ai-message-time"
-              />
-            ) : null}
-            {showActions && conversationId && onFork ? (
-              <AiResponseActions
-                content={normalizedSummary}
-                conversationId={conversationId}
-                responseId={responseId}
-                showRawMarkdown={showRawMarkdown}
-                onToggleRawMarkdown={() => setShowRawMarkdown((prev) => !prev)}
-                onFork={onFork}
-                runStats={runStats}
-              />
-            ) : null}
+        {footerEligible ? (
+          <div
+            className={`ai-message-footer${footerVisible ? " is-visible" : ""}`}
+          >
+            <div className="ai-message-footer-inner">
+              {showFooterTime ? (
+                <MessageTimestamp
+                  timestamp={timestamp}
+                  className="ai-message-time"
+                />
+              ) : null}
+              {showActions && conversationId && onFork ? (
+                <AiResponseActions
+                  content={normalizedSummary}
+                  conversationId={conversationId}
+                  responseId={responseId}
+                  showRawMarkdown={showRawMarkdown}
+                  onToggleRawMarkdown={() => setShowRawMarkdown((prev) => !prev)}
+                  onFork={onFork}
+                  runStats={runStats}
+                />
+              ) : null}
+            </div>
           </div>
         ) : null}
       </article>
