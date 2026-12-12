@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use crate::api::common::read_first_i64;
 use crate::api::failure::ProviderFailure;
@@ -313,6 +313,7 @@ pub(super) fn process_responses_sse_event_block(
         // Reasoning alone is safe to discard for an identified transport failure.
         if event_type.starts_with("response.function_call")
             || event_type.starts_with("response.custom_tool_call")
+            || event_type.starts_with("response.apply_patch_call")
             || event_type.starts_with("response.web_search_call.")
             || event_type.starts_with("response.file_search_call.")
             || event_type.starts_with("response.code_interpreter_call.")
@@ -321,6 +322,7 @@ pub(super) fn process_responses_sse_event_block(
             || event_type.starts_with("response.mcp_call_arguments.")
             || event_type.starts_with("response.mcp_list_tools.")
             || event_type.starts_with("response.video_read_call.")
+            || event_type.starts_with("response.tool_search_call.")
             || (event_type.starts_with("response.")
                 && (event_type.contains("_call.") || event_type.starts_with("response.mcp_")))
             || matches!(
@@ -459,7 +461,10 @@ pub(super) fn process_responses_sse_event_block(
                         reasoning_items.push(item.clone());
                     }
 
-                    if matches!(item_type, "function_call" | "tool_call" | "custom_tool_call") {
+                    if matches!(
+                        item_type,
+                        "function_call" | "tool_call" | "custom_tool_call" | "apply_patch_call"
+                    ) {
                         if let Some(index) = output_index {
                             streaming_tool_items
                                 .entry(index)
@@ -704,6 +709,9 @@ pub(super) fn process_responses_sse_event_block(
             | "response.video_read_call.in_progress"
             | "response.video_read_call.reading"
             | "response.video_read_call.completed"
+            | "response.tool_search_call.in_progress"
+            | "response.tool_search_call.searching"
+            | "response.tool_search_call.completed"
             | "response.mcp_call.in_progress"
             | "response.mcp_call.completed"
             | "response.mcp_call.failed"
@@ -996,6 +1004,35 @@ pub(super) fn collect_tool_calls(value: Option<&Value>, calls: &mut Vec<Value>) 
         }
         Value::Object(object) => {
             let item_type = object.get("type").and_then(Value::as_str);
+            if item_type == Some("apply_patch_call") {
+                let call_id = object
+                    .get("call_id")
+                    .or_else(|| object.get("id"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
+                let operation = object
+                    .get("operation")
+                    .cloned()
+                    .unwrap_or_else(|| json!({}));
+                let file_path = operation
+                    .get("path")
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                let args = json!({
+                    "filePath": file_path,
+                    "operation": operation,
+                });
+                calls.push(json!({
+                    "type": "apply_patch_call",
+                    "id": object.get("id").cloned().unwrap_or_else(|| json!(call_id)),
+                    "call_id": call_id,
+                    "name": "filesystem-apply_patch",
+                    "arguments": args.to_string(),
+                    "operation": operation,
+                }));
+                return;
+            }
             let is_tool_call = item_type.is_some_and(|value| {
                 matches!(value, "function_call" | "tool_call" | "custom_tool_call")
             });
@@ -1246,6 +1283,7 @@ fn handle_native_tool_status_event(
         "code_interpreter_call" => NativeToolKind::CodeInterpreter,
         "image_generation_call" => NativeToolKind::ImageGeneration,
         "video_read_call" => NativeToolKind::VideoRead,
+        "tool_search_call" | "tool_search_output" => NativeToolKind::ToolSearch,
         "mcp_call" => NativeToolKind::McpCall,
         "mcp_list_tools" => NativeToolKind::McpListTools,
         _ => return false,
@@ -1260,10 +1298,15 @@ fn handle_native_tool_status_event(
         .and_then(Value::as_u64)
         .or_else(|| event.get("index").and_then(Value::as_u64))
         .unwrap_or(0);
-    let id = NativeToolTracker::responses_item_id(
-        event.get("item_id").and_then(Value::as_str),
-        output_index,
-    );
+    let raw_id = if matches!(raw_type, "tool_search_call" | "tool_search_output") {
+        event
+            .get("call_id")
+            .and_then(Value::as_str)
+            .or_else(|| event.get("item_id").and_then(Value::as_str))
+    } else {
+        event.get("item_id").and_then(Value::as_str)
+    };
+    let id = NativeToolTracker::responses_item_id(raw_id, output_index);
     let error = extract_error_text(event.get("error"));
 
     if let Some(existing) = tracker.get_activity_mut(&id) {
@@ -1302,16 +1345,25 @@ pub(super) fn parse_responses_native_tool_item(
     if item_type.is_empty()
         || matches!(
             item_type,
-            "reasoning" | "message" | "function_call" | "tool_call" | "custom_tool_call"
+            "reasoning"
+                | "message"
+                | "function_call"
+                | "tool_call"
+                | "custom_tool_call"
+                | "apply_patch_call"
         )
     {
         return None;
     }
 
-    let id = NativeToolTracker::responses_item_id(
-        item.get("id").and_then(Value::as_str),
-        output_index.unwrap_or(0),
-    );
+    let raw_id = if matches!(item_type, "tool_search_call" | "tool_search_output") {
+        item.get("call_id")
+            .and_then(Value::as_str)
+            .or_else(|| item.get("id").and_then(Value::as_str))
+    } else {
+        item.get("id").and_then(Value::as_str)
+    };
+    let id = NativeToolTracker::responses_item_id(raw_id, output_index.unwrap_or(0));
     let error = extract_error_text(item.get("error"));
     let status = parse_status_value(item, default_status, error.is_some());
 
@@ -1619,6 +1671,46 @@ pub(super) fn parse_responses_native_tool_item(
                 output_index,
             );
             activity.server_label = read_non_empty_str(item.get("server_label"));
+            activity.tools = tools;
+            activity.error = error;
+            Some(activity)
+        }
+        "tool_search_call" | "tool_search_output" => {
+            let args_obj = item.get("arguments").unwrap_or(&Value::Null);
+            let mut query = read_non_empty_str(args_obj.get("query"))
+                .or_else(|| read_non_empty_str(item.get("query")));
+            let queries = parse_string_array(args_obj.get("queries"))
+                .or_else(|| parse_string_array(item.get("queries")));
+            if query.is_none() {
+                query = queries.as_ref().and_then(|q| q.first().cloned());
+            }
+            let tools = item
+                .get("tools")
+                .and_then(Value::as_array)
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|t| {
+                            let name = read_non_empty_str(
+                                t.get("name").or_else(|| t.get("server_label")),
+                            )?;
+                            Some(NativeToolDiscoveredTool {
+                                name,
+                                description: read_non_empty_str(t.get("description")),
+                            })
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .filter(|v| !v.is_empty());
+
+            let mut activity = empty_native_activity(
+                id,
+                NativeToolKind::ToolSearch,
+                item_type,
+                status,
+                output_index,
+            );
+            activity.query = query;
+            activity.queries = queries;
             activity.tools = tools;
             activity.error = error;
             Some(activity)
@@ -2095,5 +2187,122 @@ mod tests {
             );
             assert!(replay_unsafe, "expected replay_unsafe for {event_type}");
         }
+    }
+
+    #[test]
+    fn parses_tool_search_and_normalizes_apply_patch_call() {
+        let mut tracker = NativeToolTracker::default();
+        let search_done = json!({
+            "type": "response.output_item.done",
+            "output_index": 0,
+            "item": {
+                "type": "tool_search_output",
+                "id": "ts_1",
+                "status": "completed",
+                "arguments": { "query": "calendar events" },
+                "tools": [
+                    { "type": "function", "name": "gcal_list_events", "description": "List events" }
+                ]
+            }
+        });
+        let mut content: Vec<String> = Vec::new();
+        let mut thinking: Vec<String> = Vec::new();
+        let mut calls = Vec::new();
+        let mut reasoning = Vec::new();
+        let mut streaming_items = HashMap::new();
+        let mut args_delta = String::new();
+        let mut rid = String::new();
+        let mut rmodel = String::new();
+        let mut rstatus = String::new();
+        let mut usage = ChatTokenUsage::default();
+        let mut completed = None;
+        let mut completed_norm = false;
+        let mut rmode = HashMap::new();
+        let mut failure = None;
+        let mut replay_unsafe = false;
+
+        process_responses_sse_event_block(
+            &format!("data: {search_done}\n\n"),
+            &mut content,
+            &mut thinking,
+            &mut calls,
+            &mut reasoning,
+            &mut streaming_items,
+            &mut args_delta,
+            &mut rid,
+            &mut rmodel,
+            &mut rstatus,
+            &mut usage,
+            &mut completed,
+            &mut completed_norm,
+            &mut rmode,
+            &mut failure,
+            &mut replay_unsafe,
+            &mut tracker,
+        );
+        assert_eq!(tracker.activities().len(), 1);
+        assert_eq!(tracker.activities()[0].kind, NativeToolKind::ToolSearch);
+        assert_eq!(tracker.activities()[0].query.as_deref(), Some("calendar events"));
+        assert_eq!(
+            tracker.activities()[0].tools.as_ref().unwrap()[0].name,
+            "gcal_list_events"
+        );
+
+        let patch_output = json!([
+            {
+                "type": "apply_patch_call",
+                "id": "apc_1",
+                "call_id": "call_patch_1",
+                "operation": {
+                    "type": "update_file",
+                    "path": "src/main.rs",
+                    "diff": "@@\n-old\n+new"
+                }
+            }
+        ]);
+        let mut patch_calls = Vec::new();
+        collect_tool_calls(Some(&patch_output), &mut patch_calls);
+        assert_eq!(patch_calls.len(), 1);
+        assert_eq!(patch_calls[0]["type"], "apply_patch_call");
+        assert_eq!(patch_calls[0]["name"], "filesystem-apply_patch");
+        assert_eq!(patch_calls[0]["call_id"], "call_patch_1");
+        assert_eq!(patch_calls[0]["operation"]["path"], "src/main.rs");
+        assert!(parse_responses_native_tool_item(&patch_output[0], Some(0), NativeToolStatus::Completed).is_none());
+    }
+
+    #[test]
+    fn merges_tool_search_call_and_output_by_call_id() {
+        let mut tracker = NativeToolTracker::default();
+        let call_item = json!({
+            "type": "tool_search_call",
+            "id": "tsc_1",
+            "call_id": "call_ts_shared",
+            "status": "completed",
+            "arguments": { "query": "database SQL" }
+        });
+        let output_item = json!({
+            "type": "tool_search_output",
+            "id": "tso_1",
+            "call_id": "call_ts_shared",
+            "status": "completed",
+            "tools": [
+                { "type": "function", "name": "dbx_query", "description": "Run SQL" }
+            ]
+        });
+
+        let a1 = parse_responses_native_tool_item(&call_item, Some(0), NativeToolStatus::Completed)
+            .unwrap();
+        tracker.upsert_activity(a1);
+        let a2 = parse_responses_native_tool_item(&output_item, Some(1), NativeToolStatus::Completed)
+            .unwrap();
+        tracker.upsert_activity(a2);
+
+        assert_eq!(tracker.activities().len(), 1);
+        assert_eq!(tracker.activities()[0].kind, NativeToolKind::ToolSearch);
+        assert_eq!(tracker.activities()[0].query.as_deref(), Some("database SQL"));
+        assert_eq!(
+            tracker.activities()[0].tools.as_ref().unwrap()[0].name,
+            "dbx_query"
+        );
     }
 }

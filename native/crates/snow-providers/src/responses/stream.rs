@@ -111,6 +111,8 @@ fn is_retry_safe_tool(tool: &Value) -> bool {
                 | "web_search_preview_2025_03_11"
                 | "file_search"
                 | "video_read"
+                | "tool_search"
+                | "apply_patch"
         )
     )
 }

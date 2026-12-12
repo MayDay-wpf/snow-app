@@ -1005,7 +1005,10 @@ async fn prepare_remote_workspace_args(
 
 fn remote_workspace_path_fields(tool_full_name: &str) -> &'static [&'static str] {
     match tool_full_name {
-        "filesystem-read" | "filesystem-replace_edit" | "filesystem-create" => &["filePath"],
+        "filesystem-read"
+        | "filesystem-replace_edit"
+        | "filesystem-create"
+        | "filesystem-apply_patch" => &["filePath"],
         // 复制/剪切会同时读写源文件与目标文件，两个路径都必须解析到远端。
         "filesystem-copy" => &["filePath", "sourceFilePath"],
         "grep-search" | "grep-find" => &["path"],
@@ -1285,9 +1288,10 @@ fn checkpoint_file_paths(tool_full_name: &str, args: &Value) -> Vec<String> {
 /// 会话的文件编辑与回滚串行化；代价是这些调用不在回滚覆盖范围内。
 fn tool_checkpoint_scope(tool_full_name: &str) -> ToolCheckpointScope {
     match tool_full_name {
-        "filesystem-replace_edit" | "filesystem-create" | "filesystem-copy" => {
-            ToolCheckpointScope::File
-        }
+        "filesystem-replace_edit"
+        | "filesystem-create"
+        | "filesystem-copy"
+        | "filesystem-apply_patch" => ToolCheckpointScope::File,
         "bash-terminal-execute" => ToolCheckpointScope::Worktree,
         _ => ToolCheckpointScope::None,
     }

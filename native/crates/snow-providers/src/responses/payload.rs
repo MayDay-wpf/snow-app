@@ -1,6 +1,6 @@
 //! Responses API payload construction and endpoint/client resolution.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use napi::bindgen_prelude::*;
@@ -60,6 +60,7 @@ pub(super) fn build_responses_payload(
     let mut builtin_system_parts = Vec::new();
     let mut input = Vec::new();
     let mut has_video_input = false;
+    let mut apply_patch_call_ids: HashSet<String> = HashSet::new();
 
     for message in messages {
         let content = message.content.trim();
@@ -120,27 +121,47 @@ pub(super) fn build_responses_payload(
                         "content": content_blocks,
                     }));
                 } else {
-                    // Responses supports multimodal function outputs. Keep each
-                    // image with its call instead of inserting user messages
-                    // between the outputs of parallel tool calls.
-                    let output = if tool_result.images.is_empty() {
-                        json!(text)
-                    } else {
-                        let mut parts = Vec::with_capacity(tool_result.images.len() + 1);
-                        parts.push(json!({"type": "input_text", "text": text}));
-                        parts.extend(tool_result.images.iter().map(|image| {
-                            json!({
-                                "type": "input_image",
-                                "image_url": image.data_url,
-                            })
+                    let is_apply_patch = apply_patch_call_ids.contains(&tool_result.call_id);
+                    if is_apply_patch {
+                        let failed = serde_json::from_str::<Value>(&text)
+                            .ok()
+                            .is_some_and(|val| {
+                                val.get("success").and_then(Value::as_bool) == Some(false)
+                                    || val.get("isError").and_then(Value::as_bool) == Some(true)
+                                    || val
+                                        .get("error")
+                                        .and_then(Value::as_str)
+                                        .is_some_and(|s| !s.trim().is_empty())
+                            });
+                        input.push(json!({
+                            "type": "apply_patch_call_output",
+                            "call_id": tool_result.call_id,
+                            "status": if failed { "failed" } else { "completed" },
+                            "output": text,
                         }));
-                        json!(parts)
-                    };
-                    input.push(json!({
-                        "type": "function_call_output",
-                        "call_id": tool_result.call_id,
-                        "output": output,
-                    }));
+                    } else {
+                        // Responses supports multimodal function outputs. Keep each
+                        // image with its call instead of inserting user messages
+                        // between the outputs of parallel tool calls.
+                        let output = if tool_result.images.is_empty() {
+                            json!(text)
+                        } else {
+                            let mut parts = Vec::with_capacity(tool_result.images.len() + 1);
+                            parts.push(json!({"type": "input_text", "text": text}));
+                            parts.extend(tool_result.images.iter().map(|image| {
+                                json!({
+                                    "type": "input_image",
+                                    "image_url": image.data_url,
+                                })
+                            }));
+                            json!(parts)
+                        };
+                        input.push(json!({
+                            "type": "function_call_output",
+                            "call_id": tool_result.call_id,
+                            "output": output,
+                        }));
+                    }
                 }
             }
             continue;
@@ -225,12 +246,37 @@ pub(super) fn build_responses_payload(
                                     })
                                     .unwrap_or("{}")
                                     .to_string();
-                                input.push(json!({
-                                    "type": "function_call",
-                                    "call_id": call_id,
-                                    "name": name,
-                                    "arguments": arguments,
-                                }));
+                                let is_apply_patch_call = call
+                                    .get("type")
+                                    .and_then(Value::as_str)
+                                    == Some("apply_patch_call");
+                                let operation = if is_apply_patch_call {
+                                    call.get("operation").cloned().or_else(|| {
+                                        serde_json::from_str::<Value>(&arguments)
+                                            .ok()
+                                            .and_then(|v| v.get("operation").cloned())
+                                    })
+                                } else {
+                                    None
+                                };
+                                if let Some(operation) = operation {
+                                    if !call_id.is_empty() {
+                                        apply_patch_call_ids.insert(call_id.clone());
+                                    }
+                                    input.push(json!({
+                                        "type": "apply_patch_call",
+                                        "call_id": call_id,
+                                        "status": "completed",
+                                        "operation": operation,
+                                    }));
+                                } else {
+                                    input.push(json!({
+                                        "type": "function_call",
+                                        "call_id": call_id,
+                                        "name": name,
+                                        "arguments": arguments,
+                                    }));
+                                }
                             }
                             continue;
                         }
@@ -427,11 +473,32 @@ pub(super) fn build_responses_payload(
     let mut merged_tools: Vec<Value> = tools
         .and_then(|value| value.as_array().cloned())
         .unwrap_or_default();
-    merged_tools.extend(crate::native_tools::build_responses_native_tools(
+    let native_tools = crate::native_tools::build_responses_native_tools(
         api_config,
         request,
         has_video_input,
-    ));
+    );
+    for tool in native_tools {
+        let is_duplicate_function = tool.get("type").and_then(Value::as_str) == Some("function")
+            && tool
+                .get("name")
+                .and_then(Value::as_str)
+                .is_some_and(|name| {
+                    merged_tools.iter().any(|existing| {
+                        existing.get("type").and_then(Value::as_str) == Some("function")
+                            && existing.get("name").and_then(Value::as_str) == Some(name)
+                    })
+                });
+        if !is_duplicate_function {
+            merged_tools.push(tool);
+        }
+    }
+    if crate::native_tools::resolve_effective_responses_native_tools(api_config, request)
+        .is_some_and(|cfg| cfg.tool_search)
+    {
+        crate::native_tools::apply_responses_tool_search_deferral(&mut merged_tools);
+    }
+    crate::native_tools::prune_tool_search_without_deferred_tools(&mut merged_tools);
     if !merged_tools.is_empty() {
         payload["tools"] = Value::Array(merged_tools);
     }
@@ -676,7 +743,7 @@ mod tests {
     #[test]
     fn injects_native_tools_and_respects_guards() {
         let cfg = test_api_config(
-            r#"{"snowcfg":{"responsesNativeTools":{"webSearch":"live","codeInterpreter":true,"imageGeneration":true,"fileSearch":{"enabled":true,"vectorStoreIds":["vs_1"]},"videoRead":true}}}"#,
+            r#"{"snowcfg":{"responsesNativeTools":{"webSearch":"live","imageGeneration":true,"toolSearch":true,"applyPatch":true,"videoRead":true}}}"#,
         );
         let db = Path::new("snow.db");
         let msgs = vec![user_msg("hello")];
@@ -697,9 +764,9 @@ mod tests {
         assert_eq!(tools.len(), 5);
         assert_eq!(tools[0]["name"], "fs_read");
         assert_eq!(tools[1]["type"], "web_search");
-        assert_eq!(tools[2]["type"], "code_interpreter");
-        assert_eq!(tools[3]["type"], "image_generation");
-        assert_eq!(tools[4]["type"], "file_search");
+        assert_eq!(tools[2]["type"], "image_generation");
+        assert_eq!(tools[3]["type"], "tool_search");
+        assert_eq!(tools[4]["type"], "apply_patch");
 
         for mut guarded in [
             {
@@ -851,5 +918,207 @@ mod tests {
         let text = parts[0]["text"].as_str().unwrap();
         assert!(text.contains("Media attachment #1 omitted (video_read disabled)"));
         assert!(text.contains("Media attachment #2 omitted (video_read disabled)"));
+    }
+
+    #[test]
+    fn round_trips_apply_patch_call_and_output_items() {
+        let msgs = vec![
+            ChatContextMessage {
+                role: "assistant".to_string(),
+                origin: "assistant".to_string(),
+                content: String::new(),
+                tool_calls_json: Some(
+                    json!([
+                        {
+                            "type": "apply_patch_call",
+                            "call_id": "call_ap_1",
+                            "name": "filesystem-apply_patch",
+                            "arguments": "{}",
+                            "operation": {
+                                "type": "update_file",
+                                "path": "a.txt",
+                                "diff": "@@\n-old\n+new"
+                            }
+                        }
+                    ])
+                    .to_string(),
+                ),
+                tool_results_json: None,
+                thinking: None,
+                thinking_blocks_json: None,
+                content_blocks_json: None,
+            },
+            ChatContextMessage {
+                role: "tool".to_string(),
+                origin: "tool".to_string(),
+                content: String::new(),
+                tool_calls_json: None,
+                tool_results_json: Some(
+                    json!([
+                        {
+                            "callId": "call_ap_1",
+                            "toolName": "filesystem-apply_patch",
+                            "result": r#"{"success":true,"summary":"[Update] a.txt"}"#
+                        }
+                    ])
+                    .to_string(),
+                ),
+                thinking: None,
+                thinking_blocks_json: None,
+                content_blocks_json: None,
+            },
+        ];
+
+        let payload = build_responses_payload(
+            &msgs,
+            Path::new("test.db"),
+            &test_request(),
+            &test_api_config("{}"),
+            None,
+            &[],
+            &[],
+            "conv-ap",
+        )
+        .unwrap();
+        let items = payload["input"].as_array().unwrap();
+        assert_eq!(items[0]["type"], "apply_patch_call");
+        assert_eq!(items[0]["call_id"], "call_ap_1");
+        assert_eq!(items[0]["operation"]["path"], "a.txt");
+        assert_eq!(items[1]["type"], "apply_patch_call_output");
+        assert_eq!(items[1]["call_id"], "call_ap_1");
+        assert_eq!(items[1]["status"], "completed");
+    }
+
+    #[test]
+    fn tool_search_auto_defers_secondary_tools_and_omits_when_none_deferred() {
+        let cfg = test_api_config(r#"{"snowcfg":{"responsesNativeTools":{"toolSearch":true}}}"#);
+        let msgs = vec![ChatContextMessage {
+            role: "user".to_string(),
+            origin: "user".to_string(),
+            content: "hello".to_string(),
+            tool_calls_json: None,
+            tool_results_json: None,
+            thinking: None,
+            thinking_blocks_json: None,
+            content_blocks_json: None,
+        }];
+        let tools = json!([
+            {"type": "function", "name": "filesystem-read", "parameters": {}},
+            {"type": "function", "name": "browser-open", "parameters": {}},
+            {"type": "function", "name": "mcp_github-list_issues", "parameters": {}}
+        ]);
+
+        let payload = build_responses_payload(
+            &msgs,
+            Path::new("test.db"),
+            &test_request(),
+            &cfg,
+            Some(tools),
+            &[],
+            &[],
+            "conv-ts-1",
+        )
+        .unwrap();
+        let out_tools = payload["tools"].as_array().unwrap();
+        assert_eq!(out_tools.len(), 4);
+        assert!(out_tools[0].get("defer_loading").is_none());
+        assert_eq!(out_tools[1]["defer_loading"], true);
+        assert_eq!(out_tools[2]["defer_loading"], true);
+        assert_eq!(out_tools[3]["type"], "tool_search");
+
+        // Case B: only core eager tool or no tools -> tool_search is omitted
+        let core_only = json!([
+            {"type": "function", "name": "filesystem-read", "parameters": {}}
+        ]);
+        let payload_core_only = build_responses_payload(
+            &msgs,
+            Path::new("test.db"),
+            &test_request(),
+            &cfg,
+            Some(core_only),
+            &[],
+            &[],
+            "conv-ts-2",
+        )
+        .unwrap();
+        let core_tools = payload_core_only["tools"].as_array().unwrap();
+        assert_eq!(core_tools.len(), 1);
+        assert!(!core_tools.iter().any(|t| t["type"] == "tool_search"));
+
+        let payload_empty = build_responses_payload(
+            &msgs,
+            Path::new("test.db"),
+            &test_request(),
+            &cfg,
+            None,
+            &[],
+            &[],
+            "conv-ts-3",
+        )
+        .unwrap();
+        assert!(payload_empty.get("tools").is_none());
+    }
+
+    #[test]
+    fn replays_function_call_apply_patch_as_function_call_not_native_apply_patch() {
+        let msgs = vec![
+            ChatContextMessage {
+                role: "assistant".to_string(),
+                origin: "assistant".to_string(),
+                content: String::new(),
+                tool_calls_json: Some(
+                    json!([
+                        {
+                            "type": "function_call",
+                            "call_id": "call_fn_ap",
+                            "name": "filesystem-apply_patch",
+                            "arguments": "{\"operation\":{\"type\":\"update_file\",\"path\":\"a.txt\",\"diff\":\"@@\\n-a\\n+b\"}}"
+                        }
+                    ])
+                    .to_string(),
+                ),
+                tool_results_json: None,
+                thinking: None,
+                thinking_blocks_json: None,
+                content_blocks_json: None,
+            },
+            ChatContextMessage {
+                role: "tool".to_string(),
+                origin: "tool".to_string(),
+                content: String::new(),
+                tool_calls_json: None,
+                tool_results_json: Some(
+                    json!([
+                        {
+                            "callId": "call_fn_ap",
+                            "toolName": "filesystem-apply_patch",
+                            "result": r#"{"success":true,"summary":"[Update] a.txt"}"#
+                        }
+                    ])
+                    .to_string(),
+                ),
+                thinking: None,
+                thinking_blocks_json: None,
+                content_blocks_json: None,
+            },
+        ];
+
+        let payload = build_responses_payload(
+            &msgs,
+            Path::new("test.db"),
+            &test_request(),
+            &test_api_config("{}"),
+            None,
+            &[],
+            &[],
+            "conv-fn-ap",
+        )
+        .unwrap();
+        let items = payload["input"].as_array().unwrap();
+        assert_eq!(items[0]["type"], "function_call");
+        assert_eq!(items[0]["call_id"], "call_fn_ap");
+        assert_eq!(items[0]["name"], "filesystem-apply_patch");
+        assert_eq!(items[1]["type"], "function_call_output");
+        assert_eq!(items[1]["call_id"], "call_fn_ap");
     }
 }

@@ -703,33 +703,30 @@ fn probe_2_native_tools_config_guards_and_dedup() {
     let mut cfg = base_api_config(
         "responses",
         "https://api.openai.com/v1",
-        r#"{"snowcfg":{"responsesNativeTools":{"webSearch":"live","fileSearch":{"enabled":true,"vectorStoreIds":["  ","\t",""]}}}}"#,
+        r#"{"snowcfg":{"responsesNativeTools":{"webSearch":"live","imageGeneration":true}}}"#,
     );
     let mut req = base_request("hi");
-    // Whitespace-only vectorStoreIds -> file_search omitted
-    let tools = build_responses_native_tools(&cfg, &req, false);
-    assert_eq!(tools, vec![json!({"type": "web_search"})]);
-
-    // Comma/newline whitespace string -> file_search omitted
-    cfg.config_json = r#"{"snowcfg":{"responsesNativeTools":{"fileSearch":{"enabled":true,"vectorStoreIds":" , \n \t "}}}}"#.to_string();
-    assert!(build_responses_native_tools(&cfg, &req, false).is_empty());
-
-    // Profile has valid vs_1, request override clears vectorStoreIds -> file_search omitted
-    cfg.config_json = r#"{"snowcfg":{"responsesNativeTools":{"fileSearch":{"enabled":true,"vectorStoreIds":["vs_1"]}}}}"#.to_string();
-    req.responses_native_tools_json = Some(r#"{"fileSearch":{"enabled":true,"vectorStoreIds":["  "]}}"#.to_string());
-    assert!(build_responses_native_tools(&cfg, &req, false).is_empty());
 
     // Empty allowed_tools_json "[]" blocks profile tools unless explicitly overridden
-    cfg.config_json = r#"{"snowcfg":{"responsesNativeTools":{"webSearch":"live","codeInterpreter":true}}}"#.to_string();
     req.responses_native_tools_json = None;
     req.allowed_tools_json = Some("[]".to_string());
     assert!(build_responses_native_tools(&cfg, &req, false).is_empty());
 
-    // Explicit override with strict allowlist enables ONLY the override, not profile codeInterpreter
+    // Explicit override with strict allowlist enables ONLY the override, not profile imageGeneration
     req.responses_native_tools_json = Some(r#"{"webSearch":"cached"}"#.to_string());
     assert_eq!(
         build_responses_native_tools(&cfg, &req, false),
         vec![json!({"type": "web_search", "external_web_access": false})]
+    );
+
+    // video_read only injects when has_video_input is true
+    cfg.config_json = r#"{"snowcfg":{"responsesNativeTools":{"videoRead":true}}}"#.to_string();
+    req.allowed_tools_json = None;
+    req.responses_native_tools_json = None;
+    assert!(build_responses_native_tools(&cfg, &req, false).is_empty());
+    assert_eq!(
+        build_responses_native_tools(&cfg, &req, true),
+        vec![json!({"type": "video_read"})]
     );
 
     // Codex OAuth via legacy codexOAuth key and via base_url
@@ -820,7 +817,7 @@ async fn probe_3_readonly_retries_before_native_event_and_latches_replay_unsafe(
         base_api_config(
             "responses",
             &ep_a,
-            r#"{"snowcfg":{"responsesNativeTools":{"webSearch":"live","fileSearch":{"enabled":true,"vectorStoreIds":["vs_1"]},"videoRead":true}}}"#,
+            r#"{"snowcfg":{"responsesNativeTools":{"webSearch":"live","toolSearch":true,"videoRead":true}}}"#,
         )
     };
     let res_a = create_response_stream_with_context(
@@ -836,7 +833,7 @@ async fn probe_3_readonly_retries_before_native_event_and_latches_replay_unsafe(
     assert_eq!(count_a.load(Ordering::SeqCst), 2);
     assert_eq!(res_a.status, "completed");
     assert_eq!(res_a.content, "recovered");
-    assert_eq!(bodies_a.lock().unwrap()[0]["tools"].as_array().unwrap().len(), 3);
+    assert_eq!(bodies_a.lock().unwrap()[0]["tools"].as_array().unwrap().len(), 2);
 
     // Case B: Read-only web_search + response.web_search_call.searching BEFORE response.failed -> MUST NOT retry!
     let searching_then_fail = format!(
@@ -865,12 +862,12 @@ async fn probe_3_readonly_retries_before_native_event_and_latches_replay_unsafe(
     let snap_b: Value = serde_json::from_str(res_b.native_tool_events_json.as_deref().unwrap()).unwrap();
     assert_eq!(snap_b["activities"][0]["status"], "failed");
 
-    // Case C: Stateful code_interpreter + pre-first-event response.failed -> MUST NOT retry!
+    // Case C: Stateful image_generation + pre-first-event response.failed -> MUST NOT retry!
     let (ep_c, _bodies_c, count_c) = spawn_mock_sse_server(vec![attempt1_fail.clone()]).await;
     let cfg_stateful = base_api_config(
         "responses",
         &ep_c,
-        r#"{"snowcfg":{"responsesNativeTools":{"codeInterpreter":true}}}"#,
+        r#"{"snowcfg":{"responsesNativeTools":{"imageGeneration":true}}}"#,
     );
     let res_c = create_response_stream_with_context(
         base_request("stateful no retry"),

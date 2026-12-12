@@ -27,6 +27,7 @@ pub enum NativeToolKind {
     ImageGeneration,
     FileSearch,
     VideoRead,
+    ToolSearch,
     McpCall,
     McpListTools,
     Unknown,
@@ -616,19 +617,12 @@ pub enum WebSearchMode {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct FileSearchConfig {
-    pub enabled: bool,
-    pub vector_store_ids: Vec<String>,
-    pub max_num_results: Option<u32>,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ResponsesNativeToolsConfig {
     pub web_search: WebSearchMode,
-    pub code_interpreter: bool,
     pub image_generation: bool,
-    pub file_search: FileSearchConfig,
     pub video_read: bool,
+    pub tool_search: bool,
+    pub apply_patch: bool,
 }
 
 fn parse_web_search_mode(value: &Value) -> Option<WebSearchMode> {
@@ -645,59 +639,6 @@ fn parse_web_search_mode(value: &Value) -> Option<WebSearchMode> {
     }
 }
 
-fn normalize_vector_store_ids(value: &Value) -> Vec<String> {
-    let mut ids = Vec::new();
-    let mut push_id = |candidate: &str| {
-        let trimmed = candidate.trim();
-        if !trimmed.is_empty() && !ids.iter().any(|existing| existing == trimmed) {
-            ids.push(trimmed.to_string());
-        }
-    };
-    match value {
-        Value::Array(items) => {
-            for item in items {
-                if let Some(text) = item.as_str() {
-                    push_id(text);
-                }
-            }
-        }
-        Value::String(text) => {
-            for part in text.split([',', '\n', '\r']) {
-                push_id(part);
-            }
-        }
-        _ => {}
-    }
-    ids
-}
-
-fn apply_file_search_value(target: &mut FileSearchConfig, value: &Value) {
-    match value {
-        Value::Bool(enabled) => {
-            target.enabled = *enabled;
-            if !enabled {
-                target.vector_store_ids.clear();
-                target.max_num_results = None;
-            }
-        }
-        Value::Object(obj) => {
-            if let Some(enabled) = obj.get("enabled").and_then(Value::as_bool) {
-                target.enabled = enabled;
-            }
-            if let Some(ids_val) = obj.get("vectorStoreIds").or_else(|| obj.get("vector_store_ids")) {
-                target.vector_store_ids = normalize_vector_store_ids(ids_val);
-            }
-            if let Some(max_val) = obj.get("maxNumResults").or_else(|| obj.get("max_num_results")) {
-                target.max_num_results = max_val
-                    .as_u64()
-                    .and_then(|v| u32::try_from(v).ok())
-                    .filter(|v| *v > 0);
-            }
-        }
-        _ => {}
-    }
-}
-
 fn apply_responses_native_tools_object(
     config: &mut ResponsesNativeToolsConfig,
     obj: &Map<String, Value>,
@@ -708,21 +649,11 @@ fn apply_responses_native_tools_object(
         }
     }
     if let Some(val) = obj
-        .get("codeInterpreter")
-        .or_else(|| obj.get("code_interpreter"))
-        .and_then(Value::as_bool)
-    {
-        config.code_interpreter = val;
-    }
-    if let Some(val) = obj
         .get("imageGeneration")
         .or_else(|| obj.get("image_generation"))
         .and_then(Value::as_bool)
     {
         config.image_generation = val;
-    }
-    if let Some(val) = obj.get("fileSearch").or_else(|| obj.get("file_search")) {
-        apply_file_search_value(&mut config.file_search, val);
     }
     if let Some(val) = obj
         .get("videoRead")
@@ -730,6 +661,20 @@ fn apply_responses_native_tools_object(
         .and_then(Value::as_bool)
     {
         config.video_read = val;
+    }
+    if let Some(val) = obj
+        .get("toolSearch")
+        .or_else(|| obj.get("tool_search"))
+        .and_then(Value::as_bool)
+    {
+        config.tool_search = val;
+    }
+    if let Some(val) = obj
+        .get("applyPatch")
+        .or_else(|| obj.get("apply_patch"))
+        .and_then(Value::as_bool)
+    {
+        config.apply_patch = val;
     }
 }
 
@@ -890,6 +835,121 @@ pub fn is_codex_oauth_endpoint(api_config: &ApiConfigRecord) -> bool {
         .is_some_and(|metadata| metadata.provider == OAuthProviderId::Codex)
 }
 
+pub fn is_official_openai_api_endpoint(api_config: &ApiConfigRecord) -> bool {
+    if is_codex_oauth_endpoint(api_config) {
+        return false;
+    }
+    let trimmed = api_config.base_url.trim();
+    if trimmed.is_empty() {
+        return api_config.base_url_mode.trim() != "endpoint";
+    }
+    url::Url::parse(trimmed)
+        .ok()
+        .and_then(|url| url.host_str().map(|host| host.eq_ignore_ascii_case("api.openai.com")))
+        .unwrap_or(false)
+}
+
+fn is_core_eager_function_tool(name: &str) -> bool {
+    const CORE_PREFIXES: &[&str] = &[
+        "filesystem-",
+        "grep-",
+        "bash-",
+        "terminal-",
+        "codebase-",
+        "todo-",
+        "user_interaction-",
+        "decision-",
+        "toolSearch-",
+        "tool_search-",
+    ];
+    CORE_PREFIXES.iter().any(|prefix| name.starts_with(prefix))
+}
+
+fn tool_is_deferred(tool: &Value) -> bool {
+    if tool.get("defer_loading").and_then(Value::as_bool) == Some(true) {
+        return true;
+    }
+    if tool.get("type").and_then(Value::as_str) == Some("namespace") {
+        return tool
+            .get("tools")
+            .and_then(Value::as_array)
+            .is_some_and(|items| {
+                items
+                    .iter()
+                    .any(|item| item.get("defer_loading").and_then(Value::as_bool) == Some(true))
+            });
+    }
+    false
+}
+
+/// Mark secondary/external `function` tools with `"defer_loading": true` when
+/// OpenAI Responses native `tool_search` is enabled, keeping core workspace
+/// tools eagerly loaded. Returns the total count of deferred tools.
+pub fn apply_responses_tool_search_deferral(tools: &mut [Value]) -> usize {
+    for tool in tools.iter_mut() {
+        let Some(obj) = tool.as_object_mut() else {
+            continue;
+        };
+        if obj.get("type").and_then(Value::as_str) != Some("function") {
+            continue;
+        }
+        if obj.contains_key("defer_loading") {
+            continue;
+        }
+        let name = obj
+            .get("name")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .unwrap_or("");
+        if !name.is_empty() && !is_core_eager_function_tool(name) {
+            obj.insert("defer_loading".to_string(), Value::Bool(true));
+        }
+    }
+    tools.iter().filter(|tool| tool_is_deferred(tool)).count()
+}
+
+/// Remove `{"type": "tool_search"}` if no tool in `tools` has `defer_loading: true`.
+/// OpenAI Responses / Codex rejects `tools.tool_search` with 400 when 0 tools are deferred.
+pub fn prune_tool_search_without_deferred_tools(tools: &mut Vec<Value>) {
+    if !tools.iter().any(tool_is_deferred) {
+        tools.retain(|tool| tool.get("type").and_then(Value::as_str) != Some("tool_search"));
+    }
+}
+
+pub fn build_apply_patch_function_tool() -> Value {
+    json!({
+        "type": "function",
+        "name": "filesystem-apply_patch",
+        "description": "Apply a structured V4A diff patch to create, update, or delete a local file. For update_file, provide @@ hunks with ' ' context lines, '-' removed lines, and '+' added lines.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "operation": {
+                    "type": "object",
+                    "description": "Patch operation to apply on disk.",
+                    "properties": {
+                        "type": {
+                            "type": "string",
+                            "enum": ["create_file", "update_file", "delete_file"],
+                            "description": "Operation kind."
+                        },
+                        "path": {
+                            "type": "string",
+                            "description": "Absolute or workspace-relative file path."
+                        },
+                        "diff": {
+                            "type": "string",
+                            "description": "V4A diff hunks for update_file, or file content (optionally '+' prefixed per line) for create_file. Omit for delete_file."
+                        }
+                    },
+                    "required": ["type", "path"]
+                }
+            },
+            "required": ["operation"]
+        }
+    })
+}
+
 pub fn build_responses_native_tools(
     api_config: &ApiConfigRecord,
     request: &ResponsesApiRequest,
@@ -920,31 +980,29 @@ pub fn build_responses_native_tools(
             }));
         }
     }
-    if cfg.code_interpreter {
-        tools.push(json!({
-            "type": "code_interpreter",
-            "container": { "type": "auto" },
-        }));
-    }
     if cfg.image_generation {
         tools.push(json!({
             "type": "image_generation",
         }));
     }
-    if cfg.file_search.enabled && !cfg.file_search.vector_store_ids.is_empty() {
-        let mut entry = json!({
-            "type": "file_search",
-            "vector_store_ids": cfg.file_search.vector_store_ids,
-        });
-        if let Some(max_num) = cfg.file_search.max_num_results.filter(|v| *v > 0) {
-            entry["max_num_results"] = json!(max_num);
-        }
-        tools.push(entry);
-    }
     if cfg.video_read && has_video_input {
         tools.push(json!({
             "type": "video_read",
         }));
+    }
+    if cfg.tool_search {
+        tools.push(json!({
+            "type": "tool_search",
+        }));
+    }
+    if cfg.apply_patch {
+        if is_official_openai_api_endpoint(api_config) {
+            tools.push(json!({
+                "type": "apply_patch",
+            }));
+        } else {
+            tools.push(build_apply_patch_function_tool());
+        }
     }
     tools
 }
@@ -998,6 +1056,8 @@ fn singleton_native_tool_group(tool: &Value) -> Option<&'static str> {
         "image_generation" => Some("image_generation"),
         "file_search" => Some("file_search"),
         "video_read" => Some("video_read"),
+        "tool_search" => Some("tool_search"),
+        "apply_patch" => Some("apply_patch"),
         _ => None,
     }
 }
@@ -1010,27 +1070,26 @@ pub fn deduplicate_responses_native_tools_in_payload(payload: &mut Value) {
     let Some(tools) = payload.get_mut("tools").and_then(Value::as_array_mut) else {
         return;
     };
-    if tools.len() <= 1 {
-        return;
-    }
-    let mut last_index_by_group: HashMap<&'static str, usize> = HashMap::new();
-    for (idx, tool) in tools.iter().enumerate() {
-        if let Some(group) = singleton_native_tool_group(tool) {
-            last_index_by_group.insert(group, idx);
+    if tools.len() > 1 {
+        let mut last_index_by_group: HashMap<&'static str, usize> = HashMap::new();
+        for (idx, tool) in tools.iter().enumerate() {
+            if let Some(group) = singleton_native_tool_group(tool) {
+                last_index_by_group.insert(group, idx);
+            }
+        }
+        if !last_index_by_group.is_empty() {
+            let mut idx = 0usize;
+            tools.retain(|tool| {
+                let keep = match singleton_native_tool_group(tool) {
+                    Some(group) => last_index_by_group.get(group).copied() == Some(idx),
+                    None => true,
+                };
+                idx += 1;
+                keep
+            });
         }
     }
-    if last_index_by_group.is_empty() {
-        return;
-    }
-    let mut idx = 0usize;
-    tools.retain(|tool| {
-        let keep = match singleton_native_tool_group(tool) {
-            Some(group) => last_index_by_group.get(group).copied() == Some(idx),
-            None => true,
-        };
-        idx += 1;
-        keep
-    });
+    prune_tool_search_without_deferred_tools(tools);
 }
 
 #[cfg(test)]
@@ -1216,29 +1275,26 @@ mod tests {
     #[test]
     fn config_parsing_tolerates_aliases_and_request_overrides() {
         let cfg = parse_responses_native_tools_config(
-            r#"{"snowcfg":{"responsesNativeTools":{"webSearch":true,"codeInterpreter":true,"fileSearch":{"enabled":true,"vectorStoreIds":[" vs_1 ","vs_1","vs_2"],"maxNumResults":5},"videoRead":true}}}"#,
+            r#"{"snowcfg":{"responsesNativeTools":{"webSearch":true,"toolSearch":true,"applyPatch":true,"videoRead":true}}}"#,
         );
         assert_eq!(cfg.web_search, WebSearchMode::Live);
-        assert!(cfg.code_interpreter);
         assert!(!cfg.image_generation);
-        assert!(cfg.file_search.enabled);
-        assert_eq!(cfg.file_search.vector_store_ids, vec!["vs_1", "vs_2"]);
-        assert_eq!(cfg.file_search.max_num_results, Some(5));
         assert!(cfg.video_read);
+        assert!(cfg.tool_search);
+        assert!(cfg.apply_patch);
 
         let api_cfg = base_api_config(
             "https://api.openai.com/v1",
-            r#"{"snowcfg":{"responsesNativeTools":{"webSearch":"cached","codeInterpreter":true,"fileSearch":{"enabled":true,"vectorStoreIds":[]}}}}"#,
+            r#"{"snowcfg":{"responsesNativeTools":{"webSearch":"cached","imageGeneration":true}}}"#,
         );
         let mut req = base_request();
         req.responses_native_tools_json = Some(r#"{"webSearch":"live"}"#.to_string());
         let tools = build_responses_native_tools(&api_cfg, &req, false);
-        // Official API live -> {"type":"web_search"}, code_interpreter, file_search omitted due to empty vectorStoreIds
         assert_eq!(
             tools,
             vec![
                 json!({"type": "web_search"}),
-                json!({"type": "code_interpreter", "container": {"type": "auto"}}),
+                json!({"type": "image_generation"}),
             ]
         );
     }
@@ -1343,6 +1399,58 @@ mod tests {
         assert_eq!(tools[1]["type"], "mcp");
         assert_eq!(tools[2]["type"], "web_search_preview");
         assert_eq!(tools[3]["name"], "apply_patch");
+    }
+
+    #[test]
+    fn builds_and_deduplicates_tool_search_and_apply_patch() {
+        let api_cfg = base_api_config(
+            "https://api.openai.com/v1",
+            r#"{"snowcfg":{"responsesNativeTools":{"toolSearch":true,"applyPatch":true}}}"#,
+        );
+        let tools = build_responses_native_tools(&api_cfg, &base_request(), false);
+        assert_eq!(
+            tools,
+            vec![json!({"type": "tool_search"}), json!({"type": "apply_patch"})]
+        );
+
+        let sub2api_cfg = base_api_config(
+            "https://sub2api.example/v1",
+            r#"{"snowcfg":{"responsesNativeTools":{"toolSearch":true,"applyPatch":true}}}"#,
+        );
+        let sub2api_tools = build_responses_native_tools(&sub2api_cfg, &base_request(), false);
+        assert_eq!(sub2api_tools.len(), 2);
+        assert_eq!(sub2api_tools[0], json!({"type": "tool_search"}));
+        assert_eq!(sub2api_tools[1]["type"], "function");
+        assert_eq!(sub2api_tools[1]["name"], "filesystem-apply_patch");
+
+        let codex_cfg = base_api_config(
+            "https://chatgpt.com/backend-api/codex",
+            r#"{"snowcfg":{"responsesNativeTools":{"applyPatch":true}}}"#,
+        );
+        let codex_tools = build_responses_native_tools(&codex_cfg, &base_request(), false);
+        assert_eq!(codex_tools.len(), 1);
+        assert_eq!(codex_tools[0]["type"], "function");
+        assert_eq!(codex_tools[0]["name"], "filesystem-apply_patch");
+
+        let mut payload_with_deferred = json!({
+            "tools": [
+                {"type": "function", "name": "browser-open", "defer_loading": true},
+                {"type": "tool_search"},
+                {"type": "apply_patch"},
+                {"type": "tool_search"},
+                {"type": "apply_patch"}
+            ]
+        });
+        deduplicate_responses_native_tools_in_payload(&mut payload_with_deferred);
+        assert_eq!(payload_with_deferred["tools"].as_array().unwrap().len(), 3);
+
+        let mut payload_without_deferred = json!({
+            "tools": [
+                {"type": "tool_search"}
+            ]
+        });
+        deduplicate_responses_native_tools_in_payload(&mut payload_without_deferred);
+        assert!(payload_without_deferred["tools"].as_array().unwrap().is_empty());
     }
 
     #[test]
