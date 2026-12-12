@@ -64,6 +64,20 @@ const statusClassOf = (notification: CrossProjectNotification): string => {
   return "is-idle";
 };
 
+/** 行渲染 key：新会话迁移为真实 id 后继续沿用 pending 槽位 key，条目原地
+ *  更新内容而不是重挂（重挂会重置标题流光，看起来像刷了一次）。 */
+const stableRowKeyOf = (
+  pendingToReal: Map<string, string>,
+  conversationId: string,
+): string => {
+  for (const [pendingKey, realId] of pendingToReal) {
+    if (realId === conversationId) {
+      return pendingKey;
+    }
+  }
+  return conversationId;
+};
+
 export function GlobalRunningSection({
   groups,
   activeConversationId,
@@ -78,6 +92,7 @@ export function GlobalRunningSection({
     conversationTreeVersion,
     subAgentSessionEvents,
     upsertedConversation,
+    pendingToRealConversationIdRef,
   } = useChatConversationContext();
 
   const entries = useMemo(() => {
@@ -191,7 +206,10 @@ export function GlobalRunningSection({
 
           return (
             <div
-              key={`${group.directoryId}:${conversationId}`}
+              key={`${group.directoryId}:${stableRowKeyOf(
+                pendingToRealConversationIdRef.current,
+                conversationId,
+              )}`}
               className="ws-running-item"
             >
               <button

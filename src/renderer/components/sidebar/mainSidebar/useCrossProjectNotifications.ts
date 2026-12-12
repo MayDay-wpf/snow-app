@@ -62,6 +62,10 @@ export const useCrossProjectNotifications = (
     // 跨项目通知的缓存同样需要跟进，否则摘要生成后这里仍显示旧记录
     // （运行中会话的 summary 初始是第一条用户消息，生成摘要后才变成标题）。
     upsertedConversation,
+    // pending 槽位 -> 真实 conversationId：首条 AI 响应落库后，通知集合里的 key
+    // 从槽位换成真实 id，而真实记录还要等一次按 id 查询才回来。这段空档里用
+    // 占位记录继续顶住条目（见下方解析与缓存裁剪），列表不出现空档。
+    pendingToRealConversationIdRef,
     // 列表版本（重命名/置顶/删除等递增）：同步触发按 id 重查，
     // 保证跨项目通知与项目内列表显示的标题始终一致。
     conversationListVersion,
@@ -210,11 +214,28 @@ export const useCrossProjectNotifications = (
         // 内容未变化时保持原引用，避免无意义的缓存替换与列表重渲染
         let changed = prev.size !== activeIds.size;
         const next = new Map(prev);
-        for (const key of next.keys()) {
-          if (!activeIds.has(key)) {
-            next.delete(key);
-            changed = true;
+        // 迁移中的 pending 槽位：通知集合已经改用真实 id，占位记录还挂在槽位
+        // key 上。真实记录查回来之前先留着它作为内容源（由下方解析接管），
+        // 否则运行中区块会整块消失一帧再重新出现。
+        const migratingPlaceholders = new Map<string, string>();
+        for (const [
+          pendingKey,
+          realId,
+        ] of pendingToRealConversationIdRef.current) {
+          if (isPendingSessionKey(pendingKey) && activeIds.has(realId)) {
+            migratingPlaceholders.set(pendingKey, realId);
           }
+        }
+        for (const key of next.keys()) {
+          if (activeIds.has(key)) {
+            continue;
+          }
+          const realId = migratingPlaceholders.get(key);
+          if (realId !== undefined && !next.has(realId)) {
+            continue;
+          }
+          next.delete(key);
+          changed = true;
         }
         // 防御性裁剪：查询成功却没返回的 id（会话已删除，或已归档 / 变为
         // 子代理会话而不在按 id 查询范围内）说明它有记录也已失效，必须从
@@ -243,6 +264,12 @@ export const useCrossProjectNotifications = (
             changed = true;
           }
         }
+        // 真实记录已就位：迁出的占位记录不再需要兜底。
+        for (const [pendingKey, realId] of migratingPlaceholders) {
+          if (next.has(realId) && next.delete(pendingKey)) {
+            changed = true;
+          }
+        }
         return changed ? next : prev;
       });
     };
@@ -252,7 +279,12 @@ export const useCrossProjectNotifications = (
     return () => {
       cancelled = true;
     };
-  }, [notificationIdsKey, conversationListVersion, pendingSignature]);
+  }, [
+    notificationIdsKey,
+    conversationListVersion,
+    pendingSignature,
+    pendingToRealConversationIdRef,
+  ]);
 
   // 会话记录更新广播（如 LLM 摘要生成后 upsert 新记录）时，同步更新
   // 缓存中对应记录：运行中会话的 summary 初始为第一条用户消息，
@@ -283,6 +315,26 @@ export const useCrossProjectNotifications = (
   return useMemo(() => {
     const groups = new Map<string, CrossProjectNotificationGroup>();
     const activeSessionDirectoryIds = new Set<string>();
+    // 迁移中的会话：真实记录还没查回来时，用仍挂在 pending 槽位上的占位记录
+    // 顶上（id 换成真实 id）。条目因此原地更新内容，而不是先消失再出现——
+    // 否则整个「运行中」区块会闪一下，下面的行跟着上下跳一次。
+    const placeholderRecordOf = (
+      conversationId: string,
+    ): ChatConversationRecord | undefined => {
+      for (const [
+        pendingKey,
+        realId,
+      ] of pendingToRealConversationIdRef.current) {
+        if (realId !== conversationId) {
+          continue;
+        }
+        const record = conversationsById.get(pendingKey);
+        if (record) {
+          return { ...record, conversationId };
+        }
+      }
+      return undefined;
+    };
 
     const visit = (
       conversationId: string,
@@ -291,7 +343,9 @@ export const useCrossProjectNotifications = (
         "isStreaming" | "isAttentionRequired" | "isCompleted"
       >,
     ): void => {
-      const conversation = conversationsById.get(conversationId);
+      const conversation =
+        conversationsById.get(conversationId) ??
+        placeholderRecordOf(conversationId);
       const directoryId =
         conversation?.directoryId ||
         sessionsMirrorRef.current[conversationId]?.directoryId ||
@@ -366,5 +420,6 @@ export const useCrossProjectNotifications = (
     completedConversationIds,
     activeDirectoryId,
     options?.includeActiveDirectory,
+    pendingToRealConversationIdRef,
   ]);
 };
