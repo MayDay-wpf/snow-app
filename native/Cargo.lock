@@ -3724,6 +3724,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "snow-net",
+ "snow-process",
  "snow-runtime",
  "snow-storage",
  "snow-storage-core",

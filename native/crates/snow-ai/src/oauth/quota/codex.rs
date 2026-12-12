@@ -1,4 +1,4 @@
-//! ChatGPT / Codex 订阅用量（wham/usage）。
+//! Codex 登录的订阅用量（wham/usage），不接受 ChatGPT 登录令牌。
 
 use std::collections::HashMap;
 
@@ -19,8 +19,7 @@ const WEEK_SECONDS: i64 = 604_800;
 const MIN_MONTH_SECONDS: i64 = 28 * 24 * 60 * 60;
 const MAX_MONTH_SECONDS: i64 = 31 * 24 * 60 * 60;
 
-/// `headers` 为档案绑定方案与账号级请求头；ChatGPT 档案没有 Codex 方案，
-/// 配额接口仍需 Codex 客户端身份，缺失项以 Codex 默认身份头补齐。
+/// `headers` 为档案绑定方案与账号级请求头，缺失项以 Codex 默认身份头补齐。
 pub async fn fetch(
     token: &str,
     metadata: &OAuthProfileMetadata,

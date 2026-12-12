@@ -12,6 +12,7 @@ use snow_net::http_client::build_proxied_client_with_timeout;
 use snow_storage_core::models::ApiConfigRecord;
 
 pub mod antigravity;
+mod chatgpt;
 pub mod claude;
 pub mod codex;
 pub mod xai;
@@ -43,34 +44,49 @@ pub struct QuotaSnapshot {
 
 pub type QuotaParts = (Option<String>, Vec<QuotaGroup>);
 
+/// 插件优先；编辑过的内置档案 source 可能为 manual。
+pub fn uses_local_cli(source: &str, config_json: &str) -> bool {
+    !super::plugin::is_plugin_profile(config_json)
+        && (source == "oauth-chatgpt"
+            || OAuthProfileMetadata::from_config_json(config_json)
+                .is_some_and(|meta| meta.provider == OAuthProviderId::ChatGpt))
+}
+
 pub async fn fetch_snapshot(config: &ApiConfigRecord) -> Result<QuotaSnapshot> {
     if let Some(snapshot) = super::plugin::fetch_quota(config).await? {
         return Ok(snapshot);
     }
     let metadata = OAuthProfileMetadata::from_config_json(&config.config_json)
         .ok_or_else(|| Error::from_reason("API profile is not an OAuth subscription login"))?;
-    let token = config.api_key.trim();
-    if token.is_empty() {
+    let provider = metadata.provider;
+    // 旧档案缺失 provider 时默认解为 Codex，不能把 SIWC 令牌送到 wham。
+    if config.source == "oauth-chatgpt" && provider != OAuthProviderId::ChatGpt {
+        return Err(Error::from_reason(
+            "Check the ChatGPT login for this profile",
+        ));
+    }
+    let token = || config.api_key.trim();
+    if provider != OAuthProviderId::ChatGpt && token().is_empty() {
         return Err(Error::from_reason("OAuth access token is missing"));
     }
 
-    let provider = metadata.provider;
     let (plan, groups) = match provider {
-        OAuthProviderId::Codex | OAuthProviderId::ChatGpt => {
+        OAuthProviderId::ChatGpt => chatgpt::fetch(&config.source, &config.config_json).await?,
+        OAuthProviderId::Codex => {
             let headers = resolve_profile_headers(config).await?;
-            codex::fetch(token, &metadata, headers).await?
+            codex::fetch(token(), &metadata, headers).await?
         }
         OAuthProviderId::Anthropic => {
             let headers = resolve_profile_headers(config).await?;
-            claude::fetch(token, headers).await?
+            claude::fetch(token(), headers).await?
         }
         OAuthProviderId::Antigravity => {
             let headers = resolve_profile_headers(config).await?;
-            antigravity::fetch(token, headers).await?
+            antigravity::fetch(token(), headers).await?
         }
         OAuthProviderId::Xai => {
             let headers = resolve_profile_headers(config).await?;
-            xai::fetch(token, &metadata.account_id, headers).await?
+            xai::fetch(token(), &metadata.account_id, headers).await?
         }
         OAuthProviderId::SnowRouter => {
             return Err(Error::from_reason(
