@@ -199,6 +199,11 @@ const normalizeResponsesApiRequest = (value: unknown): ResponsesApiRequest => {
       source.pluginToolIdsJson.trim()
         ? source.pluginToolIdsJson
         : undefined,
+    responsesNativeToolsJson:
+      typeof source.responsesNativeToolsJson === "string" &&
+      source.responsesNativeToolsJson.trim()
+        ? source.responsesNativeToolsJson
+        : undefined,
   };
 };
 

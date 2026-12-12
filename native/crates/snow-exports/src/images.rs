@@ -211,10 +211,19 @@ pub async fn reorder_image_albums(ordered_ids: Vec<String>) -> napi::Result<()> 
         .map_err(map_spawn_error)?
 }
 
-/// 手动导入图片文件（复制进图库目录并写入索引），返回成功导入的记录。
+/// 手动导入媒体文件（复制进媒体库目录并写入索引），返回成功导入的记录。
 #[napi]
 pub async fn import_image_files(file_paths: Vec<String>) -> napi::Result<Vec<ImageLibraryRecord>> {
     tokio::task::spawn_blocking(move || crate::storage::import_image_files(file_paths))
+        .await
+        .map_err(map_spawn_error)?
+}
+
+/// 扫描旧消息中 `snow_native_tool_snapshot` 的内嵌 base64 图片并落盘写入媒体库。
+#[napi]
+pub async fn migrate_legacy_native_images(
+) -> napi::Result<crate::storage::LegacyNativeImageMigrationResult> {
+    tokio::task::spawn_blocking(crate::storage::migrate_legacy_native_images)
         .await
         .map_err(map_spawn_error)?
 }

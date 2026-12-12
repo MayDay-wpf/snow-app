@@ -7,7 +7,7 @@ use serde_json::Value;
 
 use super::super::super::database;
 use super::{
-    ext_for_mime, image_library_root, library_file_path, probe_dimensions, ImageAlbumRecord,
+    image_library_root, library_file_path, probe_dimensions, ImageAlbumRecord,
     ImageLibraryRecord,
 };
 use base64::Engine;
@@ -26,6 +26,11 @@ fn map_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ImageLibraryRecord> {
         provider: row.get(9)?,
         created_at: row.get(10)?,
         album_id: row.get(11)?,
+        media_kind: row.get(12)?,
+        source_kind: row.get(13)?,
+        duration_ms: row.get(14)?,
+        poster_path: row.get(15)?,
+        conversation_id: row.get(16)?,
     })
 }
 
@@ -35,7 +40,8 @@ pub fn list_images(database_path: &Path) -> Result<Vec<ImageLibraryRecord>> {
         .and_then(|connection| {
             let mut statement = connection.prepare(
                 "SELECT id, relative_path, file_name, mime_type, size_bytes, width, height,
-                        prompt, model, provider, created_at, album_id
+                        prompt, model, provider, created_at, album_id,
+                        media_kind, source_kind, duration_ms, poster_path, conversation_id
                    FROM image_library
                   ORDER BY created_at DESC, id DESC",
             )?;
@@ -46,7 +52,7 @@ pub fn list_images(database_path: &Path) -> Result<Vec<ImageLibraryRecord>> {
 }
 
 /// 列出全部相册（按拖拽排序 sort_order，其次创建时间倒序），
-/// 封面 = 手动设置的封面（cover_image_id），未设置时回退最新一张图。
+/// 封面 = 手动设置的封面（cover_image_id），未设置时回退最新一张图片（仅限 media_kind = 'image'）。
 pub fn list_albums(database_path: &Path) -> Result<Vec<ImageAlbumRecord>> {
     database::open_connection(database_path)
         .and_then(|connection| {
@@ -54,9 +60,9 @@ pub fn list_albums(database_path: &Path) -> Result<Vec<ImageAlbumRecord>> {
                 "SELECT a.id, a.name, a.created_at,
                         COALESCE(
                           (SELECT i.relative_path FROM image_library i
-                            WHERE i.id = a.cover_image_id LIMIT 1),
+                            WHERE i.id = a.cover_image_id AND i.media_kind = 'image' LIMIT 1),
                           (SELECT i.relative_path FROM image_library i
-                            WHERE i.album_id = a.id
+                            WHERE i.album_id = a.id AND i.media_kind = 'image'
                             ORDER BY i.created_at DESC, i.id DESC LIMIT 1)
                         ) AS cover_path,
                         (SELECT COUNT(*) FROM image_library i WHERE i.album_id = a.id) AS image_count
@@ -79,7 +85,7 @@ fn map_album_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ImageAlbumRecord> 
     })
 }
 
-/// 按 id 查询相册（含封面与数量）。
+/// 按 id 查询相册（含封面与数量，封面仅限图片）。
 fn find_album(
     connection: &rusqlite::Connection,
     id: &str,
@@ -89,9 +95,9 @@ fn find_album(
             "SELECT a.id, a.name, a.created_at,
                     COALESCE(
                       (SELECT i.relative_path FROM image_library i
-                        WHERE i.id = a.cover_image_id LIMIT 1),
+                        WHERE i.id = a.cover_image_id AND i.media_kind = 'image' LIMIT 1),
                       (SELECT i.relative_path FROM image_library i
-                        WHERE i.album_id = a.id
+                        WHERE i.album_id = a.id AND i.media_kind = 'image'
                         ORDER BY i.created_at DESC, i.id DESC LIMIT 1)
                     ) AS cover_path,
                     (SELECT COUNT(*) FROM image_library i WHERE i.album_id = a.id) AS image_count
@@ -131,10 +137,10 @@ pub fn set_album_cover(
         ));
     }
     if let Some(image_id) = image_id {
-        // 图片必须存在且属于该相册
+        // 封面必须存在、属于该相册且为图片（video/audio 不允许作为封面）
         let belongs: bool = tx
             .query_row(
-                "SELECT EXISTS(SELECT 1 FROM image_library WHERE id = ?1 AND album_id = ?2)",
+                "SELECT EXISTS(SELECT 1 FROM image_library WHERE id = ?1 AND album_id = ?2 AND media_kind = 'image')",
                 params![image_id, album_id],
                 |row| row.get(0),
             )
@@ -277,15 +283,23 @@ pub fn set_image_album(database_path: &Path, image_id: &str, album_id: Option<&s
         .map_err(|error| database::database_error(database_path, "set image album", error))
 }
 
-/// 读取图库文件并返回 data URL（白名单校验：仅 image/ 前缀 + 防穿越）。
+/// 读取媒体库文件并返回 data URL（支持 `image/...` 图库文件与 `upload/...` 聊天音视频，防穿越）。
 pub fn read_image_file(relative_path: &str) -> Result<Option<String>> {
     let normalized = relative_path.trim().replace('\\', "/");
-    if !normalized.starts_with("image/") || normalized.contains("..") {
+    if normalized.contains("..") {
         return Ok(None);
     }
-    let root = image_library_root()?;
-    let file_path = library_file_path(&root, &normalized);
-    // 二次校验：绝对路径必须落在 image 根目录内
+    let (root, file_path) = if let Some(inner) = normalized.strip_prefix("upload/") {
+        let upload_root = super::super::super::paths::app_storage_dir()?.join("upload");
+        (upload_root.clone(), upload_root.join(inner))
+    } else if normalized.starts_with("image/") {
+        let root = image_library_root()?;
+        let file_path = library_file_path(&root, &normalized);
+        (root, file_path)
+    } else {
+        return Ok(None);
+    };
+    // 二次校验：绝对路径必须落在对应根目录内
     let Ok(canonical_root) = root.canonicalize() else {
         return Ok(None);
     };
@@ -294,6 +308,11 @@ pub fn read_image_file(relative_path: &str) -> Result<Option<String>> {
     };
     if !canonical_file.starts_with(&canonical_root) {
         return Ok(None);
+    }
+    if let Ok(meta) = fs::metadata(&canonical_file) {
+        if meta.len() > 20 * 1024 * 1024 {
+            return Ok(None);
+        }
     }
     let Ok(bytes) = fs::read(&canonical_file) else {
         return Ok(None);
@@ -308,6 +327,17 @@ pub fn read_image_file(relative_path: &str) -> Result<Option<String>> {
         "jpg" | "jpeg" => "image/jpeg",
         "webp" => "image/webp",
         "gif" => "image/gif",
+        "mp4" | "m4v" => "video/mp4",
+        "webm" => "video/webm",
+        "mov" => "video/quicktime",
+        "avi" => "video/x-msvideo",
+        "mkv" => "video/x-matroska",
+        "mp3" => "audio/mpeg",
+        "wav" => "audio/wav",
+        "m4a" => "audio/mp4",
+        "ogg" => "audio/ogg",
+        "flac" => "audio/flac",
+        "aac" => "audio/aac",
         _ => "image/png",
     };
     Ok(Some(format!(
@@ -352,8 +382,17 @@ pub fn delete_image(database_path: &Path, id: &str) -> Result<()> {
         .map_err(|error| database::database_error(database_path, "commit image delete", error))?;
 
     // 3) 物理删除文件（索引已删，失败仅产生孤儿文件，不阻断）
-    let root = image_library_root()?;
-    let file_path = library_file_path(&root, &relative_path);
+    let (root, file_path) = if let Some(inner) = relative_path.strip_prefix("upload/") {
+        let upload_root = match database_path.parent().filter(|p| !p.as_os_str().is_empty()) {
+            Some(parent) => parent.join("upload"),
+            None => super::super::super::paths::app_storage_dir()?.join("upload"),
+        };
+        (upload_root.clone(), upload_root.join(inner))
+    } else {
+        let root = snow_storage::media_library::image_library_root_for(database_path)?;
+        let file_path = library_file_path(&root, &relative_path);
+        (root, file_path)
+    };
     if let Ok(canonical_root) = root.canonicalize() {
         if let Ok(canonical_file) = file_path.canonicalize() {
             if canonical_file.starts_with(&canonical_root) {
@@ -368,25 +407,57 @@ pub fn delete_image(database_path: &Path, id: &str) -> Result<()> {
     Ok(())
 }
 
-/// 按文件头魔数探测图片 MIME 类型（PNG/JPEG/GIF/WebP），未知时按扩展名推断。
-fn detect_mime(bytes: &[u8], fallback_ext: &str) -> String {
+/// 按文件头魔数与白名单扩展名探测受支持的位图 (mime, canonical_ext)。
+/// 显式拒绝 SVG/XML 与 TIFF 等不支持格式，避免误存为 `.png` 坏图。
+fn detect_supported_image_mime(
+    bytes: &[u8],
+    fallback_ext: &str,
+) -> Option<(&'static str, &'static str)> {
+    if matches!(fallback_ext, "svg" | "svgz" | "tif" | "tiff") {
+        return None;
+    }
+    let trimmed = bytes
+        .iter()
+        .copied()
+        .skip_while(|b| b.is_ascii_whitespace())
+        .take(6)
+        .collect::<Vec<u8>>();
+    if trimmed.starts_with(b"<svg") || trimmed.starts_with(b"<?xml") {
+        return None;
+    }
     if bytes.len() >= 8 && &bytes[0..8] == b"\x89PNG\r\n\x1a\n" {
-        return "image/png".to_string();
+        return Some(("image/png", "png"));
     }
     if bytes.len() >= 3 && &bytes[0..3] == b"GIF8" {
-        return "image/gif".to_string();
+        return Some(("image/gif", "gif"));
     }
     if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
-        return "image/webp".to_string();
+        return Some(("image/webp", "webp"));
     }
     if bytes.len() >= 3 && bytes[0] == 0xFF && bytes[1] == 0xD8 {
-        return "image/jpeg".to_string();
+        return Some(("image/jpeg", "jpg"));
+    }
+    if bytes.len() >= 2 && &bytes[0..2] == b"BM" {
+        return Some(("image/bmp", "bmp"));
+    }
+    if bytes.len() >= 4 && &bytes[0..4] == b"\x00\x00\x01\x00" {
+        return Some(("image/x-icon", "ico"));
+    }
+    if bytes.len() >= 12
+        && &bytes[4..8] == b"ftyp"
+        && (&bytes[8..12] == b"avif" || &bytes[8..12] == b"avis")
+    {
+        return Some(("image/avif", "avif"));
     }
     match fallback_ext {
-        "jpg" | "jpeg" => "image/jpeg".to_string(),
-        "webp" => "image/webp".to_string(),
-        "gif" => "image/gif".to_string(),
-        _ => "image/png".to_string(),
+        "png" => Some(("image/png", "png")),
+        "jpg" | "jpeg" | "jfif" => Some(("image/jpeg", "jpg")),
+        "webp" => Some(("image/webp", "webp")),
+        "gif" => Some(("image/gif", "gif")),
+        "bmp" => Some(("image/bmp", "bmp")),
+        "ico" => Some(("image/x-icon", "ico")),
+        "avif" => Some(("image/avif", "avif")),
+        _ => None,
     }
 }
 
@@ -398,7 +469,8 @@ fn find_image(
     connection
         .query_row(
             "SELECT id, relative_path, file_name, mime_type, size_bytes, width, height,
-                    prompt, model, provider, created_at, album_id
+                    prompt, model, provider, created_at, album_id,
+                    media_kind, source_kind, duration_ms, poster_path, conversation_id
                FROM image_library
               WHERE id = ?1",
             params![id],
@@ -407,14 +479,33 @@ fn find_image(
         .optional()
 }
 
-/// 手动导入图片：将外部文件复制进图库目录（按当天日期子目录）并写入索引。
-/// 跳过不可读 / 空文件 / 复制失败的文件；返回成功导入的记录列表。
-/// 手动导入的图片无 prompt/model/provider（索引留空，前端展示文件名）。
+/// 根据扩展名推断视频/音频的 (media_kind, mime_type, canonical_ext)。
+fn classify_av_extension(ext: &str) -> Option<(&'static str, &'static str, &'static str)> {
+    match ext {
+        "mp4" | "m4v" => Some(("video", "video/mp4", "mp4")),
+        "mov" => Some(("video", "video/quicktime", "mov")),
+        "webm" => Some(("video", "video/webm", "webm")),
+        "ogv" => Some(("video", "video/ogg", "ogv")),
+        "mkv" => Some(("video", "video/x-matroska", "mkv")),
+        "avi" => Some(("video", "video/x-msvideo", "avi")),
+        "mp3" => Some(("audio", "audio/mpeg", "mp3")),
+        "m4a" => Some(("audio", "audio/mp4", "m4a")),
+        "aac" => Some(("audio", "audio/aac", "aac")),
+        "ogg" | "oga" => Some(("audio", "audio/ogg", "ogg")),
+        "opus" => Some(("audio", "audio/opus", "opus")),
+        "wav" => Some(("audio", "audio/wav", "wav")),
+        "flac" => Some(("audio", "audio/flac", "flac")),
+        _ => None,
+    }
+}
+
+/// 手动导入媒体文件（图片/视频/音频）：流式复制进媒体库目录（按当天日期子目录）并写入索引。
+/// 音视频文件仅读取 metadata 与 `fs::copy`，绝不将大视频读入内存。
 pub fn import_image_files(
     database_path: &Path,
     file_paths: &[String],
 ) -> Result<Vec<ImageLibraryRecord>> {
-    let root = image_library_root()?;
+    let root = snow_storage::media_library::image_library_root_for(database_path)?;
     let date_dir = chrono::Local::now().format("%Y-%m-%d").to_string();
     let target_dir = root.join(&date_dir);
     fs::create_dir_all(&target_dir).map_err(|error| {
@@ -430,26 +521,48 @@ pub fn import_image_files(
     let mut imported: Vec<ImageLibraryRecord> = Vec::new();
     for path_str in file_paths {
         let source = PathBuf::from(path_str);
-        if !source.is_file() {
-            continue;
-        }
-        let Ok(bytes) = fs::read(&source) else {
+        let Ok(meta) = fs::metadata(&source) else {
             continue;
         };
-        if bytes.is_empty() {
+        if !meta.is_file() || meta.len() == 0 {
             continue;
         }
+        let size_bytes = meta.len() as i64;
         let fallback_ext = source
             .extension()
             .and_then(|ext| ext.to_str())
             .unwrap_or("")
             .to_ascii_lowercase();
-        let mime_type = detect_mime(&bytes, &fallback_ext);
+
+        let (media_kind, mime_type, ext, width, height) =
+            if let Some((kind, mime, canonical_ext)) = classify_av_extension(&fallback_ext) {
+                (kind, mime.to_string(), canonical_ext, None, None)
+            } else {
+                let Ok(bytes) = fs::read(&source) else {
+                    continue;
+                };
+                if bytes.is_empty() {
+                    continue;
+                }
+                let Some((mime, canonical_ext)) =
+                    detect_supported_image_mime(&bytes, &fallback_ext)
+                else {
+                    continue;
+                };
+                let (w, h) = probe_dimensions(&bytes, mime);
+                ("image", mime.to_string(), canonical_ext, w, h)
+            };
+
+        let prefix = match media_kind {
+            "video" => "vid",
+            "audio" => "aud",
+            _ => "img",
+        };
         let file_name = format!(
-            "img-{}-{}.{}",
+            "{prefix}-{}-{}.{}",
             chrono::Local::now().format("%Y%m%d%H%M%S"),
             database::create_snowflake_id(),
-            ext_for_mime(&mime_type)
+            ext
         );
         let abs_path = target_dir.join(&file_name);
         if let Err(error) = fs::copy(&source, &abs_path) {
@@ -461,13 +574,13 @@ pub fn import_image_files(
         }
 
         let relative_path = format!("image/{date_dir}/{file_name}");
-        let (width, height) = probe_dimensions(&bytes, &mime_type);
         let id = database::create_snowflake_id();
         let insert_result = connection.execute(
             "INSERT INTO image_library (
-               id, relative_path, file_name, mime_type, size_bytes, width, height
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            params![id, relative_path, file_name, mime_type, bytes.len() as i64, width, height],
+               id, relative_path, file_name, mime_type, size_bytes, width, height,
+               media_kind, source_kind
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'imported')",
+            params![id, relative_path, file_name, mime_type, size_bytes, width, height, media_kind],
         );
         match insert_result {
             Ok(_) => {
@@ -478,13 +591,193 @@ pub fn import_image_files(
             Err(error) => {
                 // 索引失败：清理已复制文件，避免孤儿文件
                 eprintln!(
-                    "[image-library] failed to index imported image '{relative_path}': {error}"
+                    "[image-library] failed to index imported media '{relative_path}': {error}"
                 );
                 let _ = fs::remove_file(&abs_path);
             }
         }
     }
     Ok(imported)
+}
+
+/// 历史原生生图/Code Interpreter 内嵌 base64 图片迁移结果。
+#[derive(Debug, Clone)]
+pub struct LegacyNativeImageMigrationResult {
+    pub migrated_images: i64,
+    pub updated_messages: i64,
+}
+
+/// 扫描旧消息中 `snow_native_tool_snapshot` 仍以内嵌 base64 `data` 存储的已完成图片，
+/// 统一落盘写入 `image_library` 并将消息块重写为 `path` 引用，瘦身 SQLite。
+pub fn migrate_legacy_native_images(
+    database_path: &Path,
+) -> Result<LegacyNativeImageMigrationResult> {
+    let connection = database::open_connection(database_path)
+        .map_err(|error| database::database_error(database_path, "open for legacy migration", error))?;
+
+    let rows: Vec<(String, String, String)> = {
+        let mut stmt = connection
+            .prepare(
+                "SELECT message_id, conversation_id, content_blocks_json
+                   FROM chat_messages
+                  WHERE content_blocks_json LIKE '%snow_native_tool_snapshot%'
+                    AND content_blocks_json LIKE '%\"data\"%'",
+            )
+            .map_err(|error| {
+                database::database_error(database_path, "prepare legacy migration query", error)
+            })?;
+        let mapped = stmt
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+            .map_err(|error| {
+                database::database_error(database_path, "query legacy native images", error)
+            })?;
+        mapped.collect::<rusqlite::Result<Vec<_>>>().map_err(|error| {
+            database::database_error(database_path, "collect legacy native images", error)
+        })?
+    };
+
+    let mut migrated_images: i64 = 0;
+    let mut updated_messages: i64 = 0;
+
+    for (message_id, conversation_id, blocks_json) in rows {
+        let Ok(mut blocks) = serde_json::from_str::<Value>(&blocks_json) else {
+            continue;
+        };
+        let Some(block_arr) = blocks.as_array_mut() else {
+            continue;
+        };
+
+        let mut msg_changed = false;
+        for block in block_arr.iter_mut() {
+            let is_snapshot = block
+                .get("type")
+                .and_then(Value::as_str)
+                .is_some_and(|t| t == "snow_native_tool_snapshot");
+            if !is_snapshot {
+                continue;
+            }
+            let provider_default = block
+                .get("provider")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            let Some(activities) = block.get_mut("activities").and_then(Value::as_array_mut) else {
+                continue;
+            };
+            for activity in activities.iter_mut() {
+                let kind = activity.get("kind").and_then(Value::as_str).unwrap_or("");
+                if kind != "image_generation" && kind != "code_interpreter" {
+                    continue;
+                }
+                let status = activity.get("status").and_then(Value::as_str).unwrap_or("completed");
+                if status != "completed" {
+                    continue;
+                }
+                let source_kind = if kind == "code_interpreter" {
+                    "code_interpreter"
+                } else {
+                    "native_imagegen"
+                };
+                let prompt = activity
+                    .get("input")
+                    .and_then(|v| v.get("prompt").or_else(|| v.get("revisedPrompt")))
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
+                let model = activity
+                    .get("model")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
+                let provider = activity
+                    .get("provider")
+                    .and_then(Value::as_str)
+                    .unwrap_or(&provider_default)
+                    .to_string();
+
+                let Some(outputs) = activity.get_mut("outputs").and_then(Value::as_array_mut) else {
+                    continue;
+                };
+                for output in outputs.iter_mut() {
+                    let Some(obj) = output.as_object_mut() else {
+                        continue;
+                    };
+                    let out_type = obj.get("type").and_then(Value::as_str).unwrap_or("");
+                    let mime_hint = obj
+                        .get("mimeType")
+                        .and_then(Value::as_str)
+                        .unwrap_or("image/png")
+                        .to_string();
+                    if out_type != "image" && !mime_hint.starts_with("image/") {
+                        continue;
+                    }
+                    let has_path = obj
+                        .get("path")
+                        .and_then(Value::as_str)
+                        .is_some_and(|p| !p.trim().is_empty());
+                    if has_path {
+                        continue;
+                    }
+                    let Some(raw_data) = obj
+                        .get("data")
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(ToOwned::to_owned)
+                    else {
+                        continue;
+                    };
+                    let data_url = if raw_data.starts_with("data:") {
+                        raw_data
+                    } else {
+                        format!("data:{mime_hint};base64,{raw_data}")
+                    };
+                    let conv_opt = if conversation_id.trim().is_empty() {
+                        None
+                    } else {
+                        Some(conversation_id.as_str())
+                    };
+                    let meta = snow_storage::media_library::PersistMediaMeta {
+                        prompt: &prompt,
+                        model: &model,
+                        provider: &provider,
+                        source_kind,
+                        conversation_id: conv_opt,
+                    };
+                    if let Ok(Some(asset)) = snow_storage::media_library::persist_data_url_to_library(
+                        database_path,
+                        &data_url,
+                        meta,
+                    ) {
+                        obj.insert("path".to_string(), Value::String(asset.relative_path));
+                        obj.insert("mimeType".to_string(), Value::String(asset.mime_type));
+                        obj.remove("data");
+                        migrated_images += 1;
+                        msg_changed = true;
+                    }
+                }
+            }
+        }
+
+        if msg_changed {
+            if let Ok(serialized) = serde_json::to_string(&blocks) {
+                if connection
+                    .execute(
+                        "UPDATE chat_messages SET content_blocks_json = ?1 WHERE message_id = ?2",
+                        params![serialized, message_id],
+                    )
+                    .is_ok()
+                {
+                    updated_messages += 1;
+                }
+            }
+        }
+    }
+
+    Ok(LegacyNativeImageMigrationResult {
+        migrated_images,
+        updated_messages,
+    })
 }
 
 /// 扫描并重写所有引用 `relative_path` 的消息。
@@ -495,21 +788,23 @@ fn rewrite_messages_referencing(
 ) -> rusqlite::Result<usize> {
     let pattern = format!("%{relative_path}%");
     let mut statement = tx.prepare(
-        "SELECT message_id, content, raw_json FROM chat_messages
-          WHERE content LIKE ?1 OR raw_json LIKE ?1",
+        "SELECT message_id, content, raw_json, content_blocks_json FROM chat_messages
+          WHERE content LIKE ?1 OR raw_json LIKE ?1 OR content_blocks_json LIKE ?1",
     )?;
-    let rows: Vec<(String, String, Option<String>)> = statement
+    let rows: Vec<(String, String, Option<String>, String)> = statement
         .query_map(params![pattern], |row| {
-            Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
 
     let mut updated = 0usize;
-    for (message_id, content, raw_json) in rows {
+    for (message_id, content, raw_json, content_blocks_json) in rows {
         let new_content = strip_image_ref_from_content(&content, relative_path);
         let new_raw_json = raw_json
             .as_deref()
             .map(|raw| strip_image_ref_from_raw_json(raw, relative_path));
+        let new_content_blocks_json =
+            strip_image_ref_from_content_blocks_json(&content_blocks_json, relative_path);
 
         let content_changed = new_content != content;
         let raw_changed = match (&raw_json, &new_raw_json) {
@@ -518,21 +813,26 @@ fn rewrite_messages_referencing(
             (None, None) => false,
             (None, Some(_)) => true,
         };
-        if !content_changed && !raw_changed {
+        let blocks_changed = new_content_blocks_json != content_blocks_json;
+        if !content_changed && !raw_changed && !blocks_changed {
             continue;
         }
 
         match new_raw_json {
             Some(new_raw) => {
                 tx.execute(
-                    "UPDATE chat_messages SET content = ?1, raw_json = ?2 WHERE message_id = ?3",
-                    params![new_content, new_raw, message_id],
+                    "UPDATE chat_messages
+                        SET content = ?1, raw_json = ?2, content_blocks_json = ?3
+                      WHERE message_id = ?4",
+                    params![new_content, new_raw, new_content_blocks_json, message_id],
                 )?;
             }
             None => {
                 tx.execute(
-                    "UPDATE chat_messages SET content = ?1, raw_json = NULL WHERE message_id = ?2",
-                    params![new_content, message_id],
+                    "UPDATE chat_messages
+                        SET content = ?1, raw_json = NULL, content_blocks_json = ?2
+                      WHERE message_id = ?3",
+                    params![new_content, new_content_blocks_json, message_id],
                 )?;
             }
         }
@@ -572,17 +872,25 @@ fn collect_paths_for_conversations(
 ) -> rusqlite::Result<Vec<String>> {
     let mut paths: Vec<String> = Vec::new();
     for conversation_id in conversation_ids {
-        let mut statement = connection
-            .prepare("SELECT content, raw_json FROM chat_messages WHERE conversation_id = ?1")?;
+        let mut statement = connection.prepare(
+            "SELECT content, raw_json, content_blocks_json
+               FROM chat_messages
+              WHERE conversation_id = ?1",
+        )?;
         let rows = statement.query_map(params![conversation_id], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, Option<String>>(1)?,
+                row.get::<_, String>(2)?,
+            ))
         })?;
         for row in rows {
-            let (content, raw_json) = row?;
+            let (content, raw_json, content_blocks_json) = row?;
             extract_image_paths(&content, &mut paths);
             if let Some(raw) = raw_json {
                 extract_image_paths(&raw, &mut paths);
             }
+            extract_image_paths(&content_blocks_json, &mut paths);
         }
     }
     Ok(paths)
@@ -747,7 +1055,9 @@ fn strip_image_ref_from_content(content: &str, relative_path: &str) -> String {
     result.push_str(rest);
 
     // 清理历史残留的标签形式引用
-    result.replace(&format!("@@image:{relative_path}@@"), "")
+    result
+        .replace(&format!("@@image:{relative_path}@@"), "")
+        .replace(&format!("@@media:{relative_path}@@"), "")
 }
 
 /// 从消息 raw_json（`[{name, callId, result}]` 格式）中移除指定 path 的图片块。
@@ -783,4 +1093,287 @@ fn strip_image_ref_from_raw_json(raw_json: &str, relative_path: &str) -> String 
         }
     }
     serde_json::to_string(&array).unwrap_or_else(|_| raw_json.to_string())
+}
+
+/// 从消息 `content_blocks_json`（`snow_native_tool_snapshot` 块中的 `activities[].outputs[]`）
+/// 移除指定 `relative_path` 的图片输出项。
+fn strip_image_ref_from_content_blocks_json(blocks_json: &str, relative_path: &str) -> String {
+    if !blocks_json.contains(relative_path) {
+        return blocks_json.to_string();
+    }
+    let Ok(mut blocks) = serde_json::from_str::<Value>(blocks_json) else {
+        return blocks_json.to_string();
+    };
+    let Some(block_arr) = blocks.as_array_mut() else {
+        return blocks_json.to_string();
+    };
+    let mut changed = false;
+    for block in block_arr.iter_mut() {
+        if block.get("type").and_then(Value::as_str) != Some("snow_native_tool_snapshot") {
+            continue;
+        }
+        let Some(activities) = block.get_mut("activities").and_then(Value::as_array_mut) else {
+            continue;
+        };
+        for activity in activities.iter_mut() {
+            let Some(outputs) = activity.get_mut("outputs").and_then(Value::as_array_mut) else {
+                continue;
+            };
+            let before = outputs.len();
+            outputs.retain(|item| {
+                !(item.get("type").and_then(Value::as_str) == Some("image")
+                    && item.get("path").and_then(Value::as_str) == Some(relative_path))
+            });
+            if outputs.len() != before {
+                changed = true;
+            }
+        }
+    }
+    if changed {
+        serde_json::to_string(&blocks).unwrap_or_else(|_| blocks_json.to_string())
+    } else {
+        blocks_json.to_string()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn strip_image_ref_removes_native_snapshot_output_and_collect_finds_it() {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("snow-img-crud-{nanos}"));
+        fs::create_dir_all(&dir).unwrap();
+        let db = dir.join("snowapp.db");
+
+        let conn = database::open_connection(&db).unwrap();
+        database::create_schema(&conn).unwrap();
+
+        let rel_path = "image/2026-12-12/img-native-1.png";
+        let blocks_json = serde_json::json!([
+            {
+                "type": "snow_native_tool_snapshot",
+                "provider": "responses",
+                "activities": [
+                    {
+                        "id": "ig-1",
+                        "kind": "image_generation",
+                        "rawType": "image_generation_call",
+                        "provider": "responses",
+                        "status": "completed",
+                        "outputs": [
+                            { "type": "image", "path": rel_path, "mimeType": "image/png" },
+                            { "type": "image", "path": "image/2026-12-12/other.png", "mimeType": "image/png" }
+                        ]
+                    }
+                ],
+                "citations": []
+            }
+        ])
+        .to_string();
+
+        conn.execute(
+            "INSERT INTO chat_conversations (id, conversation_id, title) VALUES ('conv-row-1', 'c1', 'Test')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO chat_messages (id, message_id, conversation_id, role, content, content_blocks_json)
+             VALUES ('msg-row-1', 'm1', 'c1', 'assistant', '', ?1)",
+            params![blocks_json],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO image_library (id, relative_path, file_name, mime_type, size_bytes)
+             VALUES ('img-1', ?1, 'img-native-1.png', 'image/png', 42)",
+            params![rel_path],
+        )
+        .unwrap();
+
+        let count = count_conversation_images(&db, &["c1".to_string()]).unwrap();
+        assert_eq!(count, 1);
+
+        drop(conn);
+
+        let mut conn = database::open_connection(&db).unwrap();
+        let tx = conn.transaction().unwrap();
+        let rewritten = rewrite_messages_referencing(&tx, rel_path).unwrap();
+        assert_eq!(rewritten, 1);
+        tx.commit().unwrap();
+
+        let updated_blocks: String = conn
+            .query_row(
+                "SELECT content_blocks_json FROM chat_messages WHERE message_id = 'm1'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(!updated_blocks.contains(rel_path));
+        assert!(updated_blocks.contains("image/2026-12-12/other.png"));
+
+        drop(conn);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn album_covers_ignore_non_image_media_and_import_supports_video() {
+        let dir = std::env::temp_dir().join(format!(
+            "snow-media-album-cover-{}",
+            database::create_snowflake_id()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let db = dir.join("snowapp.db");
+        let conn = database::open_connection(&db).unwrap();
+        database::create_schema(&conn).unwrap();
+
+        conn.execute(
+            "INSERT INTO image_albums (id, name) VALUES ('alb-1', 'Mixed')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO image_library (id, relative_path, file_name, mime_type, size_bytes, album_id, media_kind, created_at)
+             VALUES ('img-1', 'image/2026-12-12/a.png', 'a.png', 'image/png', 10, 'alb-1', 'image', '2026-12-12 10:00:00')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO image_library (id, relative_path, file_name, mime_type, size_bytes, album_id, media_kind, created_at)
+             VALUES ('vid-1', 'upload/2026-12-12/b.mp4', 'b.mp4', 'video/mp4', 999, 'alb-1', 'video', '2026-12-12 11:00:00')",
+            [],
+        )
+        .unwrap();
+        drop(conn);
+
+        let albums = list_albums(&db).unwrap();
+        assert_eq!(albums.len(), 1);
+        assert_eq!(albums[0].cover_path.as_deref(), Some("image/2026-12-12/a.png"));
+        assert_eq!(albums[0].image_count, 2);
+
+        // Manually setting a video as cover must be rejected.
+        assert!(set_album_cover(&db, "alb-1", Some("vid-1")).is_err());
+
+        // Importing a video streams via fs::copy and indexes media_kind = 'video'.
+        let src_video = dir.join("sample.mp4");
+        fs::write(&src_video, b"fake-mp4-bytes").unwrap();
+        let imported = import_image_files(&db, &[src_video.to_string_lossy().to_string()]).unwrap();
+        assert_eq!(imported.len(), 1);
+        assert_eq!(imported[0].media_kind, "video");
+        assert_eq!(imported[0].mime_type, "video/mp4");
+        assert_eq!(imported[0].source_kind, "imported");
+
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn migrate_legacy_native_images_moves_base64_to_disk() {
+        let dir = std::env::temp_dir().join(format!(
+            "snow-legacy-native-mig-{}",
+            database::create_snowflake_id()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let db = dir.join("snowapp.db");
+        let conn = database::open_connection(&db).unwrap();
+        database::create_schema(&conn).unwrap();
+
+        let png_bytes = [
+            0x89u8, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, b'I',
+            b'H', b'D', b'R', 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06,
+            0x00, 0x00, 0x00,
+        ];
+        let b64 = base64::engine::general_purpose::STANDARD.encode(png_bytes);
+        let blocks_json = serde_json::json!([
+            {
+                "type": "snow_native_tool_snapshot",
+                "provider": "responses",
+                "activities": [
+                    {
+                        "id": "ig-legacy",
+                        "kind": "image_generation",
+                        "rawType": "image_generation_call",
+                        "provider": "responses",
+                        "model": "gpt-image-1",
+                        "status": "completed",
+                        "input": { "prompt": "a snow fox" },
+                        "outputs": [
+                            { "type": "image", "data": b64, "mimeType": "image/png" }
+                        ]
+                    }
+                ],
+                "citations": []
+            }
+        ])
+        .to_string();
+
+        conn.execute(
+            "INSERT INTO chat_conversations (id, conversation_id, title) VALUES ('c-row', 'c1', 'Legacy')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO chat_messages (id, message_id, conversation_id, role, content, content_blocks_json)
+             VALUES ('m-row', 'm1', 'c1', 'assistant', '', ?1)",
+            params![blocks_json],
+        )
+        .unwrap();
+        drop(conn);
+
+        let res = migrate_legacy_native_images(&db).unwrap();
+        assert_eq!(res.migrated_images, 1);
+        assert_eq!(res.updated_messages, 1);
+
+        let imgs = list_images(&db).unwrap();
+        assert_eq!(imgs.len(), 1);
+        assert_eq!(imgs[0].source_kind, "native_imagegen");
+        assert_eq!(imgs[0].conversation_id.as_deref(), Some("c1"));
+
+        let conn = database::open_connection(&db).unwrap();
+        let updated: String = conn
+            .query_row(
+                "SELECT content_blocks_json FROM chat_messages WHERE message_id = 'm1'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(updated.contains(&imgs[0].relative_path));
+        assert!(!updated.contains("\"data\""));
+
+        drop(conn);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn import_image_files_rejects_svg_and_unsupported_formats() {
+        let dir = std::env::temp_dir().join(format!(
+            "snow-import-reject-{}",
+            database::create_snowflake_id()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let db = dir.join("snowapp.db");
+        let conn = database::open_connection(&db).unwrap();
+        database::create_schema(&conn).unwrap();
+        drop(conn);
+
+        let svg_path = dir.join("vector.svg");
+        fs::write(&svg_path, b"<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>").unwrap();
+        let tiff_path = dir.join("scan.tiff");
+        fs::write(&tiff_path, b"II*\x00").unwrap();
+
+        let imported = import_image_files(
+            &db,
+            &[
+                svg_path.to_string_lossy().to_string(),
+                tiff_path.to_string_lossy().to_string(),
+            ],
+        )
+        .unwrap();
+        assert!(imported.is_empty());
+
+        let _ = fs::remove_dir_all(dir);
+    }
 }

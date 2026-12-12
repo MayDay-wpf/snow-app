@@ -79,6 +79,7 @@ export type ChatMessageRecord = {
   model: string;
   responseId: string;
   checkpointId: string;
+  contentBlocksJson: string;
   toolCallsJson: string;
   /** 按工具调用 id 索引的纠错状态 JSON（`{}` 表示没有纠错记录），用于
    *  重启后重建纠错树。 */

@@ -3,6 +3,7 @@ import type {
   ImageAlbumRecord,
   ImageLibraryMigrationProgress,
   ImageLibraryRecord,
+  LegacyNativeImageMigrationResult,
 } from "../types/imageLibrary";
 import type { ConversationDeleteProgress } from "../types/chat";
 import {
@@ -121,7 +122,18 @@ export const imageLibraryApi = {
   selectImageFiles: (dialogTitle?: string): Promise<string[] | null> =>
     ipcRenderer.invoke("images:select-images", dialogTitle),
 
-  /** 手动导入图片文件到图库（复制 + 写索引），返回成功导入的记录 */
+  /** 手动导入媒体文件到媒体库（复制 + 写索引），返回成功导入的记录 */
   importImageFiles: (filePaths: string[]): Promise<ImageLibraryRecord[]> =>
     ipcRenderer.invoke("images:import-images", filePaths),
+
+  /** 零内存流式另存为媒体库/上传目录中的文件（适用于大视频） */
+  saveLibraryMediaFile: (
+    relativePath: string,
+    suggestedName?: string,
+  ): Promise<string | null> =>
+    ipcRenderer.invoke("images:save-library-file", relativePath, suggestedName),
+
+  /** 将旧消息中内嵌 base64 的原生生图迁移落盘到媒体库 */
+  migrateLegacyNativeImages: (): Promise<LegacyNativeImageMigrationResult> =>
+    ipcRenderer.invoke("images:migrate-legacy-native"),
 };
