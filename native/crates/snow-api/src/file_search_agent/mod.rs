@@ -20,7 +20,7 @@ pub(crate) use crate::api::config::{
 pub(crate) use crate::api::gemini::payload::{
     build_gemini_thinking_config, resolve_gemini_endpoint,
 };
-pub(crate) use crate::api::responses::payload::build_responses_reasoning;
+pub(crate) use crate::api::responses::payload::apply_responses_reasoning;
 pub(crate) use crate::api::retry::RetryOptions;
 pub(crate) use crate::api::sse::send_streaming_sse_request;
 pub(crate) use crate::api::anthropic::{apply_message_delta_usage, apply_message_start_usage};

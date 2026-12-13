@@ -1,4 +1,5 @@
 import {
+  ThinkingPersistentIcon,
   ThinkingHighIcon,
   ThinkingLowIcon,
   ThinkingMaxIcon,
@@ -53,6 +54,7 @@ export const THINKING_OPTIONS_BY_METHOD: Record<
     { value: "high", label: "High", icon: ThinkingHighIcon },
     { value: "xhigh", label: "Extra High", icon: ThinkingXHighIcon },
     { value: "max", label: "Max", icon: ThinkingMaxIcon },
+    { value: "persistent", label: "Persistent (24h)", icon: ThinkingPersistentIcon },
   ],
   chat: [
     { value: "none", label: "None", icon: ThinkingNoneIcon },

@@ -21,6 +21,12 @@ function bulb(headAttrs: Record<string, string> = {}): IconNode {
   return [["path", { d: HEAD, key: "head", ...headAttrs }], ...BASE];
 }
 
+export const ThinkingPersistentIcon = createLucideIcon("thinking-persistent", [
+  ["path", { d: "M22 11a10 10 0 1 1-2.9-6L21 7M21 2v5h-5", key: "loop" }],
+  ["path", { d: HEAD, transform: "translate(1.8 2.6) scale(.85)", fill: "currentColor", key: "head" }],
+  ["path", { d: "M10.5 17.5h3", key: "base" }],
+]);
+
 function dimmed(nodes: IconNode): IconNode {
   return nodes.map(([tag, attrs]) => [tag, { ...attrs, opacity: "0.4" }]);
 }

@@ -463,10 +463,6 @@ pub(super) fn build_responses_payload(
         }
     }
 
-    if let Some(reasoning) = build_responses_reasoning(&api_config.config_json) {
-        payload["reasoning"] = reasoning;
-    }
-
     if let Some(text) = build_responses_text_config(&api_config.config_json) {
         payload["text"] = text;
     }
@@ -507,6 +503,8 @@ pub(super) fn build_responses_payload(
     if !merged_tools.is_empty() {
         payload["tools"] = Value::Array(merged_tools);
     }
+
+    apply_responses_reasoning(&mut payload, &api_config.config_json);
 
     // Use the resolved conversation ID so the first main request is cacheable too.
     if !cache_key.is_empty() {
@@ -584,10 +582,29 @@ pub fn build_responses_reasoning(config_json: &str) -> Option<Value> {
         .map(str::trim)
         .filter(|value| !value.is_empty() && *value != "none")?;
 
+    if effort == "persistent" {
+        return Some(json!({"experimental": {"persistent": {"deadline": "24h"}}}));
+    }
     Some(json!({
         "effort": effort,
         "summary": "auto",
     }))
+}
+
+pub fn apply_responses_reasoning(payload: &mut Value, config_json: &str) {
+    let Some(reasoning) = build_responses_reasoning(config_json) else {
+        return;
+    };
+    if reasoning.pointer("/experimental/persistent").is_some() {
+        if let Some(tools) = payload["tools"].as_array_mut() {
+            if !tools.iter().any(|tool| tool["type"] == "clock") {
+                tools.push(json!({"type": "clock"}));
+            }
+        } else {
+            payload["tools"] = json!([{"type": "clock"}]);
+        }
+    }
+    payload["reasoning"] = reasoning;
 }
 
 fn build_responses_text_config(config_json: &str) -> Option<Value> {
