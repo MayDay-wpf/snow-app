@@ -34,7 +34,7 @@ import { Tooltip } from "../../common/Tooltip";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { RefObject } from "react";
 import { useI18n } from "../../../i18n";
-import { OAuthQuotaPanel } from "../../common/OAuthQuotaPanel";
+import { OAuthQuotaPanel, useQuotaRefresh } from "../../common/OAuthQuotaPanel";
 import { ThinkingStrengthMenu } from "./ThinkingStrengthMenu";
 import { getThinkingGradient, getThinkingTint } from "./thinkingIcons";
 import { useDropdownDirection } from "./useDropdownDirection";
@@ -215,6 +215,7 @@ export const ModelSelector = ({
     effectiveApiConfigs.find(
       (config) => config.profileName === selectedApiProfile,
     ) ?? null;
+  const quotaRefresh = useQuotaRefresh(selectedApiConfig);
 
   useEffect(() => {
     if (menuHidden || displayView !== "model") {
@@ -809,7 +810,7 @@ export const ModelSelector = ({
             </div>
           )}
           {displayView === "root" && (
-            <OAuthQuotaPanel config={selectedApiConfig} />
+            <OAuthQuotaPanel config={selectedApiConfig} refresh={quotaRefresh} />
           )}
           {displayView === "apiProfile" && (
             <>

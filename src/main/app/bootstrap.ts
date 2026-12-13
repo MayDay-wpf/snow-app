@@ -11,14 +11,8 @@ import { initializeApplicationServices } from "./applicationServices";
 import {
   createWindow,
   getMainWindow,
-  getWindowBackgroundColor,
   markCloseConfirmed,
-  revealMainWindow,
 } from "./mainWindow";
-import {
-  createStartupSplashWindow,
-  destroyStartupSplashWindow,
-} from "./startupSplashWindow";
 import { markDetachedPanelsQuitting } from "./detachedPanelWindow";
 import { initDetachedPanelWindowState } from "./detachedPanelWindowState";
 import { lockAppOnStartup } from "./appLock";
@@ -248,9 +242,7 @@ export const bootstrapApplication = (): void => {
     initBrowserUserAgent();
 
     // ─── 极速出窗口 ─────────────────────────────────────────────────────
-    // 第一优先级：先立一个只执行内联启动画面的 splash 窗口（首帧后即显示），
-    // 主窗口在后台加载应用、首屏挂载后再接管。会首次加载 Rust 原生模块的
-    // 初始化全部推迟到首帧之后，避免同步 require 拖慢窗口出现。
+    // 前台启动时，独立开屏视图和主应用并行加载。
     // 系统调度唤醒 / 队长常驻服务：后台启动，仅保留托盘（macOS 同时隐藏 Dock 图标）
     const wakeLaunch = isScheduledWakeLaunch();
     const teamHostLaunch = isTeamHostLaunch();
@@ -258,15 +250,7 @@ export const bootstrapApplication = (): void => {
     if (backgroundLaunch && isMacOS) {
       app.dock?.hide();
     }
-    if (!backgroundLaunch) {
-      // 先立起启动 splash 窗口：只加载内联启动画面，首帧绘制完成后再显示，
-      // 窗口一出现就是完整 loading，不会露出透明空窗。
-      createStartupSplashWindow(getWindowBackgroundColor());
-    }
-    const mainWindow = createWindow({
-      show: !backgroundLaunch,
-      deferShow: !backgroundLaunch,
-    });
+    const mainWindow = createWindow({ show: !backgroundLaunch });
     if (backgroundLaunch) {
       snowLog.info({
         module: "app/bootstrap",
@@ -278,16 +262,7 @@ export const bootstrapApplication = (): void => {
 
     const stopScheduledTaskWakeup = startScheduledTaskWakeup(mainWindow);
 
-    // IPC 注册可能由 ready-to-show 或渲染层 ready 信号触发：两者都保证在
-    // React 首次 invoke 之前完成，且只执行一次。
-    let ipcHandlersRegistered = false;
-    const ensureIpcHandlers = (): void => {
-      if (ipcHandlersRegistered) {
-        return;
-      }
-      ipcHandlersRegistered = true;
-      registerIpcHandlers(native);
-    };
+    mainWindow.webContents.once("dom-ready", () => registerIpcHandlers(native));
 
     // 宠物窗口生命周期绑定主窗口：主窗口关闭后一并销毁宠物，
     // 避免 Windows 下悬浮宠物窗口残留导致进程无法退出。
@@ -295,41 +270,6 @@ export const bootstrapApplication = (): void => {
       stopScheduledTaskWakeup();
       disposePetWindow();
     });
-
-    if (!backgroundLaunch) {
-      let splashFallbackTimer: NodeJS.Timeout | null = null;
-      // 渲染进程首屏挂载后接管：关闭启动 splash 窗口并显示主窗口。
-      const revealFromSplash = (event: Electron.IpcMainEvent): void => {
-        if (event.sender !== mainWindow.webContents) {
-          return;
-        }
-        ipcMain.removeListener("window:renderer-ready", revealFromSplash);
-        if (splashFallbackTimer) {
-          clearTimeout(splashFallbackTimer);
-          splashFallbackTimer = null;
-        }
-        ensureIpcHandlers();
-        revealMainWindow();
-        destroyStartupSplashWindow();
-      };
-      ipcMain.on("window:renderer-ready", revealFromSplash);
-      // 兜底：渲染进程异常时不能让启动 splash 永久停留在前台。
-      splashFallbackTimer = setTimeout(() => {
-        splashFallbackTimer = null;
-        ipcMain.removeListener("window:renderer-ready", revealFromSplash);
-        ensureIpcHandlers();
-        revealMainWindow();
-        destroyStartupSplashWindow();
-      }, 20_000);
-      mainWindow.once("closed", () => {
-        if (splashFallbackTimer) {
-          clearTimeout(splashFallbackTimer);
-          splashFallbackTimer = null;
-        }
-        ipcMain.removeListener("window:renderer-ready", revealFromSplash);
-        destroyStartupSplashWindow();
-      });
-    }
 
     snowLog.info({
       module: "app/bootstrap",
@@ -431,9 +371,6 @@ export const bootstrapApplication = (): void => {
         return;
       }
       afterFirstPaintStarted = true;
-      // 首帧已绘制：补齐渲染进程 IPC（此时 React 尚未发起首次 invoke），
-      // 再让出事件循环，异步执行会同步加载原生模块的初始化。
-      ensureIpcHandlers();
       setTimeout(initializeAfterFirstPaint, 0);
     };
     mainWindow.once("ready-to-show", runAfterFirstPaint);

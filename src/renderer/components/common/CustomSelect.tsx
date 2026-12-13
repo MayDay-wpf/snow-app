@@ -38,6 +38,7 @@ type CustomSelectBaseProps = {
    * (e.g. a compact toolbar button).
    */
   dropdownMinWidth?: number;
+  autoFlip?: boolean;
   /**
    * Optional custom renderer for each dropdown item (e.g. an icon or a
    * small diagram next to the label). Falls back to the plain label when
@@ -95,7 +96,9 @@ export type CustomSelectProps =
     });
 
 type DropdownRect = {
-  top: number;
+  top?: number;
+  bottom?: number;
+  maxHeight?: number;
   left: number;
   width: number;
 };
@@ -109,6 +112,7 @@ export function CustomSelect({
   title,
   ariaLabel,
   portal = false,
+  autoFlip = false,
   dropdownMinWidth,
   renderOption,
   renderLabel,
@@ -186,12 +190,21 @@ export function CustomSelect({
     if (!rect) return null;
     const width = Math.max(rect.width, dropdownMinWidth ?? 0);
     const maxLeft = Math.max(0, window.innerWidth - width - 8);
+    const gap = 4;
+    const above = rect.top - gap - 8;
+    const below = window.innerHeight - rect.bottom - gap - 8;
+    const maxHeight = 240;
+    const up = autoFlip && below < maxHeight && above > below;
     return {
-      top: rect.bottom + 4,
+      top: up ? undefined : rect.bottom + gap,
+      bottom: up ? window.innerHeight - rect.top + gap : undefined,
+      maxHeight: autoFlip
+        ? Math.max(0, Math.min(maxHeight, up ? above : below))
+        : undefined,
       left: Math.min(rect.left, maxLeft),
       width,
     };
-  }, [dropdownMinWidth]);
+  }, [autoFlip, dropdownMinWidth]);
 
   // Reposition the portal dropdown on resize/scroll while open.
   useEffect(() => {
@@ -380,13 +393,19 @@ export function CustomSelect({
                 ref={dropdownRef}
                 style={{
                   position: "fixed",
-                  top: `${dropdownRect.top}px`,
-                  left: `${dropdownRect.left}px`,
-                  width: `${dropdownRect.width}px`,
+                  top: dropdownRect.top,
+                  bottom: dropdownRect.bottom,
+                  left: dropdownRect.left,
+                  width: dropdownRect.width,
                   zIndex: 100000,
                 }}
               >
-                <div className="custom-select-dropdown">{dropdownItems}</div>
+                <div
+                  className="custom-select-dropdown"
+                  style={{ maxHeight: dropdownRect.maxHeight }}
+                >
+                  {dropdownItems}
+                </div>
               </div>
             ),
             document.body,

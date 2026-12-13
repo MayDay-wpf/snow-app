@@ -12,7 +12,6 @@ import {
   ShieldAlert,
   ShieldCheck,
   Square,
-  Timer,
 } from "lucide-react";
 import { Tooltip } from "../../../common/Tooltip";
 import { useI18n } from "../../../../i18n";
@@ -893,18 +892,6 @@ export const BashToolCall = ({
               {t("toolCall.bash.cancelled")}
             </span>
           ) : null}
-          {isRunning && countdownSeconds !== null ? (
-            <span
-              className={`tool-call-bash-countdown ${
-                countdownSeconds <= 5 ? "tool-call-bash-countdown-urgent" : ""
-              }`}
-            >
-              <Timer size={12} aria-hidden="true" />
-              {t("toolCall.bash.countdown", {
-                values: { seconds: countdownSeconds },
-              })}
-            </span>
-          ) : null}
           {canDetach ? (
             <Tooltip
               placement="top"
@@ -967,6 +954,17 @@ export const BashToolCall = ({
                   : isKillConfirmArmed
                     ? t("toolCall.bash.killConfirmAction")
                     : t("toolCall.bash.kill")}
+                {countdownSeconds !== null ? (
+                  <span
+                    className={`tool-call-bash-countdown${
+                      countdownSeconds <= 5 ? " tool-call-bash-countdown-urgent" : ""
+                    }`}
+                  >
+                    {t("toolCall.bash.countdown", {
+                      values: { seconds: countdownSeconds },
+                    })}
+                  </span>
+                ) : null}
               </button>
             </Tooltip>
           ) : null}

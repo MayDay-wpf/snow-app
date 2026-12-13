@@ -20859,21 +20859,10 @@ img.tool-call-plugin-origin-icon {
 }
 
 .tool-call-bash-countdown {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  flex-shrink: 0;
-  padding: 1px 6px;
-  border-radius: var(--radius-sm);
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  color: var(--text-tertiary);
-  background: var(--bg-tertiary);
+  font-variant-numeric: tabular-nums;
 }
 
 .tool-call-bash-countdown-urgent {
-  color: var(--accent-red-text);
-  background: var(--accent-red-bg);
   animation: tool-call-bash-countdown-pulse 0.8s ease-in-out infinite;
 }
 
@@ -34387,6 +34376,26 @@ button.user-message-source:hover {
   color: var(--accent-blue-text);
   font-size: 10.5px;
   font-weight: 600;
+}
+
+.oauth-quota-interval {
+  flex: none;
+}
+
+.oauth-quota-interval .custom-select-trigger {
+  gap: 3px;
+  padding: 3px 5px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.oauth-quota-interval .custom-select-trigger:is(:hover, :focus-visible, [aria-expanded="true"]) {
+  background: var(--bg-hover);
+  color: var(--text-primary);
 }
 
 .oauth-quota .oauth-quota-refresh {

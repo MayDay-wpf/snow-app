@@ -23,15 +23,6 @@ const SLOGANS: Record<BootLocale, string> = {
 
 const STORAGE_KEY = "snow.locale";
 
-/** 启动 splash 窗口加载的是同一个 index.html，但不加载主应用。 */
-const searchParams = new URLSearchParams(window.location.search);
-const isStartupSplashWindow = searchParams.has("startup-splash");
-/** 启动 splash 过渡后的主窗口：开屏入场动画已在 splash 窗口播放过。 */
-const isBootHandoffWindow = searchParams.has("boot-handoff");
-
-/** Must match the opacity transition duration of #boot-loader in index.html. */
-const LEAVE_DURATION_MS = 560;
-
 const normalizeLocale = (
   value: string | null | undefined,
 ): BootLocale | null => {
@@ -75,16 +66,8 @@ const detectLocale = (): BootLocale => {
   return normalizeLocale(navigator.language) ?? "en";
 };
 
-const bootLoader = document.getElementById("boot-loader");
+const splash = document.getElementById("boot-loader");
 const root = document.getElementById("root");
-
-// 主窗口承接启动 splash 窗口时移除开屏层：开屏画面与入场动画只属于 splash
-// 窗口，留在主窗口里会在窗口切换后再出现一次。
-if (isBootHandoffWindow) {
-  bootLoader?.remove();
-}
-
-const splash = bootLoader?.isConnected ? bootLoader : null;
 
 const slogan = splash?.querySelector<HTMLElement>(".boot-slogan");
 
@@ -94,41 +77,20 @@ if (slogan) {
   slogan.lang = locale;
 }
 
-const dismiss = (): void => {
-  if (!splash) {
-    return;
-  }
-  splash.classList.add("is-leaving");
-  window.setTimeout(() => splash.remove(), LEAVE_DURATION_MS + 80);
-};
+const splashOnly = new URLSearchParams(location.search).has("startup-splash");
+if (!splashOnly && root) {
+  const scheduleDismiss = (): void => {
+    splash?.remove();
+    void new Promise<void>((resolve) => {
+      const fallback = window.setTimeout(resolve, 500);
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        window.clearTimeout(fallback);
+        resolve();
+      }));
+    }).then(() => window.snow?.notifyStartupPainted());
+  };
 
-// 通知主进程：首屏已挂载，可以关闭启动 splash 窗口并显示主窗口。
-// 必须走 MutationObserver 而不是 rAF——主窗口在显示前是隐藏的，
-// 隐藏窗口里 Chromium 可能不调度渲染帧，rAF 会一直不回调。
-let rendererReadySent = false;
-const notifyRendererReady = (): void => {
-  if (rendererReadySent) {
-    return;
-  }
-  rendererReadySent = true;
-  window.snow?.notifyRendererReady();
-};
-
-// Double rAF: start fading only after the app's first frame has been painted,
-// so the splash dissolves into real content rather than an empty background.
-const scheduleDismiss = (): void => {
-  if (!splash) {
-    return;
-  }
-  requestAnimationFrame(() => {
-    requestAnimationFrame(dismiss);
-  });
-};
-
-// 首屏挂载后通知主进程：主窗口据此显示，splash 窗口据此淡出。
-if (root) {
   if (root.childElementCount > 0) {
-    notifyRendererReady();
     scheduleDismiss();
   } else {
     const observer = new MutationObserver(() => {
@@ -136,25 +98,17 @@ if (root) {
         return;
       }
       observer.disconnect();
-      notifyRendererReady();
       scheduleDismiss();
     });
     observer.observe(root, { childList: true });
   }
 }
 
-// ─── 主应用延迟加载 ──────────────────────────────────────────────────────
-// 静态引入 main.tsx 会把整棵 CSS/JS 依赖塞进入口，阻塞启动画面首帧；
-// 这里在启动画面之后异步加载。不能用 rAF 排队：主窗口在显示前是隐藏的，
-// 隐藏窗口里 Chromium 可能不调度渲染帧，rAF 会一直不回调。
-const loadMainApplication = (): void => {
+if (!splashOnly) {
   window.setTimeout(() => {
     void import("./main").catch((error) => {
       console.error("Failed to load the main application bundle:", error);
     });
   }, 0);
-};
-
-if (!isStartupSplashWindow) {
-  loadMainApplication();
 }
+
