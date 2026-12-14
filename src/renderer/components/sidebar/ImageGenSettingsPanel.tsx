@@ -1,3 +1,4 @@
+import { refreshDrawingModelCapabilities } from "../../utils/imageEditCapability";
 import {
   BadgeCheck,
   ChevronDown,
@@ -373,6 +374,7 @@ export function ImageGenSettingsPanel(): React.JSX.Element {
         }),
       );
       setChannels(next);
+      void refreshDrawingModelCapabilities();
       if (successMessage) {
         setStatus(successMessage);
       }

@@ -32,6 +32,7 @@ import {
   INSERT_FILE_TAGS_EVENT,
   INSERT_QUOTE_TAG_EVENT,
   INSERT_SELECTION_TAG_EVENT,
+  buildSegmentsHtml,
   buildTextSnippetSummary,
   createChipHtml,
   createElementChipHtml,
@@ -45,6 +46,7 @@ import {
   createWebTagChipHtml,
   insertHtmlAtSelection,
   isEditableContentEmpty,
+  parseContentSegments,
   readEditableContent,
   renumberImageChips as renumberImageChipsFn,
   type ElementTag,
@@ -520,7 +522,7 @@ export const useInputFileOperations = ({
           createImageChipHtml({ name: item.name, dataUrl: item.dataUrl }),
         );
         if (prefixText) {
-          chips.unshift(escapeHtmlText(prefixText));
+          chips.unshift(buildSegmentsHtml(parseContentSegments(prefixText)));
         }
         insertChips(chips);
       },

@@ -1,9 +1,10 @@
-import { memo, useLayoutEffect, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ChevronDown } from "lucide-react";
 import { useI18n } from "../../i18n";
 
 export type DrawingSizeControlProps = {
+  isActive?: boolean;
   sizeRatioOptions: string[];
   sizeTierOptions: string[];
   qualityOptions: Array<{ value: string; labelKey: string }>;
@@ -18,6 +19,7 @@ export type DrawingSizeControlProps = {
 };
 
 export const DrawingSizeControl = memo(function DrawingSizeControl({
+  isActive = true,
   sizeRatioOptions,
   sizeTierOptions,
   qualityOptions,
@@ -34,6 +36,23 @@ export const DrawingSizeControl = memo(function DrawingSizeControl({
   const [sizePanelOpen, setSizePanelOpen] = useState(false);
   const sizeTriggerRef = useRef<HTMLButtonElement | null>(null);
   const popoverRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!isActive && sizePanelOpen) {
+      setSizePanelOpen(false);
+    }
+  }, [isActive, sizePanelOpen]);
+
+  useEffect(() => {
+    if (!sizePanelOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setSizePanelOpen(false);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [sizePanelOpen]);
 
   // 定位计算：通过 Element.style.top/left 设值，避免 JSX 内联 style={{ ... }}
   useLayoutEffect(() => {

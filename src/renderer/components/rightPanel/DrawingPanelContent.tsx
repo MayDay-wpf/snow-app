@@ -621,6 +621,9 @@ export function DrawingPanelContent({
   const [inputFidelity, setInputFidelity] = useState(
     persisted.inputFidelity ?? "",
   );
+  const [complexity, setComplexity] = useState("");
+  const [frameCount, setFrameCount] = useState(9);
+  const [frameDurationMs, setFrameDurationMs] = useState(200);
   const [thinkingLevel, setThinkingLevel] = useState(
     persisted.thinkingLevel ?? "",
   );
@@ -1384,6 +1387,13 @@ export function DrawingPanelContent({
     }
     if (capabilities?.supportsFidelity !== false && inputFidelity) {
       args.inputFidelity = inputFidelity;
+    }
+    if (capabilities?.supportsComplexity && complexity) {
+      args.complexity = complexity;
+    }
+    if (capabilities?.supportsGif && outputFormat === "gif") {
+      args.frameCount = frameCount;
+      args.frameDurationMs = frameDurationMs;
     }
     // 高级参数（Gemini 系）
     if (thinkingLevel) {
@@ -2687,6 +2697,7 @@ export function DrawingPanelContent({
 
           {/* 三位一体尺寸控件：比例 × 尺寸 × 质量（各维度按模型能力裁剪） */}
           <DrawingSizeControl
+            isActive={isActive}
             sizeRatioOptions={sizeRatioOptions}
             sizeTierOptions={sizeTierOptions}
             qualityOptions={qualityOptions}
@@ -2877,6 +2888,9 @@ export function DrawingPanelContent({
                           value: "jpeg",
                           label: t("rightPanel.aiDrawing.formatJpeg"),
                         },
+                        ...(capabilities?.supportsSvg
+                          ? [{ value: "svg", label: "SVG" }]
+                          : []),
                       ]}
                       onChange={setOutputFormat}
                       portal
@@ -2911,10 +2925,18 @@ export function DrawingPanelContent({
                     </span>
                     <CustomSelect
                       value={outputFormat}
-                      options={OPENAI_FORMAT_OPTIONS.map((option) => ({
-                        value: option.value,
-                        label: t(option.labelKey),
-                      }))}
+                      options={[
+                        ...OPENAI_FORMAT_OPTIONS.map((option) => ({
+                          value: option.value,
+                          label: t(option.labelKey),
+                        })),
+                        ...(capabilities?.supportsSvg
+                          ? [{ value: "svg", label: "SVG" }]
+                          : []),
+                        ...(capabilities?.supportsGif
+                          ? [{ value: "gif", label: "GIF" }]
+                          : []),
+                      ]}
                       onChange={setOutputFormat}
                       portal
                     />
@@ -2973,6 +2995,60 @@ export function DrawingPanelContent({
                     />
                   </label>
                 ) : null}
+                {capabilities?.supportsComplexity ? (
+                  <label className="ai-drawing-param">
+                    <span className="ai-drawing-param-label">Complexity</span>
+                    <CustomSelect
+                      value={complexity}
+                      options={[
+                        { value: "", label: t("rightPanel.aiDrawing.qualityDefault") },
+                        { value: "low", label: t("rightPanel.aiDrawing.qualityLow") },
+                        { value: "medium", label: t("rightPanel.aiDrawing.qualityMedium") },
+                        { value: "high", label: t("rightPanel.aiDrawing.qualityHigh") },
+                      ]}
+                      onChange={setComplexity}
+                      portal
+                    />
+                  </label>
+                ) : null}
+                {capabilities?.supportsGif && outputFormat === "gif" ? (
+                  <>
+                    <label className="ai-drawing-param">
+                      <span className="ai-drawing-param-label">Frames (2-16)</span>
+                      <input
+                        type="number"
+                        min={2}
+                        max={16}
+                        value={frameCount}
+                        onChange={(e) =>
+                          setFrameCount(
+                            Math.min(16, Math.max(2, Number(e.target.value) || 9)),
+                          )
+                        }
+                        className="ai-drawing-seed-input"
+                      />
+                    </label>
+                    <label className="ai-drawing-param">
+                      <span className="ai-drawing-param-label">Frame ms</span>
+                      <input
+                        type="number"
+                        min={20}
+                        max={2000}
+                        step={20}
+                        value={frameDurationMs}
+                        onChange={(e) =>
+                          setFrameDurationMs(
+                            Math.min(
+                              2000,
+                              Math.max(20, Number(e.target.value) || 200),
+                            ),
+                          )
+                        }
+                        className="ai-drawing-seed-input"
+                      />
+                    </label>
+                  </>
+                ) : null}
               </>
             )}
             {/* 种子：按模型能力显示（dall-e 家族 / grok 不支持，隐藏） */}
@@ -3008,8 +3084,10 @@ export function DrawingPanelContent({
           </div>
         )}
 
-        {/* 本次生成结果（画布区：占据剩余空间，支持先渲染卡片形状再动态模拟渲染） */}
-        <div className="ai-drawing-section ai-drawing-canvas">
+        {/* 本次生成结果（画布区：空闲时自动收起，将主空间让给图库历史） */}
+        <div
+          className={`ai-drawing-section ai-drawing-canvas${showEmptyHint ? " ai-drawing-canvas--compact" : ""}`}
+        >
           {/* 参考图缩略图条：常驻画布区顶部（图生图入口 / 引用号 / 放大 / 移除） */}
           <DrawingRefStrip
             refImages={refImages}
