@@ -58,6 +58,7 @@ import {
   renumberImageChips,
 } from "./fileTagUtils";
 import { getEditableHistory } from "./editableHistory";
+import { setChatModelImageCapability } from "../../../utils/imageEditCapability";
 type UseChatInputControllerParams = {
   projectId?: string;
   conversationId?: string;
@@ -836,6 +837,23 @@ export const useChatInputController = ({
       ),
     [requestMethod, runtimeApiConfig, responsesNativeToolsOverride],
   );
+
+  // 将当前激活对话模型的图像生成/编辑能力同步到全局能力解析器
+  useEffect(() => {
+    if (!runtimeApiConfig) {
+      setChatModelImageCapability(null);
+      return;
+    }
+    setChatModelImageCapability({
+      requestMethod,
+      model: runtimeApiConfig.advancedModel ?? "",
+      imageGenerationEnabled: Boolean(responsesNativeToolsConfig.imageGeneration),
+    });
+  }, [
+    requestMethod,
+    runtimeApiConfig,
+    responsesNativeToolsConfig.imageGeneration,
+  ]);
 
   const handleSend = useCallback(
     (deliveryMode?: BusySendBehavior, origin: "user" | "internal" = "user") => {

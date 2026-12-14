@@ -16,6 +16,7 @@ export type RightPanelContentKey =
   | "file-diff-preview"
   | "codebase"
   | "drawing"
+  | "image-viewer"
   | "plugin";
 
 export type RightPanelContentProps = {
@@ -103,6 +104,17 @@ export type ExplorerTabData = {
 /** 绘图工作台 tab 数据（画布内容保存在组件内部状态，无需持久化字段）。 */
 export type DrawingTabData = Record<string, never>;
 
+/** 图像查看/编辑 tab 数据（复用 RightPanel 面板栏，对应 GPT Web 图像编辑工作区）。 */
+export type ImageViewerTabData = {
+  imageKey: string;
+  src: string;
+  path?: string;
+  alt?: string;
+  mimeType?: string;
+  prompt?: string;
+  conversationId?: string;
+};
+
 /** 插件面板 tab 数据：定位到具体插件下的某个面板。 */
 export type PluginTabData = {
   pluginId: string;
@@ -134,6 +146,7 @@ export type RightPanelTabType =
   | "codebase"
   | "explorer"
   | "drawing"
+  | "image-viewer"
   | "plugin"
   | "tasks"
   | "conversation";
@@ -152,6 +165,7 @@ export type RightPanelTab = {
     | CodebaseTabData
     | ExplorerTabData
     | DrawingTabData
+    | ImageViewerTabData
     | PluginTabData
     | TaskManagerTabData
     | ConversationTabData;

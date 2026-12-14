@@ -34,8 +34,8 @@ enabled simultaneously, via the **Add channel** button:
 | Base URL                   | Endpoint; leave empty for the official default (OpenAI `https://api.openai.com/v1`, Gemini `https://generativelanguage.googleapis.com/v1beta`, NovelAI `https://image.novelai.net`). **OpenAI-compatible endpoints (including the baseUrl you use for the Snow App conversation API) MUST include the `/v1` path segment** (e.g. `http://host:port/v1`) — requests are built as `{baseUrl}/images/generations` and `{baseUrl}/images/edits`, so a bare host root without `/v1` returns 404; a NovelAI channel uses the bare host root (no `/v1`) — requests are built as `{baseUrl}/ai/generate-image` |
 | Model                      | Image model; **required** — a channel without a model is treated as unconfigured (no built-in default)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | Default size               | **OpenAI**: linked ratio × tier presets (12 ratios × 1K/2K/4K recommended resolutions, or `auto`), or type any resolution directly; **Gemini**: two independent presets — aspect ratio + image size, stored combined as `16:9@2K`                                                                                                                                                                                                                                                                                                                                                                      |
-| Aspect ratio               | Gemini: `1:1`, `5:4`, `4:3`, `3:2`, `16:9`, `2:1`, `21:9`, `4:5`, `3:4`, `2:3`, `1:2`, `9:16` (12 ratios)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| Image size                 | Gemini: `512px` / `1K` / `2K` / `4K` (**case-sensitive**); the options **adapt to the selected model** (see the model table below)                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| Aspect ratio               | Gemini: 10 standard ratios (`1:1`, `2:3`, `3:2`, `3:4`, `4:3`, `4:5`, `5:4`, `9:16`, `16:9`, `21:9`), plus `1:4`, `1:8`, `4:1`, `8:1` (**14 total**) on `gemini-nano-banana-3` / `2.1` / `3.1-flash-image` |
+| Image size                 | Gemini: `512px` / `1K` / `2K` / `4K` / `8K` (**case-sensitive**); **`8K` is supported by `gemini-nano-banana-3` only** while all other Gemini models max out at `4K`; options **adapt to the selected model** (see the model table below) |
 | Default quality            | **OpenAI channels only**: `low` / `medium` / `high` / `auto`; hidden for Gemini channels (Gemini only accepts `low`/`medium`/`high` — the panel's `auto` default would be ignored)                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | Output format              | **OpenAI channels only**: `png` / `jpeg` / `webp` / `svg` / `gif`; SVG requires a single image, and SVG/GIF are text-to-image only with no streaming preview; ignored for Gemini                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | Max concurrent generations | Global setting (1–8, default 4): when the agent requests several images at once, at most this many are generated **in parallel**; the rest queue up and a new one starts as soon as one finishes. Lower it if your provider rate-limits image requests                                                                                                                                                                                                                                                                                                                                                 |
@@ -88,43 +88,63 @@ or equal to the previous model's values (hand-edited values are never overwritte
 
 ## 3. Supported Models
 
-### OpenAI channel
+### OpenAI channel (GPT-Image-2 / 2.5 / 2.6 comparison)
 
-| Model                              | Notes                                                                                                                                     |
-| ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `gpt-image-2.6` (sunburst / flare) | 4K, streaming, image-to-image, complexity control, svg/gif output, markup editing                                                         |
-| `gpt-image-2` / `gpt-image-1.5`    | 4K, streaming, image-to-image                                                                                                             |
-| `gpt-image-1`                      | 2K, streaming, image-to-image, fidelity control; **the only model that outputs transparent backgrounds** (pair with `outputFormat="png"`) |
-| `gpt-image-1-mini`                 | Fast, streaming                                                                                                                           |
-| `dall-e-3`                         | Text-to-image only; **exactly 1 image per request** (`n>1` is clamped to 1)                                                               |
+| Model                                 | Quality tiers                              | Open size      | Image-to-image / Transparent | GIF animation      | SVG vector | `complexity` / `markup` | Positioning                                                                                                                 |
+| ------------------------------------- | ------------------------------------------ | -------------- | ---------------------------- | ------------------ | ---------- | ----------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `gpt-image-2.6` (`flare` / `sunburst`) | `low` / `medium` / `high` / `xhigh` / `max` | Yes (≤3840px)  | Yes (PNG/WebP alpha)         | **Yes** (2–16 frames) | **Yes**    | **Yes**                 | **Latest flagship**: native animated GIF, SVG vector output, decoupled `complexity` planning, and `markup` overlay editing; sync endpoints only |
+| `gpt-image-2.5` (`flare` / `sunburst`) | `low` / `medium` / `high` / `xhigh` / `max` | Yes (≤3840px)  | Yes (PNG/WebP alpha)         | No                 | No         | No                      | High-efficiency & precision variants: `flare` (~50% faster), `sunburst` (stricter typography/layout); supports transparency & async Batch API |
+| `gpt-image-2`                         | `low` / `medium` / `high`                  | Yes (≤3840px)  | Yes (PNG/WebP alpha)         | No                 | No         | No                      | Base 2nd-gen model with open 16px-multiple dimensions, transparent background, and reference-image editing                  |
+| `dall-e-3`                            | `standard` / `hd`                          | 3 fixed sizes  | **No**                       | No                 | No         | No                      | **Text-to-image only**; no reference images or transparency, and **exactly 1 image per request** (`n>1` is clamped to 1)    |
+
+> **2.5 vs 2.6 key differences**:
+> - **Output formats**: `2.5` is raster-only (`png` / `jpeg` / `webp`); `2.6` adds native **animated GIF** (`frameCount` 2–16, `frameDurationMs` 20–2000) and **SVG** (both text-to-image only, no streaming preview).
+> - **Decoupled planning vs rendering**: `2.6` separates `complexity` (`low`/`medium`/`high`, default `high`, pre-generation reasoning) from `quality` (`low`–`max`, pixel fidelity).
+> - **Markup-guided editing (`markup`)**: `2.6` formalizes passing an annotation overlay layer as the first reference image to direct spatial edits (mutually exclusive with `mask`).
+> - **Sub-variants**: `flare` prioritizes speed for everyday assets; `sunburst` prioritizes strict spatial consistency and typography.
 
 ### Gemini channel (Nano Banana family)
 
-| Model                         | Image sizes               | Reference images | Notes                                                                                                                                                        |
-| ----------------------------- | ------------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `gemini-nano-banana-2.1`      | `1K`, `2K`, `4K`          | Up to 14         | Nano Banana 2.1 (**latest**, recommended default): 4K, streaming, image-to-image, thinking (`minimal`/`medium`/`high`, default `medium`), Web + Image search |
-| `gemini-3.1-flash-image`      | `512px`, `1K`, `2K`, `4K` | Up to 14         | Nano Banana 2: 4K, streaming, image-to-image, thinking (`minimal`/`high`), Web + Image search                                                                |
-| `gemini-3.1-flash-lite-image` | `1K` only                 | —                | Nano Banana 2 Lite: fastest/cheapest                                                                                                                         |
-| `gemini-3-pro-image`          | `1K`, `2K`, `4K`          | Up to 14         | Nano Banana Pro: professional assets, high resolution, interleaved text                                                                                      |
-| `gemini-2.5-flash-image`      | ~`1K`                     | Up to 3          | Legacy: low latency, high volume                                                                                                                             |
+| Model                         | Image sizes                      | Reference images | Output format         | Notes                                                                                                                                   |
+| ----------------------------- | -------------------------------- | ---------------- | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `gemini-nano-banana-3`        | `1K`, `2K`, `4K`, **`8K`**       | Up to 14         | PNG / JPEG / **SVG**  | **Only Gemini model supporting `8K` upsampling** and layered SVG; 14 aspect ratios, `thinkingLevel` (`minimal`/`medium`/`high`), Web + Image search |
+| `gemini-nano-banana-2.1`      | `1K`, `2K`, `4K`                 | Up to 14         | PNG / JPEG            | Nano Banana 2.1 (recommended default): up to `4K`, 14 ratios, thinking (default `medium`), Web + Image search                           |
+| `gemini-3.1-flash-image`      | `512px`, `1K`, `2K`, `4K`        | Up to 14         | PNG / JPEG            | Nano Banana 2: up to `4K`, streaming, image-to-image, thinking (`minimal`/`high`), Web + Image search                                   |
+| `gemini-3.1-flash-lite-image` | `1K` only                        | —                | PNG / JPEG            | Nano Banana 2 Lite: fastest/cheapest                                                                                                    |
+| `gemini-3-pro-image`          | `1K`, `2K`, `4K`                 | Up to 14         | PNG / JPEG            | Nano Banana Pro: professional assets, up to `4K`, interleaved text                                                                      |
+| `gemini-2.5-flash-image`      | ~`1K`                            | Up to 3          | PNG                   | Legacy: low latency, high volume                                                                                                        |
 
-> **Image size follows the model**: the “Image size” dropdown of the Gemini
-> channel automatically filters the available options based on the selected
-> model and shows “Current model supports: …” below it, so you never pick a
-> size the model cannot produce.
+> **8K scope**: **only `gemini-nano-banana-3` supports `8K`** (e.g. `16:9@8K`); all other Gemini models (`2.1`, `3.1 Flash`, `3 Pro`) cap at `4K`.
 >
-> **Automatic model-capability validation (400 protection)**: before sending a
-> request, the server validates the combination against the model's
-> capabilities and intercepts unsupported ones locally with a fix hint,
-> instead of handing the raw 400 back to the agent — `dall-e-3` and `imagen-*`
-> are text-to-image only (reference images are rejected locally with a hint to
-> switch to `gpt-image-1/2` or a Nano Banana model), and `dall-e-3`'s `n` is
-> clamped to 1. If a provider 400 still comes back, the error message carries a
-> concrete fix hint (image count / image input / size / quality) so the agent
-> can retry correctly in one step.
+> **Image size follows the model**: the “Image size” dropdown of the Gemini channel automatically filters available options based on the selected model and shows “Current model supports: …”.
 >
-> **Imagen deprecated**: `imagen-*` models are shut down on **2026-08-17** —
-> migrate to the Nano Banana family above.
+> **Automatic model-capability validation (400 protection)**: before sending a request, the server intercepts unsupported combinations locally — `dall-e-3` and `imagen-*` reject reference images; `gpt-image-2` / `2.5` reject `outputFormat="gif"`; `dall-e-3`'s `n` is clamped to 1.
+>
+> **Imagen deprecated**: `imagen-*` models are shut down on **2026-08-17** — migrate to the Nano Banana family above.
+
+### xAI Grok Imagine channel (OpenAI-compatible)
+
+| Model                                               | Resolutions | Reference images | Batch `n` | Notes                                                                                                       |
+| --------------------------------------------------- | ----------- | ---------------- | --------- | ----------------------------------------------------------------------------------------------------------- |
+| `grok-imagine-image-2.0` / `grok-imagine-image-quality` | `1K` / `2K` | Up to 5          | 1–10      | OpenAI-compatible endpoint (`https://api.x.ai/v1`); uses `aspect_ratio` + `resolution`, JSON `image.url` edits, no SSE streaming |
+
+### Cross-Platform Capability Matrix
+
+| Platform / Protocol | Representative Models                   | Max Resolution     | Max Ref Images | Transparent (PNG/WebP) | Inpaint `mask`   | `markup` | Animation / Vector | Search / Thinking |
+| ------------------- | --------------------------------------- | ------------------ | -------------- | ---------------------- | ---------------- | -------- | ------------------ | ----------------- |
+| **OpenAI 2.6**      | `gpt-image-2.6` (`flare` / `sunburst`)  | 4K (3840px open)   | 14             | **Yes**                | Yes              | **Yes**  | **GIF + SVG**      | `complexity`      |
+| **OpenAI 2.5 / 2**  | `gpt-image-2.5` / `gpt-image-2`         | 4K (3840px open)   | 14             | **Yes**                | Yes              | No       | No                 | No                |
+| **OpenAI DALL·E 3** | `dall-e-3`                              | 1792×1024          | **0**          | No                     | No               | No       | No                 | No                |
+| **Google Gemini**   | `gemini-nano-banana-3` / `2.1` / `3.1`  | **8K** (3 only) / 4K | 14           | No                     | No               | No       | **SVG** (3 only)   | Google Search + `thinkingLevel` |
+| **xAI Grok**        | `grok-imagine-image-2.0`                | 2K                 | 5              | No                     | No               | No       | No                 | No                |
+| **NovelAI**         | `nai-diffusion-5-full` / `4-5`          | Custom 64px mult.  | 1              | No                     | Yes (`infill`)   | No       | No                 | Negative prompt `uc` |
+
+### RightPanel Image Viewer & Editor (Capability-Gated)
+
+Clicking **Edit** (or **View in panel** when AI editing is unavailable) on a generated image opens the image viewer/editor inside Snow App's existing `RightPanel`:
+- **Model-capability gating**: Combines the active chat model (`responses` `imageGeneration` or direct image model) and enabled Image API reference-capable models (`supportsReference`); when unavailable, basic zoom/download/copy preview remains enabled while AI editing tools are disabled with a clear hint.
+- **Editing toolbar**: **Annotate** (freehand brush), **Add comment** (numbered pins), **Remove background** (`background="transparent"` + `outputFormat="png"`), **Erase** (exports an alpha-channel `mask.png` for `mask`-capable APIs), and **Resize** (shows `8K` only when an 8K-capable model is configured).
+- **Fullscreen inline composer**: In fullscreen mode, an inline `Describe changes` bar below the toolbar sends the edited image/mask and instructions directly to the conversation.
 
 ### OpenAI recommended resolutions (gpt-image family)
 

@@ -677,7 +677,7 @@ impl ImageGenService {
             if let Some((ratio_part, size_part)) = trimmed.split_once('@') {
                 let ratio = ratio_part.trim();
                 let image_size = size_part.trim();
-                if matches!(image_size, "1K" | "2K" | "4K" | "0.5K" | "512") {
+                if matches!(image_size, "1K" | "2K" | "4K" | "8K" | "0.5K" | "512") {
                     interactions_response_format["image_size"] = json!(image_size);
                 }
                 if ratio.contains(':')
@@ -686,7 +686,7 @@ impl ImageGenService {
                 {
                     interactions_response_format["aspect_ratio"] = json!(ratio);
                 }
-            } else if matches!(trimmed, "1K" | "2K" | "4K" | "0.5K" | "512") {
+            } else if matches!(trimmed, "1K" | "2K" | "4K" | "8K" | "0.5K" | "512") {
                 interactions_response_format["image_size"] = json!(trimmed);
             } else if trimmed.contains(':')
                 && trimmed.split(':').count() == 2
@@ -708,6 +708,9 @@ impl ImageGenService {
                 }
                 "jpeg" | "jpg" => {
                     interactions_response_format["mime_type"] = json!("image/jpeg");
+                }
+                "svg" => {
+                    interactions_response_format["mime_type"] = json!("image/svg+xml");
                 }
                 _ => {}
             }
@@ -750,7 +753,7 @@ impl ImageGenService {
             if let Some((ratio_part, size_part)) = trimmed.split_once('@') {
                 let ratio = ratio_part.trim();
                 let image_size = size_part.trim();
-                if matches!(image_size, "1K" | "2K" | "4K") {
+                if matches!(image_size, "1K" | "2K" | "4K" | "8K") {
                     legacy_generation_config["imageSize"] = json!(image_size);
                 }
                 if ratio.contains(':')
@@ -759,7 +762,7 @@ impl ImageGenService {
                 {
                     legacy_generation_config["aspectRatio"] = json!(ratio);
                 }
-            } else if matches!(trimmed, "1K" | "2K" | "4K") {
+            } else if matches!(trimmed, "1K" | "2K" | "4K" | "8K") {
                 legacy_generation_config["imageSize"] = json!(trimmed);
             } else if trimmed.contains(':')
                 && trimmed.split(':').count() == 2

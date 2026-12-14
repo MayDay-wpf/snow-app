@@ -41,6 +41,7 @@ import { getFileTypeIcon } from "../../../../utils/fileIcons";
 import { getSkillIcon } from "../../../../utils/skillIcons";
 import { useI18n } from "../../../../i18n";
 import { PluginMentionChip } from "../../../common/PluginMentionChip";
+import { parseLegacyImageEditText } from "../../../../utils/imageEditSession";
 import { inlineImageSrc } from "../utils/inlineImages";
 import { getPromptStats, renderPromptInline } from "./PromptPreview";
 
@@ -64,7 +65,11 @@ export const UserMessage = memo(
       () =>
         getPromptStats(
           parseContentSegments(bodyContent)
-            .map((segment) => (segment.type === "text" ? segment.content : " "))
+            .map((segment) => {
+              if (segment.type !== "text") return " ";
+              const legacy = parseLegacyImageEditText(segment.content);
+              return legacy ? legacy.visibleText || " " : segment.content;
+            })
             .join(""),
         ),
       [bodyContent],
@@ -244,6 +249,38 @@ export const UserMessage = memo(
           >
             {segments.map((segment, index) => {
               if (segment.type === "text") {
+                const legacyEdit = parseLegacyImageEditText(segment.content);
+                if (legacyEdit) {
+                  return (
+                    <span key={index}>
+                      <span
+                        className="user-message-file-chip command-chip image-edit-chip"
+                        title={legacyEdit.label}
+                      >
+                        <Wand2
+                          size={12}
+                          className="user-message-file-chip-icon"
+                          style={{ color: "#0891b2" }}
+                        />
+                        <span className="user-message-file-chip-name">
+                          {legacyEdit.label}
+                        </span>
+                      </span>
+                      {legacyEdit.visibleText ? (
+                        <>
+                          {" "}
+                          {renderPromptInline(
+                            legacyEdit.visibleText,
+                            `${index}-`,
+                            {
+                              codeSpans: false,
+                            },
+                          )}
+                        </>
+                      ) : null}
+                    </span>
+                  );
+                }
                 return (
                   <span key={index}>
                     {renderPromptInline(segment.content, `${index}-`, {
@@ -517,20 +554,28 @@ export const UserMessage = memo(
               }
 
               if (segment.type === "command") {
-                const commandTitle = `/${segment.tag.name} (${segment.tag.charCount} chars)`;
+                const isImageEdit = segment.tag.kind === "image-edit";
+                const commandTitle = isImageEdit
+                  ? segment.tag.name
+                  : `/${segment.tag.name} (${segment.tag.charCount} chars)`;
                 return (
                   <span
-                    className="user-message-file-chip command-chip"
+                    className={`user-message-file-chip command-chip${isImageEdit ? " image-edit-chip" : ""}`}
                     key={index}
                     title={commandTitle}
-                    onMouseMove={(event) =>
-                      handleTextSnippetChipMouseMove(
-                        event,
-                        segment.tag.prompt,
-                        segment.tag.prompt,
-                      )
+                    onMouseMove={
+                      isImageEdit
+                        ? undefined
+                        : (event) =>
+                            handleTextSnippetChipMouseMove(
+                              event,
+                              segment.tag.prompt,
+                              segment.tag.prompt,
+                            )
                     }
-                    onMouseLeave={scheduleHideTextSnippetPreview}
+                    onMouseLeave={
+                      isImageEdit ? undefined : scheduleHideTextSnippetPreview
+                    }
                   >
                     <Wand2
                       size={12}
@@ -538,7 +583,7 @@ export const UserMessage = memo(
                       style={{ color: "#0891b2" }}
                     />
                     <span className="user-message-file-chip-name">
-                      {`/${segment.tag.name}`}
+                      {isImageEdit ? segment.tag.name : `/${segment.tag.name}`}
                     </span>
                   </span>
                 );

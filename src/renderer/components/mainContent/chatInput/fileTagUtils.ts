@@ -104,6 +104,7 @@ export type CommandTag = {
   name: string;
   prompt: string;
   charCount: number;
+  kind?: "image-edit";
 };
 
 export type ElementTag = {
@@ -485,6 +486,7 @@ export const encodeCommandTag = (tag: CommandTag): string =>
     name: tag.name,
     prompt: utf8ToBase64(tag.prompt),
     charCount: tag.charCount,
+    ...(tag.kind ? { kind: tag.kind } : {}),
   })}@@`;
 
 /**
@@ -835,6 +837,7 @@ export const parseContentSegments = (content: string): ContentSegment[] => {
                 typeof data.charCount === "number"
                   ? data.charCount
                   : prompt.length,
+              ...(data.kind === "image-edit" ? { kind: "image-edit" as const } : {}),
             },
           });
         }
@@ -1457,15 +1460,21 @@ const COMMAND_ICON_SVG =
   '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72"/><path d="m14 7 3 3"/><path d="M5 6v4"/><path d="M19 14v4"/><path d="M10 2v2"/><path d="M7 8H3"/><path d="M21 16h-4"/><path d="M11 3H9"/></svg>';
 
 export const createCommandChipHtml = (tag: CommandTag): string => {
+  const isImageEdit = tag.kind === "image-edit";
   const commandData = escapeHtml(
     JSON.stringify({
       name: tag.name,
       prompt: utf8ToBase64(tag.prompt),
       charCount: tag.charCount,
+      ...(isImageEdit ? { kind: "image-edit" } : {}),
     }),
   );
-  return `<span class="file-chip command-chip" contenteditable="false" data-command-tag="true" data-command-data="${commandData}"><span class="file-chip-icon">${COMMAND_ICON_SVG}</span><span class="file-chip-name">${escapeHtml(
-    `/${tag.name}`,
+  const displayLabel = isImageEdit ? tag.name : `/${tag.name}`;
+  const chipClass = isImageEdit
+    ? "file-chip command-chip image-edit-chip"
+    : "file-chip command-chip";
+  return `<span class="${chipClass}" contenteditable="false" data-command-tag="true" data-command-data="${commandData}"><span class="file-chip-icon">${COMMAND_ICON_SVG}</span><span class="file-chip-name">${escapeHtml(
+    displayLabel,
   )}</span><span class="file-chip-remove" data-chip-remove="true">${CLOSE_ICON_SVG}</span></span>`;
 };
 
@@ -1967,6 +1976,7 @@ const readEditableContentWith = (
                 typeof data.charCount === "number"
                   ? data.charCount
                   : prompt.length,
+              ...(data.kind === "image-edit" ? { kind: "image-edit" as const } : {}),
             });
           }
         } catch {

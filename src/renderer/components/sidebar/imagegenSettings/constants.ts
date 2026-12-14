@@ -104,6 +104,23 @@ export const GEMINI_THINKING_LEVEL_OPTIONS = [
  */
 export const IMAGE_GEN_TEMPLATES: ImageGenTemplate[] = [
   {
+    id: "template-gemini-banana3",
+    name: "Google - Gemini Nano Banana 3 (8K / 矢量)",
+    provider: "gemini",
+    baseUrl: "https://generativelanguage.googleapis.com/v1beta",
+    model: "gemini-nano-banana-3",
+    defaultSize: "16:9@4K",
+    supportedRatios:
+      "1:1, 16:9, 9:16, 4:3, 3:4, 3:2, 2:3, 5:4, 4:5, 21:9, 1:4, 1:8, 4:1, 8:1",
+    supportedResolutions: "1K, 2K, 4K, 8K (支持 16:9@8K 直出超分)",
+    supportedThinking: "minimal, medium, high",
+    customPrompt:
+      "Google Nano Banana 3 图像生成与编辑模型（支持 1K/2K/4K/8K 超高分辨率、14 种宽高比及 14 张参考图；支持 thinkingLevel 与联网搜索 grounding；支持 PNG/JPEG 与分层 SVG 输出）。",
+    webSearch: true,
+    defaultStream: true,
+    description: "支持最高 8K 超清直出与 14 种比例的 Nano Banana 3",
+  },
+  {
     id: "template-gemini-banana21",
     name: "Google - Gemini Nano Banana 2.1 (最新香蕉)",
     provider: "gemini",
@@ -120,6 +137,24 @@ export const IMAGE_GEN_TEMPLATES: ImageGenTemplate[] = [
     defaultStream: true,
     description:
       "Google 2026 最新 Nano Banana 2.1 官方旗舰（API ID: gemini-nano-banana-2.1），成本减半、支持4K与双通道搜索",
+  },
+  {
+    id: "template-openai-gpt-image-2.6",
+    name: "OpenAI - GPT Image 2.6 (GIF 动图 / 矢量 / 标注)",
+    provider: "openai",
+    baseUrl: "https://api.openai.com/v1",
+    model: "gpt-image-2.6",
+    defaultSize: "auto",
+    defaultQuality: "high",
+    supportedRatios: "",
+    supportedResolutions: "",
+    supportedThinking: "",
+    supportedQualities: "low, medium, high, xhigh, max",
+    customPrompt:
+      "OpenAI GPT Image 2.6 旗舰模型：支持 low/medium/high/xhigh/max 画质、complexity（low/medium/high 生成复杂度）、markup 标注图层编辑、SVG 矢量输出以及 GIF 动图生成（frameCount 帧数 + frameDurationMs 帧间隔）。",
+    outputFormat: "png",
+    defaultStream: true,
+    description: "支持 GIF 动图、SVG 矢量、complexity 与 markup 标注编辑",
   },
   {
     id: "template-openai-flare",
@@ -528,6 +563,7 @@ export const GEMINI_ASPECT_RATIOS_FLASH3_EXTRA = ["1:4", "1:8", "4:1", "8:1"];
 export const getGeminiAspectRatios = (model: string): string[] => {
   const id = model.toLowerCase();
   const ultraWide =
+    id.includes("nano-banana-3") ||
     id.includes("gemini-nano-banana-2.1") ||
     (id.includes("gemini-3.1-flash-image") && !id.includes("flash-lite"));
   if (ultraWide) {
@@ -540,7 +576,7 @@ export const getGeminiAspectRatios = (model: string): string[] => {
  * Gemini imageSize 可选值（12API 文档）：
  * 注意区分大小写，必须写 1K/2K/4K；512px 仅部分模型支持。
  */
-export const GEMINI_SIZE_PRESETS = ["512px", "1K", "2K", "4K"] as const;
+export const GEMINI_SIZE_PRESETS = ["512px", "1K", "2K", "4K", "8K"] as const;
 
 /**
  * Gemini 官方分辨率表（Google 官方文档 2026-07：Nano Banana 系列
@@ -767,10 +803,16 @@ export const getGeminiSizePresets = (model: string): string[] => {
   if (id.includes("gemini-3-pro-image")) {
     return ["1K", "2K", "4K"];
   }
+  if (id.includes("gemini-nano-banana-3") || id.includes("nano-banana-3")) {
+    return ["1K", "2K", "4K", "8K"];
+  }
+  if (id.includes("gemini-nano-banana-2.1")) {
+    return ["1K", "2K", "4K"];
+  }
   if (id.includes("gemini-3.1-flash-image")) {
     return ["512px", "1K", "2K", "4K"];
   }
-  return [...GEMINI_SIZE_PRESETS];
+  return ["512px", "1K", "2K", "4K"];
 };
 
 /**

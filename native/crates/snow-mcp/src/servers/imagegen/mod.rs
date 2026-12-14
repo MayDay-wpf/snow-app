@@ -690,6 +690,16 @@ impl ImageGenService {
             let format_lower = output_format
                 .as_deref()
                 .map(|value| value.to_ascii_lowercase());
+            if format_lower.as_deref() == Some("gif")
+                && !model.to_ascii_lowercase().contains("gpt-image-2.6")
+            {
+                return Err(Error::new(
+                    Status::InvalidArg,
+                    format!(
+                        "output_format \"gif\" is only supported by OpenAI gpt-image-2.6 models (got \"{model}\"); gpt-image-2 and gpt-image-2.5 do not support GIF output"
+                    ),
+                ));
+            }
             if is_edits && matches!(format_lower.as_deref(), Some("svg" | "gif")) {
                 return Err(Error::new(
                     Status::InvalidArg,
@@ -863,7 +873,7 @@ impl McpService for ImageGenService {
                     },
                     "size": {
                         "type": "string",
-                        "description": "Output size. OpenAI: e.g. \"1024x1024\", \"1024x1536\", \"1536x1024\" (omit to use the configured default). For GPT Image 2.6 GIF this is the per-frame size; Snow App automatically reduces it to fit the frame-sheet pixel budget for the selected frameCount. Gemini: \"1K\", \"2K\", \"4K\" (imageSize) or an aspect ratio like \"16:9\", \"1:1\", \"9:16\" (aspectRatio)."
+                        "description": "Output size. OpenAI: e.g. \"1024x1024\", \"1024x1536\", \"1536x1024\" (omit to use the configured default). For GPT Image 2.6 GIF this is the per-frame size; Snow App automatically reduces it to fit the frame-sheet pixel budget for the selected frameCount. Gemini: \"1K\", \"2K\", \"4K\", \"8K\" (imageSize) or an aspect ratio like \"16:9\", \"1:1\", \"9:16\" (aspectRatio), or combined \"16:9@8K\"."
                     },
                     "quality": {
                         "type": "string",
@@ -939,7 +949,7 @@ impl McpService for ImageGenService {
                     },
                     "background": {
                         "type": "string",
-                        "description": "OpenAI only: output background — \"opaque\" (default), \"transparent\", or \"auto\". Model support matrix: gpt-image-1 supports all three (transparent requires outputFormat=\"png\"); gpt-image-2 supports opaque/auto ONLY — \"transparent\" is automatically downgraded to \"opaque\" by the tool; dall-e-3 and Gemini ignore this parameter (always opaque). For true transparent PNG output (stickers, desktop pets, cutouts) use gpt-image-1 + background=\"transparent\" + outputFormat=\"png\".",
+                        "description": "OpenAI only: output background — \"opaque\" (default), \"transparent\", or \"auto\". gpt-image-2 / 2.5 / 2.6 support all three (transparent requires outputFormat=\"png\" or \"webp\"); dall-e-3 and Gemini ignore this parameter (always opaque). For transparent PNG/WebP output (stickers, desktop pets, cutouts) use gpt-image-2+ with background=\"transparent\" and outputFormat=\"png\".",
                         "enum": ["opaque", "transparent", "auto"]
                     },
                     "moderation": {
@@ -1291,7 +1301,7 @@ fn format_channel_capabilities(
     } else {
         if channel.provider == "gemini" {
             lines.push(
-                "Supported resolutions: 512px, 1K, 2K, 4K (format: \"16:9@2K\" or \"16:9\")"
+                "Supported resolutions: 512px, 1K, 2K, 4K, 8K (format: \"16:9@2K\" or \"16:9\")"
                     .to_string(),
             );
         } else if channel.provider == "novelai" {
@@ -2143,14 +2153,11 @@ fn normalize_openai_size(
 
 /// 根据模型能力规整 `background` 参数：
 /// - 仅接受 opaque / transparent / auto，其余值直接丢弃
-/// - gpt-image-2 不支持透明背景，`transparent` 自动降级为 `opaque`（等同默认值）
-fn sanitize_background(model: &str, background: Option<&str>) -> Option<String> {
+/// - gpt-image-2 / 2.5 / 2.6 均支持透明背景（若上游中转返回 400，由调用方自动降级重试）
+fn sanitize_background(_model: &str, background: Option<&str>) -> Option<String> {
     let value = background?;
     if !matches!(value, "opaque" | "transparent" | "auto") {
         return None;
-    }
-    if value == "transparent" && model.to_ascii_lowercase().contains("gpt-image-2") {
-        return Some("opaque".to_string());
     }
     Some(value.to_string())
 }
