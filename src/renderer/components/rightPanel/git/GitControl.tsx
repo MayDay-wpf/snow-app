@@ -786,7 +786,7 @@ export const GitControl = ({
       const branch = status?.currentBranch ?? "";
       if (commitMode === "commitAndPush") {
         if (remotesLoaded && remotes.length === 0) {
-          reportGitError(t("git.pushFailed"), t("team.header.noRemote"));
+          reportGitError(t("git.pushFailed"), t("git.noRemote"));
           return;
         }
         const rect = event.currentTarget.getBoundingClientRect();
@@ -972,7 +972,7 @@ export const GitControl = ({
       remotesLoaded &&
       remotes.length === 0
     ) {
-      reportGitError(t("git.pushFailed"), t("team.header.noRemote"));
+      reportGitError(t("git.pushFailed"), t("git.noRemote"));
       return;
     }
     const targetRemote = selectedRemote || pending.remote || "";

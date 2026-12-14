@@ -1,7 +1,6 @@
 import { lazy, Suspense } from "react";
 import { Loader2, Maximize2 } from "lucide-react";
 import { ChatContent } from "./mainContent/ChatContent";
-import { TeamPanel } from "./mainContent/team/TeamPanel";
 import { useI18n } from "../i18n";
 import { useSettingsSearchTarget } from "./sidebar/settingsSearchNavigation";
 import { useConversationNavigation } from "../hooks/useConversationNavigation";
@@ -237,11 +236,6 @@ export const MainContent = ({
         <ChatContent
           activeDirectory={activeDirectory}
           isFloating={isFloating}
-          onNavigateToView={onSelectView}
-        />
-      ) : activeView === "team" ? (
-        <TeamPanel
-          activeDirectory={activeDirectory}
           onNavigateToView={onSelectView}
         />
       ) : (

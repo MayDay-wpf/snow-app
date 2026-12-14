@@ -8,7 +8,7 @@
 | Layer    | Technology                             | Primary responsibilities                                                                                               |
 | -------- | -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | Renderer | React 19, TypeScript, Vite             | UI, conversation state, main agent loop, authorization UX                                                              |
-| Preload  | Electron contextBridge                 | Flattens <!-- docs-fact:preload-api-count -->29<!-- /docs-fact --> API objects into controlled `window.snow.*` methods |
+| Preload  | Electron contextBridge                 | Flattens <!-- docs-fact:preload-api-count -->28<!-- /docs-fact --> API objects into controlled `window.snow.*` methods |
 | Main     | Electron 37, TypeScript                | Lifecycle, IPC orchestration, windows, PTY/SSH, browser, updates                                                       |
 | Native   | Rust, napi-rs, Tokio                   | Provider adapters, MCP, SQLite, checkpoints, codebase indexing                                                         |
 | Storage  | SQLite, file system                    | `~/.snowapp/snowapp.db`, resource files, and multiple config domains                                                   |
@@ -59,7 +59,7 @@ sequenceDiagram
     DB-->>UI: serialized result through the same chain
 ```
 
-`src/preload/index.ts` currently combines **<!-- docs-fact:preload-api-count -->29<!-- /docs-fact --> flat API objects**: `apiConfigApi`, `appLockApi`, `configApi`, `conversationApi`, `workspaceApi`, `sshApi`, `gitApi`, `teamApi`, `systemApi`, `ptyApi`, `windowApi`, `memoApi`, `diffCommentApi`, `fileReviewAnnotationApi`, `memoryApi`, `scheduledTaskApi`, `personalizationApi`, `userscriptsApi`, `pluginsApi`, `imageGenerationApi`, `imageLibraryApi`, `htmlPreviewApi`, `storageApi`, `resourceApi`, `ideApi`, `petApi`, `remoteControlApi`, `promptOptimizationApi`, and `repoWikiApi`. Methods live directly under `window.snow`; types are in `src/preload/types/`. The count is verified against source by `npm run check:docs`.
+`src/preload/index.ts` currently combines **<!-- docs-fact:preload-api-count -->28<!-- /docs-fact --> flat API objects**: `apiConfigApi`, `appLockApi`, `configApi`, `conversationApi`, `workspaceApi`, `sshApi`, `gitApi`, `systemApi`, `ptyApi`, `windowApi`, `memoApi`, `diffCommentApi`, `fileReviewAnnotationApi`, `memoryApi`, `scheduledTaskApi`, `personalizationApi`, `userscriptsApi`, `pluginsApi`, `imageGenerationApi`, `imageLibraryApi`, `htmlPreviewApi`, `storageApi`, `resourceApi`, `ideApi`, `petApi`, `remoteControlApi`, `promptOptimizationApi`, and `repoWikiApi`. Methods live directly under `window.snow`; types are in `src/preload/types/`. The count is verified against source by `npm run check:docs`.
 
 ### 3.2 The storageReady gate
 
@@ -98,7 +98,7 @@ Rust `api/conversation/stream.rs` dispatches by `request_method` to four protoco
 
 ### 5.1 Main
 
-`src/main/ipc/registerIpcHandlers.ts` is the authoritative IPC registration list and currently registers **33 groups**: PTY, native, app lock, API config, chat, prompt optimization, config, conversation, workspace, IDE, SSH, Git, team, window, notification, memo, memory, diff comment, file review annotation, scheduled tasks, personalization, image, image library, HTML preview, storage, browser password, browser history, userscripts, plugins, pets, process, remote control, and repo wiki. `browserNetworkRecorder`, `browserStorageState`, and `browserTrace` are support modules, not registration groups.
+`src/main/ipc/registerIpcHandlers.ts` is the authoritative IPC registration list and currently registers **32 groups**: PTY, native, app lock, API config, chat, prompt optimization, config, conversation, workspace, IDE, SSH, Git, window, notification, memo, memory, diff comment, file review annotation, scheduled tasks, personalization, image, image library, HTML preview, storage, browser password, browser history, userscripts, plugins, pets, process, remote control, and repo wiki. `browserNetworkRecorder`, `browserStorageState`, and `browserTrace` are support modules, not registration groups.
 
 | Area            | Responsibility                                                   |
 | --------------- | ---------------------------------------------------------------- |
@@ -111,7 +111,7 @@ Rust `api/conversation/stream.rs` dispatches by `request_method` to four protoco
 
 ### 5.2 Native
 
-Rust is split into <!-- docs-fact:native-crate-count -->20<!-- /docs-fact --> business crates under `native/crates/`; `native/src` only keeps `lib.rs` (`pub use snow_exports::*`). The napi export surface is centralized in `native/crates/snow-exports`, which re-exports every business crate through domain modules and currently carries <!-- docs-fact:napi-export-count -->680<!-- /docs-fact --> `#[napi]` annotations (functions, types, and members).
+Rust is split into <!-- docs-fact:native-crate-count -->19<!-- /docs-fact --> business crates under `native/crates/`; `native/src` only keeps `lib.rs` (`pub use snow_exports::*`). The napi export surface is centralized in `native/crates/snow-exports`, which re-exports every business crate through domain modules and currently carries <!-- docs-fact:napi-export-count -->646<!-- /docs-fact --> `#[napi]` annotations (functions, types, and members).
 
 The direct batch in `native/crates/snow-storage-services/src/database.rs::create_schema` creates 43 tables, followed by `image_library::ensure_image_library_table`; the current core business schema is therefore **44 tables including `image_library`**. Codebase indexing also creates auxiliary or per-project dynamic tables. `native/crates/snow-storage-services/src/services/` currently contains **42 service implementation entries (36 single-file modules plus 6 directory modules) and `mod.rs`**.
 

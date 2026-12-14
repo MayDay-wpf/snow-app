@@ -53,7 +53,6 @@ pub use snow_storage::storage_locations;
 pub use snow_storage::system_prompt_snapshots;
 pub use snow_storage::system_prompts;
 pub use snow_storage_core::system_settings;
-pub use snow_team::store as team;
 pub mod theme_settings;
 pub use snow_storage::usage_records;
 pub use snow_storage::workspace_directories;

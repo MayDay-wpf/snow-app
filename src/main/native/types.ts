@@ -2538,97 +2538,6 @@ export type GitRemoteInfo = {
   pushUrl: string | null;
 };
 
-// ===== 团队协作（数据库 + WebSocket） =====
-
-/** 本机所参与的团队。 */
-export type TeamInfo = {
-  teamId: string;
-  name: string;
-  /** 本机在该团队中的角色。 */
-  role: "host" | "member";
-  inviteCode: string;
-  hostPeerId: string;
-  hostName: string;
-  /** 队长可连地址（`host:port`）。 */
-  hostEndpoint: string;
-  selfPeerId: string;
-  selfName: string;
-  selfColor: string;
-  /** 队长模式：是否注册系统级常驻服务。 */
-  hostService: boolean;
-  createdAt: string;
-  updatedAt: string;
-};
-
-/** 团队与本地项目的关联。 */
-export type TeamProjectLink = {
-  teamId: string;
-  directoryId: string;
-  name: string;
-};
-
-/** 团队成员。 */
-export type TeamMemberRecord = {
-  peerId: string;
-  name: string;
-  color: string;
-  role: "host" | "member";
-  online: boolean;
-  joinedAt: string;
-  lastSeen: string;
-};
-
-/** 待队长审核的加入申请（仅队长服务运行时存在）。 */
-export type TeamJoinRequest = {
-  requestId: string;
-  /** 申请方设备标识（黑名单依据）。 */
-  clientId: string;
-  name: string;
-  color: string;
-  createdAt: string;
-};
-
-/** 被队长拉黑的设备。 */
-export type TeamBlockedMember = {
-  clientId: string;
-  name: string;
-  blockedAt: string;
-};
-
-/** 加入团队的结果：直接加入成功，或已提交申请等待队长审核。 */
-export type TeamJoinResult = {
-  status: "joined" | "pending";
-  team: TeamInfo | null;
-};
-
-/** 团队协作状态快照（当前项目所属团队 + 运行时连接状态）。 */
-export type TeamState = {
-  team: TeamInfo | null;
-  /** 团队协作总开关（设置页「团队协作」）。 */
-  enabled: boolean;
-  role: string;
-  connected: boolean;
-  endpoint: string;
-  inviteLink: string;
-  /** 队长专属：队长服务监听端口。 */
-  hostPort: number;
-  members: TeamMemberRecord[];
-  projects: TeamProjectLink[];
-  /** 队长专属：待审核的加入申请。 */
-  joinRequests: TeamJoinRequest[];
-  /** 队员：当前项目已提交加入申请、等待队长审核。 */
-  pendingJoin: boolean;
-  /** 当前项目下是否残留旧版基于 Git 的团队数据。 */
-  legacyAvailable: boolean;
-};
-
-/** Rust 推送给主进程的团队事件。 */
-export type TeamEventPayload = {
-  event: string;
-  teamId: string;
-  payloadJson: string;
-};
-
 export type DetectedTerminal = {
   name: string;
   path: string;
@@ -3811,10 +3720,7 @@ export type NativeBridge = ImageGenerationNativeApi & {
     skip: number,
     limit: number,
   ) => Promise<GitLogEntry[]>;
-  getGitCommitStat: (
-    repoPath: string,
-    hash: string,
-  ) => Promise<GitCommitStat>;
+  getGitCommitStat: (repoPath: string, hash: string) => Promise<GitCommitStat>;
   getGitCommitFiles: (
     repoPath: string,
     hash: string,
@@ -3844,94 +3750,6 @@ export type NativeBridge = ImageGenerationNativeApi & {
     onChange: (filePath: string) => void,
   ) => void;
   stopFileWatch: (filePath: string) => void;
-  /** 注册团队事件回调（Rust → 主进程，用于把变更实时推给渲染层）。 */
-  setTeamEventHandler: (
-    callback: (payload: TeamEventPayload) => Promise<void>,
-  ) => void;
-  /** 读取当前项目所属团队的状态快照（JSON 字符串）。 */
-  teamGetState: (directoryId: string, directoryPath: string) => Promise<string>;
-  teamListTeams: () => Promise<string>;
-  teamCreateTeam: (
-    directoryId: string,
-    directoryPath: string,
-    name: string,
-    selfName: string,
-    selfColor: string,
-  ) => Promise<string>;
-  teamJoinTeam: (
-    inviteLink: string,
-    selfName: string,
-    selfColor: string,
-    directoryId: string,
-    directoryPath: string,
-  ) => Promise<string>;
-  teamLeaveTeam: (teamId: string) => Promise<boolean>;
-  teamDisbandTeam: (teamId: string) => Promise<boolean>;
-  teamCancelJoin: () => Promise<void>;
-  teamSetProfile: (
-    teamId: string,
-    name: string,
-    color: string,
-  ) => Promise<string>;
-  teamLinkProject: (
-    teamId: string,
-    directoryId: string,
-    name: string,
-  ) => Promise<void>;
-  teamUnlinkProject: (teamId: string, directoryId: string) => Promise<boolean>;
-  teamListProjects: (teamId: string) => Promise<string>;
-  teamListRecords: (teamId: string, kind: string) => Promise<string[]>;
-  teamUpsertRecord: (
-    teamId: string,
-    kind: string,
-    recordId: string,
-    json: string,
-  ) => Promise<string>;
-  teamDeleteRecord: (
-    teamId: string,
-    kind: string,
-    recordId: string,
-  ) => Promise<boolean>;
-  teamSaveMedia: (
-    teamId: string,
-    ownerId: string,
-    fileName: string,
-    base64Data: string,
-    imageOnly: boolean,
-  ) => Promise<string>;
-  teamReadMedia: (teamId: string, mediaId: string) => Promise<string>;
-  teamDeleteMedia: (teamId: string, ownerId: string) => Promise<boolean>;
-  teamStartHost: (teamId: string, port: number) => Promise<string>;
-  teamStopHost: () => Promise<void>;
-  teamHostState: () => string;
-  teamSetHostService: (teamId: string, enabled: boolean) => Promise<void>;
-  /** 修改队长服务监听端口（立即在新端口重启服务）。 */
-  teamSetHostPort: (teamId: string, port: number) => Promise<void>;
-  teamRemoveMember: (teamId: string, peerId: string) => Promise<void>;
-  /** 队长裁决一条加入申请（通过 / 拒绝）。 */
-  teamRespondJoinRequest: (
-    teamId: string,
-    requestId: string,
-    approve: boolean,
-  ) => Promise<void>;
-  /** 重置邀请码：旧邀请链接立即失效（返回更新后的团队 JSON）。 */
-  teamResetInvite: (teamId: string) => Promise<string>;
-  /** 拉黑成员：加入黑名单、移出团队并断开其连接。 */
-  teamBlockMember: (teamId: string, peerId: string) => Promise<void>;
-  /** 解除拉黑。 */
-  teamUnblockMember: (teamId: string, clientId: string) => Promise<boolean>;
-  /** 列出团队黑名单（JSON 数组）。 */
-  teamListBlocklist: (teamId: string) => Promise<string>;
-  teamSyncKnowledge: (teamId: string) => Promise<void>;
-  teamResumeServices: () => Promise<void>;
-  teamShutdownServices: () => Promise<void>;
-  syncTeamService: (options: {
-    enabled: boolean;
-    label: string;
-    program: string;
-    args: string[];
-    env?: Record<string, string> | null;
-  }) => Promise<boolean>;
   /** 注册 Windows 资源管理器文件夹右键菜单；非 Windows 平台返回 false。 */
   registerExplorerContextMenu: (options: {
     title: string;

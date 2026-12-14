@@ -381,10 +381,6 @@
 :root[data-theme-preset="compact"]
   .top-bar-main
   .header-title-group.is-settings-page
-  .header-subtitle,
-:root[data-theme-preset="compact"]
-  .top-bar-main
-  .header-title-group.is-team-page
   .header-subtitle {
   border-color: transparent;
   background: transparent !important;

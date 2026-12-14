@@ -21,14 +21,12 @@ import { useChatConversationContext } from "./mainContent/chatMessages";
 import { OPEN_PROJECT_CODEBASE_PANEL_EVENT } from "./mainContent/chatInput/ProjectCodebasePanel";
 import { CodebaseSyncIndicator } from "./TopBar/CodebaseSyncIndicator";
 import { SettingsPageTopBarActions } from "./TopBar/SettingsPageTopBarActions";
-import { TeamTopBarActions } from "./TopBar/TeamTopBarActions";
 import { TodoPanelButton } from "./TopBar/TodoPanelButton";
 import { CheckpointTimelineButton } from "./TopBar/CheckpointTimelineButton";
 import { ProjectTabsBar } from "./TopBar/ProjectTabsBar";
 import { TopBarBranchSelector } from "./TopBar/TopBarBranchSelector";
 import "./TopBar/topBarTabs.css";
 import { codebaseSyncStore } from "./TopBar/codebaseSyncStore";
-import { useTeamTopBarSnapshot } from "./TopBar/teamTopBarStore";
 import { ContextMenu, type ContextMenuItem } from "./common/ContextMenu";
 import { PlusMenuButton, type PlusMenuItem } from "./common/PlusMenuButton";
 import { explorerPlacementStore } from "./common/explorerPlacementStore";
@@ -92,8 +90,6 @@ export const TopBar = ({
   );
   useEffect(() => explorerPlacementStore.subscribe(setExplorerPlacement), []);
   const pluginState = usePluginStore();
-  // 团队协作视图的顶栏数据（由 TeamPanel 发布，详见 teamTopBarStore）
-  const teamTopBar = useTeamTopBarSnapshot();
   const pluginPanels = pluginState.plugins.flatMap((plugin) =>
     plugin.enabled
       ? plugin.panels.map((_, panelIndex) => ({ plugin, panelIndex }))
@@ -526,7 +522,6 @@ export const TopBar = ({
     ? conversationDirectoryName
     : activeDirectory?.name;
 
-  const isTeamView = activeView === "team";
   const showProjectTabs =
     workspaceLayoutMode === "workspace" &&
     (activeView === "chat" || activeView === "project-library");
@@ -547,33 +542,20 @@ export const TopBar = ({
     defaultValue: "New chat",
   });
 
-  // 团队协作视图：标题与副标题取自 TeamPanel 发布的团队数据（团队名 + 远端地址），
-  // 数据未就绪时退回项目名与功能名，与备忘录等独立页面的顶栏标题保持一致。
-  const headerTitle = isTeamView
-    ? teamTopBar?.teamName ||
+  const headerTitle = isSubAgentConversation
+    ? activeConversationMeta?.title ||
+      summary ||
       displayDirectoryName ||
-      t("team.setup.title", { defaultValue: "团队协作" })
-    : isSubAgentConversation
-      ? activeConversationMeta?.title ||
-        summary ||
-        displayDirectoryName ||
-        fallbackChatTitle
-      : summary || displayDirectoryName || fallbackChatTitle;
-  const headerSubtitle = isTeamView
-    ? teamTopBar
-      ? teamTopBar.endpoint ||
-        t("team.header.noEndpoint", {
-          defaultValue: "团队服务未启动",
+      fallbackChatTitle
+    : summary || displayDirectoryName || fallbackChatTitle;
+  const headerSubtitle = isSubAgentConversation
+    ? parentConversationTitle
+      ? t("chat.subAgentInfo.launchedBy", {
+          defaultValue: 'Launched by parent "{{title}}"',
+          values: { title: parentConversationTitle },
         })
-      : ""
-    : isSubAgentConversation
-      ? parentConversationTitle
-        ? t("chat.subAgentInfo.launchedBy", {
-            defaultValue: 'Launched by parent "{{title}}"',
-            values: { title: parentConversationTitle },
-          })
-        : subAgentDisplayName
-      : displayDirectoryName || "";
+      : subAgentDisplayName
+    : displayDirectoryName || "";
 
   // 独立页面（备忘录 / 项目记忆 / 定时任务 / 插件）：标题与关闭按钮由 TopBar 承担，
   // 中部让位给页面本身，不再展示待办面板与代码库同步指示器。
@@ -943,7 +925,7 @@ export const TopBar = ({
           </div>
         ) : (
           <div
-            className={`header-title-group${settingsPage ? " is-settings-page" : ""}${isTeamView ? " is-team-page" : ""}`}
+            className={`header-title-group${settingsPage ? " is-settings-page" : ""}`}
           >
             <h2
               className="header-title"
@@ -978,13 +960,9 @@ export const TopBar = ({
             view={activeView}
             onClose={() => onSelectView("chat")}
           />
-        ) : isTeamView ? (
-          <TeamTopBarActions onClose={() => onSelectView("chat")} />
         ) : activeView === "project-library" ? null : (
           <>
-            {!isSubAgentConversation ? (
-              <CheckpointTimelineButton />
-            ) : null}
+            {!isSubAgentConversation ? <CheckpointTimelineButton /> : null}
             <TodoPanelButton
               messages={messages}
               conversationId={activeConversationId}

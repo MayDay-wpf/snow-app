@@ -8,11 +8,7 @@ import {
 } from "electron";
 import { APP_ICON_PATH, APP_USER_MODEL_ID, isMacOS } from "./constants";
 import { initializeApplicationServices } from "./applicationServices";
-import {
-  createWindow,
-  getMainWindow,
-  markCloseConfirmed,
-} from "./mainWindow";
+import { createWindow, getMainWindow, markCloseConfirmed } from "./mainWindow";
 import { markDetachedPanelsQuitting } from "./detachedPanelWindow";
 import { initDetachedPanelWindowState } from "./detachedPanelWindowState";
 import { lockAppOnStartup } from "./appLock";
@@ -69,7 +65,6 @@ import {
 import { startScheduledTaskWakeup } from "./scheduledTaskWakeup";
 import { initializeBackupScheduler } from "./backupScheduler";
 import { isScheduledWakeLaunch } from "./scheduledWakeLaunch";
-import { isTeamHostLaunch } from "../team/teamServiceLaunch";
 import { stopRemoteControlServer } from "../remoteControl/remoteControlServer";
 import { initializeRemoteControl } from "../remoteControl/remoteControlLifecycle";
 import { initProcessSamplingLog } from "../monitoring/processSamplingLog";
@@ -96,16 +91,6 @@ const logShellOpenFailure = (error: unknown): void => {
     message: "Failed to open directory from explorer context menu",
     error: error instanceof Error ? error.message : String(error),
   });
-};
-
-/** 队长服务是否正在运行（决定关窗后是否托盘常驻）。 */
-const isTeamHostRunning = (): boolean => {
-  try {
-    const state = JSON.parse(native.teamHostState()) as { running?: boolean };
-    return state.running === true;
-  } catch {
-    return false;
-  }
 };
 
 export const bootstrapApplication = (): void => {
@@ -243,10 +228,9 @@ export const bootstrapApplication = (): void => {
 
     // ─── 极速出窗口 ─────────────────────────────────────────────────────
     // 前台启动时，独立开屏视图和主应用并行加载。
-    // 系统调度唤醒 / 队长常驻服务：后台启动，仅保留托盘（macOS 同时隐藏 Dock 图标）
+    // 系统调度唤醒：后台启动，仅保留托盘（macOS 同时隐藏 Dock 图标）
     const wakeLaunch = isScheduledWakeLaunch();
-    const teamHostLaunch = isTeamHostLaunch();
-    const backgroundLaunch = wakeLaunch || teamHostLaunch;
+    const backgroundLaunch = wakeLaunch;
     if (backgroundLaunch && isMacOS) {
       app.dock?.hide();
     }
@@ -256,7 +240,7 @@ export const bootstrapApplication = (): void => {
         module: "app/bootstrap",
         func: "whenReady",
         message: "Launched in background, main window hidden",
-        context: `scheduledWake=${wakeLaunch} teamHost=${teamHostLaunch}`,
+        context: `scheduledWake=${wakeLaunch}`,
       });
     }
 
@@ -323,15 +307,6 @@ export const bootstrapApplication = (): void => {
       // 手机遥控默认关闭；仅在用户于设置中开启过时恢复服务与公网隧道，
       // 启动失败不会阻塞 Snow 主程序。
       void initializeRemoteControl();
-      // 团队协作：队长恢复 WebSocket 服务，队员恢复与队长的长连接。
-      void native.teamResumeServices().catch((error) => {
-        snowLog.warn({
-          module: "app/bootstrap",
-          func: "teamResumeServices",
-          message: "Failed to resume team services",
-          error: error instanceof Error ? error.message : String(error),
-        });
-      });
       powerMonitor.on("resume", () => {
         // 重连失败不影响主应用；隧道状态在设置的远控面板中可见。
         void remoteTunnelManager
@@ -487,16 +462,6 @@ export const bootstrapApplication = (): void => {
     if (process.platform === "darwin") {
       return;
     }
-    // 队长服务运行中：保留进程与托盘常驻，团队队员继续在线；
-    // 用户可从托盘菜单显式退出。
-    if (isTeamHostRunning()) {
-      snowLog.info({
-        module: "app/bootstrap",
-        func: "window-all-closed",
-        message: "All windows closed, staying resident for team host service",
-      });
-      return;
-    }
     snowLog.info({
       module: "app/bootstrap",
       func: "window-all-closed",
@@ -525,8 +490,6 @@ export const bootstrapApplication = (): void => {
     remoteShutdownPromise ??= Promise.all([
       remoteTunnelManager.shutdown(),
       stopRemoteControlServer(),
-      // 团队协作：断开队员长连接并停止队长 WebSocket 服务。
-      native.teamShutdownServices(),
       // 联网搜索的浏览器实例不随父进程退出而结束，必须显式关闭。
       disposeWebSearchService(),
       // 自动格式化已改为延迟执行：退出前把尚未落盘的格式化任务跑完。

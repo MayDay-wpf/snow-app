@@ -56,11 +56,6 @@ import { openNewChatInNewWindow } from "./mainSidebar/openConversationInNewWindo
 import { ProjectsSection } from "./mainSidebar/ProjectsSection";
 import { useSidebarDisplayMode } from "./mainSidebar/sidebarDisplayMode";
 import { SidebarProjectTree } from "./mainSidebar/tree/SidebarProjectTree";
-import { TeamEntry } from "./mainSidebar/TeamEntry";
-import {
-  TEAM_ENABLED_CHANGED_EVENT,
-  useTeamSummary,
-} from "../mainContent/team/useTeamData";
 import { useCrossProjectNotifications } from "./mainSidebar/useCrossProjectNotifications";
 import { GlobalSearchModal } from "./GlobalSearchModal";
 import { requestGeneralSettingsTab } from "./generalSettingsNavigation";
@@ -172,28 +167,6 @@ export function ClassicSidebarContent({
     void pluginStore.ensureLoaded();
     void clientScriptStore.ensureLoaded();
     void marketStore.ensureLoaded();
-  }, []);
-
-  // 团队协作入口：当前项目已关联团队（且团队协作开关开启）时展示；
-  // 徽标汇总未读动态 / 我的任务 / 待我评审 / 加入申请，直接显示累计数量。
-  const [teamRefreshKey, setTeamRefreshKey] = useState(0);
-  const {
-    team: teamInfo,
-    enabled: teamEnabled,
-    totalCount: teamTotalCount,
-  } = useTeamSummary(
-    activeDirectory?.directoryId ?? "",
-    activeDirectory?.path ?? "",
-    teamRefreshKey,
-  );
-
-  // 团队协作开关变化（通用设置面板）：立即重新解析，入口即时显隐
-  useEffect(() => {
-    const handler = () => setTeamRefreshKey((key) => key + 1);
-    window.addEventListener(TEAM_ENABLED_CHANGED_EVENT, handler);
-    return () => {
-      window.removeEventListener(TEAM_ENABLED_CHANGED_EVENT, handler);
-    };
   }, []);
 
   // 跨项目通知：聚合其他项目运行中/需关注/已完成的会话，供项目列表
@@ -526,20 +499,6 @@ export function ClassicSidebarContent({
 
   return (
     <>
-      {/* 团队协作入口（数据库 + WebSocket，置于侧边栏顶部）：开关开启且已打开项目即展示，
-          未关联团队时进入面板即可创建或加入 */}
-      {teamEnabled && activeDirectory ? (
-        <div className="sidebar-team-entry">
-          <TeamEntry
-            team={teamInfo}
-            badgeCount={teamTotalCount}
-            onClick={() => {
-              onSwitchContent?.("main");
-              onSelectMainView?.("team");
-            }}
-          />
-        </div>
-      ) : null}
       <div className="sidebar-search-bar" data-snow-anchor="sidebar.nav">
         <button
           className="nav-item sidebar-search-btn"

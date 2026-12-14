@@ -446,7 +446,7 @@ pub fn seed_default_settings(database_path: &Path) -> Result<()> {
 }
 
 /// 系统设置读取 TTL 缓存。设置项极少变更，而读取路径会被高频调用
-/// （team 身份轮询、yolo 模式检查等）；每次读取都 open_connection 会
+/// （yolo 模式检查等）；每次读取都 open_connection 会
 /// 反复执行 PRAGMA 初始化并解析全库 schema，主进程 CPU 持续高位。
 /// 短 TTL 让设置变更最多延迟 200ms 感知，且天然兼容绕过 set/delete
 /// 的直接 SQL 写入路径（keyboard_shortcuts 等）。

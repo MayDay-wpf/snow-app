@@ -115,8 +115,7 @@ pub fn run_post_schema_migrations(connection: &Connection) -> rusqlite::Result<(
     migrate_file_review_annotations(connection)?;
     migrate_mcp_server_oauth(connection)?;
     migrate_mcp_server_defer_loading(connection)?;
-    migrate_team_join_approval(connection)?;
-    migrate_team_host_member(connection)?;
+    drop_legacy_team_tables(connection)?;
     // 模型注册表：旧 system_settings JSON / 自检快照与代码库内联字段迁入模型表
     // （幂等，已迁移时为空操作；表由 create_schema 提前建好）。
     migrate_legacy_model_settings(connection)?;
@@ -167,59 +166,17 @@ fn add_column_if_missing(
     Ok(())
 }
 
-/// 团队加入审核：成员表新增设备标识（黑名单依据）与重连令牌，团队表保存
-/// 本机（队员）的重连令牌，并新增团队黑名单表。
-fn migrate_team_join_approval(connection: &Connection) -> rusqlite::Result<()> {
-    add_column_if_missing(
-        connection,
-        "teams",
-        "member_token",
-        "TEXT NOT NULL DEFAULT ''",
-    )?;
-    add_column_if_missing(
-        connection,
-        "team_members",
-        "client_id",
-        "TEXT NOT NULL DEFAULT ''",
-    )?;
-    add_column_if_missing(connection, "team_members", "token", "TEXT NOT NULL DEFAULT ''")?;
+/// 旧团队模式已移除：删除其数据表与专用设置（幂等）。
+fn drop_legacy_team_tables(connection: &Connection) -> rusqlite::Result<()> {
     connection.execute_batch(
-        "CREATE TABLE IF NOT EXISTS team_blocklist (
-           id TEXT PRIMARY KEY NOT NULL,
-           team_id TEXT NOT NULL,
-           client_id TEXT NOT NULL,
-           name TEXT NOT NULL DEFAULT '',
-           created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
-           UNIQUE(team_id, client_id)
-         );
-         CREATE INDEX IF NOT EXISTS idx_team_blocklist_team
-           ON team_blocklist(team_id, created_at ASC, id ASC);
-         CREATE UNIQUE INDEX IF NOT EXISTS idx_team_members_token
-           ON team_members(token) WHERE token <> '';",
+        "DROP TABLE IF EXISTS team_blocklist;
+         DROP TABLE IF EXISTS team_media;
+         DROP TABLE IF EXISTS team_records;
+         DROP TABLE IF EXISTS team_members;
+         DROP TABLE IF EXISTS team_projects;
+         DROP TABLE IF EXISTS teams;
+         DELETE FROM system_settings WHERE setting_code IN ('team_client_id', 'team_host_port');",
     )
-}
-
-/// 队长也是团队成员（一台设备只代表一个人）：为旧的队长团队补齐成员记录。
-///
-/// 新建团队时 `create_team` 会直接写入队长成员记录；此迁移只补历史数据，
-/// 幂等且不会重复插入。
-fn migrate_team_host_member(connection: &Connection) -> rusqlite::Result<()> {
-    connection.execute(
-        "INSERT INTO team_members (
-            id, team_id, peer_id, name, color, role, online, joined_at, last_seen,
-            client_id, token
-         )
-         SELECT 'tm-' || lower(hex(randomblob(12))), t.team_id, t.self_peer_id,
-                t.self_name, t.self_color, 'host', 1, t.created_at, t.updated_at, '', ''
-           FROM teams t
-          WHERE t.role = 'host' AND t.self_peer_id <> ''
-            AND NOT EXISTS (
-                SELECT 1 FROM team_members m
-                 WHERE m.team_id = t.team_id AND m.peer_id = t.self_peer_id
-            )",
-        [],
-    )?;
-    Ok(())
 }
 
 /// Additive and idempotent: existing Diff comments and source files are untouched.

@@ -107,22 +107,6 @@ const RAW_GROUPS: RawGroup[] = [
         ["最小化", "退出", "每次询问"],
       ],
       [
-        "general.teamCollaboration",
-        "section",
-        "settings.teamCollaboration",
-        "团队协作",
-        ["general.tab.general"],
-        ["team", "团队协作"],
-      ],
-      [
-        "general.teamCollaborationEnabled",
-        "field",
-        "settings.teamCollaborationEnabled",
-        "启用团队协作",
-        ["general.tab.general"],
-        ["team", "团队", "开关"],
-      ],
-      [
         "general.session",
         "section",
         "settings.sessionSectionTitle",

@@ -9,7 +9,7 @@
 /** system_settings 中的设置代码（主进程 windowHandlers.ts 保持一致）。 */
 export const CLOSE_BEHAVIOR_SETTING_CODE = "close_behavior";
 
-/** setSystemSetting 的展示名（与「团队协作」等既有设置命名风格一致）。 */
+/** setSystemSetting 的展示名。 */
 export const CLOSE_BEHAVIOR_SETTING_NAME = "关闭 Snow App 时";
 
 /** 关闭行为：ask 每次询问（默认）/ exit 直接退出 / minimize 最小化到托盘。 */

@@ -3801,7 +3801,6 @@ dependencies = [
  "snow-storage-core",
  "snow-storage-services",
  "snow-support",
- "snow-team",
  "snow-text",
  "snow-tools",
  "system-configuration",
@@ -3885,7 +3884,6 @@ dependencies = [
  "snow-storage-core",
  "snow-storage-services",
  "snow-support",
- "snow-team",
  "snow-text",
  "snow-tools",
  "system-configuration",
@@ -3984,7 +3982,6 @@ dependencies = [
  "snow-storage-core",
  "snow-storage-services",
  "snow-support",
- "snow-team",
  "snow-text",
  "snow-tools",
  "sourcemap",
@@ -4271,7 +4268,6 @@ dependencies = [
  "snow-storage",
  "snow-storage-core",
  "snow-support",
- "snow-team",
  "snow-text",
  "snow-tools",
  "tar",
@@ -4291,29 +4287,6 @@ dependencies = [
  "dirs-next",
  "futures",
  "napi",
-]
-
-[[package]]
-name = "snow-team"
-version = "0.6.2"
-dependencies = [
- "axum",
- "base64 0.22.1",
- "blake3",
- "chrono",
- "futures",
- "napi",
- "napi-derive",
- "percent-encoding",
- "rusqlite",
- "serde",
- "serde_json",
- "snow-net",
- "snow-runtime",
- "snow-storage-core",
- "tokio",
- "tokio-tungstenite 0.24.0",
- "uuid",
 ]
 
 [[package]]

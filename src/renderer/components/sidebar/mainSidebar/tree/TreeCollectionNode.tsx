@@ -227,11 +227,10 @@ export function TreeCollectionNode({
             className={isExpanded ? "project-collection-chevron--open" : ""}
             size={12}
           />
-          <Library className="list-icon list-icon--collection" size={15} />
-          <span
-            aria-hidden="true"
-            className="project-collection-dot"
-            style={{ background: collection.color }}
+          <Library
+            className="list-icon list-icon--collection"
+            size={15}
+            style={{ color: collection.color }}
           />
           <span className="list-label">{collection.name}</span>
           <span
