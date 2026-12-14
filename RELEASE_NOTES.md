@@ -1,5 +1,32 @@
 # Release Notes
 
+## v0.6.3
+
+### New Features
+
+- **Responses, Gemini and Anthropic Native Tools**: profiles and the chat model selector can toggle protocol-native tools — Responses `webSearch` (off / cached / live), `imageGeneration`, `videoRead`, `toolSearch` deferral and endpoint-aware `applyPatch`, plus Gemini Google Search and Anthropic web search. Native activity renders as cards (web search with citations, a `video_read` player, an `image_generation` gallery), and `filesystem-apply_patch` gets a diff card.
+- **Media Library Upgrade**: the library manages images, video and audio with Range streaming, kind and source filters, lazy video thumbnails, cross-conversation reuse, and one-click migration of legacy inline images; chat accepts video/audio attachments up to 20 MB inline and samples timestamped keyframes beyond that.
+- **Image Viewer and Editor**: generated images open in a right-panel viewer with annotate, comment, remove background, erase and resize tools gated by the active model's editing capability (preview-only with a hint otherwise), plus an inline edit bar in fullscreen. The drawing history gains 3D hover-tilt cards, paging and a spotlight lightbox with a thumbnail strip.
+- **New Image Models**: `gpt-image-2.6` (animated GIF, SVG, complexity, markup), `gpt-image-2.5`, `gemini-nano-banana-3` (8K and SVG) and the xAI Grok Imagine channel.
+- **Persistent Thinking**: Responses profiles add a `Persistent (24h)` thinking level that keeps reasoning alive with the `clock` tool.
+
+### Improvements
+
+- The startup splash is streamlined into a lightweight view over the main window, and the OAuth quota panel can auto-refresh every 1–60 minutes per profile.
+- Codex OAuth model requests follow the latest official Codex release (cached for an hour) so new models become available.
+- Newly added projects are assigned to the active collection.
+- Streaming chat holds the view at the bottom per frame, and workspace running entries no longer flicker when a pending session migrates to its real ID.
+- The sidebar plugin update arrow moves to the top-left so it no longer overlaps the count badge.
+
+### Breaking Changes
+
+- Team collaboration is removed: the snow-team crate, its WebSocket host/client services, IPC handlers, preload API, renderer panels and database tables (schema v73 migration drops them).
+
+### Bug Fixes
+
+- ChatGPT sign-in profiles can query quota again instead of failing, and local CLI quota lookups no longer trigger token refresh.
+- Only the built-in ChatGPT sign-in omits the automatic `max_output_tokens`; other profiles, plugin profiles and explicit overrides keep sending it.
+
 ## v0.6.2
 
 ### New Features
