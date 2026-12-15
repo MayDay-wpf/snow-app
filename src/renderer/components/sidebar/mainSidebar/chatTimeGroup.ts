@@ -5,7 +5,10 @@ export type TimeGroupKey =
 
 export type TimeGroup = {
   key: TimeGroupKey;
+  /** 顶层会话（fork 分支树的根） */
   conversations: ChatConversationRecord[];
+  /** 组内全部会话（含折叠在根下的 fork 分支），用于计数与多选；缺省等于 conversations */
+  memberConversations?: ChatConversationRecord[];
 };
 
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;

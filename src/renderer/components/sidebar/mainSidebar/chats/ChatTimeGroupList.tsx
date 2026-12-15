@@ -37,8 +37,10 @@ export function ChatTimeGroupList({
     <>
       {groups.map((group) => {
         const isGroupCollapsed = collapsedGroupKeys[group.key] === true;
+        const memberConversations =
+          group.memberConversations ?? group.conversations;
         // 分组粒度的选择状态：全部已选 / 部分已选 / 未选
-        const groupSelectableIds = group.conversations
+        const groupSelectableIds = memberConversations
           .filter(isMultiSelectable)
           .map((conv) => conv.conversationId);
         const groupSelectedCount = groupSelectableIds.filter((id) =>
@@ -68,7 +70,7 @@ export function ChatTimeGroupList({
               />
               <span>{getGroupLabel(group.key)}</span>
               <span className="chat-time-group-count">
-                {group.conversations.length}
+                {memberConversations.length}
               </span>
               {isMultiSelectMode && groupSelectableIds.length > 0 && (
                 <span

@@ -12,6 +12,8 @@ import { LazyCollapse } from "../LazyCollapse";
 import { SubAgentListPanel } from "../SubAgentListPanel";
 import { WorkflowNodeListPanel } from "../WorkflowNodeListPanel";
 import { isPendingSessionKey } from "../../../mainContent/chatMessages/utils/conversationTypes";
+import type { ForkNode } from "./forkTree";
+import { EMPTY_FORK_NODE_LIST } from "./forkRowView";
 
 /** 空列表常量：避免"没有子代理/节点"时每次渲染新建空数组，击穿本行的 memo。 */
 export const EMPTY_CONVERSATION_LIST: ChatConversationRecord[] = [];
@@ -39,6 +41,12 @@ type ChatConversationRowProps = {
   isArchiving: boolean;
   isDeleting: boolean;
   showPinBadge?: boolean;
+  /** 父会话已不存在：降级顶层展示并标注 */
+  forkParentMissing?: boolean;
+  /** 直接 fork 分支节点（展开后与子代理共用会话树面板） */
+  forkChildren?: ForkNode[];
+  /** 渲染 fork 分支行（由列表侧提供，保持行 props 一致） */
+  renderForkChild?: (node: ForkNode) => React.ReactNode;
   /** 以下回调都接收会话对象本身（引用稳定，不随每次渲染重建），
    *  行内再把它们绑定到本行的会话上。 */
   onSelectConversation: (conversation: ChatConversationRecord) => void;
@@ -93,6 +101,9 @@ export const ChatConversationRow = memo(function ChatConversationRow({
   isArchiving,
   isDeleting,
   showPinBadge = false,
+  forkParentMissing = false,
+  forkChildren = EMPTY_FORK_NODE_LIST,
+  renderForkChild,
   onSelectConversation,
   onSelectChildConversation,
   onToggleSelect,
@@ -133,7 +144,8 @@ export const ChatConversationRow = memo(function ChatConversationRow({
     [attentionRequiredConversationIds, runs],
   );
   const isWorkflow = workflowNodeConversations.length > 0;
-  const hasTreeChildren = isWorkflow || subAgentConversations.length > 0;
+  const hasTreeChildren =
+    isWorkflow || subAgentConversations.length > 0 || forkChildren.length > 0;
 
   const handleSelect = useCallback(
     (event: React.MouseEvent | React.KeyboardEvent): void => {
@@ -208,6 +220,8 @@ export const ChatConversationRow = memo(function ChatConversationRow({
           surfacedConversationIds.has(conversationId)
         }
         showPinBadge={showPinBadge}
+        forkBranchCount={forkChildren.length}
+        forkParentMissing={forkParentMissing}
         subAgentConversations={subAgentConversations}
         subAgentAttentionRequiredIds={runAttentionIds}
         isWorkflow={isWorkflow}
@@ -254,6 +268,15 @@ export const ChatConversationRow = memo(function ChatConversationRow({
                 attentionRequiredConversationIds={runAttentionIds}
                 onSelect={handleSelectChild}
               />
+            ) : null}
+            {forkChildren.length > 0 && renderForkChild ? (
+              <div className="chat-fork-list-panel">
+                {forkChildren.map((child) => (
+                  <Fragment key={child.conversation.conversationId}>
+                    {renderForkChild(child)}
+                  </Fragment>
+                ))}
+              </div>
             ) : null}
           </>
         )}

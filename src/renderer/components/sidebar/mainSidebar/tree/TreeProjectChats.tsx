@@ -1,4 +1,11 @@
-import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { RefObject } from "react";
 
 import { ChevronRight, Loader2 } from "lucide-react";
@@ -13,7 +20,19 @@ import {
   ChatConversationRow,
   EMPTY_CONVERSATION_LIST,
 } from "../chats/ChatConversationRow";
+import {
+  EMPTY_FORK_ROW,
+  forkRowViewOf,
+  type ForkRowView,
+} from "../chats/forkRowView";
 import { ChatListFooter } from "../chats/ChatListFooter";
+import {
+  buildForkForest,
+  collectForkExpandedAncestorIds,
+  flattenForkConversations,
+  type ForkForest,
+  type ForkNode,
+} from "../chats/forkTree";
 import {
   ChatMultiSelectBar,
   type ChatMultiSelectAction,
@@ -194,13 +213,95 @@ export function TreeProjectChats({
     list.total,
   ]);
 
+  const knownConversationIds = useMemo(
+    () =>
+      new Set([
+        ...list.conversations.map((c) => c.conversationId),
+        ...pinned.pinnedConversations.map((c) => c.conversationId),
+      ]),
+    [list.conversations, pinned.pinnedConversations],
+  );
+  const fullForest = useMemo(
+    () =>
+      buildForkForest(list.conversations, {
+        runningIds: runningConversationIds,
+        knownIds: knownConversationIds,
+        isComplete: !list.hasMore,
+      }),
+    [
+      list.conversations,
+      runningConversationIds,
+      knownConversationIds,
+      list.hasMore,
+    ],
+  );
+  const mainForest = useMemo(
+    () =>
+      buildForkForest(
+        onlyRunningPinned ? keptConversations : list.conversations,
+        {
+          runningIds: runningConversationIds,
+          knownIds: knownConversationIds,
+          isComplete: !list.hasMore,
+        },
+      ),
+    [
+      onlyRunningPinned,
+      keptConversations,
+      list.conversations,
+      runningConversationIds,
+      knownConversationIds,
+      list.hasMore,
+    ],
+  );
+  const historyForest = useMemo(
+    () =>
+      buildForkForest(historyConversations, {
+        runningIds: runningConversationIds,
+        knownIds: knownConversationIds,
+        isComplete: !list.hasMore,
+      }),
+    [
+      historyConversations,
+      runningConversationIds,
+      knownConversationIds,
+      list.hasMore,
+    ],
+  );
+  const pinnedForest = useMemo(
+    () =>
+      buildForkForest(pinned.pinnedConversations, {
+        knownIds: knownConversationIds,
+        isComplete: true,
+      }),
+    [pinned.pinnedConversations, knownConversationIds],
+  );
+  // 与子代理树一致：激活/运行中的分支自动展开其 origin
+  const forkAutoExpandIds = useMemo(
+    () =>
+      collectForkExpandedAncestorIds(
+        [fullForest, mainForest, historyForest, pinnedForest],
+        activeConversationId,
+      ),
+    [fullForest, mainForest, historyForest, pinnedForest, activeConversationId],
+  );
+  useEffect(() => {
+    if (forkAutoExpandIds.length > 0) {
+      tree.expandConversationTree(forkAutoExpandIds);
+    }
+  }, [forkAutoExpandIds, tree.expandConversationTree]);
+
   // Option/Alt+方向键切换会话：树里只让当前激活项目注册，避免多个项目节点重复响应。
   const cycleOrderIds = useMemo(
     () => [
-      ...pinned.pinnedConversations.map((c) => c.conversationId),
-      ...list.conversations.map((c) => c.conversationId),
+      ...flattenForkConversations(pinnedForest.roots).map(
+        (c) => c.conversationId,
+      ),
+      ...flattenForkConversations(fullForest.roots).map(
+        (c) => c.conversationId,
+      ),
     ],
-    [pinned.pinnedConversations, list.conversations],
+    [pinnedForest, fullForest],
   );
   const worktreeBindings = useConversationWorktreeBindings(cycleOrderIds);
   useConversationCycleShortcut({
@@ -313,8 +414,18 @@ export function TreeProjectChats({
     [activeDirectoryId, handleSelectConversation],
   );
 
+  const renderConversationRowRef = useRef<
+    (conversation: ChatConversationRecord, fork: ForkRowView) => React.ReactNode
+  >(() => null);
+  // 稳定引用：分支行在父行展开面板内递归渲染，避免击穿 ChatConversationRow 的 memo
+  const renderForkChild = useCallback(
+    (node: ForkNode): React.ReactNode =>
+      renderConversationRowRef.current(node.conversation, forkRowViewOf(node)),
+    [],
+  );
   const renderConversationRow = (
     conversation: ChatConversationRecord,
+    fork: ForkRowView,
   ): React.JSX.Element => {
     const conversationId = conversation.conversationId;
     const conversationKey = list.getConversationKey(conversation);
@@ -339,6 +450,9 @@ export function TreeProjectChats({
         isMultiSelectMode={selection.isMultiSelectMode}
         isSelected={selection.selectedIds.has(conversationId)}
         isTreeExpanded={tree.isConversationTreeExpanded(conversationId)}
+        forkChildren={fork.children}
+        forkParentMissing={fork.parentMissing}
+        renderForkChild={renderForkChild}
         onArchive={actions.handleArchive}
         onDelete={actions.handleDelete}
         onEnterMultiSelect={selection.enterMultiSelect}
@@ -366,6 +480,19 @@ export function TreeProjectChats({
           tree.workflowNodeMap[conversationId] ?? EMPTY_CONVERSATION_LIST
         }
       />
+    );
+  };
+
+  renderConversationRowRef.current = renderConversationRow;
+
+  const renderForkRootRow = (
+    forest: ForkForest,
+    conversation: ChatConversationRecord,
+  ): React.JSX.Element => {
+    const node = forest.nodeById.get(conversation.conversationId);
+    return renderConversationRow(
+      conversation,
+      node ? forkRowViewOf(node) : EMPTY_FORK_ROW,
     );
   };
 
@@ -442,18 +569,16 @@ export function TreeProjectChats({
       ) : (
         <>
           {!selection.isMultiSelectMode &&
-            pinned.pinnedConversations.map((conversation) => (
-              <Fragment key={list.getConversationKey(conversation)}>
-                {renderConversationRow(conversation)}
+            pinnedForest.roots.map((node) => (
+              <Fragment key={list.getConversationKey(node.conversation)}>
+                {renderForkRootRow(pinnedForest, node.conversation)}
               </Fragment>
             ))}
-          {(onlyRunningPinned ? keptConversations : list.conversations).map(
-            (conversation) => (
-              <Fragment key={list.getConversationKey(conversation)}>
-                {renderConversationRow(conversation)}
-              </Fragment>
-            ),
-          )}
+          {mainForest.roots.map((node) => (
+            <Fragment key={list.getConversationKey(node.conversation)}>
+              {renderForkRootRow(mainForest, node.conversation)}
+            </Fragment>
+          ))}
           {onlyRunningPinned && historyConversations.length > 0 ? (
             <div className="tree-chat-history-group">
               <button
@@ -479,9 +604,9 @@ export function TreeProjectChats({
                 <span className="chat-time-group-count">{historyTotal}</span>
               </button>
               <SidebarCollapse open={!isHistoryCollapsed}>
-                {historyConversations.map((conversation) => (
-                  <Fragment key={list.getConversationKey(conversation)}>
-                    {renderConversationRow(conversation)}
+                {historyForest.roots.map((node) => (
+                  <Fragment key={list.getConversationKey(node.conversation)}>
+                    {renderForkRootRow(historyForest, node.conversation)}
                   </Fragment>
                 ))}
               </SidebarCollapse>

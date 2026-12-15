@@ -2296,6 +2296,57 @@ body.is-panel-resizing * {
   color: var(--accent-secondary, #8b5cf6);
 }
 
+/* fork 分支面板：与子代理 / Workflow 节点面板同一展开容器样式 */
+.chat-fork-list-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0 0 4px 19px;
+  padding-left: 3px;
+  border-left: 1px solid var(--border-color);
+}
+
+.chat-item-fork-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-tertiary);
+  font-size: 10px;
+  line-height: 1.2;
+}
+
+.chat-item-fork-meta > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-item-fork-missing {
+  flex-shrink: 0;
+  color: var(--text-secondary);
+}
+
+.chat-item-tooltip-fork {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  color: var(--text-secondary);
+}
+
+.chat-item-tooltip-fork-missing {
+  color: var(--text-tertiary);
+}
+
+.chat-item-tooltip-fork-time {
+  margin-left: auto;
+  color: var(--text-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+
 .chat-item-worktree {
   display: inline-flex;
   align-items: center;
