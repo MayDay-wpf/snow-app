@@ -46326,6 +46326,7 @@ body.is-git-pane-resizing :is(.git-panel-changes, .git-panel-graph) {
 }
 
 .right-panel-tab-list {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 2px;
@@ -46430,7 +46431,14 @@ body.is-git-pane-resizing :is(.git-panel-changes, .git-panel-graph) {
   user-select: none;
   transition:
     background 0.12s,
-    color 0.12s;
+    color 0.12s,
+    transform 0.16s cubic-bezier(0.25, 0.8, 0.25, 1);
+}
+
+.right-panel-tab-item.is-dragging {
+  z-index: 1;
+  background: var(--bg-tertiary);
+  will-change: transform;
 }
 
 .right-panel-tab-item:hover {

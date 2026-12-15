@@ -18,7 +18,10 @@ import {
 
 import { useI18n } from "../../i18n";
 import { resolveProjectTabLabel } from "../../workspace/projectTabLabel";
-import { useProjectWorkspaceStore } from "../../workspace/projectWorkspaceStore";
+import {
+  moveProjectTab,
+  useProjectWorkspaceStore,
+} from "../../workspace/projectWorkspaceStore";
 import { openQuickSwitch } from "../../workspace/quickSwitchStore";
 import { workspaceCommands } from "../../workspace/workspaceCommands";
 import {
@@ -31,7 +34,7 @@ import { OverlayScrollbar } from "../common/OverlayScrollbar";
 import { useChatConversationContext } from "../mainContent/chatMessages";
 import { useCrossProjectNotifications } from "../sidebar/mainSidebar/useCrossProjectNotifications";
 
-import { useProjectTabDrag } from "./useProjectTabDrag";
+import { useTabReorderDrag } from "../common/useTabReorderDrag";
 
 import "./projectTabs.css";
 
@@ -57,8 +60,10 @@ export function ProjectTabsBar(): React.JSX.Element {
     () => tabs.map((tab) => tab.tabId).join("|"),
     [tabs],
   );
-  const { scrollRef, draggingTabId, getTabDragProps } =
-    useProjectTabDrag(tabOrderKey);
+  const { scrollRef, draggingTabId, getTabDragProps } = useTabReorderDrag(
+    tabOrderKey,
+    moveProjectTab,
+  );
   const { collections } = useWorkspaceCatalog();
   const {
     streamingConversationIds,
@@ -341,6 +346,7 @@ export function ProjectTabsBar(): React.JSX.Element {
               aria-selected={isActive}
               tabIndex={isActive ? 0 : -1}
               data-project-tab-id={tab.tabId}
+              data-reorder-tab-id={tab.tabId}
               {...getTabDragProps(tab.tabId)}
               onClick={() => workspaceCommands.activateTab(tab.tabId)}
               onMouseDown={(event) => {

@@ -31,6 +31,7 @@ import {
 
 import { useI18n } from "../i18n";
 import { useShortcutLabel } from "../hooks/useShortcutLabel";
+import { useTabReorderDrag } from "./common/useTabReorderDrag";
 import { setWebTagDragData } from "./rightPanel/browserDrag";
 import { GitPanelContent } from "./rightPanel/GitPanelContent";
 import { openGitFileDiff } from "./rightPanel/git/openGitFileDiff";
@@ -130,11 +131,13 @@ import {
   createWorkspace,
   createWorkspaceFromSnapshot,
   equalizeSplitInWorkspace,
+  findLeafByTab,
   findSplitById,
   focusPaneInWorkspace,
   moveTabToPaneInWorkspace,
   paneLayoutVars,
   paneRectVar,
+  reorderTabInWorkspace,
   resizeSplitInWorkspace,
   syncWorkspaceTabs,
   workspaceActiveTabId,
@@ -539,6 +542,14 @@ export const RightPanel = forwardRef<RightPanelRef, RightPanelProps>(
     }, []);
 
     const tabs = workspace.tabs;
+    const { draggingTabId, beginNativeDrag } = useTabReorderDrag(
+      tabs.map((tab) => tab.id).join("\0"),
+      (source, target) =>
+        setWorkspace((prev) => reorderTabInWorkspace(prev, source, target)),
+    );
+    const sourcePaneId = draggingTabId
+      ? findLeafByTab(workspace.layout, draggingTabId)?.id
+      : null;
     // 布局 / tab / 聚焦组变化后落盘；独立面板窗口的 tab 由主进程管理，不写入。
     useEffect(() => {
       if (isDetachedWindow) {
@@ -1521,10 +1532,7 @@ export const RightPanel = forwardRef<RightPanelRef, RightPanelProps>(
     );
 
     useEffect(() => {
-      return rightPanelEvents.on(
-        "open-image-viewer",
-        handleOpenImageViewerTab,
-      );
+      return rightPanelEvents.on("open-image-viewer", handleOpenImageViewerTab);
     }, [handleOpenImageViewerTab]);
 
     // 工具调用组件（如 WebSearch）请求在应用内浏览器新建 tab 打开链接。
@@ -2706,6 +2714,10 @@ export const RightPanel = forwardRef<RightPanelRef, RightPanelProps>(
         event.dataTransfer.effectAllowed,
       );
       const edge = resolveDropEdge(event, event.currentTarget);
+      if (edge === "center" && sourcePaneId === paneId) {
+        setDropTarget(null);
+        return;
+      }
       setDropTarget((prev) =>
         prev && prev.paneId === paneId && prev.edge === edge
           ? prev
@@ -2761,6 +2773,11 @@ export const RightPanel = forwardRef<RightPanelRef, RightPanelProps>(
       const edge = resolveDropEdge(event, event.currentTarget);
       setDropTarget(null);
       setTabDropIndex(null);
+      if (
+        edge === "center" &&
+        findLeafByTab(workspace.layout, tabId)?.id === paneId
+      )
+        return;
       setWorkspace((prev) =>
         moveTabToPaneInWorkspace(prev, tabId, paneId, null, edge),
       );
@@ -2794,6 +2811,11 @@ export const RightPanel = forwardRef<RightPanelRef, RightPanelProps>(
       event.dataTransfer.dropEffect = resolveDropEffect(
         event.dataTransfer.effectAllowed,
       );
+      if (sourcePaneId === paneId) {
+        setDropTarget(null);
+        setTabDropIndex(null);
+        return;
+      }
       const index = resolveTabDropIndex(event, event.currentTarget);
       setDropTarget(null);
       setTabDropIndex((prev) =>
@@ -2833,9 +2855,10 @@ export const RightPanel = forwardRef<RightPanelRef, RightPanelProps>(
       }
       event.preventDefault();
       event.stopPropagation();
-      const index = resolveTabDropIndex(event, event.currentTarget);
       setTabDropIndex(null);
       setDropTarget(null);
+      if (findLeafByTab(workspace.layout, tabId)?.id === paneId) return;
+      const index = resolveTabDropIndex(event, event.currentTarget);
       setWorkspace((prev) =>
         moveTabToPaneInWorkspace(prev, tabId, paneId, index, "center"),
       );
@@ -3103,9 +3126,10 @@ export const RightPanel = forwardRef<RightPanelRef, RightPanelProps>(
                               )}
                             <div
                               key={tab.id}
+                              data-reorder-tab-id={tab.id}
                               className={`right-panel-tab-item ${
                                 isTabActive ? "active" : ""
-                              }`}
+                              }${draggingTabId === tab.id ? " is-dragging" : ""}`}
                               onClick={() => {
                                 setCloseConfirm(null);
                                 setActiveTabId(tab.id);
@@ -3126,6 +3150,11 @@ export const RightPanel = forwardRef<RightPanelRef, RightPanelProps>(
                               draggable
                               onDragStart={(event) => {
                                 handleTabDragStart(event, tab);
+                                const list =
+                                  event.currentTarget.closest<HTMLDivElement>(
+                                    ".right-panel-tab-list",
+                                  );
+                                if (list) beginNativeDrag(event, tab.id, list);
                                 // 面板内部拖拽：用独立 MIME 携带 tab id——拖到别组
                                 // tab 栏即合并进该组，拖到内容区边缘即拆分成新组。
                                 event.dataTransfer.setData(

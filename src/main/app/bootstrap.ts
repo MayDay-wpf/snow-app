@@ -8,6 +8,7 @@ import {
 } from "electron";
 import { APP_ICON_PATH, APP_USER_MODEL_ID, isMacOS } from "./constants";
 import { initializeApplicationServices } from "./applicationServices";
+import { onMainLocaleChange, tMain } from "../i18n/mainI18n";
 import { createWindow, getMainWindow, markCloseConfirmed } from "./mainWindow";
 import { markDetachedPanelsQuitting } from "./detachedPanelWindow";
 import { initDetachedPanelWindowState } from "./detachedPanelWindowState";
@@ -200,10 +201,37 @@ export const bootstrapApplication = (): void => {
   app.setAppUserModelId(APP_USER_MODEL_ID);
 
   app.whenReady().then(() => {
-    // macOS 应用菜单栏不可省略：只保留应用名菜单，去掉 File/Edit/View/Window/Help。
-    Menu.setApplicationMenu(
-      isMacOS ? Menu.buildFromTemplate([{ role: "appMenu" }]) : null,
-    );
+    // macOS 的 Cmd+A/C/V 等原生快捷键依赖编辑菜单。
+    if (isMacOS) {
+      const applyMenu = (): void => {
+        Menu.setApplicationMenu(
+          Menu.buildFromTemplate([
+            { role: "appMenu" },
+            {
+              role: "editMenu",
+              label: tMain("editMenu.title"),
+              submenu: [
+                { role: "undo", label: tMain("editMenu.undo") },
+                { role: "redo", label: tMain("editMenu.redo") },
+                { type: "separator" },
+                { role: "cut", label: tMain("contextMenu.cut") },
+                { role: "copy", label: tMain("contextMenu.copy") },
+                { role: "paste", label: tMain("contextMenu.paste") },
+                {
+                  role: "pasteAndMatchStyle",
+                  label: tMain("editMenu.pasteAndMatchStyle"),
+                },
+                { role: "selectAll", label: tMain("contextMenu.selectAll") },
+              ],
+            },
+          ]),
+        );
+      };
+      applyMenu();
+      onMainLocaleChange(applyMenu);
+    } else {
+      Menu.setApplicationMenu(null);
+    }
     nativeTheme.themeSource = "system";
 
     // 注册 theme-bg:// 自定义协议处理器，使渲染进程能加载本地背景图。
