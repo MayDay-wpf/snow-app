@@ -1,5 +1,8 @@
 export type OpenProjectMode = "current" | "new-tab";
 
+/** 批量关闭工作 Tab 的范围：除目标外全部 / 目标右侧 / 目标左侧 / 全部。 */
+export type CloseTabsScope = "others" | "right" | "left" | "all";
+
 export type OpenProjectRequest = {
   directoryId: string;
   projectName?: string;
@@ -12,6 +15,7 @@ type WorkspaceCommandMap = {
   openProject: OpenProjectRequest;
   closeActiveTab: Record<string, never>;
   closeTab: { tabId: string };
+  closeTabs: { tabId: string; scope: CloseTabsScope };
   activateTab: { tabId: string };
   activateTabIndex: { index: number };
   cycleTab: { reverse: boolean };
@@ -69,6 +73,9 @@ export const workspaceCommands = {
   },
   closeTab(tabId: string): void {
     emit("closeTab", { tabId });
+  },
+  closeTabs(tabId: string, scope: CloseTabsScope): void {
+    emit("closeTabs", { tabId, scope });
   },
   activateTab(tabId: string): void {
     emit("activateTab", { tabId });

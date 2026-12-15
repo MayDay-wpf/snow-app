@@ -1610,6 +1610,7 @@ export const App = (): React.JSX.Element => {
         />
         <ProjectWorkspaceBridge
           activeDirectory={activeDirectory}
+          activeMainView={activeMainView}
           onActiveDirectoryChange={handleActiveDirectoryChange}
           onSelectMainView={setActiveMainView}
         />

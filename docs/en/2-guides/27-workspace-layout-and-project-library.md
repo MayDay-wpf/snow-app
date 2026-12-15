@@ -28,6 +28,7 @@ If the main canvas is showing the project library when you switch to Classic, th
 - Status dots: orange means waiting for approval; blue-green breathing means running in the background; green means just finished; a collection color or gray means idle. Background session state is aggregated onto the project tab.
 - The `+` button to the right of the tabs opens the quick-switch palette in **Open project in new tab** mode. When tabs overflow, the button stays pinned to the right edge of the scroll container.
 - Close buttons, middle-click close, horizontal scrolling, and scroll-into-view for the active tab are supported.
+- Right-click a tab for Close, Close other tabs, Close tabs to the right, Close tabs to the left, and Close all tabs. Bulk-close entries appear only when they would close at least one other tab.
 - The tab list and active index are persisted and restored after a restart.
 
 ### 2.2 Sidebar

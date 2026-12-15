@@ -8336,6 +8336,11 @@ export const en = {
   "projectTabs.openLibrary": "Open project library",
   "projectTabs.shortcutHint": "Ctrl+1-9 jump · Ctrl+Tab switch · Ctrl+W close",
   "projectTabs.closeLast": "Keep at least one work tab",
+  "projectTabs.closeOthers": "Close other tabs",
+  "projectTabs.closeToRight": "Close tabs to the right",
+  "projectTabs.closeToLeft": "Close tabs to the left",
+  "projectTabs.closeAll": "Close all tabs",
+  "projectTabs.contextMenu": "Project tab actions",
   "projectLibrary.title": "All projects",
   "projectLibrary.subtitle":
     "Manage every project, collection, tag and archive",

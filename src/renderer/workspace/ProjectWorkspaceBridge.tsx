@@ -15,15 +15,20 @@ import {
 } from "./workspaceLayoutStore";
 import {
   activateProjectTab,
+  closeAllProjectTabs,
+  closeOtherProjectTabs,
   closeProjectTab,
+  closeProjectTabsToLeft,
+  closeProjectTabsToRight,
   findMruTabForProject,
   getProjectWorkspaceState,
+  hasPersistedTabsState,
   openProjectTab,
   syncProjectTabSession,
   touchProject,
   updateProjectTab,
 } from "./projectWorkspaceStore";
-import type { OpenProjectRequest } from "./workspaceCommands";
+import type { CloseTabsScope, OpenProjectRequest } from "./workspaceCommands";
 import { workspaceCommands } from "./workspaceCommands";
 import {
   ensureWorkspaceCatalog,
@@ -32,6 +37,7 @@ import {
 
 type ProjectWorkspaceBridgeProps = {
   activeDirectory: WorkspaceDirectoryRecord | null;
+  activeMainView: MainContentView;
   onActiveDirectoryChange: (directory: WorkspaceDirectoryRecord | null) => void;
   onSelectMainView: (view: MainContentView) => void;
 };
@@ -98,6 +104,7 @@ const useProjectTabShortcuts = (): void => {
 
 export const ProjectWorkspaceBridge = ({
   activeDirectory,
+  activeMainView,
   onActiveDirectoryChange,
   onSelectMainView,
 }: ProjectWorkspaceBridgeProps): null => {
@@ -114,6 +121,7 @@ export const ProjectWorkspaceBridge = ({
   const layoutMode = useWorkspaceLayoutMode();
 
   const navigationRef = useRef(0);
+  const navigationDirectoryRef = useRef<string | null>(null);
   const activeDirectoryRef = useRef(activeDirectory);
   const onActiveDirectoryChangeRef = useRef(onActiveDirectoryChange);
   const onSelectMainViewRef = useRef(onSelectMainView);
@@ -136,13 +144,42 @@ export const ProjectWorkspaceBridge = ({
     ensureWorkspaceCatalog();
   }, []);
 
-  const activateDirectory = async (directoryId: string): Promise<boolean> => {
+  const activateDirectory = async (
+    directoryId: string,
+    isCurrent?: () => boolean,
+  ): Promise<boolean> => {
+    if (isCurrent && !isCurrent()) {
+      return false;
+    }
     if (activeDirectoryRef.current?.directoryId === directoryId) {
       return true;
     }
     try {
       const directories =
         await window.snow.activateWorkspaceDirectory(directoryId);
+      if (isCurrent && !isCurrent()) {
+        // 过期请求不覆盖新目标；仅在渲染层目标已确定（没有更新的在途导航）
+        // 时把主进程活动目录拉回，并显式记录回滚失败。
+        const desiredDirectoryId =
+          navigationDirectoryRef.current ??
+          activeDirectoryRef.current?.directoryId ??
+          null;
+        if (
+          desiredDirectoryId &&
+          desiredDirectoryId !== directoryId &&
+          desiredDirectoryId === activeDirectoryRef.current?.directoryId
+        ) {
+          try {
+            await window.snow.activateWorkspaceDirectory(desiredDirectoryId);
+          } catch (error) {
+            console.warn(
+              "Failed to restore workspace directory after stale activation",
+              error,
+            );
+          }
+        }
+        return false;
+      }
       const next =
         directories.find(
           (directory) =>
@@ -169,7 +206,8 @@ export const ProjectWorkspaceBridge = ({
     requestId: number,
   ): Promise<void> => {
     const isCurrent = (): boolean => navigationRef.current === requestId;
-    const activated = await activateDirectory(tab.projectId);
+    navigationDirectoryRef.current = tab.projectId;
+    const activated = await activateDirectory(tab.projectId, isCurrent);
     if (!activated || !isCurrent()) {
       return;
     }
@@ -191,6 +229,9 @@ export const ProjectWorkspaceBridge = ({
             undefined,
             tab.projectId,
           );
+          if (!isCurrent()) {
+            return;
+          }
           requestChatScrollToBottom(tab.sessionId);
         } catch (error) {
           console.warn(
@@ -229,6 +270,9 @@ export const ProjectWorkspaceBridge = ({
           },
           tab.projectId,
         );
+        if (!isCurrent()) {
+          return;
+        }
         requestChatScrollToBottom(record.conversationId);
       } catch (error) {
         console.warn("Failed to open workspace tab conversation", error);
@@ -384,6 +428,9 @@ export const ProjectWorkspaceBridge = ({
       return;
     }
     if (!nextTab) {
+      navigationDirectoryRef.current =
+        activeDirectoryRef.current?.directoryId ?? null;
+      navigationRef.current += 1;
       onSelectMainViewRef.current("project-library");
       return;
     }
@@ -400,6 +447,52 @@ export const ProjectWorkspaceBridge = ({
       return;
     }
     await closeTabById(activeTabId);
+  };
+
+  /**
+   * 批量关闭工作 Tab：先在 store 内一次性提交关闭结果，
+   * 再按新的激活 Tab 决定导航；全部关闭时回落到项目库。
+   */
+  const closeTabsById = async (
+    tabId: string,
+    scope: CloseTabsScope,
+  ): Promise<void> => {
+    if (getWorkspaceLayoutMode() === "classic") {
+      return;
+    }
+    const activeBefore = getProjectWorkspaceState().activeTabId;
+    switch (scope) {
+      case "others":
+        closeOtherProjectTabs(tabId);
+        break;
+      case "right":
+        closeProjectTabsToRight(tabId);
+        break;
+      case "left":
+        closeProjectTabsToLeft(tabId);
+        break;
+      case "all":
+        closeAllProjectTabs();
+        break;
+    }
+    const stateAfter = getProjectWorkspaceState();
+    const activeAfter = stateAfter.activeTabId;
+    if (!activeAfter) {
+      navigationDirectoryRef.current =
+        activeDirectoryRef.current?.directoryId ?? null;
+      navigationRef.current += 1;
+      onSelectMainViewRef.current("project-library");
+      return;
+    }
+    if (activeAfter === activeBefore) {
+      return;
+    }
+    const nextTab = stateAfter.tabs.find((tab) => tab.tabId === activeAfter);
+    if (!nextTab) {
+      return;
+    }
+    const requestId = ++navigationRef.current;
+    await navigateToTab(nextTab, requestId);
   };
 
   const openNewTab = async (): Promise<void> => {
@@ -477,6 +570,12 @@ export const ProjectWorkspaceBridge = ({
     const unsubCloseTab = workspaceCommands.on("closeTab", ({ tabId }) => {
       void closeTabById(tabId);
     });
+    const unsubCloseTabs = workspaceCommands.on(
+      "closeTabs",
+      ({ tabId, scope }) => {
+        void closeTabsById(tabId, scope);
+      },
+    );
     const unsubActivateTab = workspaceCommands.on(
       "activateTab",
       ({ tabId }) => {
@@ -496,12 +595,15 @@ export const ProjectWorkspaceBridge = ({
       unsubOpen();
       unsubClose();
       unsubCloseTab();
+      unsubCloseTabs();
       unsubActivateTab();
       unsubIndex();
       unsubCycle();
       unsubNewTab();
     };
   }, []);
+
+  const didHydrateTabsRef = useRef(false);
 
   useEffect(() => {
     if (layoutMode === "classic") {
@@ -512,6 +614,18 @@ export const ProjectWorkspaceBridge = ({
       return;
     }
     const current = getProjectWorkspaceState();
+    const isInitialHydration = !didHydrateTabsRef.current;
+    didHydrateTabsRef.current = true;
+    if (current.tabs.length === 0) {
+      // 空 Tab 列表只在用户真正进入聊天视图时补开，避免切到备忘录、设置等
+      // 视图时在后台重建；重启时保留持久化的空列表（首次启动除外）。
+      if (activeMainView !== "chat") {
+        return;
+      }
+      if (isInitialHydration && hasPersistedTabsState()) {
+        return;
+      }
+    }
     const activeTab = current.tabs.find(
       (tab) => tab.tabId === current.activeTabId,
     );
@@ -542,6 +656,7 @@ export const ProjectWorkspaceBridge = ({
   }, [
     activeDirectory,
     activeConversationId,
+    activeMainView,
     conversationDirectoryId,
     layoutMode,
     summary,
