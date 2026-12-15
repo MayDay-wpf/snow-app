@@ -19,7 +19,11 @@ import {
   takeNextQueuedMessage,
   takePendingSteering,
 } from "../utils/pendingInputs";
-import { rejectionKeepsAiFlow } from "../utils/conversationTypes";
+import {
+  CHAT_MESSAGE_PAGE_SIZE,
+  rejectionKeepsAiFlow,
+  toMessageRecordRefs,
+} from "../utils/conversationTypes";
 import {
   settledResult,
   awaitSettledSubAgentResult,
@@ -28,6 +32,7 @@ import {
 } from "./subAgentRunResults";
 import { recordSkippedSubAgentTools } from "./subAgentSkippedTools";
 import {
+  buildConversationMessages,
   createMessageId,
   deleteCheckpoints,
   directoryIdToPath,
@@ -38,6 +43,7 @@ import {
   inheritConversationWorktreeBinding,
   parseToolCalls,
   resolveConversationWorkspacePath,
+  tokenUsageFromMessageRecords,
   updateFirstMatchingToolCall,
 } from "../utils/conversationHelpers";
 import { resolveResponseDisposition } from "../utils/responseDisposition";
@@ -2253,6 +2259,64 @@ const finishSubAgentSession = (
   });
 };
 
+/** continue 前把已有子代理会话的持久化历史载入内存，避免空占位吞掉旧历史。 */
+const hydrateContinuedSubAgentHistory = async (
+  ctx: ConversationContextValue,
+  conversationId: string,
+  projectId: string,
+): Promise<void> => {
+  try {
+    const inFlight = ctx.historyLoadPromisesRef.current.get(conversationId);
+    if (inFlight) {
+      await inFlight.catch(() => undefined);
+    }
+    if ((ctx.sessionsRef.current[conversationId]?.messages.length ?? 0) > 0) {
+      return;
+    }
+    const [page, record] = await Promise.all([
+      window.snow.listChatMessagesPaginated(
+        conversationId,
+        "",
+        CHAT_MESSAGE_PAGE_SIZE,
+      ),
+      window.snow.getChatConversation(conversationId).catch(() => null),
+    ]);
+    if (page.items.length === 0) {
+      return;
+    }
+    const messages = buildConversationMessages(page.items);
+    ctx.ensureSession(conversationId, projectId);
+    const runtimeRef = ctx.sessionsRefData.current.get(conversationId);
+    if (runtimeRef) {
+      runtimeRef.checkpointIds = page.checkpointIds;
+    }
+    ctx.setSessions((prev) => {
+      const session = prev[conversationId];
+      if (!session || session.messages.length > 0) {
+        return prev;
+      }
+      return {
+        ...prev,
+        [conversationId]: {
+          ...session,
+          messages,
+          messageRecords: toMessageRecordRefs(page.items),
+          summary: record?.summary || record?.title || session.summary,
+          hasMoreMessages: page.hasMore,
+          isInitialHistoryLoaded: true,
+          lastAccessedAt: Date.now(),
+          baselineCheckpointId:
+            page.checkpointIds[0] ?? session.baselineCheckpointId,
+          tokenUsage:
+            tokenUsageFromMessageRecords(page.items) ?? session.tokenUsage,
+        },
+      };
+    });
+  } catch {
+    // 历史载入失败不阻断继续运行，运行结束或重新打开时仍可从数据库恢复。
+  }
+};
+
 const dispatchPreparedSubAgentRun = async (
   prepared: PreparedRun,
 ): Promise<string> => {
@@ -2442,6 +2506,13 @@ const dispatchPreparedSubAgentRun = async (
             throw new Error(
               "CONFIGURATION_ERROR: sub-agent workspace binding changed after dispatch",
             );
+          if (prepared.operation === "continue") {
+            await hydrateContinuedSubAgentHistory(
+              ctx,
+              actualConversationId,
+              scope.projectId,
+            );
+          }
           ctx.ensureSession(actualConversationId, scope.projectId);
           const ref = ctx.sessionsRefData.current.get(actualConversationId);
           if (!ref)

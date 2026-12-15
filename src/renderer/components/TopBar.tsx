@@ -962,7 +962,7 @@ export const TopBar = ({
           />
         ) : activeView === "project-library" ? null : (
           <>
-            {!isSubAgentConversation ? <CheckpointTimelineButton /> : null}
+            <CheckpointTimelineButton allowRollback={!isSubAgentConversation} />
             <TodoPanelButton
               messages={messages}
               conversationId={activeConversationId}

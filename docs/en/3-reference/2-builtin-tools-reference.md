@@ -39,13 +39,13 @@ Listed in registration order:
 
 ### filesystem
 
-| Full tool name            | Purpose                                                            | Key parameters                                                                                                                      |
-| ------------------------- | ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `filesystem-read`         | Read file content (supports text, images, Office documents)        | `filePath`, `startLine`, `endLine`                                                                                                  |
-| `filesystem-replace_edit` | Fuzzy search-and-replace editing                                   | `filePath`, `searchContent`, `replaceContent`, `occurrence`                                                                         |
-| `filesystem-create`       | Create a new file (auto-creates parent directories)                | `filePath`, `content`, `overwrite`, `encoding`                                                                                      |
-| `filesystem-copy`         | Copy (or cut, with deleteSource) a line range into the target file | `filePath`, `sourceFilePath`, `sourceStartLine`, `sourceEndLine`, `targetLine`, `position`, `mode`, `targetEndLine`, `deleteSource` |
-| `filesystem-apply_patch`  | Apply a V4A structured diff patch (`create_file`, `update_file`, or `delete_file`), triggered by Responses `apply_patch_call` or relay function fallback | `operation` (`type`, `path`, `diff`) |
+| Full tool name            | Purpose                                                                                                                                                  | Key parameters                                                                                                                      |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `filesystem-read`         | Read file content (supports text, images, Office documents)                                                                                              | `filePath`, `startLine`, `endLine`                                                                                                  |
+| `filesystem-replace_edit` | Fuzzy search-and-replace editing                                                                                                                         | `filePath`, `searchContent`, `replaceContent`, `occurrence`                                                                         |
+| `filesystem-create`       | Create a new file (auto-creates parent directories)                                                                                                      | `filePath`, `content`, `overwrite`, `encoding`                                                                                      |
+| `filesystem-copy`         | Copy (or cut, with deleteSource) a line range into the target file                                                                                       | `filePath`, `sourceFilePath`, `sourceStartLine`, `sourceEndLine`, `targetLine`, `position`, `mode`, `targetEndLine`, `deleteSource` |
+| `filesystem-apply_patch`  | Apply a V4A structured diff patch (`create_file`, `update_file`, or `delete_file`), triggered by Responses `apply_patch_call` or relay function fallback | `operation` (`type`, `path`, `diff`)                                                                                                |
 
 ### bash
 
@@ -567,15 +567,31 @@ that stay alive across multiple calls), complementary to `bash-terminal-execute`
 
 Desktop control (screenshots and mouse/keyboard input). **Off by default**; enable it per project in the MCP panel. Both tools are dispatched by a required `action`.
 
-| Full tool name        | Purpose                                                                                                                                                                                                                                                          | Key parameters                                                                                                                                                                                                         |
-| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `computer-use-screen` | `info`: list displays (index, global position, size, scale factor), the current cursor position and platform permission status; `screenshot`: capture one display or a region of it as an image, with the pixel-to-screen conversion formula and cursor position | `action` (`info` / `screenshot`), `display` (display index, default 0), `region` (`x`, `y`, `width`, `height` in display-local logical pixels), `maxWidth` (200-4000, default 1280), `format` (`jpeg` default / `png`) |
-| `computer-use-act`    | Mouse and keyboard actions; every call shares one global input lock. `steps` runs the whole list atomically and validates it before anything runs                                                                                                                | `action` (see below) plus its fields; also `screenshotAfter`, `continueOnError`, `display`, `region`, `maxWidth`, `format`                                                                                             |
+`screenshot` and `screenshotAfter` try to include a foreground accessibility tree (macOS Accessibility or Windows UI Automation). Set `accessibility:false` for image only. `maxNodes` limits rows (default 80, range 1–200). Rows include `ref`, parent row, role, label, global bounds and center, image pixel, enabled and focused states. Only elements centered inside the capture are included. Labels may contain sensitive text. If unavailable, use the image coordinates.
+
+Use `ref` instead of `x/y` for `move`, `click`, `type` or `scroll`, including in steps. References last up to 120 seconds across the latest eight snapshots. The tool checks identity and center hit before using the system pointer. Capture again if the target changed or is obstructed.
+
+#### Window mode (background control and isolation)
+
+- `action=windows`: list usable windows with `windowId` (`pid:windowId`), app, title and global bounds. Read-only.
+- `action=tree`: accessibility tree of one window only. No pixels and no screen-recording permission.
+- `action=screenshot` with `windowId`: capture only that window, including while it stays in the background. Cannot be combined with `display` or `region`.
+- `act` with `windowId`: only `invoke` and `set-value`, executed through the native accessibility API. The system cursor is never moved, the window is never activated, and pixels outside it are never read.
+- A failed native action reports an error and never falls back to global mouse or keyboard input. References are bound to their window and must be reacquired after switching.
+- The target window must be visible and not minimized; hidden or minimized windows are rejected, never restored automatically.
+- macOS (AXUIElement) and Windows (UI Automation) only; Linux window mode is unsupported.
+
+| Full tool name        | Purpose                                                                                                                                                                                       | Key parameters                                                                                               |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `computer-use-screen` | `info`: displays, cursor and permissions; `windows`: usable window list; `tree`: one window's accessibility tree; `screenshot`: a display/region, or only the window when `windowId` is given | `action` (`info` / `windows` / `tree` / `screenshot`), `windowId`, `display`, `region`, `maxWidth`, `format` |
+| `computer-use-act`    | Desktop mouse and keyboard; with `windowId` it uses background accessibility `invoke` / `set-value` without taking focus; all actions share one global operation lock                         | `action`, `windowId`, `ref`, `x`/`y`, `steps`, `screenshotAfter`, `continueOnError`                          |
 
 `computer-use-act` `action` values (a single action's fields have the same names as the matching step type):
 
 | `action`                                 | Purpose                                                                                         | Key parameters                                                                                  |
 | ---------------------------------------- | ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `invoke`                                 | Presses a control in the background (needs `windowId` + `ref`); no cursor movement, no focus    | `windowId`, `ref`                                                                               |
+| `set-value`                              | Replaces the value of an ordinary editable text control in the background                       | `windowId`, `ref`, `text`                                                                       |
 | `move`                                   | Move the cursor (`durationMs` > 0 gives a smooth move; default is an instant move)              | `x`, `y`, `durationMs`                                                                          |
 | `click`                                  | Single, double or triple click, or a press-and-hold (`holdMs` > 0)                              | `x?`, `y?`, `button`, `clicks` (1-3), `holdMs`, `intervalMs`, `moveDurationMs`                  |
 | `drag`                                   | Press at the start point and release at the end point                                           | `x?`, `y?`, `toX`, `toY`, `button`, `holdMs`, `durationMs`, `preMoveDurationMs`, `releaseAtEnd` |
@@ -587,15 +603,15 @@ Desktop control (screenshots and mouse/keyboard input). **Off by default**; enab
 | `wait`                                   | Pause so UI animations or menus can finish                                                      | `ms` (10-2000, default 250)                                                                     |
 | `steps`                                  | Runs several of the actions above in order, atomically, up to 32 steps                          | `actions` (each item has `type`; other fields match a single action)                            |
 
-> `info` from `computer-use-screen` is read-only. `screenshot` and `computer-use-act` require tool approval.
+> `info`, `windows` and `tree` from `computer-use-screen` are read-only. `screenshot` (including window mode) and `computer-use-act` require tool approval. With `windowId` only `invoke` and `set-value` are accepted.
 
 ### toolSearch
 
 Tool search, exposed when the project has an enabled tool plugin or an MCP server with `deferLoading` enabled. Plugin tools and deferred servers' tools never enter the request context directly; the agent searches on demand and matched tools are injected into the next request.
 
-| Full tool name           | Purpose                                                                                                                                                                            | Key parameters                                                                                                            |
-| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `toolSearch-tool-search` | Read-only listing of installed tool plugin metadata and enabled state (rendered as **Plugin Directory**); does not start plugin servers | `action` (fixed to `list`)                                                                                                |
+| Full tool name           | Purpose                                                                                                                                                                                    | Key parameters                                                                                                            |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- |
+| `toolSearch-tool-search` | Read-only listing of installed tool plugin metadata and enabled state (rendered as **Plugin Directory**); does not start plugin servers                                                    | `action` (fixed to `list`)                                                                                                |
 | `toolSearch-discover`    | Searches enabled tool plugins, deferred MCP servers, and deferred built-in tools by keyword (rendered as **Discover Local Tools**); matched tools are added to `tools` in the next request | `query` (required), `server` (exact public server name returned by an earlier search), `limit` (positive integer, capped) |
 
 > `toolSearch-discover` only changes which tools are visible; it grants no permission. Plugin tools and deferred server tools still go through the normal tool approval flow.

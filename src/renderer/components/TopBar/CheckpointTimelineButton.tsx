@@ -645,7 +645,14 @@ HistoryRow.displayName = "HistoryRow";
  *  纯读 manifest 的条目统计；行点击展开该轮文件变更，行首编号点击定位到
  *  消息（复用聊天区的锚点保留翻页）。键盘、搜索、排序、固定等交互保留。
  */
-export const CheckpointTimelineButton = (): React.JSX.Element | null => {
+type CheckpointTimelineButtonProps = {
+  /** 子代理会话只读，不提供回滚入口。 */
+  allowRollback?: boolean;
+};
+
+export const CheckpointTimelineButton = ({
+  allowRollback = true,
+}: CheckpointTimelineButtonProps): React.JSX.Element | null => {
   const { t } = useI18n();
   const shortcutLabel = useShortcutLabel("openUserMessageRail");
   const {
@@ -1581,6 +1588,7 @@ export const CheckpointTimelineButton = (): React.JSX.Element | null => {
   );
 
   const rollbackDisabled =
+    !allowRollback ||
     isStreaming ||
     isAborting ||
     Boolean(rollbackPreview) ||
@@ -1794,7 +1802,11 @@ export const CheckpointTimelineButton = (): React.JSX.Element | null => {
                     void locateMessage(numericTarget.item.messageId)
                   }
                 >
-                  <CornerDownLeft size={12} strokeWidth={2} aria-hidden="true" />
+                  <CornerDownLeft
+                    size={12}
+                    strokeWidth={2}
+                    aria-hidden="true"
+                  />
                   {t("chat.userMessageRail.goToMessageNumber", {
                     values: { number: numericTarget.ordinal },
                   })}

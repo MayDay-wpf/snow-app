@@ -290,6 +290,11 @@ impl InputController {
 /// 全局控制器：失败（如无 X11）时保持 None，下次调用重试初始化。
 static CONTROLLER: OnceLock<Mutex<Option<InputController>>> = OnceLock::new();
 
+pub(super) fn lock_actions() -> std::sync::MutexGuard<'static, ()> {
+    static ACTIONS: Mutex<()> = Mutex::new(());
+    ACTIONS.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 /// 键鼠操作前置检查：平台权限（macOS 辅助功能）。
 pub fn ensure_input_permission() -> Result<(), Failure> {
     if platform::has_input_permission() {
@@ -341,16 +346,21 @@ pub fn mouse_location() -> Result<(i32, i32), Failure> {
 /// （continue_on_error=false）或记录后继续；返回已执行步骤
 /// 的结果与结束时鼠标位置。
 pub fn run_action_chain(
-    actions: &[ChainAction],
+    actions: &[super::chain::Step],
     continue_on_error: bool,
 ) -> Result<(Vec<ChainStepOutcome>, Option<(i32, i32)>), Failure> {
     ensure_input_permission()?;
+    let _guard = lock_actions();
     with_controller(|controller| {
         let mut outcomes = Vec::with_capacity(actions.len());
-        for action in actions {
-            let error = execute_chain_action(controller, action)
-                .err()
-                .map(|message| Failure::classify(Domain::Input, message));
+        for step in actions {
+            let action = &step.action;
+            // 必须在输入锁内逐步复核，前一步可能改变界面。
+            let error = step.target.as_ref().map_or(Ok(()), |target| target.verify())
+                .map_err(Failure::usage)
+                .and_then(|_| execute_chain_action(controller, action)
+                    .map_err(|message| Failure::classify(Domain::Input, message)))
+                .err();
             let aborted = error.is_some() && !continue_on_error;
             outcomes.push(ChainStepOutcome {
                 detail: super::chain::describe_action(action),

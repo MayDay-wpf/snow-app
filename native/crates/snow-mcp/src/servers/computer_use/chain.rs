@@ -90,8 +90,32 @@ pub struct ChainStepOutcome {
     pub error: Option<Failure>,
 }
 
-/// 解析并校验整个动作链；任一步非法则报错且不执行任何动作。
-pub fn parse_actions(args: &Value) -> napi::Result<Vec<ChainAction>> {
+/// 坐标预解析，命中在执行前复核。
+pub struct Step {
+    pub action: ChainAction,
+    pub target: Option<super::accessibility::Target>,
+}
+
+fn parse_step(raw: &Value) -> napi::Result<Step> {
+    if raw.get("windowId").is_some() {
+        return Err(napi_error("windowId belongs on the entire act request".into()));
+    }
+    let Some(key) = raw.get("ref") else {
+        return Ok(Step { action: parse_action(raw)?, target: None });
+    };
+    if !matches!(raw["type"].as_str(), Some("move" | "click" | "type" | "scroll"))
+        || raw.get("x").is_some() || raw.get("y").is_some()
+        || raw_i64(raw, "moveDurationMs").unwrap_or(0) > 0 {
+        return Err(napi_error("Use ref only for move/click/type/scroll, without x/y or moveDurationMs".into()));
+    }
+    let target = super::accessibility::Target::lookup(key.as_str().unwrap_or_default()).map_err(napi_error)?;
+    let mut resolved = raw.clone();
+    resolved["x"] = json!(target.point.0);
+    resolved["y"] = json!(target.point.1);
+    Ok(Step { action: parse_action(&resolved)?, target: Some(target) })
+}
+
+pub fn parse_actions(args: &Value) -> napi::Result<Vec<Step>> {
     let actions = args
         .get("actions")
         .and_then(Value::as_array)
@@ -109,7 +133,7 @@ pub fn parse_actions(args: &Value) -> napi::Result<Vec<ChainAction>> {
     }
     let mut parsed = Vec::with_capacity(actions.len());
     for (index, raw) in actions.iter().enumerate() {
-        let action = parse_action(raw)
+        let action = parse_step(raw)
             .map_err(|error| napi_error(format!("actions[{index}]: {}", error.reason)))?;
         parsed.push(action);
     }
