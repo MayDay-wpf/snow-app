@@ -34458,6 +34458,12 @@ button.user-message-source:hover {
   font-variant-numeric: tabular-nums;
 }
 
+.oauth-quota-row.is-total .oauth-quota-row-label,
+.oauth-quota-row.is-total .oauth-quota-row-value {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
 .oauth-quota-bar {
   height: 6px;
   overflow: hidden;

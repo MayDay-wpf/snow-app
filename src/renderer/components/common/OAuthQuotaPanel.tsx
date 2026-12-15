@@ -1,4 +1,10 @@
-import { AlertCircle, ChartPie, ChevronDown, RefreshCw } from "lucide-react";
+import {
+  AlertCircle,
+  ChartPie,
+  ChevronDown,
+  RefreshCw,
+  Wallet,
+} from "lucide-react";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type {
   ApiConfigRecord,
@@ -124,6 +130,50 @@ const isOAuthApiConfig = (config: ApiConfigRecord): boolean => {
   }
 };
 
+/** 官方 DeepSeek API 主机判定（忽略大小写与路径）。 */
+const isOfficialDeepSeekBaseUrl = (baseUrl: string): boolean => {
+  try {
+    const url = new URL(baseUrl.trim());
+    return (
+      (url.protocol === "https:" || url.protocol === "http:") &&
+      url.hostname.toLowerCase() === "api.deepseek.com"
+    );
+  } catch {
+    return false;
+  }
+};
+
+/** 支持查询的档案：OAuth 订阅或官方 DeepSeek API。 */
+const isQuotaSupportedConfig = (config: ApiConfigRecord): boolean =>
+  isOAuthApiConfig(config) || isOfficialDeepSeekBaseUrl(config.baseUrl);
+
+const currencySymbol = (currency: string): string => {
+  switch (currency.toUpperCase()) {
+    case "CNY":
+      return "¥";
+    case "USD":
+      return "$";
+    default:
+      return `${currency} `;
+  }
+};
+
+const formatBalanceAmount = (
+  currency: string,
+  amount: string,
+  locale: string,
+): string => {
+  const value = Number(amount);
+  if (!Number.isFinite(value)) {
+    return `${currencySymbol(currency)}${amount}`;
+  }
+  const formatted = new Intl.NumberFormat(locale, {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(value);
+  return `${currencySymbol(currency)}${formatted}`;
+};
+
 const formatDateTime = (timestampMs: number, locale: string): string =>
   new Date(timestampMs).toLocaleString(locale, {
     month: "2-digit",
@@ -190,8 +240,11 @@ function readMinutes(name: string): number {
 }
 
 export function useQuotaRefresh(config: ApiConfigRecord | null) {
-  const name = config && isOAuthApiConfig(config) ? config.profileName : "";
-  const minutes = useSyncExternalStore(subscribeQuota, () => name ? readMinutes(name) : 0);
+  const name =
+    config && isQuotaSupportedConfig(config) ? config.profileName : "";
+  const minutes = useSyncExternalStore(subscribeQuota, () =>
+    name ? readMinutes(name) : 0,
+  );
   useEffect(() => {
     if (!name || !minutes) return;
     const tick = () => void refreshQuota(name);
@@ -242,13 +295,23 @@ export const OAuthQuotaPanel = ({
     void refreshQuota(profileName);
   };
 
-  if (!config || !isOAuthApiConfig(config)) {
+  if (
+    !config ||
+    (!isOAuthApiConfig(config) && !isOfficialDeepSeekBaseUrl(config.baseUrl))
+  ) {
     return null;
   }
 
+  const isBalanceView =
+    isOfficialDeepSeekBaseUrl(config.baseUrl) ||
+    snapshot?.provider === "deepseek";
+  const title = isBalanceView
+    ? t("chat.oauthQuota.balanceTitle")
+    : t("chat.oauthQuota.title");
   const plan = snapshot?.plan ?? null;
   const planLabel = plan ? (PLAN_LABELS[plan] ?? plan) : null;
   const groups = snapshot?.groups ?? [];
+  const balances = snapshot?.balances ?? [];
 
   return (
     <div className="oauth-quota">
@@ -259,8 +322,16 @@ export const OAuthQuotaPanel = ({
           aria-expanded={expanded}
           title={
             expanded
-              ? t("chat.oauthQuota.collapse")
-              : t("chat.oauthQuota.expand")
+              ? t(
+                  isBalanceView
+                    ? "chat.oauthQuota.collapseBalance"
+                    : "chat.oauthQuota.collapse",
+                )
+              : t(
+                  isBalanceView
+                    ? "chat.oauthQuota.expandBalance"
+                    : "chat.oauthQuota.expand",
+                )
           }
           type="button"
         >
@@ -268,10 +339,8 @@ export const OAuthQuotaPanel = ({
             size={14}
             className={`oauth-quota-chevron${expanded ? "" : " is-collapsed"}`}
           />
-          <ChartPie size={14} />
-          <span className="oauth-quota-title">
-            {t("chat.oauthQuota.title")}
-          </span>
+          {isBalanceView ? <Wallet size={14} /> : <ChartPie size={14} />}
+          <span className="oauth-quota-title">{title}</span>
           {planLabel && <span className="oauth-quota-plan">{planLabel}</span>}
         </button>
         {refresh && (
@@ -305,11 +374,21 @@ export const OAuthQuotaPanel = ({
           className="model-dropdown-action oauth-quota-refresh"
           onClick={handleRefresh}
           disabled={loading}
-          title={t("chat.oauthQuota.refresh")}
+          title={t(
+            isBalanceView
+              ? "chat.oauthQuota.refreshBalance"
+              : "chat.oauthQuota.refresh",
+          )}
           type="button"
         >
           <RefreshCw size={12} className={loading ? "spin" : undefined} />
-          <span>{t("chat.oauthQuota.refresh")}</span>
+          <span>
+            {t(
+              isBalanceView
+                ? "chat.oauthQuota.refreshBalance"
+                : "chat.oauthQuota.refresh",
+            )}
+          </span>
         </button>
       </div>
       {expanded && (
@@ -318,15 +397,75 @@ export const OAuthQuotaPanel = ({
             <div className="oauth-quota-error" role="alert">
               <AlertCircle size={13} />
               <span>
-                {t("chat.oauthQuota.failed", { values: { value: error } })}
+                {t(
+                  isBalanceView
+                    ? "chat.oauthQuota.failedBalance"
+                    : "chat.oauthQuota.failed",
+                  { values: { value: error } },
+                )}
               </span>
             </div>
           )}
-          {snapshot && groups.length === 0 && (
+          {snapshot && groups.length === 0 && balances.length === 0 && (
             <div className="oauth-quota-status">
-              {t("chat.oauthQuota.empty")}
+              {t(
+                isBalanceView
+                  ? "chat.oauthQuota.emptyBalance"
+                  : "chat.oauthQuota.empty",
+              )}
             </div>
           )}
+          {snapshot?.available === false && (
+            <div className="oauth-quota-error" role="alert">
+              <AlertCircle size={13} />
+              <span>{t("chat.oauthQuota.balanceUnavailable")}</span>
+            </div>
+          )}
+          {balances.map((balance) => (
+            <div key={balance.currency} className="oauth-quota-group">
+              <div className="oauth-quota-group-label">{balance.currency}</div>
+              {[
+                {
+                  key: "total",
+                  label: t("chat.oauthQuota.balanceTotal"),
+                  value: balance.total,
+                  emphasis: true,
+                },
+                {
+                  key: "toppedUp",
+                  label: t("chat.oauthQuota.balanceToppedUp"),
+                  value: balance.toppedUp,
+                  emphasis: false,
+                },
+                {
+                  key: "granted",
+                  label: t("chat.oauthQuota.balanceGranted"),
+                  value: balance.granted,
+                  emphasis: false,
+                },
+              ].map((row) =>
+                row.value == null ? null : (
+                  <div
+                    key={row.key}
+                    className={`oauth-quota-row${
+                      row.emphasis ? " is-total" : ""
+                    }`}
+                  >
+                    <div className="oauth-quota-row-head">
+                      <span className="oauth-quota-row-label">{row.label}</span>
+                      <span className="oauth-quota-row-value">
+                        {formatBalanceAmount(
+                          balance.currency,
+                          row.value,
+                          locale,
+                        )}
+                      </span>
+                    </div>
+                  </div>
+                ),
+              )}
+            </div>
+          ))}
           {groups.map((group) => (
             <div key={group.id} className="oauth-quota-group">
               <div className="oauth-quota-group-label">

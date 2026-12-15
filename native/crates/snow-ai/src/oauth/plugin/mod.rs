@@ -380,6 +380,8 @@ pub async fn fetch_quota(config: &ApiConfigRecord) -> Result<Option<QuotaSnapsho
             provider: metadata.provider,
             plan: None,
             groups: Vec::new(),
+            balances: Vec::new(),
+            available: None,
             fetched_at_ms: now_ms(),
         }));
     }
@@ -394,6 +396,8 @@ pub async fn fetch_quota(config: &ApiConfigRecord) -> Result<Option<QuotaSnapsho
         provider: metadata.provider,
         plan,
         groups: parse_quota_groups(value.get("groups")),
+        balances: Vec::new(),
+        available: None,
         fetched_at_ms: now_ms(),
     }))
 }
