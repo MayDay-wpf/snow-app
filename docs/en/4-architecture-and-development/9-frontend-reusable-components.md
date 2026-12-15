@@ -325,7 +325,7 @@ _Source anchor_: `src/renderer/components/common/AppErrorBoundary.tsx::AppErrorB
 
 ---
 
-## 5. Theme Color Architecture and Hardcoding Prohibition
+## 5. Theme Adaptation Architecture and Hardcoding Prohibition
 
 ### 5.1 Layered Theme Architecture
 
@@ -402,6 +402,51 @@ Hardcoding colors such as `#fff`, `#3b82f6`, or `rgba(...)` inside reusable comp
 
 ---
 
+### 5.5 Theme Adaptation of Icons, Radii, and Shadows
+
+Color is only half of theme adaptation. Radii, shadows, and icons are theme variables too: a hardcoded `border-radius: 10px` or an SVG with `fill="#333"` becomes the one element that clashes once dark mode is enabled or a Rococo / Win95 skin is applied.
+
+#### 1. Radii: consume tier tokens only
+
+| Usage                                                               | Token           | Light-mode baseline |
+| ------------------------------------------------------------------- | --------------- | ------------------- |
+| Inputs, buttons, tags, small badges, checkbox containers            | `--radius-sm`   | 6px                 |
+| Dropdown options, list rows, compact cards, tool-card headers       | `--radius-md`   | 8px                 |
+| Regular cards, panels, floating containers, settings table frames   | `--radius-lg`   | 12px                |
+| Large overlays, modals, empty-state containers                      | `--radius-xl`   | 16px                |
+| Pill buttons, status pills, square bases of avatars and round icons | `--radius-pill` | 999px               |
+
+- **No radius literals**: replace `border-radius: 8px` / `10px` / `12px` with the matching tier token. Skin layers (e.g. `preset-compact`) rewrite `--radius-*` as a group to tighten or enlarge the whole feel; literals do not follow, so radii drift apart inside the same view.
+- **No pixel nudging**: never write `7px`, `9px`, or `11px` to make something look "just right". If a tier feels wrong, the scenario belongs to an adjacent tier instead of a new scale.
+- **Circles use `--radius-pill`**: use `border-radius: 50%` for square elements that must be perfectly round, `--radius-pill` for capsule shapes; never `9999px`.
+- **Define the token first**: if a genuinely new tier is required, define it in `tokens.css` (plus per-skin values) and then consume it; never create a local exception inside one component.
+- **Converge legacy code as you touch it**: some historical `px` radii remain. When you modify that rule, switch it to a token; do not rewrite whole files and risk broad regressions.
+
+#### 2. Shadows and focus rings
+
+- Use only `--shadow-sm` / `--shadow-md` with `--surface-island` / `--surface-island-strong`; literals like `box-shadow: 0 4px 12px rgba(0,0,0,0.1)` are prohibited (black shadows vanish in dark mode and look dirty under skins).
+- Focus states use `--border-focus` or `--focus-ring` with no extra glow; per project convention, an input focus only tints the border with `var(--accent-color)` and adds no box-shadow halo.
+- Hover states rely on `--bg-hover` / `--bg-active` rather than fixed-opacity rgba layers; for translucent blends use `color-mix(in srgb, var(--token) 14%, transparent)`.
+
+#### 3. Icon selection
+
+| Need                         | Only allowed approach                                                  | Notes                                                                        |
+| ---------------------------- | ---------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| General UI icons             | `import { Search } from "lucide-react"`                                | Named imports keep tree-shaking; set dimensions with the `size` prop         |
+| Model / vendor brands        | `@lobehub/icons` (always through `ModelBrandIcon`)                     | Fuzzy matching and neutral fallback already exist; do not assemble logos     |
+| Plugin panels / scripts      | `api.ui.icon(name)`                                                    | The host provides lucide icons; never bundle `lucide-react` into a plugin    |
+| Decorative art, empty states | Inline SVG                                                             | `fill` / `stroke` must be `currentColor` or a semantic token                 |
+| Plugin manifest / metadata   | `lucide:IconName` or a relative asset path inside the plugin directory | Colored icons use an explicitly colored `.svg`/`.png`; `lucide:` is for mono |
+
+- **Never use emoji as icons or status markers**: glyphs vary across platforms, cannot follow theme colors, and are unreadable to screen readers — also inconsistent with the restrained enterprise style.
+- **Semantics first, never force a shape**: an icon must map to a real meaning. Injecting a meaningless glyph to "look consistent" is worse than keeping the original icon; when no icon matches, use none.
+- **Color inherits `currentColor`**: icons carry no color themselves; set `color: var(--text-secondary)` / `var(--accent-blue-text)` on the wrapper, and pair `--accent-*-bg` when a background is needed.
+- **Size and baseline follow text**: 14–16px by default, aligned on the same baseline; set via `size` / `width` / `height`, not `transform: scale()` (blurry edges).
+- **Accessibility**: decorative icons declare `aria-hidden="true"`; clickable icon buttons require `aria-label` or `title` with a hit area of at least 24×24px.
+- **No second icon library**: `react-icons`, `@heroicons/react`, `feather-icons` are never added; an exception must be justified and confirmed in review.
+
+---
+
 ## 6. Accessibility and Internationalization (A11y and i18n)
 
 1. **Localized Strings**: Every user-visible text, tooltip, and placeholder must consume `t(...)` from `useI18n()`, registered in `src/renderer/i18n/`.
@@ -423,4 +468,6 @@ Before merging a new reusable component, verify the following checklist:
 - [ ] **Clipping and Viewport Awareness**: Handle ancestor overflow clipping with portals and clamp floating coordinates to viewport edges.
 - [ ] **Performance Safeguards**: Enforce batch rendering, row ceilings, or lazy unmounting for large data inputs.
 - [ ] **Theme Token Compliance**: Rely on `tokens.css` variables for colors, borders, and shadows across dark and light presets.
+- [ ] **Radius Tiering**: Control and container radii use only `--radius-sm|md|lg|xl|pill` — no `px` literals, no pixel nudging.
+- [ ] **Icon Discipline**: Icons come from `lucide-react` (`api.ui.icon` inside plugins), 14–16px, colored via `currentColor`; no emoji, no second icon library, decorative icons marked `aria-hidden`.
 - [ ] **Bilingual Localization**: Register translation keys across English, Simplified Chinese, and Traditional Chinese dictionaries.

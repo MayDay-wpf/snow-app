@@ -200,7 +200,10 @@ export const bootstrapApplication = (): void => {
   app.setAppUserModelId(APP_USER_MODEL_ID);
 
   app.whenReady().then(() => {
-    Menu.setApplicationMenu(null);
+    // macOS 应用菜单栏不可省略：只保留应用名菜单，去掉 File/Edit/View/Window/Help。
+    Menu.setApplicationMenu(
+      isMacOS ? Menu.buildFromTemplate([{ role: "appMenu" }]) : null,
+    );
     nativeTheme.themeSource = "system";
 
     // 注册 theme-bg:// 自定义协议处理器，使渲染进程能加载本地背景图。
