@@ -1,9 +1,17 @@
-import { Plus, X } from "lucide-react";
+import {
+  ChevronsLeft,
+  ChevronsRight,
+  CopyX,
+  Plus,
+  X,
+  XCircle,
+} from "lucide-react";
 import {
   useCallback,
   useEffect,
   useMemo,
   useRef,
+  useState,
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
@@ -17,6 +25,7 @@ import {
   findCollectionForProject,
   useWorkspaceCatalog,
 } from "../../workspace/workspaceCatalog";
+import { ContextMenu, type ContextMenuItem } from "../common/ContextMenu";
 import { Tooltip } from "../common/Tooltip";
 import { OverlayScrollbar } from "../common/OverlayScrollbar";
 import { useChatConversationContext } from "../mainContent/chatMessages";
@@ -33,9 +42,17 @@ type TabStatus = {
   label: string;
 };
 
+type TabContextMenuState = {
+  tabId: string;
+  x: number;
+  y: number;
+};
+
 export function ProjectTabsBar(): React.JSX.Element {
   const { t } = useI18n();
   const { tabs, activeTabId } = useProjectWorkspaceStore();
+  const [tabContextMenu, setTabContextMenu] =
+    useState<TabContextMenuState | null>(null);
   const tabOrderKey = useMemo(
     () => tabs.map((tab) => tab.tabId).join("|"),
     [tabs],
@@ -211,6 +228,73 @@ export function ProjectTabsBar(): React.JSX.Element {
   });
   const tabsLabel = t("projectTabs.label", { defaultValue: "Project tabs" });
 
+  // 右键目标 Tab 的实时索引：Tab 被其它入口关闭后菜单自动收起。
+  const contextTabIndex = tabContextMenu
+    ? tabs.findIndex((tab) => tab.tabId === tabContextMenu.tabId)
+    : -1;
+  const contextTabId =
+    contextTabIndex >= 0 ? (tabContextMenu?.tabId ?? null) : null;
+  const closeContextMenu = useCallback(() => setTabContextMenu(null), []);
+
+  const tabMenuItems: ContextMenuItem[] = [];
+  if (contextTabId) {
+    const runAndClose = (action: () => void): void => {
+      closeContextMenu();
+      action();
+    };
+    tabMenuItems.push({
+      id: "project-tab-close",
+      label: closeLabel,
+      icon: <X size={13} strokeWidth={1.8} />,
+      onClick: () =>
+        runAndClose(() => workspaceCommands.closeTab(contextTabId)),
+    });
+    if (tabs.length > 1) {
+      tabMenuItems.push({
+        id: "project-tab-close-others",
+        label: t("projectTabs.closeOthers", {
+          defaultValue: "Close other tabs",
+        }),
+        icon: <CopyX size={13} strokeWidth={1.8} />,
+        onClick: () =>
+          runAndClose(() =>
+            workspaceCommands.closeTabs(contextTabId, "others"),
+          ),
+      });
+    }
+    if (contextTabIndex < tabs.length - 1) {
+      tabMenuItems.push({
+        id: "project-tab-close-right",
+        label: t("projectTabs.closeToRight", {
+          defaultValue: "Close tabs to the right",
+        }),
+        icon: <ChevronsRight size={13} strokeWidth={1.8} />,
+        onClick: () =>
+          runAndClose(() => workspaceCommands.closeTabs(contextTabId, "right")),
+      });
+    }
+    if (contextTabIndex > 0) {
+      tabMenuItems.push({
+        id: "project-tab-close-left",
+        label: t("projectTabs.closeToLeft", {
+          defaultValue: "Close tabs to the left",
+        }),
+        icon: <ChevronsLeft size={13} strokeWidth={1.8} />,
+        onClick: () =>
+          runAndClose(() => workspaceCommands.closeTabs(contextTabId, "left")),
+      });
+    }
+    if (tabs.length > 1) {
+      tabMenuItems.push({
+        id: "project-tab-close-all",
+        label: t("projectTabs.closeAll", { defaultValue: "Close all tabs" }),
+        icon: <XCircle size={13} strokeWidth={1.8} />,
+        onClick: () =>
+          runAndClose(() => workspaceCommands.closeTabs(contextTabId, "all")),
+      });
+    }
+  }
+
   return (
     <div className="project-tabs-bar" role="tablist" aria-label={tabsLabel}>
       <OverlayScrollbar
@@ -271,6 +355,15 @@ export function ProjectTabsBar(): React.JSX.Element {
                 event.preventDefault();
                 workspaceCommands.closeTab(tab.tabId);
               }}
+              onContextMenu={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                setTabContextMenu({
+                  tabId: tab.tabId,
+                  x: event.clientX,
+                  y: event.clientY,
+                });
+              }}
               onKeyDown={(event) => handleTabKeyDown(event, index)}
             >
               <Tooltip content={status.label} placement="bottom">
@@ -316,6 +409,17 @@ export function ProjectTabsBar(): React.JSX.Element {
           <Plus size={16} strokeWidth={2} />
         </button>
       </Tooltip>
+      {contextTabId ? (
+        <ContextMenu
+          x={tabContextMenu?.x ?? 0}
+          y={tabContextMenu?.y ?? 0}
+          items={tabMenuItems}
+          onClose={closeContextMenu}
+          ariaLabel={t("projectTabs.contextMenu", {
+            defaultValue: "Project tab actions",
+          })}
+        />
+      ) : null}
     </div>
   );
 }

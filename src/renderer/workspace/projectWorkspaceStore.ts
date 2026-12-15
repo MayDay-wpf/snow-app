@@ -73,6 +73,15 @@ const writeJson = (key: string, value: unknown): void => {
   } catch {}
 };
 
+/** 判断是否已有持久化的 Tab 快照，用于区分“关闭全部 Tab”与首次启动。 */
+export const hasPersistedTabsState = (): boolean => {
+  try {
+    return window.localStorage.getItem(TABS_STORAGE_KEY) !== null;
+  } catch {
+    return false;
+  }
+};
+
 const asRecord = (value: unknown): Record<string, unknown> =>
   value && typeof value === "object" && !Array.isArray(value)
     ? (value as Record<string, unknown>)
@@ -414,13 +423,72 @@ export const closeProjectTab = (tabId: string): ProjectTab | null => {
 };
 
 /**
+ * 批量关闭工作 Tab 的统一入口：过滤目标集合后一次性提交，避免逐个关闭
+ * 造成多次持久化与激活项抖动。优先保留仍存活的当前激活 Tab，其次使用
+ * preferredActiveTabId，都没有时回退到关闭后剩余的第一个 Tab。
+ */
+const closeTabsWhere = (
+  shouldClose: (tab: ProjectTab, index: number) => boolean,
+  preferredActiveTabId: string | null,
+): number => {
+  const tabs = state.tabs.filter((tab, index) => !shouldClose(tab, index));
+  const closedCount = state.tabs.length - tabs.length;
+  if (closedCount === 0) {
+    return 0;
+  }
+  const remainingIds = new Set(tabs.map((tab) => tab.tabId));
+  const preferred = preferredActiveTabId
+    ? tabs.find((tab) => tab.tabId === preferredActiveTabId)
+    : null;
+  const current = state.activeTabId
+    ? tabs.find((tab) => tab.tabId === state.activeTabId)
+    : null;
+  const nextActive = current ?? preferred ?? tabs[0] ?? null;
+  commit({
+    ...state,
+    tabs,
+    mruTabIds: state.mruTabIds.filter((id) => remainingIds.has(id)),
+    activeTabId: nextActive?.tabId ?? null,
+  });
+  return closedCount;
+};
+
+/** 关闭目标 Tab 之外的所有工作 Tab，并激活目标 Tab。 */
+export const closeOtherProjectTabs = (tabId: string): number => {
+  const index = state.tabs.findIndex((tab) => tab.tabId === tabId);
+  if (index < 0) {
+    return 0;
+  }
+  return closeTabsWhere((tab) => tab.tabId !== tabId, tabId);
+};
+
+/** 关闭目标 Tab 右侧的所有工作 Tab。 */
+export const closeProjectTabsToRight = (tabId: string): number => {
+  const index = state.tabs.findIndex((tab) => tab.tabId === tabId);
+  if (index < 0) {
+    return 0;
+  }
+  return closeTabsWhere((_tab, tabIndex) => tabIndex > index, tabId);
+};
+
+/** 关闭目标 Tab 左侧的所有工作 Tab。 */
+export const closeProjectTabsToLeft = (tabId: string): number => {
+  const index = state.tabs.findIndex((tab) => tab.tabId === tabId);
+  if (index < 0) {
+    return 0;
+  }
+  return closeTabsWhere((_tab, tabIndex) => tabIndex < index, tabId);
+};
+
+/** 关闭全部工作 Tab；关闭后清空激活项。 */
+export const closeAllProjectTabs = (): number =>
+  closeTabsWhere(() => true, null);
+
+/**
  * 把标签移动到目标标签的另一侧：源在目标左侧则落到目标之后，反之落到目标之前。
  * 拖拽经过目标时即调用，等价于就地换位；返回顺序是否真的发生了变化。
  */
-export const moveProjectTab = (
-  tabId: string,
-  targetTabId: string,
-): boolean => {
+export const moveProjectTab = (tabId: string, targetTabId: string): boolean => {
   const sourceIndex = state.tabs.findIndex((tab) => tab.tabId === tabId);
   const targetIndex = state.tabs.findIndex((tab) => tab.tabId === targetTabId);
   if (
