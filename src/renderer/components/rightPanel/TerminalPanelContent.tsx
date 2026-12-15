@@ -457,7 +457,6 @@ export const TerminalPanelContent = ({
     });
     term.loadAddon(webLinks);
 
-    // 缩放控制器：滚轮距离先累积、再按帧推进字号（逐帧一档，避免整屏跳变）。
     const fontZoom = createTerminalFontZoom(
       () => fontSizeRef.current,
       applyTerminalFontSize,

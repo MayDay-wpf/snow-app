@@ -170,7 +170,7 @@ export const codeTheme = EditorView.theme({
     height: "100%",
     backgroundColor: "var(--bg-primary)",
     fontFamily: "var(--font-mono)",
-    fontSize: "12.5px",
+    fontSize: "calc(12.5px * var(--file-viewer-zoom, 1))",
   },
   "&.cm-focused": { outline: "none" },
   ".cm-scroller": { fontFamily: "inherit", lineHeight: "1.6" },

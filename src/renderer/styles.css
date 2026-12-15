@@ -48926,27 +48926,152 @@ img.plugin-icon.right-panel-tab-icon {
   width: 4px;
   height: 4px;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--accent-blue) 75%, var(--accent-secondary));
+  background: color-mix(
+    in srgb,
+    var(--accent-blue) 75%,
+    var(--accent-secondary)
+  );
   box-shadow: 0 0 8px color-mix(in srgb, var(--accent-blue) 55%, transparent);
   animation: ai-drawing-particle-float 7s ease-in-out infinite;
 }
 
-.ai-drawing-particle--0 { left: 10%; top: 72%; --px: 12px; animation-duration: 6.2s; }
-.ai-drawing-particle--1 { left: 24%; top: 82%; --px: -14px; animation-duration: 7.4s; animation-delay: -1.4s; background: color-mix(in srgb, var(--accent-secondary) 80%, transparent); }
-.ai-drawing-particle--2 { left: 38%; top: 68%; --px: 18px; animation-duration: 8.1s; animation-delay: -2.8s; background: color-mix(in srgb, var(--accent-green) 70%, transparent); }
-.ai-drawing-particle--3 { left: 52%; top: 85%; --px: -10px; animation-duration: 6.8s; animation-delay: -3.6s; }
-.ai-drawing-particle--4 { left: 66%; top: 74%; --px: 16px; animation-duration: 7.9s; animation-delay: -0.9s; background: color-mix(in srgb, var(--accent-secondary) 80%, transparent); }
-.ai-drawing-particle--5 { left: 78%; top: 80%; --px: -16px; animation-duration: 6.5s; animation-delay: -4.2s; }
-.ai-drawing-particle--6 { left: 88%; top: 70%; --px: 10px; animation-duration: 8.4s; animation-delay: -2.1s; background: color-mix(in srgb, var(--accent-green) 70%, transparent); }
-.ai-drawing-particle--7 { left: 16%; top: 55%; --px: -12px; animation-duration: 7.1s; animation-delay: -5.0s; }
-.ai-drawing-particle--8 { left: 31%; top: 44%; width: 6px; height: 6px; --px: 20px; animation-duration: 9.2s; animation-delay: -1.8s; background: color-mix(in srgb, var(--accent-blue) 65%, transparent); }
-.ai-drawing-particle--9 { left: 46%; top: 36%; width: 5px; height: 5px; --px: -18px; animation-duration: 8.6s; animation-delay: -3.1s; background: color-mix(in srgb, var(--accent-secondary) 75%, transparent); }
-.ai-drawing-particle--10 { left: 59%; top: 48%; width: 6px; height: 6px; --px: 15px; animation-duration: 9.5s; animation-delay: -4.6s; background: color-mix(in srgb, var(--accent-green) 65%, transparent); }
-.ai-drawing-particle--11 { left: 73%; top: 40%; width: 3px; height: 3px; --px: -22px; animation-duration: 6.4s; animation-delay: -2.4s; }
-.ai-drawing-particle--12 { left: 85%; top: 52%; width: 5px; height: 5px; --px: 12px; animation-duration: 7.7s; animation-delay: -5.5s; background: color-mix(in srgb, var(--accent-secondary) 75%, transparent); }
-.ai-drawing-particle--13 { left: 19%; top: 28%; width: 3px; height: 3px; --px: 14px; animation-duration: 6.9s; animation-delay: -0.6s; }
-.ai-drawing-particle--14 { left: 42%; top: 22%; width: 5px; height: 5px; --px: -12px; animation-duration: 8.8s; animation-delay: -3.9s; background: color-mix(in srgb, var(--accent-blue) 70%, transparent); }
-.ai-drawing-particle--15 { left: 64%; top: 26%; width: 4px; height: 4px; --px: 18px; animation-duration: 7.3s; animation-delay: -6.1s; background: color-mix(in srgb, var(--accent-green) 65%, transparent); }
+.ai-drawing-particle--0 {
+  left: 10%;
+  top: 72%;
+  --px: 12px;
+  animation-duration: 6.2s;
+}
+.ai-drawing-particle--1 {
+  left: 24%;
+  top: 82%;
+  --px: -14px;
+  animation-duration: 7.4s;
+  animation-delay: -1.4s;
+  background: color-mix(in srgb, var(--accent-secondary) 80%, transparent);
+}
+.ai-drawing-particle--2 {
+  left: 38%;
+  top: 68%;
+  --px: 18px;
+  animation-duration: 8.1s;
+  animation-delay: -2.8s;
+  background: color-mix(in srgb, var(--accent-green) 70%, transparent);
+}
+.ai-drawing-particle--3 {
+  left: 52%;
+  top: 85%;
+  --px: -10px;
+  animation-duration: 6.8s;
+  animation-delay: -3.6s;
+}
+.ai-drawing-particle--4 {
+  left: 66%;
+  top: 74%;
+  --px: 16px;
+  animation-duration: 7.9s;
+  animation-delay: -0.9s;
+  background: color-mix(in srgb, var(--accent-secondary) 80%, transparent);
+}
+.ai-drawing-particle--5 {
+  left: 78%;
+  top: 80%;
+  --px: -16px;
+  animation-duration: 6.5s;
+  animation-delay: -4.2s;
+}
+.ai-drawing-particle--6 {
+  left: 88%;
+  top: 70%;
+  --px: 10px;
+  animation-duration: 8.4s;
+  animation-delay: -2.1s;
+  background: color-mix(in srgb, var(--accent-green) 70%, transparent);
+}
+.ai-drawing-particle--7 {
+  left: 16%;
+  top: 55%;
+  --px: -12px;
+  animation-duration: 7.1s;
+  animation-delay: -5s;
+}
+.ai-drawing-particle--8 {
+  left: 31%;
+  top: 44%;
+  width: 6px;
+  height: 6px;
+  --px: 20px;
+  animation-duration: 9.2s;
+  animation-delay: -1.8s;
+  background: color-mix(in srgb, var(--accent-blue) 65%, transparent);
+}
+.ai-drawing-particle--9 {
+  left: 46%;
+  top: 36%;
+  width: 5px;
+  height: 5px;
+  --px: -18px;
+  animation-duration: 8.6s;
+  animation-delay: -3.1s;
+  background: color-mix(in srgb, var(--accent-secondary) 75%, transparent);
+}
+.ai-drawing-particle--10 {
+  left: 59%;
+  top: 48%;
+  width: 6px;
+  height: 6px;
+  --px: 15px;
+  animation-duration: 9.5s;
+  animation-delay: -4.6s;
+  background: color-mix(in srgb, var(--accent-green) 65%, transparent);
+}
+.ai-drawing-particle--11 {
+  left: 73%;
+  top: 40%;
+  width: 3px;
+  height: 3px;
+  --px: -22px;
+  animation-duration: 6.4s;
+  animation-delay: -2.4s;
+}
+.ai-drawing-particle--12 {
+  left: 85%;
+  top: 52%;
+  width: 5px;
+  height: 5px;
+  --px: 12px;
+  animation-duration: 7.7s;
+  animation-delay: -5.5s;
+  background: color-mix(in srgb, var(--accent-secondary) 75%, transparent);
+}
+.ai-drawing-particle--13 {
+  left: 19%;
+  top: 28%;
+  width: 3px;
+  height: 3px;
+  --px: 14px;
+  animation-duration: 6.9s;
+  animation-delay: -0.6s;
+}
+.ai-drawing-particle--14 {
+  left: 42%;
+  top: 22%;
+  width: 5px;
+  height: 5px;
+  --px: -12px;
+  animation-duration: 8.8s;
+  animation-delay: -3.9s;
+  background: color-mix(in srgb, var(--accent-blue) 70%, transparent);
+}
+.ai-drawing-particle--15 {
+  left: 64%;
+  top: 26%;
+  width: 4px;
+  height: 4px;
+  --px: 18px;
+  animation-duration: 7.3s;
+  animation-delay: -6.1s;
+  background: color-mix(in srgb, var(--accent-green) 65%, transparent);
+}
 
 /* ===== 3D 聚光灯轮播舞台（DrawingHistorySection） ===== */
 .ai-drawing-stage-carousel {
@@ -49080,7 +49205,11 @@ img.plugin-icon.right-panel-tab-icon {
 }
 
 .ai-drawing-stage-card.is-center .ai-drawing-stage-card-inner {
-  border-color: color-mix(in srgb, var(--accent-blue) 65%, var(--accent-secondary));
+  border-color: color-mix(
+    in srgb,
+    var(--accent-blue) 65%,
+    var(--accent-secondary)
+  );
 }
 
 .ai-drawing-stage-card-inner img {
@@ -49135,7 +49264,9 @@ img.plugin-icon.right-panel-tab-icon {
   font-weight: 500;
   cursor: pointer;
   box-shadow: var(--shadow-sm);
-  transition: background-color 0.15s ease, transform 0.15s ease;
+  transition:
+    background-color 0.15s ease,
+    transform 0.15s ease;
 }
 
 .ai-drawing-stage-pill-btn:hover {
@@ -49160,7 +49291,9 @@ img.plugin-icon.right-panel-tab-icon {
   cursor: pointer;
   box-shadow: var(--tooltip-shadow);
   backdrop-filter: blur(8px);
-  transition: transform 0.16s ease, background-color 0.16s ease;
+  transition:
+    transform 0.16s ease,
+    background-color 0.16s ease;
 }
 
 .ai-drawing-stage-nav:hover {
@@ -49186,7 +49319,8 @@ img.plugin-icon.right-panel-tab-icon {
   background: var(--bg-primary);
   transform-style: preserve-3d;
   will-change: transform;
-  transform: perspective(720px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
+  transform: perspective(720px) rotateX(var(--rx, 0deg))
+    rotateY(var(--ry, 0deg));
   animation: ai-drawing-card-in 0.28s cubic-bezier(0.22, 1, 0.36, 1) backwards;
   transition:
     border-color 0.2s ease,
@@ -49236,8 +49370,8 @@ img.plugin-icon.right-panel-tab-icon {
 
 .ai-drawing-library-item:hover {
   border-color: transparent;
-  transform: perspective(720px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg))
-    translateY(-3px) scale(1.02);
+  transform: perspective(720px) rotateX(var(--rx, 0deg))
+    rotateY(var(--ry, 0deg)) translateY(-3px) scale(1.02);
   box-shadow:
     var(--shadow-md),
     0 10px 24px color-mix(in srgb, var(--accent-blue) 18%, transparent),
@@ -49331,7 +49465,9 @@ img.plugin-icon.right-panel-tab-icon {
   background: var(--bg-primary);
   color: var(--text-secondary);
   cursor: pointer;
-  transition: background-color 0.14s ease, color 0.14s ease;
+  transition:
+    background-color 0.14s ease,
+    color 0.14s ease;
 }
 
 .ai-drawing-page-btn:hover:not(:disabled) {
@@ -53233,15 +53369,22 @@ body.ctrl-held [data-path] {
   min-height: 0;
   overflow: auto;
   display: flex;
-  align-items: center;
-  justify-content: center;
+  align-items: safe center;
+  justify-content: safe center;
   padding: 16px;
   background: var(--bg-primary);
 }
 
+.file-viewer-body > :not(.file-viewer-cm, .file-viewer-image-container) {
+  zoom: var(--file-viewer-zoom, 1);
+}
+
 .file-viewer-image {
-  max-width: 100%;
-  max-height: 100%;
+  flex: none;
+  margin: auto;
+  zoom: var(--file-viewer-zoom, 1);
+  max-width: calc(100% * var(--file-viewer-zoom, 1));
+  max-height: calc(100% * var(--file-viewer-zoom, 1));
   object-fit: contain;
   border-radius: var(--radius-sm);
 }
@@ -67421,7 +67564,9 @@ img.plugin-icon {
   color: var(--text-secondary);
   font-size: 12px;
   cursor: pointer;
-  transition: background-color 0.15s ease, color 0.15s ease;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
 }
 
 .snow-image-viewer-icon-btn {
@@ -67722,7 +67867,9 @@ img.plugin-icon {
   font-size: 12px;
   white-space: nowrap;
   cursor: pointer;
-  transition: background-color 0.15s ease, color 0.15s ease;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
 }
 
 .snow-image-viewer-tool-btn:hover:not(:disabled) {
@@ -67880,7 +68027,10 @@ img.plugin-icon {
   cursor: pointer;
   opacity: 0;
   transform: translateY(4px);
-  transition: opacity 0.16s ease, transform 0.16s ease, background-color 0.16s ease;
+  transition:
+    opacity 0.16s ease,
+    transform 0.16s ease,
+    background-color 0.16s ease;
 }
 
 .tool-call-imagegen-frame:hover .tool-call-imagegen-hover-edit,
@@ -67995,7 +68145,8 @@ img.plugin-icon {
   align-items: center;
   justify-content: center;
   transform-style: preserve-3d;
-  transform: perspective(900px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
+  transform: perspective(900px) rotateX(var(--rx, 0deg))
+    rotateY(var(--ry, 0deg));
   transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
   animation: ai-drawing-spotlight-in 0.24s cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -68065,6 +68216,3 @@ img.plugin-icon {
   object-fit: cover;
   display: block;
 }
-
-
-

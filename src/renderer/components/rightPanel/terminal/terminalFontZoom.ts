@@ -7,12 +7,9 @@ import {
 import { readTerminalSettingsJson } from "../../sidebar/terminalSettings/terminalSettingsUtils";
 import { notifyTerminalSettingsChanged } from "../useTerminalSettings";
 
-/** 一格滚轮折算的累加距离（像素模式 deltaY ≈ 100 / 行模式 6 行 / 页模式 1 页） */
 const WHEEL_STEP_PX = 100;
 const LINE_DELTA_PX = 16;
-const PAGE_DELTA_PX = 120;
-/** 每帧最多推进的字号档数：滚轮再快也逐帧铺开，避免整屏跳变 */
-const MAX_STEPS_PER_FRAME = 1;
+const PAGE_DELTA_PX = 100;
 const PERSIST_DELAY_MS = 400;
 
 let targetFontSize: number | null = null;
@@ -106,73 +103,59 @@ const normalizeWheelDelta = (event: WheelEvent): number =>
       : event.deltaY;
 
 export type TerminalFontZoom = {
-  /** ctrl/cmd + 滚轮：累积滚轮距离，按帧推进字号 */
   handleWheel: (event: WheelEvent) => void;
-  /** 键盘阶梯缩放（ctrl/cmd + = / -） */
   zoomBy: (delta: number) => void;
-  /** 停止未完成的推进（终端销毁时调用） */
   dispose: () => void;
 };
 
-/**
- * 滚轮缩放控制器：滚轮距离先累积，再在每帧里消费固定步长——一次都不丢弃，
- * 快速滚动铺成连续的逐帧小步，慢速滚动（触控板）也能及时跟上。
- */
 export function createTerminalFontZoom(
   getSettingFontSize: () => number,
   applyFontSize: (fontSize: number) => void,
 ): TerminalFontZoom {
-  /** 尚未消费的滚轮距离（px，正数 = 放大） */
+  const gestureGapMs = 120;
+  let lastWheelTime = -Infinity;
+  let direction = 0;
+  let frame: number | null = null;
   let pending = 0;
-  let rafId: number | null = null;
 
-  const step = (delta: number): number | null => {
-    const next = stepTerminalFontSize(delta, getSettingFontSize());
-    if (next !== null) {
-      applyFontSize(next);
-    }
-    return next;
-  };
-
-  const flush = (): void => {
-    rafId = null;
-    const steps =
-      pending > 0
-        ? Math.floor(pending / WHEEL_STEP_PX)
-        : Math.ceil(pending / WHEEL_STEP_PX);
-    if (steps === 0) {
-      return;
-    }
-    const applied = Math.max(
-      -MAX_STEPS_PER_FRAME,
-      Math.min(MAX_STEPS_PER_FRAME, steps),
+  const flush = (keyboardDelta = 0): void => {
+    frame = null;
+    const steps = Math.trunc(pending / WHEEL_STEP_PX);
+    pending = keyboardDelta ? 0 : pending % WHEEL_STEP_PX;
+    const next = stepTerminalFontSize(
+      steps + keyboardDelta,
+      getSettingFontSize(),
     );
-    pending -= applied * WHEEL_STEP_PX;
-    if (step(applied) === null) {
-      // 已到字号上下限：丢弃积压，避免后续帧空转
-      pending = 0;
-      return;
-    }
-    if (Math.abs(pending) >= WHEEL_STEP_PX) {
-      rafId = requestAnimationFrame(flush);
-    }
+    if (next !== null) applyFontSize(next);
   };
 
   return {
     handleWheel: (event) => {
-      pending -= normalizeWheelDelta(event);
-      if (rafId === null) {
-        rafId = requestAnimationFrame(flush);
+      const delta = -normalizeWheelDelta(event);
+      if (!delta) return;
+      const sign = Math.sign(delta);
+      // 轻滚或转向立即响应一档，连续事件按距离累积。
+      if (
+        sign !== direction ||
+        event.timeStamp - lastWheelTime >= gestureGapMs
+      ) {
+        pending = sign * Math.max(WHEEL_STEP_PX, Math.abs(delta));
+      } else {
+        pending += delta;
+      }
+      direction = sign;
+      lastWheelTime = event.timeStamp;
+      if (frame === null && Math.abs(pending) >= WHEEL_STEP_PX) {
+        frame = requestAnimationFrame(() => flush());
       }
     },
     zoomBy: (delta) => {
-      step(delta);
+      if (frame !== null) cancelAnimationFrame(frame);
+      flush(delta);
     },
     dispose: () => {
-      if (rafId !== null) {
-        cancelAnimationFrame(rafId);
-        rafId = null;
-      }
+      if (frame !== null) cancelAnimationFrame(frame);
+      frame = null;
       pending = 0;
     },
   };
