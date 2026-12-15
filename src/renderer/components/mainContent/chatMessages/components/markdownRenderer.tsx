@@ -936,14 +936,16 @@ const commitMarkdownChunks = (
     parsedTailNodes = parseChunkNodes(chunks[0].html, pending.options);
     const tailText =
       findLastNonEmptyTextNodeIn(parsedTailNodes)?.nodeValue ?? "";
+    const structuredTailSelector =
+      ".html-artifact-block, .md-acceptance, .code-block-wrapper, .mermaid-block";
     if (
-      // Structured blocks can change while their final text stays identical.
-      // Never commit their new key without also committing their complete DOM.
+      // 结构化块即使末段文本只是延长，内部高亮和 data-code / data-mermaid
+      // 等属性也可能变化；不能提交新 key 却只追加文本并保留旧 DOM。
       ![...tailNodes, ...parsedTailNodes].some(
         (node) =>
           node instanceof HTMLElement &&
-          (node.matches(".html-artifact-block, .md-acceptance") ||
-            node.querySelector(".html-artifact-block, .md-acceptance")),
+          (node.matches(structuredTailSelector) ||
+            node.querySelector(structuredTailSelector)),
       ) &&
       tailText.startsWith(lastTailTextRef.current)
     ) {
