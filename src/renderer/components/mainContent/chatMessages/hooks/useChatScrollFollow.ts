@@ -52,10 +52,9 @@ const SHOW_SCROLL_TO_BOTTOM_THRESHOLD = 160;
 const STICK_TO_BOTTOM_THRESHOLD = 16;
 
 const USER_SCROLL_INTENT_WINDOW_MS = 750;
-// Run 结束（isStreaming true→false）后消息集中定稿重渲染：动作按钮出现、
-// run summary 摘要条插入、Thinking 折叠、markdown 定稿，高度逐帧变化。
-// 在此窗口内保持钉底资格，把最终总结带到可视底部。
-const RUN_FINISH_FOLLOW_GRACE_MS = 1200;
+// 显式跟随动作（发送 / 手动滚到底 / 首屏定位）后的跟随宽限：内容异步落定
+// 期间继续钉底。run 结束不续期也不追底——结束在哪就停在哪。
+const FOLLOW_GRACE_MS = 1200;
 // 首屏定位后的跟随宽限期：图片、mermaid、任务卡片等异步布局会在滚到底之后
 // 继续撑高内容，宽限期内由 RO 继续钉底，避免停在「差一点到底」的半途。
 const INITIAL_POSITION_FOLLOW_GRACE_MS = 3000;
@@ -311,10 +310,8 @@ export const useChatScrollFollow = ({
   const scrollSettleTimerRef = useRef(0);
   const messagesRef = useRef(messages);
   const isStreamingRef = useRef(isStreaming);
-  // Run 收尾宽限窗口：时间戳，期间 RO 钉底视同流式输出。
+  // 显式跟随宽限窗口（时间戳）：期间 RO 钉底视同流式输出。
   const followGraceUntilRef = useRef(0);
-  // 窗口失焦/遮挡（渲染帧停摆）时处于跟随中的标记：恢复后据此追赶钉底。
-  const refocusFollowArmedRef = useRef(false);
   const previousIsStreamingRef = useRef(isStreaming);
   activeConversationIdRef.current = activeConversationId;
   hasMessagesRef.current = hasMessages;
@@ -727,7 +724,6 @@ export const useChatScrollFollow = ({
     isUserScrollIntentRef.current = false;
     lastUserScrollInputAtRef.current = -Infinity;
     lastUserScrollInputDirectionRef.current = 0;
-    refocusFollowArmedRef.current = false;
     if (scrollToBottomAnimRef.current !== 0) {
       cancelAnimationFrame(scrollToBottomAnimRef.current);
       scrollToBottomAnimRef.current = 0;
@@ -985,7 +981,7 @@ export const useChatScrollFollow = ({
       const isFollowActive =
         isStreamingRef.current ||
         performance.now() < followGraceUntilRef.current;
-      // 流式或收尾宽限内贴底（≤ 阈值）时自动找回跟随：兜住任何漏判掉出
+      // 流式或显式跟随宽限内贴底（≤ 阈值）时自动找回跟随：兜住任何漏判掉出
       // stick 的路径，避免「距底部一点却永不跟随、须手动触底」的死锁。
       if (
         !shouldStickToBottomRef.current &&
@@ -1007,10 +1003,6 @@ export const useChatScrollFollow = ({
           isFollowActive ||
           isWidthReflowing)
       ) {
-        if (isFollowActive) {
-          followGraceUntilRef.current =
-            performance.now() + RUN_FINISH_FOLLOW_GRACE_MS;
-        }
         pinToBottom();
       }
       syncScrollButtonVisibility(container);
@@ -1128,49 +1120,34 @@ export const useChatScrollFollow = ({
     pinToBottom();
   }, [isStreaming, messages, chatRenderKey, pinToBottom]);
 
-  // Run 结束瞬间（isStreaming true→false）消息集中定稿：showActions 按钮、
-  // run summary 摘要条、Thinking 折叠、markdown 定稿，高度逐帧变化，而流式
-  // 钉底条件此刻已失效。仍在跟随时立即钉底并开启收尾宽限窗口，由 RO 把晚到
-  // 的定稿渲染继续带到底部；用户已上滚（stick=false）则不强制拉底。
+  // Run 结束瞬间（isStreaming true→false）：清掉残余跟随宽限并释放平滑视口，
+  // 停止追底。操作栏出现 / 指示槽收起 / 定稿重排都走自然高度，视口保持原位。
   useLayoutEffect(() => {
     const wasStreaming = previousIsStreamingRef.current;
     previousIsStreamingRef.current = isStreaming;
     if (isStreaming || !wasStreaming) {
       return;
     }
-    if (!shouldStickToBottomRef.current) {
-      return;
-    }
-    followGraceUntilRef.current =
-      performance.now() + RUN_FINISH_FOLLOW_GRACE_MS;
-    pinToBottom();
-  }, [isStreaming, pinToBottom]);
+    followGraceUntilRef.current = 0;
+    growthSmootherRef.current?.release();
+  }, [isStreaming]);
 
-  // 失焦/被遮挡时渲染帧停摆：rAF 与 ResizeObserver 挂起，markdown 渲染
-  // （rAF 门控）被推迟；run 在后台结束后，恢复可见时 deferred 渲染集中
-  // 落地而收尾宽限早已过期——总结尾部就此停在视口外。恢复可见/聚焦时
-  // 重新打开宽限并钉底，后续落地增长由 RO 钉底+续期持续带到可视底部。
+  // 失焦/被遮挡时渲染帧停摆（rAF 与 ResizeObserver 挂起），恢复可见/聚焦时
+  // 仅在仍处于跟随期（流式中，或以显式跟随动作开启的宽限内）补钉一次；
+  // run 结束后不再追底。
   useEffect(() => {
     let rafId1 = 0;
     let rafId2 = 0;
-    const armFollowCatchUp = (): void => {
-      refocusFollowArmedRef.current =
-        shouldStickToBottomRef.current &&
-        (isStreamingRef.current ||
-          performance.now() < followGraceUntilRef.current);
-    };
     const runFollowCatchUp = (): void => {
       if (!shouldStickToBottomRef.current) {
         return;
       }
       if (
-        !refocusFollowArmedRef.current &&
         !isStreamingRef.current &&
         performance.now() >= followGraceUntilRef.current
       ) {
         return;
       }
-      refocusFollowArmedRef.current = false;
       if (rafId1 !== 0) {
         cancelAnimationFrame(rafId1);
         rafId1 = 0;
@@ -1179,8 +1156,6 @@ export const useChatScrollFollow = ({
         cancelAnimationFrame(rafId2);
         rafId2 = 0;
       }
-      followGraceUntilRef.current =
-        performance.now() + RUN_FINISH_FOLLOW_GRACE_MS;
       pinToBottom();
       rafId1 = requestAnimationFrame(() => {
         pinToBottom();
@@ -1188,19 +1163,15 @@ export const useChatScrollFollow = ({
       });
     };
     const handleVisibilityChange = (): void => {
-      if (document.visibilityState === "hidden") {
-        armFollowCatchUp();
-      } else {
+      if (document.visibilityState === "visible") {
         runFollowCatchUp();
       }
     };
     document.addEventListener("visibilitychange", handleVisibilityChange);
-    window.addEventListener("blur", armFollowCatchUp);
     // capture：点击输入框等元素激活窗口时 focus 不冒泡到 window。
     window.addEventListener("focus", runFollowCatchUp, true);
     return (): void => {
       document.removeEventListener("visibilitychange", handleVisibilityChange);
-      window.removeEventListener("blur", armFollowCatchUp);
       window.removeEventListener("focus", runFollowCatchUp, true);
       if (rafId1 !== 0) {
         cancelAnimationFrame(rafId1);
@@ -1792,8 +1763,7 @@ export const useChatScrollFollow = ({
       lastUserScrollInputDirectionRef.current = 0;
       setShowScrollToBottom(false);
       // 手动吸底后的虚拟节点仍可能在下一帧展开；短暂保留跟随资格。
-      followGraceUntilRef.current =
-        performance.now() + RUN_FINISH_FOLLOW_GRACE_MS;
+      followGraceUntilRef.current = performance.now() + FOLLOW_GRACE_MS;
 
       // 补间按真实几何追赶底部：先交还平滑视口的自然高度。
       growthSmootherRef.current?.release();
@@ -1885,8 +1855,7 @@ export const useChatScrollFollow = ({
       setShowScrollToBottom(false);
       // 发送即进入跟随：提前开启跟随窗口并武装平滑视口，新消息的出现
       // 本身就走平滑增长，而不是先瞬移一截再开始平滑。
-      followGraceUntilRef.current =
-        performance.now() + RUN_FINISH_FOLLOW_GRACE_MS;
+      followGraceUntilRef.current = performance.now() + FOLLOW_GRACE_MS;
       growthSmootherRef.current?.arm();
       requestAnimationFrame(() => {
         pinToBottom();

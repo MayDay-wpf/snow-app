@@ -14062,8 +14062,7 @@ body.is-panel-resizing * {
 .virtualized-message.is-replay > .chat-message-group,
 .virtualized-message.is-replay .tcg,
 .virtualized-message.is-replay .tcn,
-.virtualized-message.is-replay .response-incomplete-notice,
-.virtualized-message.is-replay .ai-response-actions {
+.virtualized-message.is-replay .response-incomplete-notice {
   animation: none;
 }
 
@@ -14570,14 +14569,14 @@ body.is-panel-resizing * {
 
 /* 底栏常驻、高度用 grid 行过渡展开：操作栏在 run 收尾瞬间出现，直接挂载
    会让消息高度硬切。隐藏时负 margin 抵消 .ai-message 的 12px 行间距，
-   不留空档。 */
+   不留空档。内容随展开渐显并从顶部逐行露出，避免中缝裁剪。 */
 .ai-message-footer {
   display: grid;
   grid-template-rows: 0fr;
   margin-top: -12px;
   transition:
-    grid-template-rows 0.18s ease,
-    margin-top 0.18s ease;
+    grid-template-rows 0.26s cubic-bezier(0.4, 0, 0.2, 1),
+    margin-top 0.26s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 .ai-message-footer.is-visible {
@@ -14588,9 +14587,16 @@ body.is-panel-resizing * {
 .ai-message-footer-inner {
   display: flex;
   min-height: 0;
-  align-items: center;
+  align-items: flex-start;
   gap: 10px;
   overflow: hidden;
+  opacity: 0;
+  transition: opacity 0.12s ease-out;
+}
+
+.ai-message-footer.is-visible .ai-message-footer-inner {
+  opacity: 1;
+  transition: opacity 0.22s ease-out 0.04s;
 }
 
 .previous-messages {
@@ -14653,8 +14659,6 @@ body.is-panel-resizing * {
   align-items: center;
   gap: 6px;
   color: var(--text-muted);
-  /* AI 流程结束后操作按钮浮现，避免与正文同时硬切出现 */
-  animation: chat-fade-in 0.25s ease-out both;
 }
 
 .ai-response-action-btn {
@@ -17416,7 +17420,6 @@ img.tcg-plugin-icon {
   .tcn,
   .chat-vision-status,
   .response-incomplete-notice,
-  .ai-response-actions,
   .stream-cursor,
   .stream-stopping,
   .stream-retry-notice,
@@ -17429,6 +17432,8 @@ img.tcg-plugin-icon {
   .tcg-collapse,
   .thinking-block-collapse,
   .thinking-block-footer-btn,
+  .ai-message-footer,
+  .ai-message-footer-inner,
   .tcn-dot {
     transition: none;
   }

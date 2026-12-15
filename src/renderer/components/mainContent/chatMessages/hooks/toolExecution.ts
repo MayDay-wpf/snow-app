@@ -401,6 +401,50 @@ export function createToolExecutor(
         }
       };
 
+      const executionError = (call: ToolCallInfo, err: unknown): string => {
+        abortTimedOutExecution(call, err);
+        const error = getErrorMessage(err);
+        if (call.name !== "bash-terminal-execute")
+          return JSON.stringify({ error });
+        const live = findLiveToolCall(call);
+        const stdout = live?.streamingStdout ?? "";
+        const stderr = live?.streamingStderr ?? "";
+        const partialOutput = [stdout, stderr].filter(Boolean).join("\n");
+        return JSON.stringify({
+          error,
+          stdout,
+          stderr,
+          partialOutput: partialOutput || undefined,
+        });
+      };
+
+      const executionArguments = (
+        call: ToolCallInfo,
+        isolated = false,
+      ): string => {
+        const sessionId = isPendingSessionKey(effectiveKey)
+          ? undefined
+          : effectiveKey;
+        const args = prepareToolArguments(call.name, call.arguments, {
+          responseId,
+          sessionId,
+        });
+        if (call.name !== "bash-terminal-execute") return args;
+        try {
+          return JSON.stringify({
+            ...JSON.parse(args),
+            ...(isolated && { isolated: true }),
+            ...(sessionId && {
+              sessionId,
+              conversationId: sessionId,
+              toolCallId: call.callId || undefined,
+            }),
+          });
+        } catch {
+          return args;
+        }
+      };
+
       // Terminals are coordinated outside React and independent of message IDs.
       const buildToolChunkHandler =
         (toolCall: ToolCallInfo) =>
@@ -796,6 +840,10 @@ export function createToolExecutor(
       // 的 checkpoint，不能把后续工具结果写回更早消息的 expected 状态。
       const startParallelTool = async (idx: number): Promise<boolean> => {
         const parallelToolCall = toolCalls[idx];
+        const isTerminal = parallelToolCall.name === "bash-terminal-execute";
+        const executionArgs = isTerminal
+          ? executionArguments(parallelToolCall, true)
+          : parallelToolCall.arguments;
         const isSubAgentActivation =
           parallelToolCall.name === "sub-agents-activate";
         const isSubAgentContinue =
@@ -869,7 +917,7 @@ export function createToolExecutor(
           try {
             const beforeHookContext = JSON.stringify({
               toolName: parallelToolCall.name,
-              args: JSON.parse(parallelToolCall.arguments),
+              args: JSON.parse(executionArgs),
               cwd: sessionDirPath ?? "",
               conversationId: isPendingSessionKey(effectiveKey)
                 ? undefined
@@ -1081,7 +1129,7 @@ export function createToolExecutor(
                 parallelResult = await withToolWatchdog(
                   window.snow.callMcpTool(
                     parallelToolCall.name,
-                    parallelToolCall.arguments,
+                    executionArgs,
                     sessionDirId,
                     checkpointIds,
                     checkpointIds.length > 0 ? sessionDirPath : undefined,
@@ -1103,10 +1151,7 @@ export function createToolExecutor(
                 );
               }
             } catch (err) {
-              abortTimedOutExecution(parallelToolCall, err);
-              parallelResult = JSON.stringify({
-                error: getErrorMessage(err),
-              });
+              parallelResult = executionError(parallelToolCall, err);
             }
 
             if (isImageGen) {
@@ -1290,6 +1335,26 @@ export function createToolExecutor(
         }
       }
 
+      const canBatchTerminal = (index: number): boolean => {
+        const call = toolCalls[index];
+        if (call?.name !== "bash-terminal-execute" || forcedSkillLoad)
+          return false;
+        const decision = authorizationDecisions[index];
+        if (
+          decision.status === "rejected" ||
+          (decision.status === "approved" &&
+            decision.sensitiveCommandConfirmed) ||
+          validateToolCall(call)
+        )
+          return false;
+        try {
+          const args = JSON.parse(call.arguments);
+          return !args.isInteractive && !args.detach && args.isolated !== false;
+        } catch {
+          return false;
+        }
+      };
+
       for (let toolIndex = 0; toolIndex < toolCalls.length; toolIndex++) {
         const toolCall = toolCalls[toolIndex];
         if (isRunCancelled(effectiveKey)) {
@@ -1334,13 +1399,65 @@ export function createToolExecutor(
           continue;
         }
 
-        // A tool call that was pre-started for parallel execution (sub-agent
-        // activation / image generation). Its wrapper already flipped the
-        // tool-call status to "completed" the moment it settled (so the header
-        // does not keep spinning while the loop waits on a slower sibling);
-        // here we only collect its result for the model. The normal sequential
-        // path (validation, callMcpTool) is bypassed, except that image
-        // generation keeps its afterToolCall hook.
+        let result: string | undefined;
+        let skillLoadFailure: string | null = null;
+        let fileTrackingRecorded = false;
+        let correctedExecution = false;
+        let correctedReasoning: string | undefined;
+        let hookDenied = false;
+        let hookDenyMessage = "";
+        const recordFileTracking = (
+          argsJson: string = toolCall.arguments,
+          force = false,
+        ): void => {
+          if (
+            (!force && fileTrackingRecorded) ||
+            isPendingSessionKey(effectiveKey) ||
+            result === undefined
+          )
+            return;
+          fileTrackingRecorded = true;
+          const timestamp = Date.now();
+          const coverage = extractFileChangeCoverageFromTool(
+            toolCall.name,
+            result,
+          );
+          if (coverage)
+            ctx.recordFileChangeCoverage(effectiveKey, {
+              ...coverage,
+              agent: "main",
+              timestamp,
+            });
+          for (const change of extractFileChangesFromTool(
+            toolCall.name,
+            argsJson,
+            result,
+          )) {
+            ctx.recordFileChange(effectiveKey, {
+              ...change,
+              agent: "main",
+              timestamp,
+            });
+          }
+        };
+
+        // 只在顺序循环到达连续命令时启动，不越过写入或授权边界。
+        if (
+          !hookAborted &&
+          !preStartedParallelTools.has(toolIndex) &&
+          canBatchTerminal(toolIndex) &&
+          canBatchTerminal(toolIndex + 1)
+        ) {
+          // 每组最多四条，避免最后落单的命令误用常驻会话。
+          const limit =
+            toolIndex +
+            (canBatchTerminal(toolIndex + 4) && !canBatchTerminal(toolIndex + 5)
+              ? 3
+              : 4);
+          for (let i = toolIndex; i < limit && canBatchTerminal(i); i++) {
+            if (!(await startParallelTool(i))) break;
+          }
+        }
         // A queued image must not fall through and bypass the submission limit.
         if (!hookAborted) await imageStartWaiters.get(toolIndex);
         if (isRunCancelled(effectiveKey)) return null;
@@ -1348,16 +1465,28 @@ export function createToolExecutor(
           const { promise, afterHookEligible, callDenied } =
             preStartedParallelTools.get(toolIndex)!;
           let parallelResult = await promise;
-          let parallelArguments = toolCall.arguments;
+          const terminal = toolCall.name === "bash-terminal-execute";
+          let parallelArguments = terminal
+            ? executionArguments(toolCall, true)
+            : toolCall.arguments;
           let parallelCorrected = false;
           let parallelCorrectionReasoning: string | undefined;
 
-          // Read-only tools are pre-started in parallel; their failures still
-          // go through the correction agent before the afterToolCall hook.
-          // A hook-denied call must never be repaired and re-executed.
-          if (!callDenied) {
+          if (afterHookEligible && terminal) {
+            result = parallelResult;
+            recordFileTracking(parallelArguments);
+          }
+          if (!callDenied && !hookAborted) {
             const correctionOutcome = await runCorrectionForTool(
-              toolCall,
+              terminal
+                ? {
+                    ...toolCall,
+                    arguments: JSON.stringify({
+                      ...JSON.parse(toolCall.arguments),
+                      isolated: true,
+                    }),
+                  }
+                : toolCall,
               parallelResult,
               sessionDirPath,
               true,
@@ -1365,6 +1494,10 @@ export function createToolExecutor(
             if (correctionOutcome) {
               parallelResult = correctionOutcome.result;
               parallelArguments = correctionOutcome.arguments;
+              if (terminal) {
+                result = parallelResult;
+                recordFileTracking(parallelArguments, true);
+              }
               parallelCorrected = true;
               parallelCorrectionReasoning = correctionOutcome.reasoning;
             }
@@ -1453,47 +1586,6 @@ export function createToolExecutor(
           continue;
         }
 
-        let result: string | undefined;
-        let skillLoadFailure: string | null = null;
-        let fileTrackingRecorded = false;
-        let correctedExecution = false;
-        let correctedReasoning: string | undefined;
-        let hookDenied = false;
-        let hookDenyMessage = "";
-        const recordFileTracking = (
-          argsJson: string = toolCall.arguments,
-          force = false,
-        ): void => {
-          if (
-            (!force && fileTrackingRecorded) ||
-            isPendingSessionKey(effectiveKey) ||
-            result === undefined
-          )
-            return;
-          fileTrackingRecorded = true;
-          const timestamp = Date.now();
-          const coverage = extractFileChangeCoverageFromTool(
-            toolCall.name,
-            result,
-          );
-          if (coverage)
-            ctx.recordFileChangeCoverage(effectiveKey, {
-              ...coverage,
-              agent: "main",
-              timestamp,
-            });
-          for (const change of extractFileChangesFromTool(
-            toolCall.name,
-            argsJson,
-            result,
-          )) {
-            ctx.recordFileChange(effectiveKey, {
-              ...change,
-              agent: "main",
-              timestamp,
-            });
-          }
-        };
         const authorizationDecision = authorizationDecisions[toolIndex];
 
         if (authorizationDecision.status === "rejected") {
@@ -1544,38 +1636,7 @@ export function createToolExecutor(
             result = validationError;
           } else {
             try {
-              // Shared Snow-owned argument defaults/injections. The model's
-              // sessionId is ignored: the dispatch layer owns the real one.
-              let toolArgs = prepareToolArguments(
-                toolCall.name,
-                toolCall.arguments,
-                {
-                  responseId,
-                  sessionId: isPendingSessionKey(effectiveKey)
-                    ? undefined
-                    : effectiveKey,
-                },
-              );
-
-              // Persist conversation and tool-call binding so bash commands can
-              // recover context after a restart.
-              if (
-                toolCall.name === "bash-terminal-execute" &&
-                !isPendingSessionKey(effectiveKey)
-              ) {
-                try {
-                  const parsedArgs = JSON.parse(toolArgs) as Record<
-                    string,
-                    unknown
-                  >;
-                  parsedArgs.sessionId = effectiveKey;
-                  parsedArgs.conversationId = effectiveKey;
-                  parsedArgs.toolCallId = toolCall.callId || undefined;
-                  toolArgs = JSON.stringify(parsedArgs);
-                } catch {
-                  // If args are not valid JSON, let the tool fail naturally.
-                }
-              }
+              const toolArgs = executionArguments(toolCall);
 
               let sensitiveAuthorizationToken: string | undefined;
               if (
@@ -1901,30 +1962,7 @@ export function createToolExecutor(
                 }
               }
             } catch (err) {
-              const errorMessage = getErrorMessage(err);
-              abortTimedOutExecution(toolCall, err);
-              // For streaming tools (e.g. terminal-execute) the process
-              // may have produced partial output before failing/timing
-              // out. Recover that output from the session state so the
-              // AI receives it together with the error and can reason
-              // about the situation instead of the loop stalling.
-              if (toolCall.name === "bash-terminal-execute") {
-                const liveToolCall = findLiveToolCall(toolCall);
-                const partialStdout = liveToolCall?.streamingStdout ?? "";
-                const partialStderr = liveToolCall?.streamingStderr ?? "";
-                const partialOutput = [partialStdout, partialStderr]
-                  .filter(Boolean)
-                  .join("\n");
-                result = JSON.stringify({
-                  error: errorMessage,
-                  stdout: partialStdout,
-                  stderr: partialStderr,
-                  partialOutput:
-                    partialOutput.length > 0 ? partialOutput : undefined,
-                });
-              } else {
-                result = JSON.stringify({ error: errorMessage });
-              }
+              result = executionError(toolCall, err);
             }
           }
 
