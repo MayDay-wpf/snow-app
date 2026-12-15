@@ -2,7 +2,10 @@ use super::*;
 
 use std::path::PathBuf;
 
-use super::super::builtin::{get_builtin_servers_with_tools, get_builtin_tools};
+use super::super::builtin::{
+    get_builtin_servers_with_tools, get_builtin_tools, READONLY_TOOL_NAMES,
+};
+use super::super::servers::comfyui::PROFILES_FULL_NAME;
 use super::super::servers::skills::SkillsService;
 use super::super::servers::sub_agents::{
     is_sub_agent_reserved_tool, SUB_AGENT_COMMS_TOOL_FULL_NAMES, SUB_AGENT_MAIN_TOOL_FULL_NAMES,
@@ -185,6 +188,8 @@ async fn collect_mcp_tools(
         context_fold,
         lsp_available_tools: &lsp_available_tools,
     };
+    // 搜索命中可能来自上一轮：重新用当前绑定和项目开关约束缓存中的内置 ComfyUI 工具。
+    let mut deferred_comfy_tools = std::collections::HashSet::new();
     let mut tools = builtin_tools
         .into_iter()
         .filter(|tool| {
@@ -199,6 +204,12 @@ async fn collect_mcp_tools(
                 })
             {
                 // 延迟加载：工具 schema 不进请求上下文，由 toolSearch 按需注入。
+                if tool.server_id == "comfyui"
+                    && (imagegen_configured || tool.full_name() != PROFILES_FULL_NAME)
+                    && tool_is_enabled(tool, global_scope.as_ref(), scope.as_ref())
+                {
+                    deferred_comfy_tools.insert(tool.full_name());
+                }
                 return false;
             }
             builtin_tool_visible(tool, &visibility, global_scope.as_ref(), scope.as_ref())
@@ -254,7 +265,9 @@ async fn collect_mcp_tools(
                 project_id, conversation_id, &search_servers, allowed_names,
                 scope.as_ref(), global_scope.as_ref(), search_generation,
             )?;
-            tools.extend(matched);
+            tools.extend(matched.into_iter().filter(|tool| {
+                tool.server_id != "comfyui" || deferred_comfy_tools.contains(&tool.full_name())
+            }));
         }
     }
 
@@ -264,7 +277,9 @@ async fn collect_mcp_tools(
     ).await {
         Ok((external_tools, _, _, _, pending)) => {
             tools.extend(external_tools.into_iter()
-                .filter(|tool| tool_is_enabled(tool, global_scope.as_ref(), None)));
+                // 同名外部工具不能借用内置应用发现的默认放行规则。
+                .filter(|tool| tool.full_name() != PROFILES_FULL_NAME
+                    && tool_is_enabled(tool, global_scope.as_ref(), None)));
             pending.into_iter()
                 .filter(|name| !global_scope.as_ref().is_some_and(|global| global.is_tool_disabled(name)))
                 .collect()
@@ -324,7 +339,9 @@ fn builtin_tool_visible(
         return false;
     }
     // Exclude image generation when no channel is configured.
-    if tool.server_id == "imagegen" && !visibility.imagegen_configured {
+    if !visibility.imagegen_configured
+        && (tool.server_id == "imagegen" || tool.full_name() == PROFILES_FULL_NAME)
+    {
         return false;
     }
     if tool.server_id == "context" && !visibility.context_fold {
@@ -747,8 +764,38 @@ pub async fn collect_restricted_mcp_tools_for_workspace(
 /// Built-in server ids that are disabled by default and must be explicitly
 /// enabled per project. This keeps their tools out of the model context
 /// (saving tokens) until the user opts in.
-const DEFAULT_DISABLED_SERVER_IDS: &[&str] =
-    &["terminal", "lsp", "computer-use", "browser", "html", "decision"];
+const DEFAULT_DISABLED_SERVER_IDS: &[&str] = &[
+    "terminal",
+    "lsp",
+    "computer-use",
+    "browser",
+    "html",
+    "decision",
+    // 仅日常应用发现例外；运维面仍需在 MCP 面板按项目开启。
+    "comfyui",
+];
+
+/// 日常发现继承生图权限，但不要求打开运维面。显式禁用工具或服务器仍优先。
+/// 子代理显式白名单照常豁免项目开关，不能豁免任何全局黑名单。
+fn profiles_allowed(
+    global: Option<&McpGlobalScopeSettings>,
+    scope: Option<&McpProjectScopeSettings>,
+) -> bool {
+    !is_globally_disabled(PROFILES_FULL_NAME, global)
+        && !is_globally_disabled("imagegen-generate", global)
+        && scope.is_none_or(|s| {
+            !s.disabled_server_ids.contains("builtin:comfyui")
+                && s.is_tool_enabled(PROFILES_FULL_NAME)
+                && s.is_server_enabled("builtin:imagegen")
+                && s.is_tool_enabled("imagegen-generate")
+        })
+}
+
+fn server_opted_in(scope: &McpProjectScopeSettings, server_id: &str) -> bool {
+    let id = builtin_scope_server_id(server_id);
+    scope.is_server_enabled(&id)
+        && (server_id != "comfyui" || scope.enabled_server_ids.contains(&id))
+}
 
 /// 按「完整工具名 + server_id」判定工具级开关（`tool_is_enabled` 的按名版本）：
 /// 系统提示词注入复用同一逻辑，保证「注入的工具 = 实际可见的工具」
@@ -760,6 +807,9 @@ pub(crate) fn tool_name_is_enabled(
     global_scope: Option<&McpGlobalScopeSettings>,
     scope: Option<&McpProjectScopeSettings>,
 ) -> bool {
+    if server_id == "comfyui" && full_name == PROFILES_FULL_NAME {
+        return profiles_allowed(global_scope, scope);
+    }
     // The global blacklist has the highest priority: a tool disabled
     // globally stays disabled regardless of project scope.
     if global_scope.is_some_and(|global| global.is_tool_disabled(full_name)) {
@@ -768,11 +818,7 @@ pub(crate) fn tool_name_is_enabled(
     // Default-disabled servers are excluded when there is no project
     // scope (no project context = user hasn't opted in).
     if DEFAULT_DISABLED_SERVER_IDS.contains(&server_id) {
-        let Some(scope) = scope else {
-            return false;
-        };
-        return scope.is_server_enabled(&builtin_scope_server_id(server_id))
-            && scope.is_tool_enabled(full_name);
+        return scope.is_some_and(|s| server_opted_in(s, server_id) && s.is_tool_enabled(full_name));
     }
 
     let Some(scope) = scope else {
@@ -803,6 +849,9 @@ fn tool_visible(
     project_override: bool,
 ) -> bool {
     if project_override {
+        if tool.full_name() == PROFILES_FULL_NAME {
+            return profiles_allowed(global_scope, None);
+        }
         return !is_globally_disabled(&tool.full_name(), global_scope);
     }
     tool_is_enabled(tool, global_scope, scope)
@@ -947,6 +996,14 @@ pub async fn ensure_project_tool_enabled(
             format!("MCP server is disabled globally: builtin:{server_id}"),
         ));
     }
+    // 必须在绘画台只读豁免之前核对日常应用权限；执行器再读取当前绑定。
+    if tool_name == PROFILES_FULL_NAME {
+        let scope = if project_override { None } else { load_project_scope(project_id).await? };
+        if !profiles_allowed(global_scope.as_ref(), scope.as_ref()) {
+            return Err(Error::from_reason("ComfyUI app discovery or image generation is disabled"));
+        }
+        return Ok(());
+    }
     if project_override {
         return Ok(());
     }
@@ -956,6 +1013,14 @@ pub async fn ensure_project_tool_enabled(
     // 拒绝——与 collect 阶段 tool_is_enabled 的无 scope 判定保持一致，防止
     // 绕过工具列表的调用仍被执行。
     if DEFAULT_DISABLED_SERVER_IDS.contains(&server_id) {
+        // ComfyUI 的只读观测工具同时被 app 自身消费（绘画台的实时契约、设置页
+        // 预览）：这些调用没有项目上下文，也不该要求用户为一个「给模型用的排障
+        // 工具面」去 MCP 面板按项目启用。只读集合不写队列、不执行工作流，且
+        // collect 阶段仍不把它们注入模型上下文（模型看不到）。执行类
+        // `comfyui-queue` 继续要求项目显式启用。
+        if server_id == "comfyui" && READONLY_TOOL_NAMES.contains(&tool_name) {
+            return Ok(());
+        }
         let Some(scope) = scope else {
             return Err(Error::new(
                 Status::GenericFailure,
@@ -964,7 +1029,7 @@ pub async fn ensure_project_tool_enabled(
                 ),
             ));
         };
-        if !scope.is_server_enabled(&builtin_scope_server_id(server_id)) {
+        if !server_opted_in(&scope, server_id) {
             return Err(Error::new(
                 Status::GenericFailure,
                 format!("MCP server is disabled for the current project: builtin:{server_id}"),
@@ -1069,4 +1134,66 @@ where
             format!("Failed to access project MCP scope storage: {error}"),
         )
     })?
+}
+
+#[cfg(test)]
+mod comfy_discovery_tests {
+    use super::*;
+
+    #[test]
+    fn only_profiles_are_visible_without_operational_opt_in() {
+        let mut scope = McpProjectScopeSettings::default();
+        for project in [None, Some(&scope)] {
+            assert!(tool_name_is_enabled(PROFILES_FULL_NAME, "comfyui", None, project));
+            for name in ["describe", "workflows", "queue", "models", "history", "status", "nodes", "validate"] {
+                assert!(!tool_name_is_enabled(&format!("comfyui-{name}"), "comfyui", None, project));
+            }
+        }
+        scope.enabled_server_ids.insert("builtin:comfyui".into());
+        assert!(tool_name_is_enabled("comfyui-queue", "comfyui", None, Some(&scope)));
+        scope.disabled_tool_names.insert("comfyui-queue".into());
+        assert!(!tool_name_is_enabled("comfyui-queue", "comfyui", None, Some(&scope)));
+    }
+
+    #[test]
+    fn discovery_checks_server_and_tool_denials_in_both_scopes() {
+        for name in ["builtin:imagegen", "builtin:comfyui", PROFILES_FULL_NAME, "imagegen-generate"] {
+            let mut global = McpGlobalScopeSettings::default();
+            let mut project = McpProjectScopeSettings::default();
+            if name.starts_with("builtin:") {
+                global.disabled_server_ids.insert(name.into());
+                project.disabled_server_ids.insert(name.into());
+            } else {
+                global.disabled_tool_names.insert(name.into());
+                project.disabled_tool_names.insert(name.into());
+            }
+            assert!(!profiles_allowed(Some(&global), None), "{name}");
+            assert!(!profiles_allowed(None, Some(&project)), "{name}");
+        }
+    }
+
+    #[test]
+    fn child_needs_its_own_profile_grant_and_cannot_override_global_denials() {
+        let tool = McpTool {
+            server_id: "comfyui".into(), name: "profiles".into(),
+            description: String::new(), input_schema: serde_json::json!({}),
+        };
+        let names = std::collections::HashSet::from(["imagegen-generate".to_owned()]);
+        let granted = std::collections::HashSet::from([PROFILES_FULL_NAME.to_owned()]);
+        let mut visibility = BuiltinVisibility {
+            allowed_names: Some(&names), project_override: true,
+            include_workflow_tool: false, explicit_child_comms: false, lite_mode: false,
+            codebase_available: false, imagegen_configured: true, context_fold: false,
+            lsp_available_tools: &[],
+        };
+        assert!(!builtin_tool_visible(&tool, &visibility, None, None));
+        visibility.allowed_names = Some(&granted);
+        visibility.imagegen_configured = false;
+        assert!(!builtin_tool_visible(&tool, &visibility, None, None));
+        visibility.imagegen_configured = true;
+        assert!(builtin_tool_visible(&tool, &visibility, None, None));
+        let mut global = McpGlobalScopeSettings::default();
+        global.disabled_server_ids.insert("builtin:imagegen".into());
+        assert!(!builtin_tool_visible(&tool, &visibility, Some(&global), None));
+    }
 }

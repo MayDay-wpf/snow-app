@@ -20,6 +20,10 @@ export type DrawingLibraryRecord = {
   height?: number | null;
   model?: string;
   provider?: string;
+  snapshotId?: string | null;
+  profileLabel?: string | null;
+  profileRevision?: number | null;
+  hasWorkflowSnapshot?: boolean;
 };
 
 /** 计算整数宽高对应的最简宽高比字符串（如 1792x1008 -> 16:9）。 */

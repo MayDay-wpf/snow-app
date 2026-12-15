@@ -1,0 +1,94 @@
+.drawing-workflow-fields {
+  flex: 1 0 100%;
+  min-width: 0;
+  max-height: min(27vh, 260px);
+  overflow: auto;
+  font-size: 11px;
+  color: var(--text-secondary);
+  scrollbar-width: thin;
+}
+.drawing-workflow-fields fieldset {
+  border: 0;
+  border-top: 1px solid var(--border-color);
+  min-width: 0;
+  padding: 5px 2px;
+  margin: 0;
+}
+.drawing-workflow-fields legend {
+  color: var(--text-tertiary);
+  padding-right: 6px;
+  overflow-wrap: anywhere;
+}
+.drawing-workflow-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(135px, 100%), 1fr));
+  gap: 7px 12px;
+}
+.drawing-workflow-grid > div {
+  min-width: 0;
+}
+.drawing-workflow-grid .is-wide {
+  grid-column: 1/-1;
+}
+.drawing-field-label {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+.drawing-field-label strong {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: 500;
+}
+.drawing-field-label small,
+.drawing-field-label button {
+  flex: none;
+  color: var(--text-tertiary);
+  font-size: 10px;
+}
+.drawing-field-label button {
+  color: var(--accent-color);
+  border: 0;
+  background: transparent;
+  padding: 2px;
+  cursor: pointer;
+}
+.drawing-workflow-grid :is(input, select, textarea) {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  font: inherit;
+  color: var(--text-primary);
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  padding: 5px 7px;
+}
+.drawing-workflow-grid textarea {
+  resize: vertical;
+}
+.drawing-workflow-grid [aria-invalid="true"] {
+  border-color: var(--error-color, #df6767);
+}
+.drawing-workflow-grid [role="alert"],
+.drawing-workflow-warning {
+  color: var(--error-color, #df6767);
+  font-size: 11px;
+}
+.drawing-workflow-roles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: 11px;
+  color: var(--text-tertiary);
+}
+.drawing-workflow-roles .is-next {
+  color: var(--accent-color);
+}
+.ai-drawing-workbench .ai-drawing-param-model {
+  min-width: 0;
+  max-width: 100%;
+}

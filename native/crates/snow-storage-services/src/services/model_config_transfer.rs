@@ -20,7 +20,7 @@ use crate::database::create_snowflake_id;
 const DOCUMENT_VERSION: i64 = 1;
 const IMAGE_GEN_SETTING_CODE: &str = "imagegen_settings";
 const IMAGE_GEN_SETTING_NAME: &str = "Image Generation Settings";
-const IMAGE_GEN_PROVIDERS: [&str; 3] = ["openai", "gemini", "novelai"];
+const IMAGE_GEN_PROVIDERS: [&str; 4] = ["openai", "gemini", "novelai", "comfyui"];
 const STRATEGY_OVERWRITE: &str = "overwrite";
 const STRATEGY_DUPLICATE: &str = "duplicate";
 const COPY_SUFFIX: &str = "-Copy-";
@@ -507,5 +507,50 @@ fn upsert_model(database_path: &Path, kind: RegisteredModelKind, item: Value) ->
             let entry = serde_json::from_value::<DecisionModelEntry>(item).map_err(parse_error)?;
             model_registry::upsert_decision_model(database_path, entry).map(|saved| saved.id)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn imagegen_document(items: Value) -> String {
+        json!({
+            "kind": "snow-app-imagegen-channels",
+            "items": items,
+        })
+        .to_string()
+    }
+
+    fn channel(provider: &str, name: &str, id: &str) -> Value {
+        json!({
+            "id": id,
+            "name": name,
+            "provider": provider,
+            "baseUrl": "http://127.0.0.1:8188",
+            "model": name,
+        })
+    }
+
+    #[test]
+    fn comfyui_channel_survives_import_parsing() {
+        let payload = imagegen_document(json!([channel("comfyui", "Anima", "comfyui-1")]));
+        let (items, skipped) =
+            parse_document(TransferKind::ImageGen, &payload).expect("comfyui channel should parse");
+        assert_eq!(items.len(), 1, "comfyui 渠道不能被导入白名单过滤掉");
+        assert_eq!(skipped, 0);
+        assert_eq!(text(&items[0], "provider"), "comfyui");
+    }
+
+    #[test]
+    fn unsupported_provider_is_counted_as_skipped() {
+        let payload = imagegen_document(json!([
+            channel("comfyui", "Anima", "comfyui-1"),
+            channel("acme", "Unknown", "acme-1"),
+        ]));
+        let (items, skipped) =
+            parse_document(TransferKind::ImageGen, &payload).expect("mixed document should parse");
+        assert_eq!(items.len(), 1, "只保留受支持渠道");
+        assert_eq!(skipped, 1, "未知渠道计入跳过数");
     }
 }

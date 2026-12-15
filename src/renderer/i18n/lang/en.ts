@@ -1641,6 +1641,13 @@ export const en = {
   "markdown.link.openExternal": "Open in system browser",
   "toolCall.imagegen.name": "imagegen",
   "toolCall.imagegen.prompt": "Prompt",
+  "toolCall.imagegen.positivePrompt": "Positive prompt",
+  "toolCall.imagegen.fromTemplate": "Template",
+  "toolCall.imagegen.fromRequest": "Request",
+  "toolCall.imagegen.expand": "Expand",
+  "toolCall.imagegen.collapse": "Collapse",
+  "toolCall.imagegen.copyPrompt": "Copy prompt",
+  "toolCall.imagegen.promptCopied": "Copied",
   "toolCall.imagegen.prompts": "{{count}} prompts",
   "toolCall.imagegen.refGroups": "{{count}} groups total",
   "toolCall.imagegen.model": "Model",
@@ -1669,6 +1676,21 @@ export const en = {
   "toolCall.imagegen.close": "Close",
   "toolCall.imagegen.generatedImage": "Generated image",
   "toolCall.imagegen.remoteUrls": "Remote image links",
+  "toolCall.imagegen.effectiveParams": "Effective parameters",
+  "toolCall.imagegen.negativePrompt": "Negative prompt",
+  "toolCall.imagegen.workflow": "Workflow",
+  "toolCall.imagegen.steps": "Steps",
+  "toolCall.imagegen.cfg": "CFG",
+  "toolCall.imagegen.workflowDetails": "Workflow details",
+  "toolCall.imagegen.workflowSize": "Workflow size",
+  "toolCall.imagegen.appliedParams": "Submitted",
+  "toolCall.imagegen.paramDiff": "Requested → submitted",
+  "toolCall.imagegen.diffNotice":
+    "{{count}} parameter(s) were not submitted as requested",
+  "toolCall.imagegen.seedFromTemplate": "Template seed",
+  "toolCall.imagegen.seedFromRequest": "Requested seed",
+  "toolCall.imagegen.seedStart": "starting seed",
+  "toolCall.imagegen.referenceSlots": "Reference slots",
   "toolCall.imagegen.remoteFailed":
     "Failed to load remote image (link may have expired)",
   "toolCall.imagegen.partialFailed": "Some images failed to generate:",
@@ -2480,6 +2502,62 @@ export const en = {
   "settings.imagegenCap.capTextToImageOnly": "Text-to-image only",
   "settings.imagegenMultiModelsGroup":
     "Image models configuration (multi-model channel)",
+  "settings.imagegenComfyWorkflowsGroup": "Workflows",
+  "settings.imagegenComfyWorkflowsHint":
+    "One channel can hold several workflows; each workflow has its own parameters, check result and default status.",
+  "settings.imagegenComfyAddWorkflow": "Add workflow",
+  "settings.imagegenComfyWorkflowConfigured": "already added",
+  "settings.imagegenComfyWorkflowFilter": "Search workflows…",
+  "settings.imagegenComfyWorkflowNoMatch": "No matching workflow.",
+  "settings.imagegenComfyWorkflowFallback": "Workflow",
+  "settings.imagegenComfyNewWorkflow": "New workflow",
+  "settings.imagegenComfyExpert":
+    "Expert settings (usually not needed): param map / agent permissions / task contract",
+  "settings.imagegenComfySizeHint":
+    "Leave empty to keep the workflow template size; only an explicit WIDTHxHEIGHT overrides it",
+  "settings.imagegenComfySizePlaceholder": "Empty = template",
+  "settings.imagegenComfyCurrentWorkflow": "Current workflow",
+  "settings.imagegenComfyNotSelected": "No workflow selected",
+  "settings.imagegenComfyChooseOrReplace": "Select / replace",
+  "settings.imagegenComfyChooseWorkflow": "Select workflow",
+  "settings.imagegenComfyManageWorkflows":
+    "Manage connected workflows ({{count}})",
+  "settings.imagegenComfyManageTitle": "Connected workflows",
+  "settings.imagegenComfyManageHint":
+    "Adding another workflow keeps the current one. It does not create a canvas in ComfyUI and never auto-adds workflows you did not select.",
+  "settings.imagegenComfyAttachAnother": "Add another (keep current)",
+  "settings.imagegenComfyAttachPlaceholder":
+    "Add another workflow (keep current)…",
+  "settings.imagegenComfyReplaceWorkflow": "Replace current workflow",
+  "settings.imagegenComfyReplaceHint":
+    "Selecting here replaces the current entry; it does not add a new one.",
+  "settings.imagegenComfyPickerCancel": "Cancel",
+  "settings.imagegenComfyModelId": "Model ID",
+  "settings.imagegenComfySource": "Source",
+  "settings.imagegenComfySourceCanvas": "ComfyUI canvas",
+  "settings.imagegenComfySourceLibrary": "Imported into Snow",
+  "settings.imagegenComfySourceInline": "Inline JSON",
+  "settings.imagegenComfyCopyMissing":
+    "The local workflow copy is missing or was deleted: {{name}}. Pick it again or re-import it from the canvas.",
+  "settings.imagegenComfyServiceIdle": "Not checked yet",
+  "settings.imagegenComfyServiceChecking": "Checking…",
+  "settings.imagegenComfyServiceUnreachable": "Cannot connect",
+  "settings.imagegenComfyServiceRetry": "Retry",
+  "settings.imagegenComfyServiceRecheck": "Check again",
+  "settings.imagegenComfyServiceHint":
+    "Cannot reach ComfyUI; the local copy is still viewable but cannot run.",
+  "settings.imagegenComfyReadiness": "Check result",
+  "settings.imagegenComfyPickFirst": "Pick a workflow to see its check result",
+  "settings.imagegenComfyCheckPending":
+    "Not checked yet; refresh or reselect the workflow to read its nodes and models",
+  "settings.imagegenComfyServiceConnected": "ComfyUI connected",
+  "settings.imagegenComfyServiceUnverified": "Service connection unverified",
+  "settings.imagegenComfyReady": "Precheck passed",
+  "settings.imagegenComfyOffline": "Offline analysis only",
+  "settings.imagegenComfyNotReady": "Blocked",
+  "settings.imagegenComfyIssueDetails": "Show missing items",
+  "settings.imagegenComfyReadinessHint":
+    "The check only reports whether this workflow is usable with the current service; it never modifies the workflow. Param map and agent permissions live under Expert settings.",
   "settings.imagegenMultiModelsHint":
     "A channel connection can include multiple image models. Each model independently configures size, quality, thinking effort, and custom prompt.",
   "settings.imagegenAddModel": "Add model",
@@ -2688,7 +2766,7 @@ export const en = {
     "Delete this image? It will also be removed from the conversation.",
   "settings.imageLibraryMigrateTitle": "Migrate images",
   "settings.imageLibraryMigrateConfirm":
-    "Images in the library will be moved to: {{dir}}. Original images are kept until the migration completes; cancelling or failing rolls back automatically.",
+    "Copy the library to {{dir}} and switch after verification. Originals stay on the old disk and still use space. Conflicting files are never overwritten. Cancellation or failure removes only verified new copies.",
   "settings.imageLibraryMigrateStart": "Start migration",
   "settings.imageLibraryMigrateProgress":
     "Migrating images {{current}}/{{total}}",
@@ -6717,6 +6795,14 @@ export const en = {
   "rightPanel.aiDrawing.seed": "Seed",
   "rightPanel.aiDrawing.seedPlaceholder": "Leave empty for random",
   "rightPanel.aiDrawing.seedHint": "The same seed reproduces similar results",
+  "rightPanel.aiDrawing.seedPlaceholderWorkflow": "Leave empty to use workflow",
+  "rightPanel.aiDrawing.seedHintWorkflow":
+    "Leave empty to keep the workflow template seed; a value overrides it",
+  "rightPanel.aiDrawing.workflow": "Workflow",
+  "rightPanel.aiDrawing.entryReselect":
+    "The previously selected model is unavailable — pick one again before generating",
+  "rightPanel.aiDrawing.refUnreadable":
+    "A reference image could not be read; the request was cancelled. Reselect or remove it and try again",
   "rightPanel.aiDrawing.count": "Count",
   "rightPanel.aiDrawing.countRandom": "Random (1-8)",
   "rightPanel.aiDrawing.randomCountHint": "Randomize count (1-8)",
@@ -6761,6 +6847,8 @@ export const en = {
     "This model does not support image search",
   "rightPanel.aiDrawing.modelUnsupportedRef":
     "This model does not support image-to-image; references will be ignored when generating",
+  "rightPanel.aiDrawing.refUnsupportedWorkflow":
+    "This workflow has no reference-image input, so added images will not be submitted. Remove them or pick a workflow that supports image-to-image.",
   "rightPanel.aiDrawing.uploadImage": "Upload reference",
   "rightPanel.aiDrawing.uploadHint":
     "Upload a local image as reference (image-to-image); it won't be saved to the gallery",
@@ -6809,7 +6897,87 @@ export const en = {
     "Generation failed. Adjust the prompt or parameters and retry; if it keeps failing, see the error details below.",
   "rightPanel.aiDrawing.cancel": "Cancel",
   "rightPanel.aiDrawing.cancelHint":
-    "Stop waiting and discard this result (the background request continues, but the result is ignored)",
+    "Cancel this generation: queued jobs are removed, and running jobs are cancelled on the engine per job",
+  "rightPanel.aiDrawing.stopping": "Stopping…",
+  "rightPanel.aiDrawing.stoppingHint":
+    "Cancel requested; waiting for the engine to confirm cleanup",
+  "rightPanel.aiDrawing.cancelOutcome.interrupted":
+    "Interrupted: the engine accepted the targeted cancel and the GPU is free",
+  "rightPanel.aiDrawing.cancelOutcome.removedFromQueue":
+    "Removed from the queue: the job was deleted before it started",
+  "rightPanel.aiDrawing.cancelOutcome.alreadyFinished":
+    "The job finished before the cancel landed; any result is already in the library history",
+  "rightPanel.aiDrawing.cancelOutcome.engineStillRunning":
+    "Snow stopped waiting, but this engine version has no per-job cancel, so the job is still running on the engine",
+  "rightPanel.aiDrawing.cancelOutcome.unknown":
+    "Stopped waiting; cleanup result:",
+  "rightPanel.aiDrawing.cancelOutcome.dismiss": "Dismiss",
+  "rightPanel.aiDrawing.layout.field": "Layout",
+  "rightPanel.aiDrawing.layout.stateCustom":
+    "Custom layout · {{count}} block(s)",
+  "rightPanel.aiDrawing.layout.stateTemplate":
+    "Using the workflow's template layout",
+  "rightPanel.aiDrawing.layout.edit": "Edit layout",
+  "rightPanel.aiDrawing.layout.useTemplate": "Use template",
+  "rightPanel.aiDrawing.layout.title": "Layout editor",
+  "rightPanel.aiDrawing.layout.canvasTab": "Canvas",
+  "rightPanel.aiDrawing.layout.canvasHint":
+    "Drag on empty space to create a box; drag a box to move, drag a corner to resize",
+  "rightPanel.aiDrawing.layout.addItem": "Add block",
+  "rightPanel.aiDrawing.layout.removeItem": "Remove block",
+  "rightPanel.aiDrawing.layout.fieldLabel": "Kind",
+  "rightPanel.aiDrawing.layout.fieldCaption": "Caption (required)",
+  "rightPanel.aiDrawing.layout.fieldText": "Text content (required)",
+  "rightPanel.aiDrawing.layout.fieldBox": "Pixel corners [x1, y1, x2, y2]",
+  "rightPanel.aiDrawing.layout.itemLimit":
+    "Limit: 16 blocks. Remove a block before adding another.",
+  "rightPanel.aiDrawing.layout.vertical": "Vertical",
+  "rightPanel.aiDrawing.layout.valid": "Layout is valid",
+  "rightPanel.aiDrawing.layout.cancel": "Cancel",
+  "rightPanel.aiDrawing.layout.apply": "Apply",
+  "rightPanel.aiDrawing.layout.jsonApply": "Apply JSON",
+  "rightPanel.aiDrawing.layout.jsonInvalid": "Invalid JSON",
+  "rightPanel.aiDrawing.layout.label.object": "Object",
+  "rightPanel.aiDrawing.layout.label.text": "Text",
+  "rightPanel.aiDrawing.layout.label.character": "Character",
+  "rightPanel.aiDrawing.layout.err.badLayout":
+    "Layout must be an object with an items array.",
+  "rightPanel.aiDrawing.layout.err.badSize":
+    "Canvas width and height must be positive integers.",
+  "rightPanel.aiDrawing.layout.err.badLayoutCaption":
+    "The top-level caption must be a string.",
+  "rightPanel.aiDrawing.layout.err.mixedLayout":
+    "Remove bbox, bbox_coord_space and bbox_format from the layout root. Use pixel box coordinates in each block.",
+  "rightPanel.aiDrawing.layout.err.empty":
+    "The items array needs at least 1 block.",
+  "rightPanel.aiDrawing.layout.participation": "Generation",
+  "rightPanel.aiDrawing.layout.included": "Included",
+  "rightPanel.aiDrawing.layout.excluded": "Disabled",
+  "rightPanel.aiDrawing.layout.err.noEnabled": "Enable at least one block for generation.",
+  "rightPanel.aiDrawing.layout.err.badEnabled": "Block {{index}}: enabled must be a boolean.",
+  "rightPanel.aiDrawing.layout.err.tooMany":
+    "The items array can contain at most 16 blocks. Remove the extra blocks.",
+  "rightPanel.aiDrawing.layout.err.badItem":
+    "Block {{index}} must be an object.",
+  "rightPanel.aiDrawing.layout.err.badLabel":
+    "Block {{index}}: label must be object, text or character.",
+  "rightPanel.aiDrawing.layout.err.mixedItem":
+    "Block {{index}}: remove bbox, bbox_coord_space and bbox_format. Use pixel box coordinates only.",
+  "rightPanel.aiDrawing.layout.err.badBox":
+    "Block {{index}}: box must contain four integer pixel coordinates [x1, y1, x2, y2].",
+  "rightPanel.aiDrawing.layout.err.boxOrder":
+    "Block {{index}}: box must satisfy 0 ≤ x1 < x2 and 0 ≤ y1 < y2.",
+  "rightPanel.aiDrawing.layout.err.boxBounds":
+    "Block {{index}}: box is outside the canvas. Check the canvas size and bottom-right corner.",
+  "rightPanel.aiDrawing.layout.err.boxTooSmall":
+    "Block {{index}}: box width and height must each be at least 8 px.",
+  "rightPanel.aiDrawing.layout.err.captionRequired":
+    "Block {{index}}: caption must be a nonblank string, even for text blocks.",
+  "rightPanel.aiDrawing.layout.err.badText":
+    "Block {{index}}: text must be a string.",
+  "rightPanel.aiDrawing.layout.err.textRequired":
+    "Block {{index}}: a text block also needs text content as a nonblank string.",
+  "rightPanel.aiDrawing.layout.err.unknown": "Layout is invalid",
   "rightPanel.aiDrawing.streamOffCount":
     "Stream preview is not supported when count is greater than 1",
   "rightPanel.aiDrawing.streamOffRef":
@@ -6837,6 +7005,8 @@ export const en = {
     "Reference images: use {{Image N}} in the prompt to reference image N (click a thumbnail to insert)",
   "rightPanel.aiDrawing.refPlaceholderOutOfRange":
     "{{refs}} references a non-existent reference image ({{count}} uploaded)",
+  "rightPanel.aiDrawing.refLimitExceeded":
+    "This workflow supports at most {{count}} reference image(s)",
   "rightPanel.aiDrawing.refOpenImage": "Open reference image",
   "rightPanel.aiDrawing.refChipLabel": "Image {{n}}",
   "rightPanel.aiDrawing.refPickerTitle": "Insert reference image",
@@ -8316,6 +8486,62 @@ export const en = {
   "projectCodebase.embedding.errorAt": "Failed at {{time}}",
   "settings.systemLogsModuleFilter": "Filter by module",
   "settings.systemLogsModuleAll": "All modules",
+  // ---- ComfyUI drawing workbench / settings ----
+  "rightPanel.aiDrawing.workflowRecommended": "Recommended: {{value}}",
+  "rightPanel.aiDrawing.workflowRange": "Allowed range: {{range}}",
+  "rightPanel.aiDrawing.workflowTemplateValue": "Template {{value}}",
+  "rightPanel.aiDrawing.workflowTemplateDefault": "Use template",
+  "rightPanel.aiDrawing.workflowContractRefBlocked":
+    "Workflow parameters aren't available yet, so only a text-only prompt can be submitted. Remove the reference image and retry, or click the refresh button in the parameter area.",
+  "rightPanel.aiDrawing.workflowSize": "Size",
+  "rightPanel.aiDrawing.workflowSizeDefault": "Default {{size}}",
+  "rightPanel.aiDrawing.workflowSizeNotAllowed":
+    "Size {{size}} is not allowed by this workflow; pick another size",
+  "rightPanel.aiDrawing.workflowContractLoading":
+    "Reading workflow parameters…",
+  "rightPanel.aiDrawing.workflowContractReload":
+    "Reload workflow parameters (use after editing the workflow file)",
+  "rightPanel.aiDrawing.workflowContractUnavailable":
+    "Couldn't read the workflow parameters (is ComfyUI running?). Only a text prompt is available — click to retry.",
+  "rightPanel.aiDrawing.workflowNegative": "Negative prompt",
+  "rightPanel.aiDrawing.workflowNegativeTemplate":
+    "Leave empty to keep the template: {{value}}",
+  "rightPanel.aiDrawing.seedPlaceholderWorkflowRandom": "Empty = random",
+  "rightPanel.aiDrawing.seedHintWorkflowRandom":
+    "Empty uses a new random seed every run (see the result parameters); enter a number to pin it for reproducibility",
+  "rightPanel.aiDrawing.workflowLastSeed": "Seed used: {{seed}}",
+  "rightPanel.aiDrawing.workflowPinSeedHint":
+    "Put this into the seed field to reuse it for reproducible runs or when only changing other parameters",
+  "rightPanel.aiDrawing.workflowPinSeed": "Pin this seed",
+  "rightPanel.aiDrawing.workflowUnpinSeedHint":
+    "Clear the seed field to go back to a random seed each run",
+  "rightPanel.aiDrawing.workflowUnpinSeed": "Go random",
+  "settings.imagegenChannelComfyui": "ComfyUI (local)",
+  "settings.imagegenProviderComfyui": "ComfyUI (local)",
+  "settings.imagegenComfyCanvasError":
+    "Failed to list ComfyUI canvas workflows",
+  "settings.imagegenComfyFound": "Workflows found",
+  "settings.imagegenComfyEmpty":
+    "ComfyUI has no canvas workflows and the local workflow library is empty.",
+  "settings.imagegenComfyConverted": "Workflow converted",
+  "settings.imagegenToggleMissingWorkflow":
+    "Pick a ComfyUI workflow (and keep a model id) before enabling this channel.",
+  "settings.imagegenLocalEndpointNoModels":
+    'No model list was returned: this endpoint may not expose /v1/models. If it is a self-hosted OpenAI-compatible workflow endpoint, make sure the Base URL ends with /v1; to use a local ComfyUI instead, switch to the "ComfyUI (native)" channel — that path needs no model list.',
+  "settings.imagegenComfyPulling": "Loading…",
+  "settings.imagegenComfyPull": "Refresh list",
+  "settings.imagegenComfyWorkflow": "ComfyUI workflow",
+  "settings.imagegenComfyPullHint":
+    "Re-read ComfyUI's workflow directory (/userdata/workflows) and the local workflow library",
+  "settings.imagegenComfyPick": "Choose a workflow…",
+  "settings.imagegenComfyHint":
+    "Workflow names come straight from ComfyUI's own directory (/userdata/workflows); the selected one is converted to API format automatically — no bridge plugin required.",
+  "settings.imagegenComfyModelIdHint":
+    "In a ComfyUI channel the model id IS the workflow name: pick a workflow and the model id is set for you.",
+  "settings.imagegenComfyPickModel": "Pick a ComfyUI workflow…",
+  "settings.imagegenComfyWorkflowBound":
+    "Bound by the model selection above; leave empty to use the model name as the workflow id.",
+  "settings.imagegenComfyParamMap": "Parameter map",
   "sidebar.workspaceSearch": "Search / switch project",
   "sidebar.workspaceSearchHint":
     "Search by project name, path, tag or pinyin initials",

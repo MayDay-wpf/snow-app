@@ -8,6 +8,7 @@ use super::servers::app_control::AppControlService;
 use super::servers::bash::BashService;
 use super::servers::browser::BrowserService;
 use super::servers::codebase::CodebaseService;
+use super::servers::comfyui::ComfyUiService;
 use super::servers::computer_use::ComputerUseService;
 use super::servers::config::ConfigService;
 use super::servers::context_recall::ContextRecallService;
@@ -58,6 +59,11 @@ fn builtin_services_in_order() -> Vec<Arc<dyn McpService>> {
         // 由它按需返完整定义（追加在末尾以保持既有工具顺序稳定，prompt cache
         // 不受影响）。
         Arc::new(ToolSearchService::new()),
+        // comfyui：本地 ComfyUI 的运维与理解（队列 / 模型 / 节点 / 校验 / 历史）。
+        // 追加在末尾以保持既有工具顺序稳定（prompt cache）。
+        // 运维面默认关闭，排障时按项目开启；日常仅发现有本机绑定的 comfyui-profiles。
+        // 未配置任何 `provider = "comfyui"` 渠道时 tools() 也会返回空数组。
+        Arc::new(ComfyUiService::new()),
         // 上下文回溯：分层增量压缩开启时才进入请求（collect.rs 按开关过滤），
         // 读回被折叠的原始消息。
         Arc::new(ContextRecallService::new()),
@@ -121,6 +127,17 @@ pub const READONLY_TOOL_NAMES: &[&str] = &[
     "computer-use-screen",
     "html-render",
     "toolSearch-tool-search",
+    // ComfyUI 只读面（队列控制 comfyui-queue 不在其中，需审批）。
+    // `comfyui-describe` 也是只读（读工作流图 + object_info，不执行），
+    // 且被绘画台的实时契约直接消费，必须在这里登记。
+    super::servers::comfyui::PROFILES_FULL_NAME,
+    "comfyui-status",
+    "comfyui-models",
+    "comfyui-nodes",
+    "comfyui-workflows",
+    "comfyui-describe",
+    "comfyui-validate",
+    "comfyui-history",
     "context-recall",
 ];
 
@@ -248,5 +265,36 @@ pub fn sanitize_tool_full_name(raw: &str) -> String {
         raw[best_start..best_start + best_len].to_string()
     } else {
         raw.to_string()
+    }
+}
+
+#[cfg(test)]
+mod readonly_tool_tests {
+    use super::READONLY_TOOL_NAMES;
+
+    /// 绘画台的实时契约在**没有项目上下文**时调用 `comfyui-describe`；它必须
+    /// 留在只读名单里，否则 `DEFAULT_DISABLED_SERVER_IDS` 会直接拒绝，工作台
+    /// 只能退化成「留空沿用工作流」。执行类的 `comfyui-queue` 不能进来。
+    #[test]
+    fn comfyui_observation_tools_stay_readonly_without_queue() {
+        for name in [
+            "comfyui-profiles",
+            "comfyui-status",
+            "comfyui-models",
+            "comfyui-nodes",
+            "comfyui-workflows",
+            "comfyui-describe",
+            "comfyui-validate",
+            "comfyui-history",
+        ] {
+            assert!(
+                READONLY_TOOL_NAMES.contains(&name),
+                "{name} must stay readonly: the drawing workbench reads the workflow contract without per-project opt-in"
+            );
+        }
+        assert!(
+            !READONLY_TOOL_NAMES.contains(&"comfyui-queue"),
+            "comfyui-queue mutates the engine queue and must stay behind per-project enablement"
+        );
     }
 }

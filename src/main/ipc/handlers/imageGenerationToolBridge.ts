@@ -1,4 +1,5 @@
 import type { WebContents } from "electron";
+import { drawingJson, parseDrawingJson } from "../../../shared/drawingJson";
 import {
   IMAGE_GENERATION_CONTEXT_KEY,
   parseImageGenerationTask,
@@ -46,14 +47,14 @@ export const injectImageGenerationContext = (
   if (!isImageGenerationTool(toolName)) return argsJson;
   let args: unknown;
   try {
-    args = JSON.parse(argsJson) as unknown;
+    args = parseDrawingJson(argsJson, "imagegen");
   } catch {
     throw new Error("Image generation arguments must be a JSON object");
   }
   if (!isRecord(args)) {
     throw new Error("Image generation arguments must be a JSON object");
   }
-  return JSON.stringify({
+  return drawingJson({
     ...args,
     [IMAGE_GENERATION_CONTEXT_KEY]: {
       conversationId: requireContextId(conversationId),

@@ -31,20 +31,30 @@ fn map_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ImageLibraryRecord> {
         duration_ms: row.get(14)?,
         poster_path: row.get(15)?,
         conversation_id: row.get(16)?,
+        profile_label: row.get(17)?,
+        profile_revision: row.get(18)?,
+        has_workflow_snapshot: row.get(19)?,
     })
 }
 
-/// 列出全部图片（按创建时间倒序）。
+// 列表和单图使用同一投影，工作流指纹只保留在库内。
+const IMAGE_SELECT: &str = "SELECT id, relative_path, file_name, mime_type, size_bytes, width, height,
+                                  prompt, model, provider, created_at, album_id,
+                                  media_kind, source_kind, duration_ms, poster_path, conversation_id,
+                                  profile_label, profile_revision,
+                                  EXISTS(SELECT 1 FROM image_workflow_links l
+                                    JOIN image_workflow_snapshots s ON s.id = l.snapshot_id
+                                    WHERE l.image_id = image_library.id
+                                      AND l.relative_path = image_library.relative_path)
+                             FROM image_library";
+
+/// 列出全部媒体（按创建时间倒序）。
 pub fn list_images(database_path: &Path) -> Result<Vec<ImageLibraryRecord>> {
     database::open_connection(database_path)
         .and_then(|connection| {
-            let mut statement = connection.prepare(
-                "SELECT id, relative_path, file_name, mime_type, size_bytes, width, height,
-                        prompt, model, provider, created_at, album_id,
-                        media_kind, source_kind, duration_ms, poster_path, conversation_id
-                   FROM image_library
-                  ORDER BY created_at DESC, id DESC",
-            )?;
+            let mut statement = connection.prepare(&format!(
+                "{IMAGE_SELECT} ORDER BY created_at DESC, id DESC"
+            ))?;
             let rows = statement.query_map([], map_row)?;
             rows.collect()
         })
@@ -349,6 +359,7 @@ pub fn read_image_file(relative_path: &str) -> Result<Option<String>> {
 /// 删除图片：事务内先重写引用该图片的会话消息，再删除索引行；
 /// 最后物理删除文件。任一步失败则回滚（不留下半删状态）。
 pub fn delete_image(database_path: &Path, id: &str) -> Result<()> {
+    let _guard = super::migration::mutation_guard()?;
     let mut connection = database::open_connection(database_path)
         .map_err(|error| database::database_error(database_path, "open for image delete", error))?;
 
@@ -381,7 +392,9 @@ pub fn delete_image(database_path: &Path, id: &str) -> Result<()> {
     tx.commit()
         .map_err(|error| database::database_error(database_path, "commit image delete", error))?;
 
-    // 3) 物理删除文件（索引已删，失败仅产生孤儿文件，不阻断）
+    // 3) 提交后再回收快照缓存；失败留待下次重试。
+    super::snapshot::cleanup_cache(&mut connection, database_path);
+    // 4) 物理删除文件（索引已删，失败仅产生孤儿文件，不阻断）
     let (root, file_path) = if let Some(inner) = relative_path.strip_prefix("upload/") {
         let upload_root = match database_path.parent().filter(|p| !p.as_os_str().is_empty()) {
             Some(parent) => parent.join("upload"),
@@ -389,7 +402,7 @@ pub fn delete_image(database_path: &Path, id: &str) -> Result<()> {
         };
         (upload_root.clone(), upload_root.join(inner))
     } else {
-        let root = snow_storage::media_library::image_library_root_for(database_path)?;
+        let root = super::migration::configured_root(database_path)?;
         let file_path = library_file_path(&root, &relative_path);
         (root, file_path)
     };
@@ -462,20 +475,12 @@ fn detect_supported_image_mime(
 }
 
 /// 按 id 查询图片记录。
-fn find_image(
+pub(super) fn find_image(
     connection: &rusqlite::Connection,
     id: &str,
 ) -> rusqlite::Result<Option<ImageLibraryRecord>> {
     connection
-        .query_row(
-            "SELECT id, relative_path, file_name, mime_type, size_bytes, width, height,
-                    prompt, model, provider, created_at, album_id,
-                    media_kind, source_kind, duration_ms, poster_path, conversation_id
-               FROM image_library
-              WHERE id = ?1",
-            params![id],
-            map_row,
-        )
+        .query_row(&format!("{IMAGE_SELECT} WHERE id = ?1"), params![id], map_row)
         .optional()
 }
 
@@ -505,6 +510,7 @@ pub fn import_image_files(
     database_path: &Path,
     file_paths: &[String],
 ) -> Result<Vec<ImageLibraryRecord>> {
+    let _guard = super::migration::mutation_guard()?;
     let root = snow_storage::media_library::image_library_root_for(database_path)?;
     let date_dir = chrono::Local::now().format("%Y-%m-%d").to_string();
     let target_dir = root.join(&date_dir);
@@ -935,6 +941,7 @@ pub fn delete_conversation_images_with_progress(
     conversation_ids: &[String],
     on_progress: Option<&dyn Fn(&str, usize, usize)>,
 ) -> Result<i64> {
+    let _guard = super::migration::mutation_guard()?;
     let mut connection = database::open_connection(database_path).map_err(|error| {
         database::database_error(database_path, "open for image cascade", error)
     })?;
@@ -985,11 +992,12 @@ pub fn delete_conversation_images_with_progress(
 
     tx.commit()
         .map_err(|error| database::database_error(database_path, "commit image cascade", error))?;
+    super::snapshot::cleanup_cache(&mut connection, database_path);
 
     // 物理删除文件（失败仅产生孤儿文件，不阻断会话删除）
     total += removed_files.len();
     report(on_progress, done, total);
-    let root = image_library_root()?;
+    let root = super::migration::configured_root(database_path)?;
     for path in &removed_files {
         let file_path = library_file_path(&root, path);
         if let Ok(canonical_root) = root.canonicalize() {

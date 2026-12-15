@@ -8,7 +8,7 @@
 | Layer    | Technology                             | Primary responsibilities                                                                                               |
 | -------- | -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | Renderer | React 19, TypeScript, Vite             | UI, conversation state, main agent loop, authorization UX                                                              |
-| Preload  | Electron contextBridge                 | Flattens <!-- docs-fact:preload-api-count -->28<!-- /docs-fact --> API objects into controlled `window.snow.*` methods |
+| Preload  | Electron contextBridge                 | Flattens <!-- docs-fact:preload-api-count -->29<!-- /docs-fact --> API objects into controlled `window.snow.*` methods |
 | Main     | Electron 37, TypeScript                | Lifecycle, IPC orchestration, windows, PTY/SSH, browser, updates                                                       |
 | Native   | Rust, napi-rs, Tokio                   | Provider adapters, MCP, SQLite, checkpoints, codebase indexing                                                         |
 | Storage  | SQLite, file system                    | `~/.snowapp/snowapp.db`, resource files, and multiple config domains                                                   |
@@ -59,7 +59,7 @@ sequenceDiagram
     DB-->>UI: serialized result through the same chain
 ```
 
-`src/preload/index.ts` currently combines **<!-- docs-fact:preload-api-count -->28<!-- /docs-fact --> flat API objects**: `apiConfigApi`, `appLockApi`, `configApi`, `conversationApi`, `workspaceApi`, `sshApi`, `gitApi`, `systemApi`, `ptyApi`, `windowApi`, `memoApi`, `diffCommentApi`, `fileReviewAnnotationApi`, `memoryApi`, `scheduledTaskApi`, `personalizationApi`, `userscriptsApi`, `pluginsApi`, `imageGenerationApi`, `imageLibraryApi`, `htmlPreviewApi`, `storageApi`, `resourceApi`, `ideApi`, `petApi`, `remoteControlApi`, `promptOptimizationApi`, and `repoWikiApi`. Methods live directly under `window.snow`; types are in `src/preload/types/`. The count is verified against source by `npm run check:docs`.
+`src/preload/index.ts` currently combines **<!-- docs-fact:preload-api-count -->29<!-- /docs-fact --> flat API objects**: `apiConfigApi`, `appLockApi`, `configApi`, `conversationApi`, `workspaceApi`, `sshApi`, `gitApi`, `systemApi`, `ptyApi`, `windowApi`, `memoApi`, `diffCommentApi`, `fileReviewAnnotationApi`, `memoryApi`, `scheduledTaskApi`, `personalizationApi`, `userscriptsApi`, `pluginsApi`, `imageGenerationApi`, `comfyuiApi`, `imageLibraryApi`, `htmlPreviewApi`, `storageApi`, `resourceApi`, `ideApi`, `petApi`, `remoteControlApi`, `promptOptimizationApi`, and `repoWikiApi`. Methods live directly under `window.snow`; types are in `src/preload/types/`. The count is verified against source by `npm run check:docs`.
 
 ### 3.2 The storageReady gate
 
@@ -111,11 +111,11 @@ Rust `api/conversation/stream.rs` dispatches by `request_method` to four protoco
 
 ### 5.2 Native
 
-Rust is split into <!-- docs-fact:native-crate-count -->19<!-- /docs-fact --> business crates under `native/crates/`; `native/src` only keeps `lib.rs` (`pub use snow_exports::*`). The napi export surface is centralized in `native/crates/snow-exports`, which re-exports every business crate through domain modules and currently carries <!-- docs-fact:napi-export-count -->646<!-- /docs-fact --> `#[napi]` annotations (functions, types, and members).
+Rust is split into <!-- docs-fact:native-crate-count -->19<!-- /docs-fact --> business crates under `native/crates/`; `native/src` only keeps `lib.rs` (`pub use snow_exports::*`). The napi export surface is centralized in `native/crates/snow-exports`, which re-exports every business crate through domain modules and currently carries <!-- docs-fact:napi-export-count -->656<!-- /docs-fact --> `#[napi]` annotations (functions, types, and members).
 
 The direct batch in `native/crates/snow-storage-services/src/database.rs::create_schema` creates 43 tables, followed by `image_library::ensure_image_library_table`; the current core business schema is therefore **44 tables including `image_library`**. Codebase indexing also creates auxiliary or per-project dynamic tables. `native/crates/snow-storage-services/src/services/` currently contains **42 service implementation entries (36 single-file modules plus 6 directory modules) and `mod.rs`**.
 
-The **<!-- docs-fact:builtin-mcp-service-count -->21<!-- /docs-fact --> fixed-order built-in MCP services** are filesystem, bash, todo, grep, websearch, browser, user_interaction, sub_agents, codebase, app_control, config, terminal, imagegen, lsp, workflow, memory, computer_use, html_render, decision, tool_search, and context_recall. Their order stabilizes the model tool array and prompt cache, so new services must be appended to the end of the list. The Skills tool is injected dynamically by `SkillsService`; `remote_workspace.rs` supports SSH and is not one of the built-in services.
+The **<!-- docs-fact:builtin-mcp-service-count -->22<!-- /docs-fact --> fixed-order built-in MCP services**, listed by Rust module name, are filesystem, bash, todo, grep, websearch, browser, user_interaction, sub_agents, codebase, app_control, config, terminal, imagegen, lsp, workflow, memory, computer_use, html_render, decision, tool_search, comfyui, and context_recall. Their order stabilizes the model tool array and prompt cache, so new services must be appended to the end of the list. The Skills tool is injected dynamically by `SkillsService`; `remote_workspace.rs` supports SSH and is not one of the built-in services.
 
 ## 6. Startup Flow
 

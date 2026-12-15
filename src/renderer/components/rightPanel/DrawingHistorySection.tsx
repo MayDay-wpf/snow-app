@@ -13,13 +13,17 @@ import {
   ChevronLeft,
   ChevronRight,
   Copy,
+  FileDown,
+  FileText,
   Image as ImageIcon,
   Images,
   Pencil,
   RefreshCw,
+  RotateCcw,
   Sparkles,
   Trash2,
 } from "lucide-react";
+import { drawingText } from "./drawingWorkbenchText";
 import { useI18n } from "../../i18n";
 import { useImageEditCapability } from "../../utils/imageEditCapability";
 import { ModelBrandIcon } from "../common/ModelBrandIcon";
@@ -33,17 +37,35 @@ import {
 /** 历史区使用的图库记录（与工作台图库列表同构）。 */
 export type DrawingHistoryRecord = DrawingLibraryRecord;
 
+// LibraryImage 会把非图库路径当成本地上传文件，历史区只接受图库中的图片。
+function isHistoryImage(record: DrawingHistoryRecord): boolean {
+  const { relativePath, mimeType } = record;
+  return (
+    (!("mediaKind" in record) || (record.mediaKind ?? "image") === "image") &&
+    /^image\/[a-z0-9.+-]+$/i.test(mimeType) &&
+    typeof relativePath === "string" &&
+    relativePath.startsWith("image/") &&
+    !/[\\:?#%\s]/.test(relativePath) &&
+    !relativePath
+      .split("/")
+      .some((part) => !part || part === "." || part === "..")
+  );
+}
+
 export type DrawingHistorySectionProps = {
+  readRun: (
+    imageId: string,
+    action: "view" | "restore" | "export",
+  ) => Promise<void>;
   historyCollapsed: boolean;
   setHistoryCollapsed: (fn: (prev: boolean) => boolean) => void;
   library: DrawingLibraryRecord[];
   filteredLibrary: DrawingLibraryRecord[];
-  visibleLibrary: DrawingLibraryRecord[];
+  /** 当前工作台的参考图权限，与查看器的全局 AI 编辑能力无关。 */
+  canUseAsReference: boolean;
   historyQuery: string;
   setHistoryQuery: (query: string) => void;
   loadLibrary: () => Promise<void>;
-  hasMoreLibrary: boolean;
-  handleLoadMore: () => void;
   /** 以该图作为参考图重生成：只需路径 / MIME / 提示词。 */
   handleUseAsReference: (
     record: Pick<DrawingLibraryRecord, "relativePath" | "mimeType" | "prompt">,
@@ -78,16 +100,15 @@ export type DrawingHistorySectionProps = {
 };
 
 export const DrawingHistorySection = memo(function DrawingHistorySection({
+  readRun,
   historyCollapsed,
   setHistoryCollapsed,
-  library,
-  filteredLibrary,
-  visibleLibrary,
+  library: sourceLibrary,
+  filteredLibrary: searchResults,
+  canUseAsReference,
   historyQuery,
   setHistoryQuery,
   loadLibrary,
-  hasMoreLibrary,
-  handleLoadMore,
   handleUseAsReference,
   handleDelete,
   onCopyImage,
@@ -99,8 +120,26 @@ export const DrawingHistorySection = memo(function DrawingHistorySection({
   formatTime,
   renderLibraryImage,
 }: DrawingHistorySectionProps): React.JSX.Element {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const capability = useImageEditCapability();
+  const library = useMemo(
+    () => sourceLibrary.filter(isHistoryImage),
+    [sourceLibrary],
+  );
+  const filteredLibrary = useMemo(
+    () =>
+      searchResults === sourceLibrary
+        ? library
+        : searchResults.filter(isHistoryImage),
+    [searchResults, sourceLibrary, library],
+  );
+  const deleteRecord =
+    deleteTarget &&
+    library.find(
+      (item) =>
+        item.id === deleteTarget.id &&
+        item.relativePath === deleteTarget.relativePath,
+    );
   const PAGE_SIZE = 12;
   const [page, setPage] = useState(1);
   const [stageIndex, setStageIndex] = useState(0);
@@ -141,7 +180,6 @@ export const DrawingHistorySection = memo(function DrawingHistorySection({
       })),
     [filteredLibrary, proxyForLibraryPath],
   );
-  void visibleLibrary;
 
   /** 最近一次复制成功的图片 id（1.5s 后还原图标）。 */
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -195,6 +233,151 @@ export const DrawingHistorySection = memo(function DrawingHistorySection({
     el.style.setProperty("--ry", "0deg");
   };
 
+  const viewerLabel = capability.canAiEdit
+    ? t("rightPanel.imageViewer.editAction", { defaultValue: "编辑" })
+    : t("rightPanel.imageViewer.previewAction", { defaultValue: "查看" });
+  const referenceLabel = canUseAsReference
+    ? t("toolCall.imagegen.refEditTitle", {
+        defaultValue: "Regenerate using this image",
+      })
+    : t("rightPanel.aiDrawing.modelUnsupportedRef");
+
+  const renderImageActions = (record: DrawingHistoryRecord, stage: boolean) => {
+    const className = stage
+      ? "ai-drawing-stage-pill-btn"
+      : "ai-drawing-img-action";
+    const size = stage ? 12 : 13;
+    return (
+      <>
+        <button
+          type="button"
+          className={className}
+          title={viewerLabel}
+          aria-label={viewerLabel}
+          onClick={() => {
+            rightPanelEvents.emit("open-image-viewer", {
+              imageKey: record.relativePath,
+              src: proxyForLibraryPath(record.relativePath),
+              title: t("rightPanel.imageViewer.title", {
+                defaultValue: "图像",
+              }),
+              path: record.relativePath,
+              mimeType: record.mimeType,
+              prompt: record.prompt,
+            });
+          }}
+        >
+          <Pencil size={size} strokeWidth={1.8} />
+          {stage && <span>{viewerLabel}</span>}
+        </button>
+        <button
+          type="button"
+          className={className}
+          title={referenceLabel}
+          aria-label={referenceLabel}
+          disabled={!canUseAsReference}
+          onClick={() => handleUseAsReference(record)}
+        >
+          <Sparkles size={size} strokeWidth={1.8} />
+          {stage && (
+            <span>
+              {t("toolCall.imagegen.refEdit", { defaultValue: "参考图" })}
+            </span>
+          )}
+        </button>
+      </>
+    );
+  };
+
+  // 恢复只写回可编辑草稿；由用户核对后从工作台重跑，不绕过版本与输入检查。
+  const renderWorkflow = (record: DrawingHistoryRecord, stage: boolean) => {
+    const { profileLabel, profileRevision, hasWorkflowSnapshot } = record;
+    if (
+      !hasWorkflowSnapshot &&
+      profileRevision == null &&
+      !record.snapshotId &&
+      record.provider?.toLowerCase() !== "comfyui"
+    )
+      return null;
+
+    const version =
+      profileLabel && profileRevision != null
+        ? `${profileLabel} v${profileRevision}`
+        : undefined;
+    const restore = drawingText(locale, "restoreDraft");
+    const view = drawingText(locale, "originalRun");
+    const exportLabel = drawingText(locale, "exportWorkflow");
+    return (
+      <div
+        className="drawing-run-actions"
+        title={version}
+        style={{ position: "static", width: "100%", overflowWrap: "anywhere" }}
+        onClick={(event) => event.stopPropagation()}
+      >
+        {version && (
+          <span
+            style={{
+              display: "flex",
+              maxWidth: "100%",
+              boxSizing: "border-box",
+              gap: 4,
+              padding: "2px 5px",
+              borderRadius: 4,
+              background: "rgba(0, 0, 0, 0.75)",
+              color: "white",
+              fontSize: 11,
+              whiteSpace: "nowrap",
+            }}
+          >
+            <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>
+              {profileLabel}
+            </span>
+            <span>v{profileRevision}</span>
+          </span>
+        )}
+        {hasWorkflowSnapshot === false ? (
+          <small title={drawingText(locale, "noSnapshot")}>
+            {drawingText(locale, "imageOnly")}
+          </small>
+        ) : (
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              gap: 2,
+              justifyContent: "center",
+            }}
+          >
+            <button
+              type="button"
+              title={restore}
+              aria-label={restore}
+              onClick={() => void readRun(record.id, "restore")}
+            >
+              {stage ? <RotateCcw size={14} aria-hidden="true" /> : restore}
+            </button>
+            <button
+              type="button"
+              title={view}
+              aria-label={view}
+              onClick={() => void readRun(record.id, "view")}
+            >
+              {stage ? <FileText size={14} aria-hidden="true" /> : view}
+            </button>
+            <button
+              type="button"
+              title={exportLabel}
+              aria-label={exportLabel}
+              onClick={() => void readRun(record.id, "export")}
+            >
+              <FileDown size={14} aria-hidden="true" />
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  };
+
   return (
     <>
       {/* 图库历史（存储） */}
@@ -202,7 +385,11 @@ export const DrawingHistorySection = memo(function DrawingHistorySection({
         className={`ai-drawing-section ai-drawing-history${
           historyCollapsed ? " collapsed" : ""
         }`}
-        title={t("rightPanel.aiDrawing.libraryDragHint")}
+        title={
+          canUseAsReference
+            ? t("rightPanel.aiDrawing.libraryDragHint")
+            : undefined
+        }
       >
         <div className="ai-drawing-result-header">
           <span className="ai-drawing-result-title">
@@ -305,7 +492,10 @@ export const DrawingHistorySection = memo(function DrawingHistorySection({
                   </>
                 ) : null}
 
-                <div className="ai-drawing-stage-track">
+                <div
+                  className="ai-drawing-stage-track"
+                  onDragStart={(event) => event.preventDefault()}
+                >
                   {filteredLibrary.map((record, idx) => {
                     const total = filteredLibrary.length;
                     let offset = idx - safeStageIndex;
@@ -349,7 +539,10 @@ export const DrawingHistorySection = memo(function DrawingHistorySection({
                             loading: "eager",
                           })}
                           {isCenter ? (
-                            <div className="ai-drawing-stage-overlay">
+                            <div
+                              className="ai-drawing-stage-overlay"
+                              style={{ overflowY: "auto" }}
+                            >
                               <div className="ai-drawing-stage-overlay-top">
                                 {record.model ? (
                                   <span className="tool-call-imagegen-model-chip">
@@ -373,53 +566,12 @@ export const DrawingHistorySection = memo(function DrawingHistorySection({
                                   </span>
                                 ) : null}
                               </div>
-                              <div className="ai-drawing-stage-overlay-bottom">
-                                <button
-                                  type="button"
-                                  className="ai-drawing-stage-pill-btn"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    rightPanelEvents.emit("open-image-viewer", {
-                                      imageKey: record.relativePath,
-                                      src: proxyForLibraryPath(
-                                        record.relativePath,
-                                      ),
-                                      title: t("rightPanel.imageViewer.title", {
-                                        defaultValue: "图像",
-                                      }),
-                                      path: record.relativePath,
-                                      mimeType: record.mimeType,
-                                      prompt: record.prompt,
-                                    });
-                                  }}
-                                >
-                                  <Pencil size={12} strokeWidth={1.8} />
-                                  <span>
-                                    {capability.canAiEdit
-                                      ? t("rightPanel.imageViewer.editAction", {
-                                          defaultValue: "编辑",
-                                        })
-                                      : t(
-                                          "rightPanel.imageViewer.previewAction",
-                                          { defaultValue: "查看" },
-                                        )}
-                                  </span>
-                                </button>
-                                <button
-                                  type="button"
-                                  className="ai-drawing-stage-pill-btn"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    handleUseAsReference(record);
-                                  }}
-                                >
-                                  <Sparkles size={12} strokeWidth={1.8} />
-                                  <span>
-                                    {t("toolCall.imagegen.refEdit", {
-                                      defaultValue: "参考图",
-                                    })}
-                                  </span>
-                                </button>
+                              <div
+                                className="ai-drawing-stage-overlay-bottom"
+                                onClick={(event) => event.stopPropagation()}
+                              >
+                                {renderWorkflow(record, true)}
+                                {renderImageActions(record, true)}
                               </div>
                             </div>
                           ) : null}
@@ -451,8 +603,15 @@ export const DrawingHistorySection = memo(function DrawingHistorySection({
                     }}
                     onMouseMove={handleCardPointerMove}
                     onMouseLeave={handleCardPointerLeave}
-                    draggable
+                    draggable={canUseAsReference}
                     onDragStart={(event) => {
+                      if (
+                        !canUseAsReference ||
+                        (event.target as Element).closest("button")
+                      ) {
+                        event.preventDefault();
+                        return;
+                      }
                       event.dataTransfer.setData(
                         "application/json",
                         JSON.stringify({
@@ -478,78 +637,58 @@ export const DrawingHistorySection = memo(function DrawingHistorySection({
                         onClick: () =>
                           openLightbox(allLightboxItems, globalIndex),
                       })}
-                      <div className="ai-drawing-library-actions">
-                        <button
-                          type="button"
-                          className="ai-drawing-img-action"
-                          title={
-                            capability.canAiEdit
-                              ? t("rightPanel.imageViewer.editAction", {
-                                  defaultValue: "编辑",
-                                })
-                              : t("rightPanel.imageViewer.previewAction", {
-                                  defaultValue: "在面板中查看",
-                                })
-                          }
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            rightPanelEvents.emit("open-image-viewer", {
-                              imageKey: record.relativePath,
-                              src: proxyForLibraryPath(record.relativePath),
-                              title: t("rightPanel.imageViewer.title", {
-                                defaultValue: "图像",
-                              }),
-                              path: record.relativePath,
-                              mimeType: record.mimeType,
-                              prompt: record.prompt,
-                            });
+                      <div
+                        className="ai-drawing-library-actions"
+                        style={{ pointerEvents: "none" }}
+                      >
+                        <div
+                          style={{
+                            display: "grid",
+                            gridTemplateColumns:
+                              "repeat(auto-fit, minmax(22px, 1fr))",
+                            width: "100%",
+                            maxWidth: 128,
+                            justifyItems: "center",
+                            gap: 2,
+                            pointerEvents: "auto",
                           }}
+                          onClick={(event) => event.stopPropagation()}
                         >
-                          <Pencil size={13} strokeWidth={1.8} />
-                        </button>
-                        <button
-                          type="button"
-                          className="ai-drawing-img-action"
-                          title={t("toolCall.imagegen.refEditTitle", {
-                            defaultValue: "Regenerate using this image",
-                          })}
-                          onClick={() => handleUseAsReference(record)}
-                        >
-                          <Sparkles size={13} strokeWidth={1.8} />
-                        </button>
-                        <button
-                          type="button"
-                          className="ai-drawing-img-action"
-                          title={t("toolCall.imagegen.zoom", {
-                            defaultValue: "Zoom image",
-                          })}
-                          onClick={() =>
-                            openLightbox(allLightboxItems, globalIndex)
-                          }
-                        >
-                          <ImageIcon size={13} strokeWidth={1.8} />
-                        </button>
-                        <button
-                          type="button"
-                          className="ai-drawing-img-action"
-                          title={t("toolCall.imagegen.copyImageHint")}
-                          aria-label={t("toolCall.imagegen.copyImage")}
-                          onClick={() => handleCopyImage(record)}
-                        >
-                          {copiedId === record.id ? (
-                            <Check size={13} strokeWidth={1.8} />
-                          ) : (
-                            <Copy size={13} strokeWidth={1.8} />
-                          )}
-                        </button>
-                        <button
-                          type="button"
-                          className="ai-drawing-img-action ai-drawing-delete-btn"
-                          title={t("rightPanel.aiDrawing.delete")}
-                          onClick={() => handleDelete(record)}
-                        >
-                          <Trash2 size={13} strokeWidth={1.8} />
-                        </button>
+                          {renderImageActions(record, false)}
+                          <button
+                            type="button"
+                            className="ai-drawing-img-action"
+                            title={t("toolCall.imagegen.zoom", {
+                              defaultValue: "Zoom image",
+                            })}
+                            onClick={() =>
+                              openLightbox(allLightboxItems, globalIndex)
+                            }
+                          >
+                            <ImageIcon size={13} strokeWidth={1.8} />
+                          </button>
+                          <button
+                            type="button"
+                            className="ai-drawing-img-action"
+                            title={t("toolCall.imagegen.copyImageHint")}
+                            aria-label={t("toolCall.imagegen.copyImage")}
+                            onClick={() => handleCopyImage(record)}
+                          >
+                            {copiedId === record.id ? (
+                              <Check size={13} strokeWidth={1.8} />
+                            ) : (
+                              <Copy size={13} strokeWidth={1.8} />
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            className="ai-drawing-img-action ai-drawing-delete-btn"
+                            title={t("rightPanel.aiDrawing.delete")}
+                            onClick={() => handleDelete(record)}
+                          >
+                            <Trash2 size={13} strokeWidth={1.8} />
+                          </button>
+                        </div>
                       </div>
                     </div>
                     <div className="ai-drawing-library-meta">
@@ -585,6 +724,7 @@ export const DrawingHistorySection = memo(function DrawingHistorySection({
                           ) : null}
                         </div>
                       ) : null}
+                      {renderWorkflow(record, false)}
                     </div>
                   </div>
                 );
@@ -596,7 +736,7 @@ export const DrawingHistorySection = memo(function DrawingHistorySection({
                   type="button"
                   className="ai-drawing-page-btn"
                   disabled={safePage <= 1}
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  onClick={() => setPage(safePage - 1)}
                   aria-label={t("toolCall.imagegen.prev", {
                     defaultValue: "Previous",
                   })}
@@ -610,7 +750,7 @@ export const DrawingHistorySection = memo(function DrawingHistorySection({
                   type="button"
                   className="ai-drawing-page-btn"
                   disabled={safePage >= totalPages}
-                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                  onClick={() => setPage(safePage + 1)}
                   aria-label={t("toolCall.imagegen.next", {
                     defaultValue: "Next",
                   })}
@@ -619,21 +759,12 @@ export const DrawingHistorySection = memo(function DrawingHistorySection({
                 </button>
               </div>
             ) : null}
-            {hasMoreLibrary && (
-              <button
-                type="button"
-                className="ai-drawing-load-more"
-                onClick={handleLoadMore}
-              >
-                {t("rightPanel.aiDrawing.loadMore")}
-              </button>
-            )}
           </>
         )}
       </div>
 
       {/* 删除确认弹窗：portal 到 body，避免被面板层级/containment 捕获 */}
-      {deleteTarget &&
+      {deleteRecord &&
         createPortal(
           <div
             className="ai-drawing-delete-dialog"
@@ -647,7 +778,7 @@ export const DrawingHistorySection = memo(function DrawingHistorySection({
               onClick={(event) => event.stopPropagation()}
             >
               {renderLibraryImage({
-                path: deleteTarget.relativePath,
+                path: deleteRecord.relativePath,
                 alt: t("rightPanel.aiDrawing.deleteDialogTitle"),
                 className: "ai-drawing-delete-thumb",
               })}
@@ -665,7 +796,7 @@ export const DrawingHistorySection = memo(function DrawingHistorySection({
                 <button
                   type="button"
                   className="ai-drawing-delete-ok"
-                  onClick={() => void confirmDelete(deleteTarget)}
+                  onClick={() => void confirmDelete(deleteRecord)}
                 >
                   {t("rightPanel.aiDrawing.deleteDialogConfirm")}
                 </button>

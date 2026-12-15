@@ -1,0 +1,56 @@
+.ai-drawing-library-item:focus-within .ai-drawing-library-actions {
+  opacity: 1;
+}
+.drawing-run-actions {
+  position: absolute;
+  inset: auto 0 34px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  align-items: center;
+}
+.drawing-run-actions button,
+.drawing-original-run button {
+  font: inherit;
+  color: white;
+  background: rgb(0 0 0 / 75%);
+  border: 0;
+  border-radius: 4px;
+  padding: 3px 5px;
+  cursor: pointer;
+}
+.drawing-run-actions button {
+  font-size: 11px;
+  max-width: 100%;
+  text-wrap: balance;
+}
+.drawing-run-actions button:hover,
+.drawing-original-run button:hover {
+  background: var(--accent-color);
+}
+.drawing-original-run {
+  color: var(--text-primary);
+  background: var(--bg-secondary);
+  width: min(640px, 85vw);
+  max-height: 80vh;
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  padding: 16px;
+}
+.drawing-original-run::backdrop {
+  background: rgb(0 0 0 / 45%);
+}
+.drawing-original-run header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.drawing-original-run pre {
+  user-select: text;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  overflow: auto;
+  max-height: 64vh;
+}
