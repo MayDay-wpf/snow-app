@@ -2666,8 +2666,16 @@ export const en = {
   "settings.imageLibraryModelAll": "All models",
   "settings.imageLibraryEmpty":
     "No images yet — generated images will appear here automatically",
+  "settings.imageLibraryEmptyAll":
+    "No media yet — generated or imported files will appear here automatically",
+  "settings.imageLibraryEmptyVideo":
+    "No videos yet — generated videos will appear here automatically",
+  "settings.imageLibraryEmptyAudio":
+    "No audio yet — generated audio will appear here automatically",
   "settings.imageLibraryDragImportHint":
     "You can also drop local images onto this page to import them into the gallery",
+  "settings.imageLibraryDragImportHintMedia":
+    "You can also drop local media files onto this page to import them",
   "settings.imageLibraryMoreActions": "More actions",
   "settings.imageLibraryDelete": "Delete",
   "settings.imageLibraryDeleteTitle": "Delete image",
@@ -2714,6 +2722,9 @@ export const en = {
   "settings.imageLibraryDetailsCollapse": "Collapse details",
   "settings.imageLibraryDetailsExpand": "Expand details",
   "settings.imageLibraryEmptyFiltered": "No matching images found",
+  "settings.imageLibraryEmptyFilteredAll": "No matching media found",
+  "settings.imageLibraryEmptyFilteredVideo": "No matching videos found",
+  "settings.imageLibraryEmptyFilteredAudio": "No matching audio found",
   "settings.imageLibraryEmptyFilteredHint":
     "Try adjusting your search or filters",
   "settings.imageLibraryClearFilters": "Clear filters",

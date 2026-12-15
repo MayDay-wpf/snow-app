@@ -206,7 +206,11 @@ const sourceBadgeModifier = (source: SourceKindValue): string => {
 const mediaExtLabel = (record: ImageLibraryRecord): string => {
   const ext = record.fileName.split(".").pop()?.trim().toUpperCase();
   if (ext && ext.length <= 5) return ext;
-  const sub = record.mimeType.split("/")[1]?.split(";")[0]?.trim().toUpperCase();
+  const sub = record.mimeType
+    .split("/")[1]
+    ?.split(";")[0]
+    ?.trim()
+    .toUpperCase();
   return sub || resolveMediaKind(record).toUpperCase();
 };
 
@@ -542,10 +546,7 @@ export const ImageLibraryPanel = ({
       if (mediaFilter !== "all" && mediaKind !== mediaFilter) {
         return false;
       }
-      if (
-        sourceFilter !== "all" &&
-        resolveSourceKind(item) !== sourceFilter
-      ) {
+      if (sourceFilter !== "all" && resolveSourceKind(item) !== sourceFilter) {
         return false;
       }
       // 搜索：文件名 / prompt / 模型 / 服务商 模糊匹配
@@ -854,8 +855,7 @@ export const ImageLibraryPanel = ({
           {
             kind,
             name:
-              record.fileName ||
-              (kind === "video" ? "video.mp4" : "audio.mp3"),
+              record.fileName || (kind === "video" ? "video.mp4" : "audio.mp3"),
             source: record.relativePath,
             mimeType: record.mimeType,
           },
@@ -1182,14 +1182,7 @@ export const ImageLibraryPanel = ({
           onClick: () => void load(),
         },
       ],
-      [
-        t,
-        importing,
-        handleImport,
-        migratingLegacy,
-        handleMigrateLegacy,
-        load,
-      ],
+      [t, importing, handleImport, migratingLegacy, handleMigrateLegacy, load],
     ),
   );
 
@@ -1374,9 +1367,16 @@ export const ImageLibraryPanel = ({
     const suggestedName =
       record.fileName ||
       record.relativePath.split("/").pop() ||
-      (kind === "video" ? "video.mp4" : kind === "audio" ? "audio.mp3" : "image.png");
+      (kind === "video"
+        ? "video.mp4"
+        : kind === "audio"
+          ? "audio.mp3"
+          : "image.png");
     if (kind !== "image") {
-      await window.snow.saveLibraryMediaFile(record.relativePath, suggestedName);
+      await window.snow.saveLibraryMediaFile(
+        record.relativePath,
+        suggestedName,
+      );
       return;
     }
     const dataUrl =
@@ -1550,6 +1550,37 @@ export const ImageLibraryPanel = ({
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [selectedIds.size, lightbox]);
+
+  // 空状态图标与文案跟随当前媒体类型
+  const emptyState =
+    mediaFilter === "video"
+      ? {
+          Icon: Film,
+          emptyKey: "settings.imageLibraryEmptyVideo",
+          filteredKey: "settings.imageLibraryEmptyFilteredVideo",
+          importHintKey: "settings.imageLibraryDragImportHintMedia",
+        }
+      : mediaFilter === "audio"
+        ? {
+            Icon: Volume2,
+            emptyKey: "settings.imageLibraryEmptyAudio",
+            filteredKey: "settings.imageLibraryEmptyFilteredAudio",
+            importHintKey: "settings.imageLibraryDragImportHintMedia",
+          }
+        : mediaFilter === "image"
+          ? {
+              Icon: ImageIcon,
+              emptyKey: "settings.imageLibraryEmpty",
+              filteredKey: "settings.imageLibraryEmptyFiltered",
+              importHintKey: "settings.imageLibraryDragImportHint",
+            }
+          : {
+              Icon: Layers,
+              emptyKey: "settings.imageLibraryEmptyAll",
+              filteredKey: "settings.imageLibraryEmptyFilteredAll",
+              importHintKey: "settings.imageLibraryDragImportHintMedia",
+            };
+  const EmptyStateIcon = emptyState.Icon;
 
   return (
     <div
@@ -1843,10 +1874,30 @@ export const ImageLibraryPanel = ({
         <div className="image-library-filter-group">
           {(
             [
-              ["all", t("mediaLibrary.kind.all", { defaultValue: "All" }), Layers, mediaCounts.all],
-              ["image", t("mediaLibrary.kind.image", { defaultValue: "Images" }), ImageIcon, mediaCounts.image],
-              ["video", t("mediaLibrary.kind.video", { defaultValue: "Videos" }), Film, mediaCounts.video],
-              ["audio", t("mediaLibrary.kind.audio", { defaultValue: "Audio" }), Volume2, mediaCounts.audio],
+              [
+                "all",
+                t("mediaLibrary.kind.all", { defaultValue: "All" }),
+                Layers,
+                mediaCounts.all,
+              ],
+              [
+                "image",
+                t("mediaLibrary.kind.image", { defaultValue: "Images" }),
+                ImageIcon,
+                mediaCounts.image,
+              ],
+              [
+                "video",
+                t("mediaLibrary.kind.video", { defaultValue: "Videos" }),
+                Film,
+                mediaCounts.video,
+              ],
+              [
+                "audio",
+                t("mediaLibrary.kind.audio", { defaultValue: "Audio" }),
+                Volume2,
+                mediaCounts.audio,
+              ],
             ] as const
           ).map(([value, label, Icon, count]) => (
             <button
@@ -2005,18 +2056,18 @@ export const ImageLibraryPanel = ({
         ) : filtered.length === 0 ? (
           <div className="image-library-state">
             <span className="image-library-state-icon">
-              <ImageIcon size={26} aria-hidden="true" />
+              <EmptyStateIcon size={26} aria-hidden="true" />
             </span>
             {items.length === 0 ? (
               <>
-                <span>{t("settings.imageLibraryEmpty")}</span>
+                <span>{t(emptyState.emptyKey)}</span>
                 <span className="image-library-state-hint">
-                  {t("settings.imageLibraryDragImportHint")}
+                  {t(emptyState.importHintKey)}
                 </span>
               </>
             ) : (
               <>
-                <span>{t("settings.imageLibraryEmptyFiltered")}</span>
+                <span>{t(emptyState.filteredKey)}</span>
                 <span className="image-library-state-hint">
                   {t("settings.imageLibraryEmptyFilteredHint")}
                 </span>
@@ -2106,10 +2157,7 @@ export const ImageLibraryPanel = ({
                     </span>
                     {mediaKind === "image" ? (
                       src ? (
-                        <img
-                          src={src}
-                          alt={record.prompt || record.fileName}
-                        />
+                        <img src={src} alt={record.prompt || record.fileName} />
                       ) : (
                         <div className="image-library-card-placeholder">
                           <Loader2

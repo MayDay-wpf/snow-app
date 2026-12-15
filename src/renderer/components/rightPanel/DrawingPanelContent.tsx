@@ -3001,10 +3001,22 @@ export function DrawingPanelContent({
                     <CustomSelect
                       value={complexity}
                       options={[
-                        { value: "", label: t("rightPanel.aiDrawing.qualityDefault") },
-                        { value: "low", label: t("rightPanel.aiDrawing.qualityLow") },
-                        { value: "medium", label: t("rightPanel.aiDrawing.qualityMedium") },
-                        { value: "high", label: t("rightPanel.aiDrawing.qualityHigh") },
+                        {
+                          value: "",
+                          label: t("rightPanel.aiDrawing.qualityDefault"),
+                        },
+                        {
+                          value: "low",
+                          label: t("rightPanel.aiDrawing.qualityLow"),
+                        },
+                        {
+                          value: "medium",
+                          label: t("rightPanel.aiDrawing.qualityMedium"),
+                        },
+                        {
+                          value: "high",
+                          label: t("rightPanel.aiDrawing.qualityHigh"),
+                        },
                       ]}
                       onChange={setComplexity}
                       portal
@@ -3014,7 +3026,9 @@ export function DrawingPanelContent({
                 {capabilities?.supportsGif && outputFormat === "gif" ? (
                   <>
                     <label className="ai-drawing-param">
-                      <span className="ai-drawing-param-label">Frames (2-16)</span>
+                      <span className="ai-drawing-param-label">
+                        Frames (2-16)
+                      </span>
                       <input
                         type="number"
                         min={2}
@@ -3022,7 +3036,10 @@ export function DrawingPanelContent({
                         value={frameCount}
                         onChange={(e) =>
                           setFrameCount(
-                            Math.min(16, Math.max(2, Number(e.target.value) || 9)),
+                            Math.min(
+                              16,
+                              Math.max(2, Number(e.target.value) || 9),
+                            ),
                           )
                         }
                         className="ai-drawing-seed-input"
@@ -3184,19 +3201,22 @@ export function DrawingPanelContent({
         />
       </div>
 
-      {/* 灯箱 */}
-      <DrawingLightbox
-        lightbox={lightbox}
-        closeLightbox={closeLightbox}
-        lightboxStep={lightboxStep}
-        saving={saving}
-        handleSaveOne={handleSaveOne}
-        handleUseAsReference={handleUseAsReference}
-        formatTime={formatTime}
-        renderLibraryImage={({ path, src, alt }) => (
-          <LibraryImage path={path} src={src} alt={alt} />
-        )}
-      />
+      {/* 灯箱：portal 到 body，避免被面板层级/containment 捕获导致顶部栏泄露 */}
+      {createPortal(
+        <DrawingLightbox
+          lightbox={lightbox}
+          closeLightbox={closeLightbox}
+          lightboxStep={lightboxStep}
+          saving={saving}
+          handleSaveOne={handleSaveOne}
+          handleUseAsReference={handleUseAsReference}
+          formatTime={formatTime}
+          renderLibraryImage={({ path, src, alt }) => (
+            <LibraryImage path={path} src={src} alt={alt} />
+          )}
+        />,
+        document.body,
+      )}
     </div>
   );
 }

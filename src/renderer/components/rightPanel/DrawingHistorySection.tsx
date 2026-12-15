@@ -1,4 +1,12 @@
-import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  memo,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { createPortal } from "react-dom";
 import {
   Check,
   ChevronDown,
@@ -257,12 +265,14 @@ export const DrawingHistorySection = memo(function DrawingHistorySection({
             <div className="ai-drawing-ambient-fx" aria-hidden="true">
               <span className="ai-drawing-aurora-blob ai-drawing-aurora-blob--a" />
               <span className="ai-drawing-aurora-blob ai-drawing-aurora-blob--b" />
-              {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15].map((i) => (
-                <span
-                  key={i}
-                  className={`ai-drawing-particle ai-drawing-particle--${i}`}
-                />
-              ))}
+              {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15].map(
+                (i) => (
+                  <span
+                    key={i}
+                    className={`ai-drawing-particle ai-drawing-particle--${i}`}
+                  />
+                ),
+              )}
             </div>
 
             {/* 3D 聚光灯轮播舞台 */}
@@ -436,7 +446,9 @@ export const DrawingHistorySection = memo(function DrawingHistorySection({
                   <div
                     className="ai-drawing-library-item"
                     key={record.id}
-                    style={{ animationDelay: `${Math.min(pageIdx, 11) * 28}ms` }}
+                    style={{
+                      animationDelay: `${Math.min(pageIdx, 11) * 28}ms`,
+                    }}
                     onMouseMove={handleCardPointerMove}
                     onMouseLeave={handleCardPointerLeave}
                     draggable
@@ -620,46 +632,48 @@ export const DrawingHistorySection = memo(function DrawingHistorySection({
         )}
       </div>
 
-      {/* 删除确认弹窗 */}
-      {deleteTarget && (
-        <div
-          className="ai-drawing-delete-dialog"
-          role="dialog"
-          aria-modal="true"
-          aria-label={t("rightPanel.aiDrawing.deleteDialogTitle")}
-          onClick={() => setDeleteTarget(null)}
-        >
+      {/* 删除确认弹窗：portal 到 body，避免被面板层级/containment 捕获 */}
+      {deleteTarget &&
+        createPortal(
           <div
-            className="ai-drawing-delete-dialog-body"
-            onClick={(event) => event.stopPropagation()}
+            className="ai-drawing-delete-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-label={t("rightPanel.aiDrawing.deleteDialogTitle")}
+            onClick={() => setDeleteTarget(null)}
           >
-            {renderLibraryImage({
-              path: deleteTarget.relativePath,
-              alt: t("rightPanel.aiDrawing.deleteDialogTitle"),
-              className: "ai-drawing-delete-thumb",
-            })}
-            <p className="ai-drawing-delete-text">
-              {t("rightPanel.aiDrawing.deleteDialogBody")}
-            </p>
-            <div className="ai-drawing-delete-actions">
-              <button
-                type="button"
-                className="ai-drawing-delete-cancel"
-                onClick={() => setDeleteTarget(null)}
-              >
-                {t("rightPanel.aiDrawing.deleteDialogCancel")}
-              </button>
-              <button
-                type="button"
-                className="ai-drawing-delete-ok"
-                onClick={() => void confirmDelete(deleteTarget)}
-              >
-                {t("rightPanel.aiDrawing.deleteDialogConfirm")}
-              </button>
+            <div
+              className="ai-drawing-delete-dialog-body"
+              onClick={(event) => event.stopPropagation()}
+            >
+              {renderLibraryImage({
+                path: deleteTarget.relativePath,
+                alt: t("rightPanel.aiDrawing.deleteDialogTitle"),
+                className: "ai-drawing-delete-thumb",
+              })}
+              <p className="ai-drawing-delete-text">
+                {t("rightPanel.aiDrawing.deleteDialogBody")}
+              </p>
+              <div className="ai-drawing-delete-actions">
+                <button
+                  type="button"
+                  className="ai-drawing-delete-cancel"
+                  onClick={() => setDeleteTarget(null)}
+                >
+                  {t("rightPanel.aiDrawing.deleteDialogCancel")}
+                </button>
+                <button
+                  type="button"
+                  className="ai-drawing-delete-ok"
+                  onClick={() => void confirmDelete(deleteTarget)}
+                >
+                  {t("rightPanel.aiDrawing.deleteDialogConfirm")}
+                </button>
+              </div>
             </div>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body,
+        )}
     </>
   );
 });
