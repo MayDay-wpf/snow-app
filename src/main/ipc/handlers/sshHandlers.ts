@@ -1,4 +1,5 @@
 import { app, BrowserWindow, dialog, ipcMain } from "electron";
+import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { HTML_ARTIFACT_MAX_BYTES } from "../../../shared/htmlArtifact";
 import {
@@ -1036,10 +1037,11 @@ export const registerSshHandlers = (_native: NativeBridge): void => {
           ? dialogTitle.trim()
           : "Select private key file";
       const homeDir = homedir();
+      const sshDir = joinLocalPath(homeDir, ".ssh");
       const options: Electron.OpenDialogOptions = {
         title,
         properties: ["openFile"],
-        defaultPath: `${homeDir}/.ssh`,
+        defaultPath: existsSync(sshDir) ? sshDir : homeDir,
       };
       const result = browserWindow
         ? await dialog.showOpenDialog(browserWindow, options)
