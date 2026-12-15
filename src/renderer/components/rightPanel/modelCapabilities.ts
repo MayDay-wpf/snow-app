@@ -77,6 +77,14 @@ export type ModelCapabilities = {
   supportsNegativePrompt: boolean;
   /** 是否支持流式预览（SSE partial images）。 */
   supportsStream: boolean;
+  /** 是否支持 GIF 动图输出（仅 OpenAI gpt-image-2.6）。 */
+  supportsGif: boolean;
+  /** 是否支持 SVG 矢量输出（gpt-image-2.6 / Gemini Nano Banana 3）。 */
+  supportsSvg: boolean;
+  /** 是否支持生成复杂度（complexity：low/medium/high；仅 gpt-image-2.6）。 */
+  supportsComplexity: boolean;
+  /** 是否支持标注图层编辑（markup；仅 gpt-image-2.6）。 */
+  supportsMarkup: boolean;
   /** 质量选项（空数组 = 隐藏质量控件）。 */
   qualityOptions: QualityOption[];
 };
@@ -344,20 +352,22 @@ export const inferModelCapabilities = (
     // imagen 系列与 gemini-2.5-flash-image：仅文生图（不支持参考图/编辑）
     const textOnly =
       id.startsWith("imagen") || id.includes("gemini-2.5-flash-image");
-    // 思考级别/图片搜索：Gemini 3.1 Flash Image 与 Nano Banana 2.1 专属能力
+    // 思考级别/图片搜索：Gemini 3.1 Flash Image、Nano Banana 2.1 与 Nano Banana 3 专属能力
+    const banana3 = id.includes("nano-banana-3");
     const banana21 = id.includes("gemini-nano-banana-2.1");
     const flash3 =
       id.includes("gemini-3.1-flash-image") &&
       !id.includes("gemini-3.1-flash-lite-image");
-    // Google 搜索 grounding：3.1 Flash Image / Nano Banana 2.1 + 3 Pro Image
+    // Google 搜索 grounding：3.1 Flash Image / Nano Banana 2.1 / 3 + 3 Pro Image
     // （Lite / 2.5 不支持）
     const webSearchSupported =
-      flash3 || banana21 || id.includes("gemini-3-pro-image");
-    // 输出格式（mime_type png/jpeg）：Gemini 3 系列支持；2.5 / imagen 不支持
+      flash3 || banana21 || banana3 || id.includes("gemini-3-pro-image");
+    // 输出格式（mime_type png/jpeg/svg）：Gemini 3 系列支持；2.5 / imagen 不支持
     const outputFormatSupported =
       !textOnly &&
       (flash3 ||
         banana21 ||
+        banana3 ||
         id.includes("gemini-3-pro-image") ||
         id.includes("flash-lite"));
     // 参考图上限：2.5 为 3 张，Gemini 3 系列为 14 张，imagen 不支持
@@ -366,26 +376,34 @@ export const inferModelCapabilities = (
       : id.includes("gemini-2.5-flash-image")
         ? 3
         : 14;
+    const tiers =
+      id.includes("gemini-2.5-flash-image") ||
+      id.startsWith("imagen") ||
+      id.includes("gemini-3.1-flash-lite-image")
+        ? ["", "1K"]
+        : banana3
+          ? ["", "1K", "2K", "4K", "8K"]
+          : banana21 || id.includes("gemini-3-pro-image")
+            ? ["", "1K", "2K", "4K"]
+            : ["", "512px", "1K", "2K", "4K"];
     return {
       sizeSystem: "gemini-tier",
-      ratios: getGeminiAspectRatios(model), // 比例按模型细分（2.1 / 3.1 Flash 含超宽）
+      ratios: getGeminiAspectRatios(model), // 比例按模型细分（2.1 / 3 / 3.1 Flash 含超宽）
       resolutions: [],
-      // Nano Banana 2.1 不支持 512px（仅 3.1 Flash Image 支持）
-      tiers: banana21
-        ? ["", "1K", "2K", "4K"]
-        : ["", "512px", "1K", "2K", "4K"],
+      tiers,
       fixedSizePresets: [],
       supportsReference: !textOnly,
       supportsTransparent: false,
       supportsMultiCount: true,
       maxCount: 8,
-      supportsThinking: flash3 || banana21,
-      thinkingOptions: banana21
-        ? GEMINI_BANANA21_THINKING_OPTIONS
-        : flash3
-          ? GEMINI_THINKING_DEFAULT_OPTIONS
-          : [],
-      supportsImageSearch: flash3 || banana21,
+      supportsThinking: flash3 || banana21 || banana3,
+      thinkingOptions:
+        banana21 || banana3
+          ? GEMINI_BANANA21_THINKING_OPTIONS
+          : flash3
+            ? GEMINI_THINKING_DEFAULT_OPTIONS
+            : [],
+      supportsImageSearch: flash3 || banana21 || banana3,
       supportsWebSearch: webSearchSupported,
       maxReferenceImages: maxRef,
       supportsOutputFormat: outputFormatSupported,
@@ -397,6 +415,10 @@ export const inferModelCapabilities = (
       // 官方支持字段）；Nano Banana（2.5 / 3 系列）官方建议用语义化正向描述，不支持。
       supportsNegativePrompt: id.startsWith("imagen"),
       supportsStream: true,
+      supportsGif: false,
+      supportsSvg: banana3,
+      supportsComplexity: false,
+      supportsMarkup: false,
       // Gemini 仅接受 low/medium/high（auto 会被忽略）；「默认」（空值）=
       // 不发送 quality，由 Rust 侧应用渠道配置的 defaultQuality，
       // 避免此前把质量静默强制成 "high" 发送。
@@ -438,6 +460,10 @@ export const inferModelCapabilities = (
       // NovelAI 反向提示词（parameters.uc）
       supportsNegativePrompt: true,
       supportsStream: false,
+      supportsGif: false,
+      supportsSvg: false,
+      supportsComplexity: false,
+      supportsMarkup: false,
       // NovelAI 无质量档位参数：仅「默认」（不发送 quality）
       qualityOptions: [
         { value: "", labelKey: "rightPanel.aiDrawing.qualityDefault" },
@@ -478,6 +504,10 @@ export const inferModelCapabilities = (
       supportsSeed: false,
       supportsNegativePrompt: false,
       supportsStream: false,
+      supportsGif: false,
+      supportsSvg: false,
+      supportsComplexity: false,
+      supportsMarkup: false,
       qualityOptions: supportsQuality
         ? [
             { value: "", labelKey: "rightPanel.aiDrawing.qualityDefault" },
@@ -491,9 +521,10 @@ export const inferModelCapabilities = (
   // OpenAI 兼容系（gpt-image / dall-e 等）
   const isDalle3 = id.includes("dall-e-3");
   const isDalle = id.startsWith("dall-e");
+  const isGptImage26 = id.includes("gpt-image-2.6");
+  const isGptImage25 = id.includes("gpt-image-2.5");
   const isGptImage2 = id.includes("gpt-image-2");
-  const isGptImage1 = id.includes("gpt-image-1") && !isGptImage2;
-  const openaiMaxRef = 14;
+  const openaiMaxRef = isDalle3 ? 0 : 14;
 
   // 从内置能力库获取模型默认能力配置（配置驱动）
   const cap = resolveModelCapability(model);
@@ -512,7 +543,7 @@ export const inferModelCapabilities = (
     tiers: ["", "1K", "2K", "4K"],
     fixedSizePresets: isGptImage2 ? [] : openaiFixedSizePresets(model),
     supportsReference: !isDalle3,
-    supportsTransparent: isGptImage1,
+    supportsTransparent: !isDalle,
     supportsMultiCount: !isDalle3,
     maxCount: isDalle3 ? 1 : 8,
     supportsThinking: false,
@@ -527,6 +558,10 @@ export const inferModelCapabilities = (
     supportsSeed: !isDalle,
     supportsNegativePrompt: false,
     supportsStream: !isDalle,
+    supportsGif: isGptImage26,
+    supportsSvg: isGptImage26,
+    supportsComplexity: isGptImage26,
+    supportsMarkup: isGptImage26,
     qualityOptions: cap?.supportedQualities
       ? buildQualityOptionsFromDeclared(cap.supportedQualities, true)
       : isDalle3
@@ -540,7 +575,9 @@ export const inferModelCapabilities = (
           ]
         : isDalle
           ? []
-          : QUALITY_OPTIONS,
+          : isGptImage26 || isGptImage25
+            ? GPT_IMAGE_25_QUALITY_OPTIONS
+            : QUALITY_OPTIONS,
   };
 };
 

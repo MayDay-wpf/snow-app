@@ -10,6 +10,7 @@ import {
   Image as ImageIcon,
   Link2,
   Loader2,
+  Pencil,
   RotateCcw,
   Sparkles,
   X,
@@ -18,6 +19,9 @@ import { useI18n } from "../../../../i18n";
 import { downloadImageSrc } from "../../../../utils/imageDownload";
 import { imageProxyUrl } from "../../../../utils/imageProxyUrl";
 import { copyImageToClipboard } from "../../../../utils/imageClipboard";
+import { useImageEditCapability } from "../../../../utils/imageEditCapability";
+import { ModelBrandIcon } from "../../../common/ModelBrandIcon";
+import { rightPanelEvents } from "../../../rightPanel/rightPanelEvents";
 import type { ToolCallInfo } from "../utils/conversationTypes";
 import { getErrorMessage } from "../utils/conversationHelpers";
 import { ToolCallNode } from "./shared/ToolCallNode";
@@ -55,6 +59,7 @@ export const ImageGenToolCall = ({
   toolCall,
 }: ImageGenToolCallProps): React.JSX.Element => {
   const { t } = useI18n();
+  const capability = useImageEditCapability();
   const [lightbox, setLightbox] = useState<LightboxTarget | null>(null);
   /** 灯箱当前图片在 galleryItems 中的索引（-1 = 未打开），同批次切换用 */
   const [lightboxIndex, setLightboxIndex] = useState(-1);
@@ -713,6 +718,49 @@ export const ImageGenToolCall = ({
                 ? `${lightboxIndex + 1} / ${galleryItems.length}`
                 : ""}
             </span>
+            {lightboxSrc ? (
+              <button
+                type="button"
+                className="tool-call-imagegen-download"
+                onClick={() => {
+                  const active =
+                    lightboxIndex >= 0 ? galleryItems[lightboxIndex] : undefined;
+                  const imageKey =
+                    active?.image?.path ||
+                    active?.key ||
+                    `imagegen-${lightboxIndex}-${lightboxSrc.slice(0, 48)}`;
+                  rightPanelEvents.emit("open-image-viewer", {
+                    imageKey,
+                    src: lightboxSrc,
+                    title: t("rightPanel.imageViewer.title", {
+                      defaultValue: "图像",
+                    }),
+                    path: active?.image?.path,
+                    mimeType: active?.image?.mimeType,
+                    prompt: parsedArgs?.prompt,
+                  });
+                  closeLightbox();
+                }}
+                title={
+                  capability.canAiEdit
+                    ? t("rightPanel.imageViewer.editAction", {
+                        defaultValue: "编辑",
+                      })
+                    : t("rightPanel.imageViewer.previewAction", {
+                        defaultValue: "在面板中查看",
+                      })
+                }
+              >
+                <Pencil size={13} aria-hidden="true" />
+                {capability.canAiEdit
+                  ? t("rightPanel.imageViewer.editAction", {
+                      defaultValue: "编辑",
+                    })
+                  : t("rightPanel.imageViewer.previewAction", {
+                      defaultValue: "在面板中查看",
+                    })}
+              </button>
+            ) : null}
             <button
               type="button"
               className="tool-call-imagegen-download"
@@ -770,6 +818,14 @@ export const ImageGenToolCall = ({
   // 成功且有图片（本地或远程 URL）：直接以相框画廊展示，不再渲染工具卡片头部
   if (parsedResult.type === "success" && galleryItems.length > 0) {
     const resultImageCount = galleryItems.length;
+    const effectiveModel =
+      parsedResult.model || parsedArgs?.model || "";
+    const toolbarParams = [
+      parsedArgs?.size,
+      parsedArgs?.quality,
+      parsedArgs?.background === "transparent" ? "transparent" : undefined,
+      parsedArgs?.thinkingLevel,
+    ].filter((val): val is string => Boolean(val && val.trim()));
     // 并行生成的多张图共享同一宽度：按数量分档列数（见 columnsForCount），
     // 整批作为一个图块占满消息可用宽度，而非每张图独立小列
     const gridStyle =
@@ -864,52 +920,125 @@ export const ImageGenToolCall = ({
                 className={figureClassName}
                 style={figureStyle}
               >
-                <button
-                  type="button"
-                  className="tool-call-imagegen-thumb"
-                  onClick={() => {
-                    if (failed && item.remoteUrl) {
-                      // 链接已失效：直接打开原始 URL（浏览器可尝试重试/登录）
-                      window.open(
-                        item.remoteUrl,
-                        "_blank",
-                        "noopener,noreferrer",
-                      );
-                      return;
-                    }
-                    item.image
-                      ? setLightbox({ kind: "image", image: item.image })
-                      : setLightbox({ kind: "remote", url: item.remoteUrl! });
-                    setLightboxIndex(index);
-                  }}
-                  title={t("toolCall.imagegen.zoom")}
-                  aria-label={t("toolCall.imagegen.zoom")}
-                >
-                  {failed ? (
-                    <div className="tool-call-imagegen-remote-fallback">
-                      <Link2 size={18} aria-hidden="true" />
-                      <span>{t("toolCall.imagegen.remoteFailed")}</span>
-                    </div>
-                  ) : (
-                    <img
-                      src={item.src}
-                      alt={`${t("toolCall.imagegen.generatedImage")} ${
-                        index + 1
-                      }`}
-                      onLoad={handleImageLoad(index)}
-                      onError={
-                        item.remoteUrl
-                          ? () => handleRemoteError(item.key)
-                          : undefined
+                {index === 0 && (effectiveModel || toolbarParams.length > 0) ? (
+                  <div className="tool-call-imagegen-figure-meta">
+                    {effectiveModel ? (
+                      <span
+                        className="tool-call-imagegen-model-chip"
+                        title={effectiveModel}
+                      >
+                        <ModelBrandIcon model={effectiveModel} size={13} />
+                        <span className="tool-call-imagegen-model-name">
+                          {effectiveModel}
+                        </span>
+                      </span>
+                    ) : null}
+                    {toolbarParams.map((param) => (
+                      <span
+                        key={param}
+                        className="tool-call-imagegen-param-chip"
+                      >
+                        {param}
+                      </span>
+                    ))}
+                  </div>
+                ) : null}
+                <div className="tool-call-imagegen-frame">
+                  <button
+                    type="button"
+                    className="tool-call-imagegen-thumb"
+                    onClick={() => {
+                      if (failed && item.remoteUrl) {
+                        // 链接已失效：直接打开原始 URL（浏览器可尝试重试/登录）
+                        window.open(
+                          item.remoteUrl,
+                          "_blank",
+                          "noopener,noreferrer",
+                        );
+                        return;
                       }
-                    />
-                  )}
-                  {resultImageCount > 1 ? (
-                    <span className="tool-call-imagegen-badge">
-                      {index + 1}
-                    </span>
+                      item.image
+                        ? setLightbox({ kind: "image", image: item.image })
+                        : setLightbox({ kind: "remote", url: item.remoteUrl! });
+                      setLightboxIndex(index);
+                    }}
+                    title={t("toolCall.imagegen.zoom")}
+                    aria-label={t("toolCall.imagegen.zoom")}
+                  >
+                    {failed ? (
+                      <div className="tool-call-imagegen-remote-fallback">
+                        <Link2 size={18} aria-hidden="true" />
+                        <span>{t("toolCall.imagegen.remoteFailed")}</span>
+                      </div>
+                    ) : (
+                      <img
+                        src={item.src}
+                        alt={`${t("toolCall.imagegen.generatedImage")} ${
+                          index + 1
+                        }`}
+                        onLoad={handleImageLoad(index)}
+                        onError={
+                          item.remoteUrl
+                            ? () => handleRemoteError(item.key)
+                            : undefined
+                        }
+                      />
+                    )}
+                    {resultImageCount > 1 ? (
+                      <span className="tool-call-imagegen-badge">
+                        {index + 1}
+                      </span>
+                    ) : null}
+                  </button>
+                  {!failed ? (
+                    <button
+                      type="button"
+                      className="tool-call-imagegen-hover-edit"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        const imageKey =
+                          item.image?.path ||
+                          item.key ||
+                          `imagegen-${index}-${item.src.slice(0, 48)}`;
+                        rightPanelEvents.emit("open-image-viewer", {
+                          imageKey,
+                          src: item.src,
+                          title: t("rightPanel.imageViewer.title", {
+                            defaultValue: "图像",
+                          }),
+                          path: item.image?.path,
+                          mimeType: item.image?.mimeType,
+                          prompt: parsedArgs?.prompt,
+                        });
+                      }}
+                      title={
+                        capability.canAiEdit
+                          ? t("rightPanel.imageViewer.editAction", {
+                              defaultValue: "编辑",
+                            })
+                          : t(
+                              capability.reasonKey ??
+                                "rightPanel.imageViewer.noEditCapabilityHint",
+                              {
+                                defaultValue:
+                                  "当前模型不支持图像编辑，将以只读预览打开",
+                              },
+                            )
+                      }
+                    >
+                      <Pencil size={12} aria-hidden="true" />
+                      <span>
+                        {capability.canAiEdit
+                          ? t("rightPanel.imageViewer.editAction", {
+                              defaultValue: "编辑",
+                            })
+                          : t("rightPanel.imageViewer.previewAction", {
+                              defaultValue: "在面板中查看",
+                            })}
+                      </span>
+                    </button>
                   ) : null}
-                </button>
+                </div>
                 {item.image ? (
                   <button
                     type="button"

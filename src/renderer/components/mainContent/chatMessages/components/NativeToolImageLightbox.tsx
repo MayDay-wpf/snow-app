@@ -9,13 +9,16 @@ import {
   ImagePlus,
   Loader2,
   MessageSquarePlus,
+  Pencil,
   Sparkles,
   X,
 } from "lucide-react";
 import { useI18n } from "../../../../i18n";
 import { dispatchDrawingReference } from "../../../../utils/drawingReferenceBus";
+import { useImageEditCapability } from "../../../../utils/imageEditCapability";
 import { copyImageToClipboard } from "../../../../utils/imageClipboard";
 import { downloadImageSrc } from "../../../../utils/imageDownload";
+import { rightPanelEvents } from "../../../rightPanel/rightPanelEvents";
 import {
   columnsForCount,
   IMG_TALL_RATIO,
@@ -44,6 +47,7 @@ export const NativeToolImageGallery = ({
   streamingBadge,
 }: NativeToolImageGalleryProps): React.JSX.Element | null => {
   const { t } = useI18n();
+  const capability = useImageEditCapability();
   const [lightboxIndex, setLightboxIndex] = useState(-1);
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
   const [sentIndex, setSentIndex] = useState<number | null>(null);
@@ -161,6 +165,25 @@ export const NativeToolImageGallery = ({
   const handleDownload = (src: string) => {
     downloadImageSrc(src).catch(() => {});
   };
+
+  const handleOpenInRightPanel = useCallback(
+    (image: NativeToolGalleryImage, index: number) => {
+      const imageKey =
+        image.path || `${image.alt || "image"}-${index}-${image.src.slice(0, 48)}`;
+      rightPanelEvents.emit("open-image-viewer", {
+        imageKey,
+        src: image.src,
+        title:
+          image.alt ||
+          t("rightPanel.imageViewer.title", { defaultValue: "图像" }),
+        path: image.path,
+        alt: image.alt,
+        mimeType: image.mimeType,
+        prompt: image.prompt,
+      });
+    },
+    [t],
+  );
 
   const handleSendToChat = async (
     image: NativeToolGalleryImage,
@@ -301,6 +324,32 @@ export const NativeToolImageGallery = ({
               <span className="image-library-lightbox-meta">
                 {`${lightboxIndex + 1} / ${images.length}`}
               </span>
+              <button
+                type="button"
+                className="tool-call-imagegen-download"
+                onClick={() => {
+                  handleOpenInRightPanel(activeImage, lightboxIndex);
+                  closeLightbox();
+                }}
+                title={
+                  capability.canAiEdit
+                    ? t("rightPanel.imageViewer.editAction", {
+                        defaultValue: "编辑",
+                      })
+                    : t("rightPanel.imageViewer.previewAction", {
+                        defaultValue: "在面板中查看",
+                      })
+                }
+              >
+                <Pencil size={13} aria-hidden="true" />
+                {capability.canAiEdit
+                  ? t("rightPanel.imageViewer.editAction", {
+                      defaultValue: "编辑",
+                    })
+                  : t("rightPanel.imageViewer.previewAction", {
+                      defaultValue: "在面板中查看",
+                    })}
+              </button>
               {activeImage.path ? (
                 <button
                   type="button"
@@ -458,6 +507,11 @@ export const NativeToolImageGallery = ({
           const copyLabel = isCopied
             ? t("toolCall.imagegen.imageCopied", { defaultValue: "Copied" })
             : t("toolCall.imagegen.copyImage", { defaultValue: "Copy" });
+          const editLabel = capability.canAiEdit
+            ? t("rightPanel.imageViewer.editAction", { defaultValue: "编辑" })
+            : t("rightPanel.imageViewer.previewAction", {
+                defaultValue: "在面板中查看",
+              });
           const saveLabel = t("toolCall.imagegen.download", {
             defaultValue: "Save",
           });
@@ -520,6 +574,18 @@ export const NativeToolImageGallery = ({
                 ) : null}
                 {!isStandaloneSingle ? (
                   <div className="native-imagegen-tile-actions">
+                    <button
+                      type="button"
+                      className="native-imagegen-tile-btn"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        handleOpenInRightPanel(image, idx);
+                      }}
+                      title={editLabel}
+                      aria-label={editLabel}
+                    >
+                      <Pencil size={12} aria-hidden="true" />
+                    </button>
                     {image.path ? (
                       <button
                         type="button"
@@ -599,6 +665,26 @@ export const NativeToolImageGallery = ({
                     </span>
                   </span>
                   <span className="native-imagegen-actions">
+                    <button
+                      type="button"
+                      className="native-imagegen-action-btn"
+                      onClick={() => handleOpenInRightPanel(image, idx)}
+                      title={
+                        capability.canAiEdit
+                          ? editLabel
+                          : t(
+                              capability.reasonKey ??
+                                "rightPanel.imageViewer.noEditCapabilityHint",
+                              {
+                                defaultValue:
+                                  "当前模型不支持图像编辑，将以只读预览打开",
+                              },
+                            )
+                      }
+                    >
+                      <Pencil size={12} aria-hidden="true" />
+                      <span>{editLabel}</span>
+                    </button>
                     {image.path ? (
                       <button
                         type="button"

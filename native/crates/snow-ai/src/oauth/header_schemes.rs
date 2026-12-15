@@ -182,7 +182,7 @@ pub fn version_from_user_agent(
         .and_then(normalize_version)
 }
 
-fn normalize_version(raw: &str) -> Option<String> {
+pub fn normalize_version(raw: &str) -> Option<String> {
     let mut parts = raw.trim().split(|ch: char| !ch.is_ascii_digit());
     let major = parts.next()?;
     let minor = parts.next()?;

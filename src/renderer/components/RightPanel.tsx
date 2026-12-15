@@ -5,6 +5,7 @@ import {
   Gauge,
   GitBranch,
   Globe,
+  Image as ImageIcon,
   Maximize2,
   MessageSquare,
   MessageSquarePlus,
@@ -79,6 +80,7 @@ import {
   type OpenCheckpointDiffPayload,
   type OpenFileDiffPreviewPayload,
   type OpenFilePayload,
+  type OpenImageViewerPayload,
   type OpenTerminalCommandPayload,
 } from "./rightPanel/rightPanelEvents";
 import { generateComparePatch } from "../utils/generateComparePatch";
@@ -99,6 +101,7 @@ import type {
   ExplorerTabData,
   FileDiffPreviewTabData,
   FileViewerTabData,
+  ImageViewerTabData,
   OpenDiffTabCallback,
   PluginTabData,
   RightPanelContentProps,
@@ -244,6 +247,11 @@ const DrawingPanelContent = lazy(() =>
     default: m.DrawingPanelContent,
   })),
 );
+const ImageViewerPanelContent = lazy(() =>
+  import("./rightPanel/ImageViewerPanelContent").then((m) => ({
+    default: m.ImageViewerPanelContent,
+  })),
+);
 const PluginPanelContent = lazy(() =>
   import("./rightPanel/PluginPanelContent").then((m) => ({
     default: m.PluginPanelContent,
@@ -314,6 +322,8 @@ const getTabIcon = (tab: RightPanelTab): React.ReactNode => {
       return <FolderTree {...panelIconProps} />;
     case "drawing":
       return <Paintbrush {...panelIconProps} />;
+    case "image-viewer":
+      return <ImageIcon {...panelIconProps} />;
     case "tasks":
       return <Gauge {...panelIconProps} />;
     case "conversation":
@@ -1472,6 +1482,51 @@ export const RightPanel = forwardRef<RightPanelRef, RightPanelProps>(
       );
     }, [handleOpenCheckpointDiffTab]);
 
+    // 聊天区或灯箱请求在右侧面板打开图像查看/编辑器：同一 imageKey 复用已有 tab 并激活。
+    const handleOpenImageViewerTab = useCallback(
+      (payload: OpenImageViewerPayload) => {
+        const tabId = `image-viewer:${payload.imageKey}`;
+        const title =
+          payload.title?.trim() ||
+          payload.alt?.trim() ||
+          t("rightPanel.imageViewer.title", { defaultValue: "图像" });
+        const data: ImageViewerTabData = {
+          imageKey: payload.imageKey,
+          src: payload.src,
+          path: payload.path,
+          alt: payload.alt,
+          mimeType: payload.mimeType,
+          prompt: payload.prompt,
+          conversationId: payload.conversationId,
+        };
+        setTabs((prev) => {
+          const existing = prev.find((item) => item.id === tabId);
+          if (existing) {
+            return prev.map((item) =>
+              item.id === tabId ? { ...item, title, data } : item,
+            );
+          }
+          const newTab: RightPanelTab = {
+            id: tabId,
+            type: "image-viewer",
+            title,
+            data,
+          };
+          return [...prev, newTab];
+        });
+        setActiveTabId(tabId);
+        rightPanelEvents.emit("request-expand");
+      },
+      [t],
+    );
+
+    useEffect(() => {
+      return rightPanelEvents.on(
+        "open-image-viewer",
+        handleOpenImageViewerTab,
+      );
+    }, [handleOpenImageViewerTab]);
+
     // 工具调用组件（如 WebSearch）请求在应用内浏览器新建 tab 打开链接。
     // 带短时去抖：同一 URL 600ms 内的重复触发（双击）只创建一个 tab。
     const lastBrowserOpenRef = useRef<{ url: string; at: number }>({
@@ -2395,13 +2450,24 @@ export const RightPanel = forwardRef<RightPanelRef, RightPanelProps>(
             />
           ) : tab.type === "drawing" ? (
             <DrawingPanelContent
-              isActive={isTabActive}
+              isActive={isTabActive && (!isCollapsed || isDetachedWindow)}
               onOpenImageGenSettings={
                 onSelectMainView
                   ? () => onSelectMainView("imagegen-settings")
                   : undefined
               }
             />
+          ) : tab.type === "image-viewer" ? (
+            (tab.data as ImageViewerTabData | undefined) ? (
+              <ImageViewerPanelContent
+                tabId={tab.id}
+                data={tab.data as ImageViewerTabData}
+                isActive={isTabActive && (!isCollapsed || isDetachedWindow)}
+                isFullscreen={isFullscreen}
+                onToggleFullscreen={onToggleRightPanelFullscreen}
+                onClose={() => handleCloseTab(tab.id)}
+              />
+            ) : null
           ) : tab.type === "tasks" ? (
             <TaskManagerContent
               isActive={isTabActive}

@@ -311,9 +311,7 @@ pub(crate) async fn run_responses_round(
             payload["max_output_tokens"] = json!(max_tokens);
         }
     }
-    if let Some(reasoning) = build_responses_reasoning(&api_config.config_json) {
-        payload["reasoning"] = reasoning;
-    }
+    apply_responses_reasoning(&mut payload, &api_config.config_json);
 
     let client = crate::api::http_client::build_proxied_client_for(Some(
         api_config.proxy_id.as_str(),

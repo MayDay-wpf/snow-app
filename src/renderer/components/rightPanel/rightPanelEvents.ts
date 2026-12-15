@@ -132,6 +132,18 @@ export type OpenGitFilePayload = {
   fileName: string;
 };
 
+/** 聊天区或灯箱请求在右侧面板打开图像查看/编辑器 */
+export type OpenImageViewerPayload = {
+  imageKey: string;
+  src: string;
+  title?: string;
+  path?: string;
+  alt?: string;
+  mimeType?: string;
+  prompt?: string;
+  conversationId?: string;
+};
+
 type RightPanelEventMap = {
   "open-file-diff-preview": (payload: OpenFileDiffPreviewPayload) => void;
   "open-browser-tab": (payload: OpenBrowserTabPayload) => void;
@@ -149,6 +161,7 @@ type RightPanelEventMap = {
   "open-git-diff": (payload: OpenGitDiffPayload) => void;
   "open-checkpoint-diff": (payload: OpenCheckpointDiffPayload) => void;
   "open-git-file": (payload: OpenGitFilePayload) => void;
+  "open-image-viewer": (payload: OpenImageViewerPayload) => void;
   /** 打开任务管理器并定位某个 detach 后台任务 */
   "focus-background-task": (payload: FocusBackgroundTaskPayload) => void;
   "request-expand": () => void;
@@ -170,6 +183,7 @@ const listeners: {
   "open-git-diff"?: Set<(payload: OpenGitDiffPayload) => void>;
   "open-checkpoint-diff"?: Set<(payload: OpenCheckpointDiffPayload) => void>;
   "open-git-file"?: Set<(payload: OpenGitFilePayload) => void>;
+  "open-image-viewer"?: Set<(payload: OpenImageViewerPayload) => void>;
   "focus-background-task"?: Set<(payload: FocusBackgroundTaskPayload) => void>;
   "request-expand"?: Set<() => void>;
 } = {};

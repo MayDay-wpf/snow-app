@@ -15,7 +15,6 @@ snow-storage = { path = "../snow-storage" }
 snow-ai = { path = "../snow-ai" }
 snow-tools = { path = "../snow-tools" }
 snow-providers = { path = "../snow-providers" }
-snow-team = { path = "../snow-team" }
 snow-plugin = { path = "../snow-plugin" }
 snow-hooks = { path = "../snow-hooks" }
 snow-retrieval = { path = "../snow-retrieval" }

@@ -2,6 +2,7 @@ import { ChatInputView } from "./chatInput/ChatInputView";
 import { useChatInputController } from "./chatInput/useChatInputController";
 import type { ChatInputProps } from "./chatInput/types";
 import { useI18n } from "../../i18n";
+import { useActiveImageEditSession } from "../../utils/imageEditSession";
 
 export const ChatInput = ({
   placeholder,
@@ -69,6 +70,7 @@ export const ChatInput = ({
   isCompacting = false,
 }: ChatInputProps): React.JSX.Element => {
   const { t } = useI18n();
+  const activeImageEditSession = useActiveImageEditSession();
   const controller = useChatInputController({
     projectId,
     conversationId,
@@ -89,9 +91,17 @@ export const ChatInput = ({
     getRuntimeInputState,
   });
 
+  const effectivePlaceholder =
+    placeholder ??
+    (activeImageEditSession?.canAiEdit
+      ? t("rightPanel.imageViewer.chatPlaceholder", {
+          defaultValue: "描述修改内容",
+        })
+      : t("chatInput.placeholder"));
+
   return (
     <ChatInputView
-      placeholder={placeholder ?? t("chatInput.placeholder")}
+      placeholder={effectivePlaceholder}
       projectId={projectId}
       projectName={projectName}
       surface={surface}

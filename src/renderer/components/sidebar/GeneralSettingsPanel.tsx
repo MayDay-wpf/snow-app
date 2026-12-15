@@ -52,10 +52,6 @@ import { CustomSelect } from "../common/CustomSelect";
 import { GitHubLogo } from "../common/GitHubLogo";
 import { OPEN_UPDATE_DIALOG_EVENT } from "./UpdateDialog";
 import {
-  TEAM_ENABLED_CHANGED_EVENT,
-  TEAM_ENABLED_SETTING,
-} from "../mainContent/team/useTeamData";
-import {
   CLOSE_BEHAVIOR_SETTING_CODE,
   CLOSE_BEHAVIOR_SETTING_NAME,
   normalizeCloseBehavior,
@@ -559,27 +555,6 @@ export function GeneralSettingsPanel(): React.JSX.Element {
     useState(false);
   const [sessionSettingsSaved, setSessionSettingsSaved] = useState(false);
 
-  // 团队协作启停开关（默认关闭；写入 system_settings，Rust 侧据此放行）
-  const [teamEnabled, setTeamEnabled] = useState(false);
-
-  useEffect(() => {
-    window.snow
-      .getSystemSettingValue(TEAM_ENABLED_SETTING)
-      .then((value) => setTeamEnabled(value === "1"))
-      .catch(() => undefined);
-  }, []);
-
-  /** 切换团队协作开关：写系统设置后派发事件，侧边栏据此即时刷新入口。 */
-  const handleTeamEnabledChange = (checked: boolean): void => {
-    setTeamEnabled(checked);
-    void window.snow
-      .setSystemSetting("团队协作", TEAM_ENABLED_SETTING, checked ? "1" : "0")
-      .then(() => {
-        window.dispatchEvent(new CustomEvent(TEAM_ENABLED_CHANGED_EVENT));
-      })
-      .catch(() => undefined);
-  };
-
   const busySend = useBusySendBehavior();
   // 开机自启动（默认关闭，状态以系统登录项为准）
   const [autoLaunch, setAutoLaunch] = useState(false);
@@ -723,26 +698,29 @@ export function GeneralSettingsPanel(): React.JSX.Element {
 
   useEffect(() => {
     void (async () => {
-      const [single, total, ttl, retention, scanTimeout, enabled, sshIdle, memoryEntries, memoryChars] =
-        await Promise.all([
-          window.snow.getSystemSettingValue(
-            ATTACH_CONTEXT_SINGLE_BUDGET_SETTING,
-          ),
-          window.snow.getSystemSettingValue(
-            ATTACH_CONTEXT_TOTAL_BUDGET_SETTING,
-          ),
-          window.snow.getSystemSettingValue(CONVERSATION_CACHE_TTL_SETTING),
-          window.snow.getSystemSettingValue(
-            CHECKPOINT_ORPHAN_RETENTION_SETTING,
-          ),
-          window.snow.getSystemSettingValue(
-            CHECKPOINT_REMOTE_SCAN_TIMEOUT_SETTING,
-          ),
-          window.snow.getSystemSettingValue(CHECKPOINT_ENABLED_SETTING),
-          window.snow.getSystemSettingValue(SSH_IDLE_TIMEOUT_SETTING),
-          window.snow.getSystemSettingValue(MEMORY_GLOBAL_ENTRIES_SETTING),
-          window.snow.getSystemSettingValue(MEMORY_GLOBAL_CHARS_SETTING),
-        ]);
+      const [
+        single,
+        total,
+        ttl,
+        retention,
+        scanTimeout,
+        enabled,
+        sshIdle,
+        memoryEntries,
+        memoryChars,
+      ] = await Promise.all([
+        window.snow.getSystemSettingValue(ATTACH_CONTEXT_SINGLE_BUDGET_SETTING),
+        window.snow.getSystemSettingValue(ATTACH_CONTEXT_TOTAL_BUDGET_SETTING),
+        window.snow.getSystemSettingValue(CONVERSATION_CACHE_TTL_SETTING),
+        window.snow.getSystemSettingValue(CHECKPOINT_ORPHAN_RETENTION_SETTING),
+        window.snow.getSystemSettingValue(
+          CHECKPOINT_REMOTE_SCAN_TIMEOUT_SETTING,
+        ),
+        window.snow.getSystemSettingValue(CHECKPOINT_ENABLED_SETTING),
+        window.snow.getSystemSettingValue(SSH_IDLE_TIMEOUT_SETTING),
+        window.snow.getSystemSettingValue(MEMORY_GLOBAL_ENTRIES_SETTING),
+        window.snow.getSystemSettingValue(MEMORY_GLOBAL_CHARS_SETTING),
+      ]);
       setAttachSingleBudget(
         single ?? String(ATTACH_CONTEXT_SINGLE_BUDGET_DEFAULT),
       );
@@ -827,9 +805,7 @@ export function GeneralSettingsPanel(): React.JSX.Element {
   const saveMemoryInjectionBudget = (code: string, raw: string): void => {
     const isEntries = code === MEMORY_GLOBAL_ENTRIES_SETTING;
     const parsed = Number.parseInt(raw, 10);
-    const min = isEntries
-      ? MEMORY_GLOBAL_ENTRIES_MIN
-      : MEMORY_GLOBAL_CHARS_MIN;
+    const min = isEntries ? MEMORY_GLOBAL_ENTRIES_MIN : MEMORY_GLOBAL_CHARS_MIN;
     if (!Number.isFinite(parsed) || parsed < min) {
       return;
     }
@@ -2613,50 +2589,6 @@ export function GeneralSettingsPanel(): React.JSX.Element {
         </div>
       )}
 
-      {activeTab === "general" && (
-        <div className="api-settings-manual-form">
-          <div className="api-settings-manual-header">
-            <strong>
-              {t("settings.teamCollaboration", {
-                defaultValue: "团队协作",
-              })}
-              <ApiSettingsHintIcon
-                hint={t("settings.teamCollaborationInfo", {
-                  defaultValue:
-                    "团队数据保存在本机数据库：创建团队后本机成为队长并承载实时通讯服务，队员凭邀请链接加入；任务、评审与笔记实时同步。默认关闭。",
-                })}
-              />
-            </strong>
-          </div>
-
-          <div className="api-settings-form-body">
-            <div className="settings-about-row">
-              <span className="settings-item-description">
-                {t("settings.teamCollaborationEnabled", {
-                  defaultValue: "启用团队协作",
-                })}
-              </span>
-              <label className="toggle-switch">
-                <input
-                  type="checkbox"
-                  checked={teamEnabled}
-                  onChange={(event) =>
-                    handleTeamEnabledChange(event.target.checked)
-                  }
-                  hidden
-                />
-                <span className="toggle-slider" aria-hidden="true" />
-                <span>
-                  {teamEnabled
-                    ? t("settings.enabled", { defaultValue: "已启用" })
-                    : t("settings.disabled", { defaultValue: "已关闭" })}
-                </span>
-              </label>
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* 存储与资源：存储位置（展开后查看 / 迁移各存储目录） */}
       {activeTab === "storage" && (
         <div className="storage-card">
@@ -3321,7 +3253,8 @@ export function GeneralSettingsPanel(): React.JSX.Element {
                     )
                   }
                   title={t("settings.memoryInjectionHint", {
-                    defaultValue: "范围 1-50 条 / 200-8000 字符，超出自动截断。",
+                    defaultValue:
+                      "范围 1-50 条 / 200-8000 字符，超出自动截断。",
                   })}
                 />
               </div>
@@ -3346,7 +3279,8 @@ export function GeneralSettingsPanel(): React.JSX.Element {
                     )
                   }
                   title={t("settings.memoryInjectionHint", {
-                    defaultValue: "范围 1-50 条 / 200-8000 字符，超出自动截断。",
+                    defaultValue:
+                      "范围 1-50 条 / 200-8000 字符，超出自动截断。",
                   })}
                 />
               </div>

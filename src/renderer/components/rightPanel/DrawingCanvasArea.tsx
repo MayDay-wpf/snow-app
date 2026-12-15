@@ -424,19 +424,9 @@ export const DrawingCanvasArea = memo(function DrawingCanvasArea({
     );
   }
 
-  // 5. 空状态提示
+  // 5. 空状态不占大块占位，把空间让给「图库历史」
   if (showEmptyHint) {
-    return (
-      <div className="ai-drawing-status ai-drawing-status-empty">
-        <span className="ai-drawing-empty-title">
-          {t("rightPanel.aiDrawing.emptyHint")}
-        </span>
-        <span className="ai-drawing-empty-sub">
-          {t("rightPanel.aiDrawing.emptyHintSub")}
-        </span>
-        <DrawingPromptExamples onPick={onPickExamplePrompt} />
-      </div>
-    );
+    return <></>;
   }
 
   return <></>;

@@ -1,11 +1,12 @@
 use std::collections::HashMap;
-use std::time::Duration;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use napi::bindgen_prelude::*;
 use serde_json::Value;
 
 use super::header_schemes::{
-    remove_header, to_header_map, version_from_user_agent, with_default_headers,
+    normalize_version, remove_header, to_header_map, version_from_user_agent, with_default_headers,
 };
 use super::provider::{
     decode_jwt_payload, now_epoch_secs, OAuthClaims, OAuthProfileMetadata, OAuthTokenSet,
@@ -24,28 +25,145 @@ const TOKEN_URL: &str = "https://auth.openai.com/oauth/token";
 const AUTHORIZE_SCOPE: &str = "openid email profile offline_access";
 const REFRESH_SCOPE: &str = "openid profile email";
 const ORIGINATOR: &str = "codex_cli_rs";
-/// 兜底客户端版本：请求头方案未提供 `codex_cli_rs/<version>` 时使用。
+const USER_AGENT_PREFIX: &str = "codex_cli_rs/";
+/// 兜底客户端版本：拉取 Codex 最新发行版失败且请求头方案也未提供版本时使用。
 const CLIENT_VERSION: &str = "0.171.0";
+/// Codex 后端按 `client_version` 下发模型，旧版本拿不到新模型，需跟随官方最新发行版。
+const LATEST_RELEASE_URL: &str = "https://api.github.com/repos/openai/codex/releases/latest";
+const RELEASE_CACHE_TTL: Duration = Duration::from_secs(3600);
+const RELEASE_RETRY_TTL: Duration = Duration::from_secs(300);
+const RELEASE_TIMEOUT_SECS: u64 = 10;
 const HTTP_TIMEOUT_SECS: u64 = 30;
 const MODELS_TIMEOUT_SECS: u64 = 15;
 
-pub fn user_agent() -> String {
+struct ReleaseVersionCache {
+    version: Option<String>,
+    checked_at: Option<Instant>,
+}
+
+static LATEST_RELEASE: Mutex<ReleaseVersionCache> = Mutex::new(ReleaseVersionCache {
+    version: None,
+    checked_at: None,
+});
+
+fn user_agent_for(version: &str) -> String {
     format!(
-        "codex_cli_rs/{} ({}; {})",
-        CLIENT_VERSION,
+        "{USER_AGENT_PREFIX}{version} ({}; {})",
         std::env::consts::OS,
         std::env::consts::ARCH
     )
 }
 
-/// 客户端版本取自请求头方案的 `codex_cli_rs/<version>`，不再写死在请求里。
-/// 方案未提供（或格式不合法）时回退到内置兜底版本。
-pub fn client_version_from_headers(headers: &HashMap<String, String>) -> String {
-    version_from_user_agent(headers, "codex_cli_rs/")
-        .unwrap_or_else(|| CLIENT_VERSION.to_string())
+pub fn user_agent() -> String {
+    user_agent_for(CLIENT_VERSION)
+}
+
+fn parse_version(value: &str) -> Option<(u64, u64, u64)> {
+    let mut parts = value.trim().split('.');
+    Some((
+        parts.next()?.parse().ok()?,
+        parts.next()?.parse().ok()?,
+        parts.next()?.parse().ok()?,
+    ))
+}
+
+/// 未过期时返回缓存结果（可能是上次拉取失败的 None），过期返回 None 表示需要重新拉取。
+fn cached_release_version() -> Option<Option<String>> {
+    let cache = LATEST_RELEASE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let checked_at = cache.checked_at?;
+    let ttl = if cache.version.is_some() {
+        RELEASE_CACHE_TTL
+    } else {
+        RELEASE_RETRY_TTL
+    };
+    (checked_at.elapsed() < ttl).then(|| cache.version.clone())
+}
+
+/// 拉取失败时保留上次成功的版本。
+fn store_release_version(fetched: Option<String>) -> Option<String> {
+    let mut cache = LATEST_RELEASE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if fetched.is_some() {
+        cache.version = fetched;
+    }
+    cache.checked_at = Some(Instant::now());
+    cache.version.clone()
+}
+
+fn parse_release_version(body: &str) -> Option<String> {
+    let release: Value = serde_json::from_str(body).ok()?;
+    let flag = |key: &str| release.get(key).and_then(Value::as_bool).unwrap_or(false);
+    if flag("draft") || flag("prerelease") {
+        return None;
+    }
+    ["tag_name", "name"]
+        .iter()
+        .filter_map(|key| release.get(*key).and_then(Value::as_str))
+        .find_map(|raw| {
+            let start = raw.find(|ch: char| ch.is_ascii_digit())?;
+            normalize_version(&raw[start..])
+        })
+}
+
+async fn latest_release_version(client: &reqwest::Client) -> Option<String> {
+    if let Some(version) = cached_release_version() {
+        return version;
+    }
+    let fetched = async {
+        let response = client
+            .get(LATEST_RELEASE_URL)
+            .header(reqwest::header::ACCEPT, "application/vnd.github+json")
+            .header(reqwest::header::USER_AGENT, user_agent())
+            .timeout(Duration::from_secs(RELEASE_TIMEOUT_SECS))
+            .send()
+            .await
+            .ok()?;
+        if !response.status().is_success() {
+            return None;
+        }
+        parse_release_version(&response.text().await.ok()?)
+    }
+    .await;
+    store_release_version(fetched)
+}
+
+fn latest_release_version_blocking(client: &reqwest::blocking::Client) -> Option<String> {
+    if let Some(version) = cached_release_version() {
+        return version;
+    }
+    let fetched = client
+        .get(LATEST_RELEASE_URL)
+        .header(reqwest::header::ACCEPT, "application/vnd.github+json")
+        .timeout(Duration::from_secs(RELEASE_TIMEOUT_SECS))
+        .send()
+        .ok()
+        .filter(|response| response.status().is_success())
+        .and_then(|response| response.text().ok())
+        .and_then(|body| parse_release_version(&body));
+    store_release_version(fetched)
+}
+
+/// 在方案 UA 版本、官方最新发行版与兜底版本中取最高者。
+fn resolve_client_version(
+    custom_headers: &HashMap<String, String>,
+    latest: Option<String>,
+) -> String {
+    [
+        version_from_user_agent(custom_headers, USER_AGENT_PREFIX),
+        latest,
+        Some(CLIENT_VERSION.to_string()),
+    ]
+    .into_iter()
+    .flatten()
+    .max_by_key(|version| parse_version(version).unwrap_or_default())
+    .unwrap_or_else(|| CLIENT_VERSION.to_string())
 }
 
 /// 方案里的请求头优先，缺失的身份头补默认值；令牌与账号头始终以本次凭证为准。
+/// 方案 UA 的版本低于本次客户端版本时按新版本覆盖，避免与 `client_version` 不一致。
 fn build_request_headers(
     access_token: &str,
     account_id: &str,
@@ -57,17 +175,15 @@ fn build_request_headers(
         vec![
             ("Accept", "application/json".to_string()),
             ("originator", ORIGINATOR.to_string()),
-            (
-                "User-Agent",
-                format!(
-                    "codex_cli_rs/{} ({}; {})",
-                    client_version,
-                    std::env::consts::OS,
-                    std::env::consts::ARCH
-                ),
-            ),
+            ("User-Agent", user_agent_for(client_version)),
         ],
     );
+    if version_from_user_agent(custom_headers, USER_AGENT_PREFIX)
+        .is_some_and(|version| version != client_version)
+    {
+        remove_header(&mut headers, "user-agent");
+        headers.insert("User-Agent".to_string(), user_agent_for(client_version));
+    }
     remove_header(&mut headers, "authorization");
     headers.insert(
         "Authorization".to_string(),
@@ -247,7 +363,8 @@ pub async fn fetch_models(
     custom_headers: &HashMap<String, String>,
 ) -> Result<Vec<String>> {
     let client = build_proxied_client_with_timeout(Duration::from_secs(HTTP_TIMEOUT_SECS)).await?;
-    let client_version = client_version_from_headers(custom_headers);
+    let client_version =
+        resolve_client_version(custom_headers, latest_release_version(&client).await);
     let headers =
         build_request_headers(access_token, account_id, custom_headers, &client_version);
 
@@ -285,7 +402,8 @@ pub fn fetch_models_blocking(
         .build()
         .map_err(|error| Error::from_reason(format!("Failed to create HTTP client: {error}")))?;
 
-    let client_version = client_version_from_headers(custom_headers);
+    let client_version =
+        resolve_client_version(custom_headers, latest_release_version_blocking(&client));
     let headers =
         build_request_headers(access_token, account_id, custom_headers, &client_version);
 

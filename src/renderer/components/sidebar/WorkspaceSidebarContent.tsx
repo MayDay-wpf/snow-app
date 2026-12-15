@@ -44,11 +44,6 @@ import { emitNewChatRequested } from "../newChatEvents";
 import { SETTINGS_VIEW_IDS } from "./settingsItems";
 import { WorkspaceChatsSection } from "./mainSidebar/WorkspaceChatsSection";
 import { WorkspaceProjectsSection } from "./mainSidebar/WorkspaceProjectsSection";
-import { TeamEntry } from "./mainSidebar/TeamEntry";
-import {
-  TEAM_ENABLED_CHANGED_EVENT,
-  useTeamSummary,
-} from "../mainContent/team/useTeamData";
 import {
   useCrossProjectNotifications,
   type CrossProjectNotification,
@@ -151,25 +146,6 @@ export function WorkspaceSidebarContent({
     void pluginStore.ensureLoaded();
     void clientScriptStore.ensureLoaded();
     void marketStore.ensureLoaded();
-  }, []);
-
-  const [teamRefreshKey, setTeamRefreshKey] = useState(0);
-  const {
-    team: teamInfo,
-    enabled: teamEnabled,
-    totalCount: teamTotalCount,
-  } = useTeamSummary(
-    activeDirectory?.directoryId ?? "",
-    activeDirectory?.path ?? "",
-    teamRefreshKey,
-  );
-
-  useEffect(() => {
-    const handler = () => setTeamRefreshKey((key) => key + 1);
-    window.addEventListener(TEAM_ENABLED_CHANGED_EVENT, handler);
-    return () => {
-      window.removeEventListener(TEAM_ENABLED_CHANGED_EVENT, handler);
-    };
   }, []);
 
   const { allGroups, activeSessionDirectoryIds } = useCrossProjectNotifications(
@@ -483,18 +459,6 @@ export function WorkspaceSidebarContent({
 
   return (
     <>
-      {teamEnabled && activeDirectory ? (
-        <div className="sidebar-team-entry">
-          <TeamEntry
-            team={teamInfo}
-            badgeCount={teamTotalCount}
-            onClick={() => {
-              onSwitchContent?.("main");
-              onSelectMainView?.("team");
-            }}
-          />
-        </div>
-      ) : null}
       <div className="sidebar-top-actions" data-snow-anchor="sidebar.nav">
         <button
           className="sidebar-command-trigger"

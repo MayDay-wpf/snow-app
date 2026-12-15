@@ -101,12 +101,6 @@ const STORAGE_INDEPENDENT_METHODS = new Set<string>([
   "detectLocalBrowserVersion",
   // 窗口外边框颜色（Win32 API 调用，不触碰数据库）
   "setWindowBorderColor",
-  // 团队协作的进程内状态与网络编排（数据读写依赖数据库，走默认门控）
-  "setTeamEventHandler",
-  "teamHostState",
-  "teamStopHost",
-  "teamShutdownServices",
-  "syncTeamService",
   // 资源管理器右键菜单（注册表写入与目录校验，不触碰数据库）
   "registerExplorerContextMenu",
   "resolveShellDirectoryPath",

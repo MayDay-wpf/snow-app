@@ -582,10 +582,11 @@
   line-height: 1;
 }
 
+/* 更新箭头与数量角标分列图标左右上角：图标只有 16px，两个角标叠在同一角会互相遮挡 */
 .ws-tool-dock-update {
   position: absolute;
-  top: 2px;
-  right: 2px;
+  top: -5px;
+  left: -9px;
   display: inline-flex;
   align-items: center;
   justify-content: center;

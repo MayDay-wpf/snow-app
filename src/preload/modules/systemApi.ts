@@ -1621,10 +1621,7 @@ export const ptyApi = {
 };
 
 export const windowApi = {
-  /** 应用首屏已挂载：主进程据此关闭启动 splash 窗口并显示主窗口。 */
-  notifyRendererReady: (): void => {
-    ipcRenderer.send("window:renderer-ready");
-  },
+  notifyStartupPainted: (): void => ipcRenderer.send("startup:painted"),
   minimizeWindow: (): Promise<void> => ipcRenderer.invoke("window:minimize"),
   hideWindowToTray: (): Promise<void> =>
     ipcRenderer.invoke("window:hide-to-tray"),

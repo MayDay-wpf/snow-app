@@ -1,3 +1,30 @@
+## v0.6.3
+
+### 新功能
+
+- **Responses / Gemini / Anthropic 原生工具**：API 設定檔與聊天模型選擇器可開關協定原生工具——Responses 的 `webSearch`（off / cached / live）、`imageGeneration`、`videoRead`、`toolSearch` 延遲載入與依端點調整的 `applyPatch`，以及 Gemini 的 Google 搜尋與 Anthropic 的網頁搜尋；原生工具活動以卡片呈現（帶引用的搜尋、`video_read` 播放器、`image_generation` 畫廊），`filesystem-apply_patch` 新增差異卡片。
+- **媒體庫升級**：統一管理圖片、影片與音訊，支援 Range 串流播放、依類型與來源篩選、影片縮圖延遲載入、跨會話傳送到對話或繪圖引用，並可一鍵遷移舊版內嵌圖片；聊天支援內嵌影音附件（20 MB 內），超出自動擷取帶時間戳的關鍵畫格。
+- **圖像檢視與編輯**：產生的圖片可在右側面板開啟，提供標註、評論、移除背景、擦除與調整大小，依目前模型的編輯能力啟用（不支援時僅預覽並提示），全螢幕檢視內可直接描述修改並傳送；繪圖歷史新增 3D 懸停傾斜卡片、分頁與帶縮圖列的聚光燈燈箱。
+- **新圖像模型**：支援 `gpt-image-2.6`（動畫 GIF、SVG、complexity、markup）、`gpt-image-2.5`、`gemini-nano-banana-3`（8K 與 SVG）以及 xAI Grok Imagine 管道。
+- **持久思考模式**：Responses 設定檔新增 `Persistent (24h)` 思考等級，搭配 `clock` 工具維持長時間思考。
+
+### 改進
+
+- 啟動畫面簡化為主視窗上層的輕量檢視；OAuth 配額面板可依設定檔設定 1–60 分鐘自動重新整理。
+- Codex OAuth 模型請求自動跟隨官方最新 Codex 發行版（快取一小時），以取得新模型。
+- 新增的專案自動歸入目前的合集。
+- 串流回覆逐幀將檢視固定在底部；工作區側欄的執行中項目在會話遷移到真實 ID 時不再閃爍。
+- 側欄外掛更新箭頭移至圖示左上角，不再與計數徽章重疊。
+
+### 破壞性變更
+
+- 移除團隊協作功能：刪除 snow-team crate、WebSocket 主機/用戶端服務、IPC 處理器、preload API、介面面板與資料表（資料庫 v73 遷移刪除）。
+
+### 修復
+
+- 修復 ChatGPT 登入設定檔查詢配額報錯的問題，本機 CLI 配額查詢不再觸發權杖續期。
+- 僅內建 ChatGPT 登入省略自動 `max_output_tokens`，其他設定檔、外掛設定檔與明確覆寫照常送出。
+
 ## v0.6.2
 
 ### 新功能

@@ -1,6 +1,6 @@
 [package]
 name = "snow_native"
-version = "0.6.2"
+version = "0.6.3"
 edition = "2021"
 license = "MIT"
 
@@ -14,7 +14,7 @@ members = ["crates/*"]
 resolver = "2"
 
 [workspace.package]
-version = "0.6.2"
+version = "0.6.3"
 edition = "2021"
 license = "MIT"
 
@@ -60,7 +60,6 @@ toml = "0.9"
 tokio = { version = "1.39.2", features = ["io-util", "process", "rt", "rt-multi-thread", "sync", "time", "net", "fs"] }
 tokio-util = { version = "0.7", features = ["compat"] }
 # 手机远控 HTTP 服务：原生侧直接监听端口、处理请求与鉴权。
-# 团队协作的 WebSocket 服务复用同一套 axum（需要 ws 特性做协议升级）。
 axum = { version = "0.8", features = ["ws"] }
 # 远控 /api/live：直接接管 HTTP 升级连接（复用 axum 已依赖的版本）。
 hyper = "1"

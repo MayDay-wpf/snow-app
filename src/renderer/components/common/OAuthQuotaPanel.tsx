@@ -1,11 +1,12 @@
 import { AlertCircle, ChartPie, ChevronDown, RefreshCw } from "lucide-react";
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import type {
   ApiConfigRecord,
   OAuthQuotaBucket,
   OAuthQuotaSnapshot,
 } from "../../../preload";
 import { useI18n } from "../../i18n";
+import { CustomSelect } from "./CustomSelect";
 
 type Translate = ReturnType<typeof useI18n>["t"];
 
@@ -79,7 +80,7 @@ const toErrorMessage = (cause: unknown): string =>
     .replace(/^Error invoking remote method '[^']+': /, "")
     .replace(/^Error: /, "");
 
-/** 手动查询配额；进行中时不重复发起。 */
+/** 手动与定时查询共用同一档案的请求状态。 */
 const refreshQuota = async (profileName: string): Promise<void> => {
   if (getQuotaState(profileName).loading) {
     return;
@@ -173,13 +174,52 @@ const bucketLabel = (bucket: OAuthQuotaBucket, t: Translate): string => {
   }
 };
 
+const intervals = [0, 1, 5, 10, 15, 30, 60];
+const intervalKey = "snow:oauth-quota-refresh-minutes:";
+const preferences = new Map<string, number>();
+
+function readMinutes(name: string): number {
+  const cached = preferences.get(name);
+  if (cached !== undefined) return cached;
+  try {
+    const value = Number(localStorage.getItem(intervalKey + name));
+    return intervals.includes(value) ? value : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function useQuotaRefresh(config: ApiConfigRecord | null) {
+  const name = config && isOAuthApiConfig(config) ? config.profileName : "";
+  const minutes = useSyncExternalStore(subscribeQuota, () => name ? readMinutes(name) : 0);
+  useEffect(() => {
+    if (!name || !minutes) return;
+    const tick = () => void refreshQuota(name);
+    tick();
+    const timer = window.setInterval(tick, minutes * 60000);
+    return () => window.clearInterval(timer);
+  }, [name, minutes]);
+
+  const setMinutes = (value: number) => {
+    preferences.set(name, value);
+    try {
+      localStorage.setItem(intervalKey + name, String(value));
+    } catch {
+      // 存储不可用时仅保留本次会话的选择。
+    }
+    quotaListeners.forEach((listener) => listener());
+  };
+  return { minutes, setMinutes };
+}
+
 type OAuthQuotaPanelProps = {
   config: ApiConfigRecord | null;
+  refresh?: ReturnType<typeof useQuotaRefresh>;
 };
 
-/** OAuth 订阅配额面板：非 OAuth 档案不渲染；配额仅手动刷新时查询。 */
 export const OAuthQuotaPanel = ({
   config,
+  refresh,
 }: OAuthQuotaPanelProps): React.JSX.Element | null => {
   const { t, locale } = useI18n();
   const profileName = config?.profileName ?? "";
@@ -234,6 +274,33 @@ export const OAuthQuotaPanel = ({
           </span>
           {planLabel && <span className="oauth-quota-plan">{planLabel}</span>}
         </button>
+        {refresh && (
+          <div
+            className="oauth-quota-interval"
+            onMouseDown={(event) => event.stopPropagation()}
+            onPointerDown={(event) => event.stopPropagation()}
+          >
+            <CustomSelect
+              portal
+              autoFlip
+              dropdownMinWidth={112}
+              ariaLabel={t("taskManager.autoRefresh")}
+              title={t("taskManager.autoRefresh")}
+              value={String(refresh.minutes)}
+              onChange={(value) => refresh.setMinutes(Number(value))}
+              options={intervals.map((minutes) => ({
+                value: String(minutes),
+                label: minutes
+                  ? new Intl.NumberFormat(locale, {
+                      style: "unit",
+                      unit: "minute",
+                      unitDisplay: "short",
+                    }).format(minutes)
+                  : t("settings.sourceManual"),
+              }))}
+            />
+          </div>
+        )}
         <button
           className="model-dropdown-action oauth-quota-refresh"
           onClick={handleRefresh}

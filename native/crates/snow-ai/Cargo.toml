@@ -9,6 +9,7 @@ snow-support = { path = "../snow-support" }
 snow-storage-core = { path = "../snow-storage-core" }
 snow-storage = { path = "../snow-storage" }
 snow-net = { path = "../snow-net" }
+snow-process = { path = "../snow-process" }
 snow-runtime = { path = "../snow-runtime" }
 snow-text = { path = "../snow-text" }
 napi.workspace = true

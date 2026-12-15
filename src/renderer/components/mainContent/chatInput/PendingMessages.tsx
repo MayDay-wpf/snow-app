@@ -263,11 +263,14 @@ const renderSegments = (
 
     if (segment.type === "command") {
       const { tag } = segment;
-      const commandTitle = `/${tag.name} (${tag.charCount} chars)`;
+      const isImageEdit = tag.kind === "image-edit";
+      const commandTitle = isImageEdit
+        ? tag.name
+        : `/${tag.name} (${tag.charCount} chars)`;
       return (
         <span
           key={index}
-          className="user-message-file-chip command-chip"
+          className={`user-message-file-chip command-chip${isImageEdit ? " image-edit-chip" : ""}`}
           title={commandTitle}
         >
           <Wand2
@@ -275,7 +278,9 @@ const renderSegments = (
             className="user-message-file-chip-icon"
             style={{ color: "#0891b2" }}
           />
-          <span className="user-message-file-chip-name">{`/${tag.name}`}</span>
+          <span className="user-message-file-chip-name">
+            {isImageEdit ? tag.name : `/${tag.name}`}
+          </span>
         </span>
       );
     }

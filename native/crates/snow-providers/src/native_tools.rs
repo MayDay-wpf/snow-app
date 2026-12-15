@@ -981,9 +981,16 @@ pub fn build_responses_native_tools(
         }
     }
     if cfg.image_generation {
-        tools.push(json!({
-            "type": "image_generation",
-        }));
+        if is_official_openai_api_endpoint(api_config) {
+            tools.push(json!({
+                "type": "image_generation",
+                "partial_images": 2,
+            }));
+        } else {
+            tools.push(json!({
+                "type": "image_generation",
+            }));
+        }
     }
     if cfg.video_read && has_video_input {
         tools.push(json!({

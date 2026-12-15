@@ -203,17 +203,11 @@ export const getModelCapabilities = (modelId: string): string[] => {
   if (id.includes("nai-diffusion")) {
     return ["capImageToImage"];
   }
-  if (id.includes("gpt-image-2") || id.includes("gpt-image-1.5")) {
+  if (id.includes("gpt-image-2")) {
     return ["cap4k", "capStream", "capImageToImage"];
   }
   if (id.includes("chatgpt-image")) {
     return ["cap4k", "capStream", "capImageToImage"];
-  }
-  if (id.includes("gpt-image-1-mini")) {
-    return ["capFast", "capStream"];
-  }
-  if (id.includes("gpt-image-1")) {
-    return ["cap2k", "capStream", "capImageToImage", "capFidelity"];
   }
   if (id.includes("grok-imagine")) {
     // xAI Grok Imagine：OpenAI 兼容协议，比例+分辨率（1k/2k），支持图生图

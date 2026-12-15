@@ -16,6 +16,71 @@ export type DrawingLibraryRecord = {
   mimeType: string;
   prompt: string;
   createdAt: string;
+  width?: number | null;
+  height?: number | null;
+  model?: string;
+  provider?: string;
+};
+
+/** 计算整数宽高对应的最简宽高比字符串（如 1792x1008 -> 16:9）。 */
+export const formatImageAspectRatio = (
+  width?: number | null,
+  height?: number | null,
+): string | null => {
+  if (
+    typeof width !== "number" ||
+    typeof height !== "number" ||
+    !Number.isFinite(width) ||
+    !Number.isFinite(height) ||
+    width <= 0 ||
+    height <= 0
+  ) {
+    return null;
+  }
+  const w = Math.round(width);
+  const h = Math.round(height);
+  const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
+  const d = gcd(w, h);
+  let rw = w / d;
+  let rh = h / d;
+  // 近似常见比例（如 1792x1008 -> 16:9，1344x768 -> 7:4 / 16:9）
+  if (rw > 30 || rh > 30) {
+    const ratio = w / h;
+    const common: Array<[number, number]> = [
+      [1, 1],
+      [16, 9],
+      [9, 16],
+      [4, 3],
+      [3, 4],
+      [3, 2],
+      [2, 3],
+      [5, 4],
+      [4, 5],
+      [21, 9],
+      [2, 1],
+      [1, 2],
+      [4, 1],
+      [1, 4],
+      [8, 1],
+      [1, 8],
+    ];
+    let best: [number, number] | null = null;
+    let bestDiff = 0.04;
+    for (const candidate of common) {
+      const diff = Math.abs(ratio - candidate[0] / candidate[1]);
+      if (diff < bestDiff) {
+        bestDiff = diff;
+        best = candidate;
+      }
+    }
+    if (best) {
+      return `${best[0]}:${best[1]}`;
+    }
+    return ratio >= 1
+      ? `${ratio.toFixed(1)}:1`
+      : `1:${(1 / ratio).toFixed(1)}`;
+  }
+  return `${rw}:${rh}`;
 };
 
 /**

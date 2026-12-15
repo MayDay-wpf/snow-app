@@ -14,7 +14,6 @@ snow-ai = { path = "../snow-ai" }
 snow-tools = { path = "../snow-tools" }
 snow-net = { path = "../snow-net" }
 snow-hooks = { path = "../snow-hooks" }
-snow-team = { path = "../snow-team" }
 pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
 napi-derive = "3.2.4"
 sha1 = "0.10"

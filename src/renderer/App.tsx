@@ -716,7 +716,7 @@ export const App = (): React.JSX.Element => {
   const { themeSettings } = useTheme();
   useAppControl({ activeDirectory, setActiveMainView });
 
-  // 切换会话时退出非聊天主视图（如团队协作、独立页面），让主界面跟随会话回到聊天。
+  // 切换会话时退出非聊天主视图（如独立页面），让主界面跟随会话回到聊天。
   useEffect(() => {
     const handler = (): void => {
       setActiveMainView("chat");

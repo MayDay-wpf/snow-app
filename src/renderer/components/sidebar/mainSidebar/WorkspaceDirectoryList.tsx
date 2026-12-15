@@ -533,11 +533,7 @@ export function WorkspaceDirectoryList({
                       <Library
                         className="list-icon list-icon--collection"
                         size={15}
-                      />
-                      <span
-                        aria-hidden="true"
-                        className="project-collection-dot"
-                        style={{ background: collection.color }}
+                        style={{ color: collection.color }}
                       />
                       <span className="list-label">{collection.name}</span>
                       <span
