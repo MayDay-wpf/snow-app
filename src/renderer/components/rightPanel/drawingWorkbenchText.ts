@@ -3,6 +3,10 @@ import { historyText } from "../mainContent/chatMessages/toolCalls/imagegenHisto
 import type { ParsedImageGenResult } from "../mainContent/chatMessages/toolCalls/imagegenUtils";
 
 const messages = {
+  historyView: ["图库视图", "圖庫檢視", "Gallery view"],
+  carousel: ["轮播模式", "輪播模式", "Carousel view"],
+  grid: ["网格模式", "網格模式", "Grid view"],
+  combined: ["组合模式", "組合模式", "Combined view"],
   app: ["绘画应用", "繪畫應用", "Drawing app"],
   cloud: ["云端", "雲端", "Cloud"],
   workflow: ["工作流", "工作流", "Workflow"],

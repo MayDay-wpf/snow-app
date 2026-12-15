@@ -39,6 +39,7 @@ import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { WorkflowProfileEditor } from './sidebar/imagegenSettings/WorkflowProfileEditor';
 import { DrawingWorkflowFields } from './rightPanel/DrawingWorkflowFields';
+import { DrawingHistorySection } from './rightPanel/DrawingHistorySection';
 import { DrawingLayoutEditor } from './rightPanel/DrawingLayoutEditor';
 import { parseComfyContract, deriveComfyWorkbenchControls, buildWorkflowParams } from './rightPanel/comfyContract';
 
@@ -188,6 +189,30 @@ log.bindingPanel = () => {
   };
   root.render(<ImageGenSettingsPanel key="binding"/>);
 };
+
+const images = Array.from({length: 14}, (_, i) => ({
+  id: String(i), relativePath: 'image/' + i + '.png', mimeType: 'image/png',
+  prompt: 'sample-' + i, width: 512, height: 512, hasWorkflowSnapshot: i === 13,
+}));
+function History() {
+  const [query, setQuery] = useState('');
+  const [collapsed, setCollapsed] = useState(false);
+  return <div className="ai-drawing-workbench" style={{width:900, height:1160}}>
+    <div className="ai-drawing-body">
+      <div id="controls" style={{flex:'none', height:250}}/>
+      <div className="ai-drawing-section ai-drawing-canvas ai-drawing-canvas--compact"/>
+      <DrawingHistorySection library={images} filteredLibrary={images.filter(i => i.prompt.includes(query))}
+        historyCollapsed={collapsed} setHistoryCollapsed={setCollapsed}
+        historyQuery={query} setHistoryQuery={setQuery} canUseAsReference={true}
+        proxyForLibraryPath={path => path} formatTime={() => '12:00'}
+        loadLibrary={async () => {log.refreshed = true}}
+        readRun={async (id, action) => {log.run = [id, action]}}
+        openLightbox={(items, index) => {log.opened = [items.length, index]}}
+        renderLibraryImage={({alt, onClick}) => <img alt={alt} onClick={onClick}/>}/>
+    </div>
+  </div>;
+}
+log.history = key => root.render(<History key={key}/>);
 `;
 
 const { outputFiles } = await build({
@@ -245,7 +270,7 @@ const { outputFiles } = await build({
           namespace: "fixture",
         }));
         b.onLoad({ filter: /.*/, namespace: "fixture" }, () => ({
-          contents: `const t=(key,options)=>options?.defaultValue??key; export const tGlobal=t, getActiveLocale=()=> 'zh-CN', useI18n=()=>({locale:'zh-CN',t});`,
+          contents: `const t=(key,options)=>key==='rightPanel.aiDrawing.history'?'历史图库':options?.defaultValue??key; export const tGlobal=t, getActiveLocale=()=> 'zh-CN', useI18n=()=>({locale:'zh-CN',t});`,
         }));
       },
     },
@@ -1118,6 +1143,112 @@ async function smoke(page) {
     ]);
     assert.equal(after.writes, 0);
     pass("注入竞态：删除 A 后按 itemId 换绑前移的 B，默认路由跟随，C 不变");
+
+    await page.evaluate(() => {
+      const data = new Map();
+      Object.defineProperty(window, "localStorage", {
+        configurable: true,
+        value: {
+          getItem: (key) => data.get(key) ?? null,
+          setItem: (key, value) => data.set(key, value),
+        },
+      });
+      probe.history(1);
+    });
+    const history = ".ai-drawing-history";
+    const stage = ".ai-drawing-stage-carousel";
+    const grid = ".ai-drawing-library-grid";
+    const pager = ".ai-drawing-pagination";
+    const panel = ".ai-drawing-workbench";
+    await wait(grid);
+    const height = () => page.$eval(stage, (el) => el.clientHeight);
+    const beforeLoad = await height();
+    await page.$eval("#controls", (el) => (el.style.height = "370px"));
+    const afterLoad = await height();
+    const overflow = () =>
+      page.$eval(history, (el) => [
+        el.scrollWidth - el.clientWidth,
+        el.scrollHeight - el.clientHeight,
+      ]);
+    const [, vertical] = await overflow();
+    await page.$eval(history, (el) => (el.scrollTop = el.scrollHeight));
+    assert(await page.$eval(history, (el) => el.scrollTop > 0));
+    await page.$eval(history, (el) => (el.scrollTop = 0));
+
+    // 让内容完整放下，首末列悬停都不应改变滚动范围。
+    await page.setViewport({ width: 1280, height: 1800 });
+    await page.$eval(panel, (el) => (el.style.height = "1800px"));
+    assert.deepEqual(await overflow(), [0, 0]);
+    const edges = [];
+    for (const column of [1, 5]) {
+      const card = `${grid} > :nth-child(${column})`;
+      await page.hover(card);
+      assert(await page.$eval(card, (el) => el.matches(":hover")));
+      edges.push(await overflow());
+    }
+    console.log({ beforeLoad, afterLoad, vertical, edges });
+    assert.deepEqual(edges, [[0, 0], [0, 0]]);
+    assert(beforeLoad > 0 && beforeLoad === afterLoad && vertical > 0);
+    pass("参数加载后保留轮播与真实纵向滚动，首末列悬停不产生额外滚动条");
+
+    const group = '.ai-drawing-history-views[aria-label="图库视图"]';
+    const view = (name) => `${group} button[aria-label="${name}模式"]`;
+    const selected = (name) => wait(`${view(name)}[aria-pressed=true]`);
+    const center = `${stage} .is-center img`;
+    await selected("组合");
+    await page.focus(view("网格"));
+    await page.keyboard.press("Space");
+    await selected("网格");
+    assert.equal(await page.$(stage), null);
+    await page.click(`${pager} button:last-child`);
+    await wait(`${grid} img[alt="sample-13"]`);
+    await page.click(`${grid} .drawing-run-actions button:first-child`);
+    assert.deepEqual(await page.evaluate(() => probe.run), ["13", "restore"]);
+    await page.click(`${grid} img[alt="sample-13"]`);
+    assert.deepEqual(await page.evaluate(() => probe.opened), [14, 13]);
+    await page.click(view("轮播"));
+    await wait(`${center}[alt="sample-13"]`);
+    assert.equal(await page.$(`${grid}, ${pager}`), null);
+    await page.click(".ai-drawing-stage-nav--next");
+    await wait(`${center}[alt="sample-0"]`);
+    await page.click(".ai-drawing-stage-nav--prev");
+    await wait(`${center}[alt="sample-13"]`);
+    await page.click(view("组合"));
+    await wait(`${grid} img[alt="sample-13"]`);
+    assert.equal(await page.$eval(".ai-drawing-page-info", (el) => el.textContent), "2 / 2");
+    pass("键盘选网格、翻页、恢复和灯箱下标，轮播首尾循环，切回组合保留图片所在页");
+
+    const search = ".ai-drawing-history-search";
+    await fill(search, "missing");
+    await wait(`${history} .ai-drawing-status-empty`);
+    await selected("组合");
+    await fill(search, "");
+    await wait(`${center}[alt="sample-0"]`);
+    for (const width of [280, 420, 520, 640]) {
+      await page.$eval(panel, (el, w) => (el.style.width = `${w}px`), width);
+      assert.equal((await overflow())[0], 0, `面板宽度 ${width}`);
+      assert(await page.$eval(search, (el) => el.clientWidth > 48));
+    }
+    await page.click(view("网格"));
+    await page.click(".ai-drawing-history-collapse");
+    assert.equal(await page.$(`${grid}, ${group}`), null);
+    await page.click(`${history} .ai-drawing-refresh-btn`);
+    assert(await page.evaluate(() => probe.refreshed));
+    await page.click(".ai-drawing-history-collapse");
+    await selected("网格");
+    await page.evaluate(() => probe.history(2));
+    await wait(`${panel}[style*="900px"] ${grid}`);
+    await selected("网格");
+    await page.evaluate(() => {
+      Object.defineProperty(window, "localStorage", {
+        get() { throw new Error("storage unavailable"); },
+      });
+      probe.history(3);
+    });
+    await selected("组合");
+    await page.click(view("轮播"));
+    await selected("轮播");
+    pass("窄栏不溢出，搜索、折叠、刷新、重挂载记忆和存储不可用回退");
   } catch (error) {
     console.error(
       errors,
@@ -1134,6 +1265,7 @@ try {
     executablePath,
     userDataDir,
     headless: true,
+    ignoreDefaultArgs: ["--hide-scrollbars"],
     pipe: true,
     defaultViewport: { width: 1280, height: 900 },
     args: [

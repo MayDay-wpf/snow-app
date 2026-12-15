@@ -49698,7 +49698,46 @@ img.plugin-icon.right-panel-tab-icon {
   min-width: 0;
 }
 
+.ai-drawing-history-views {
+  display: inline-flex;
+  flex-shrink: 0;
+  padding: 2px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background: var(--bg-tertiary);
+}
+
+.ai-drawing-history-views button {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.ai-drawing-history-views button:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.ai-drawing-history-views button[aria-pressed="true"] {
+  background: var(--bg-active);
+  color: var(--text-primary);
+  box-shadow: inset 0 -2px var(--accent);
+}
+
+.ai-drawing-history-views button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
 .ai-drawing-history-search {
+  min-width: 0;
   height: 24px;
   width: 150px;
   border: 1px solid var(--border-color);
@@ -49725,6 +49764,7 @@ img.plugin-icon.right-panel-tab-icon {
 
 .ai-drawing-library-grid {
   display: grid;
+  flex-shrink: 0;
   grid-template-columns: repeat(auto-fill, minmax(144px, 1fr));
   gap: 10px;
 }
@@ -49972,6 +50012,7 @@ img.plugin-icon.right-panel-tab-icon {
 /* ===== 3D 聚光灯轮播舞台（DrawingHistorySection） ===== */
 .ai-drawing-stage-carousel {
   position: relative;
+  flex-shrink: 0;
   height: 290px;
   margin: 6px 0 14px;
   border-radius: 16px;
@@ -50213,10 +50254,6 @@ img.plugin-icon.right-panel-tab-icon {
   border-radius: var(--radius-md);
   overflow: hidden;
   background: var(--bg-primary);
-  transform-style: preserve-3d;
-  will-change: transform;
-  transform: perspective(720px) rotateX(var(--rx, 0deg))
-    rotateY(var(--ry, 0deg));
   animation: ai-drawing-card-in 0.28s cubic-bezier(0.22, 1, 0.36, 1) backwards;
   transition:
     border-color 0.2s ease,
@@ -50266,8 +50303,8 @@ img.plugin-icon.right-panel-tab-icon {
 
 .ai-drawing-library-item:hover {
   border-color: transparent;
-  transform: perspective(720px) rotateX(var(--rx, 0deg))
-    rotateY(var(--ry, 0deg)) translateY(-3px) scale(1.02);
+  /* 外框只上移，缩放留在裁剪的缩略图内，避免边列撑出滚动条。 */
+  transform: translateY(-3px);
   box-shadow:
     var(--shadow-md),
     0 10px 24px color-mix(in srgb, var(--accent-blue) 18%, transparent),
@@ -50383,7 +50420,8 @@ img.plugin-icon.right-panel-tab-icon {
 }
 
 .ai-drawing-library-item:hover img {
-  transform: scale(1.05);
+  transform: perspective(720px) rotateX(var(--rx, 0deg))
+    rotateY(var(--ry, 0deg)) scale(1.05);
 }
 
 .ai-drawing-library-actions {
