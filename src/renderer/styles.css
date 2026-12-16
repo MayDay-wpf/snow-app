@@ -35899,7 +35899,10 @@ body.is-right-pane-resizing-y * {
   min-width: 0;
   min-height: 0;
   height: 100%;
-  overflow: hidden;
+  /* 分屏/矮窗口高度不足时整块面板滚动，避免固定区块把下方内容裁掉 */
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   background: var(--bg-primary);
   container-type: inline-size;
 }
@@ -36194,8 +36197,8 @@ body.is-right-pane-resizing-y * {
 .task-manager-tab-content {
   display: flex;
   flex-direction: column;
-  flex: 1;
-  min-height: 0;
+  flex: 1 0 240px;
+  min-height: 240px;
   overflow: hidden;
 }
 
@@ -36495,6 +36498,7 @@ body.is-right-pane-resizing-y * {
 .task-manager-notice {
   margin: 4px 10px;
   font-size: 11px;
+  flex-shrink: 0;
 }
 
 .task-manager-table-wrap {
@@ -47045,7 +47049,9 @@ img.plugin-icon.right-panel-tab-icon {
   flex-direction: column;
   height: 100%;
   min-height: 0;
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   background: var(--surface-island-muted, var(--bg-secondary));
   padding: 12px;
 }
