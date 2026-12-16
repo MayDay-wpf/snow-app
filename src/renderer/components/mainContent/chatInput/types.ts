@@ -191,6 +191,9 @@ export type ChatInputProps = {
   contextFoldEnabled?: boolean;
   onContextFoldChange?: (enabled: boolean) => void;
   onRefreshContextFold?: () => void | Promise<boolean | void>;
+  checkpointEnabled?: boolean;
+  onCheckpointChange?: (enabled: boolean) => void;
+  onRefreshCheckpoint?: () => void | Promise<boolean | void>;
   isCompacting?: boolean;
 };
 
@@ -360,5 +363,8 @@ export type ChatInputViewProps = ChatInputState &
     contextFoldEnabled: boolean;
     onContextFoldChange?: (enabled: boolean) => void;
     onRefreshContextFold?: () => void | Promise<boolean | void>;
+    checkpointEnabled: boolean;
+    onCheckpointChange?: (enabled: boolean) => void;
+    onRefreshCheckpoint?: () => void | Promise<boolean | void>;
     isCompacting: boolean;
   };

@@ -38132,6 +38132,42 @@ body.is-right-pane-resizing-y * {
   white-space: nowrap;
 }
 
+.system-prompt-item-name-button {
+  display: inline-flex;
+  align-self: flex-start;
+  max-width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.system-prompt-item-name-button strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.system-prompt-item-name-button:hover strong {
+  color: var(--accent-color);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.system-prompt-item-name-button:focus-visible {
+  outline: 1px solid var(--accent-color);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+.system-prompt-item-name-button:disabled {
+  cursor: default;
+}
+
 .system-prompt-item-actions {
   display: flex;
   align-items: center;

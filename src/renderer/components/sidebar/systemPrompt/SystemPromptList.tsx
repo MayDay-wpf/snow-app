@@ -74,7 +74,18 @@ export function SystemPromptList({
                     <span>{activeStateLabel}</span>
                   </label>
                   <div className="system-prompt-item-info">
-                    <strong>{prompt.name}</strong>
+                    <button
+                      className="system-prompt-item-name-button"
+                      onClick={() => onEdit(prompt)}
+                      type="button"
+                      title={t("settings.edit", { defaultValue: "Edit" })}
+                      aria-label={t("settings.apiEditProfile", {
+                        defaultValue: "Edit {name}",
+                      }).replace("{name}", prompt.name)}
+                      disabled={isBusy}
+                    >
+                      <strong>{prompt.name}</strong>
+                    </button>
                     <span>
                       {prompt.content
                         ? prompt.content.substring(0, 120) +

@@ -67,6 +67,9 @@ export const ChatInput = ({
   contextFoldEnabled = false,
   onContextFoldChange,
   onRefreshContextFold,
+  checkpointEnabled = true,
+  onCheckpointChange,
+  onRefreshCheckpoint,
   isCompacting = false,
 }: ChatInputProps): React.JSX.Element => {
   const { t } = useI18n();
@@ -148,6 +151,9 @@ export const ChatInput = ({
       contextFoldEnabled={contextFoldEnabled}
       onContextFoldChange={onContextFoldChange}
       onRefreshContextFold={onRefreshContextFold}
+      checkpointEnabled={checkpointEnabled}
+      onCheckpointChange={onCheckpointChange}
+      onRefreshCheckpoint={onRefreshCheckpoint}
       isCompacting={isCompacting}
     />
   );

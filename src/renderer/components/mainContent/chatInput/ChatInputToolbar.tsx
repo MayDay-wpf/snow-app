@@ -63,6 +63,9 @@ type ChatInputToolbarProps = ComponentProps<typeof ModelSelector> &
     | "contextFoldEnabled"
     | "onContextFoldChange"
     | "onRefreshContextFold"
+    | "checkpointEnabled"
+    | "onCheckpointChange"
+    | "onRefreshCheckpoint"
   > & {
     plusMenuSections: PlusMenuSection[];
     commandTriggerRef: RefObject<HTMLButtonElement | null>;
@@ -126,6 +129,9 @@ export const ChatInputToolbar = ({
     contextFoldEnabled,
     onContextFoldChange,
     onRefreshContextFold,
+    checkpointEnabled,
+    onCheckpointChange,
+    onRefreshCheckpoint,
     isSubAgentConversation,
     isStreaming,
     runtimeApiConfig,
@@ -192,6 +198,9 @@ export const ChatInputToolbar = ({
           contextFoldEnabled={contextFoldEnabled}
           onContextFoldChange={onContextFoldChange}
           onRefreshContextFold={onRefreshContextFold}
+          checkpointEnabled={checkpointEnabled}
+          onCheckpointChange={onCheckpointChange}
+          onRefreshCheckpoint={onRefreshCheckpoint}
         />
         <WorktreeSessionSelector />
         <button

@@ -41,6 +41,11 @@ import {
 import { useTextSelectionQuote } from "./chatMessages/hooks/useTextSelectionQuote";
 import { directoryIdToPath } from "./chatMessages/utils/conversationHelpers";
 import {
+  CHECKPOINT_ENABLED_SETTING_NAME,
+  checkpointEnabledSettingCode,
+  normalizeCheckpointEnabled,
+} from "../../constants/checkpointRetention";
+import {
   refreshToolCorrectionPreference,
   setToolCorrectionPreference,
 } from "./chatMessages/utils/toolCorrectionPreference";
@@ -184,6 +189,55 @@ const ChatContentBody = ({
       return false;
     }
   }, []);
+  // 检查点开关按项目存储（默认启用）；切换项目或会话时重新读取。
+  const checkpointProjectId =
+    conversationDirectoryId ?? activeDirectory?.directoryId ?? "";
+  const checkpointProjectIdRef = useRef(checkpointProjectId);
+  checkpointProjectIdRef.current = checkpointProjectId;
+  const [checkpointEnabled, setCheckpointEnabled] = useState(true);
+  const refreshCheckpointEnabled = useCallback(async (): Promise<boolean> => {
+    const projectId = checkpointProjectId;
+    if (!projectId) {
+      setCheckpointEnabled(true);
+      return true;
+    }
+    try {
+      const raw = await window.snow.getSystemSettingValue(
+        checkpointEnabledSettingCode(projectId),
+      );
+      const enabled = normalizeCheckpointEnabled(raw);
+      if (checkpointProjectIdRef.current === projectId) {
+        setCheckpointEnabled(enabled);
+      }
+      return enabled;
+    } catch {
+      return true;
+    }
+  }, [checkpointProjectId]);
+
+  useEffect(() => {
+    void refreshCheckpointEnabled();
+  }, [refreshCheckpointEnabled]);
+
+  const handleCheckpointEnabledChange = useCallback(
+    (enabled: boolean): void => {
+      const projectId = checkpointProjectId;
+      setCheckpointEnabled(enabled);
+      if (!projectId) {
+        return;
+      }
+      void window.snow
+        .setSystemSetting(
+          CHECKPOINT_ENABLED_SETTING_NAME,
+          checkpointEnabledSettingCode(projectId),
+          enabled ? "1" : "0",
+        )
+        .catch(() => {
+          void refreshCheckpointEnabled();
+        });
+    },
+    [checkpointProjectId, refreshCheckpointEnabled],
+  );
   const hasMessages = messages.length > 0;
 
   useProjectSwitchAutoSelect({
@@ -892,6 +946,9 @@ const ChatContentBody = ({
                 contextFoldEnabled={contextFoldEnabled}
                 onContextFoldChange={handleContextFoldChange}
                 onRefreshContextFold={refreshContextFold}
+                checkpointEnabled={checkpointEnabled}
+                onCheckpointChange={handleCheckpointEnabledChange}
+                onRefreshCheckpoint={refreshCheckpointEnabled}
                 isCompacting={isCompactingActive}
               />
             )}

@@ -1,4 +1,11 @@
-import { AlertCircle, GripHorizontal, Minimize2, Plug, Settings, X } from "lucide-react";
+import {
+  AlertCircle,
+  GripHorizontal,
+  Minimize2,
+  Plug,
+  Settings,
+  X,
+} from "lucide-react";
 import {
   useCallback,
   useEffect,
@@ -155,6 +162,9 @@ export const ChatInputView = ({
   contextFoldEnabled,
   onContextFoldChange,
   onRefreshContextFold,
+  checkpointEnabled,
+  onCheckpointChange,
+  onRefreshCheckpoint,
   isCompacting,
   setManualValue,
   setIsManualMode,
@@ -1181,184 +1191,187 @@ export const ChatInputView = ({
                 onSelect={rollbackPicker.select}
               />
             </InputPopover>
-          <div
-            ref={textareaRef}
-            className="input-field input-field-editable"
-            contentEditable
-            suppressContentEditableWarning
-            data-placeholder={replyPrediction ? "" : placeholder}
-            data-empty="true"
-            onInput={handleInput}
-            onKeyDown={handleInputKeyDownWithRollback}
-            onCopy={handleCopy}
-            onCut={handleCut}
-            onPaste={handlePaste}
-            onDrop={handleDrop}
-            onDragOver={handleDragOver}
-            onDragLeave={handleDragLeave}
-            onMouseMove={(event) => {
-              showImagePreview(event);
-              textSnippetOverlay.showPreview(event);
-              showChipDetails(event);
-              showConversationPreview(event);
-            }}
-            onMouseLeave={() => {
-              scheduleHideImagePreview();
-              textSnippetOverlay.scheduleHidePreview();
-              scheduleHideChipDetails();
-              scheduleHideConversationPreview();
-            }}
-            onContextMenu={(event) => {
-              // 网页引用 chip 的菜单优先接管；其余位置交给全局编辑菜单
-              // （GlobalEditContextMenu，本组件不再自建）。
-              handleWebChipContextMenu(event);
-            }}
-            onClick={(event) => {
-              handleChipRemove(event);
-              handleImageChipClick(event);
-              textSnippetOverlay.handleChipClick(event);
-              handleWebChipClick(event);
-            }}
-          />
-          {replyPrediction ? (
             <div
-              className="reply-prediction-ghost"
-              aria-hidden="true"
-              style={
-                textareaRef.current
-                  ? {
-                      top: textareaRef.current.offsetTop,
-                      left: textareaRef.current.offsetLeft,
-                      width: textareaRef.current.clientWidth,
-                    }
-                  : undefined
+              ref={textareaRef}
+              className="input-field input-field-editable"
+              contentEditable
+              suppressContentEditableWarning
+              data-placeholder={replyPrediction ? "" : placeholder}
+              data-empty="true"
+              onInput={handleInput}
+              onKeyDown={handleInputKeyDownWithRollback}
+              onCopy={handleCopy}
+              onCut={handleCut}
+              onPaste={handlePaste}
+              onDrop={handleDrop}
+              onDragOver={handleDragOver}
+              onDragLeave={handleDragLeave}
+              onMouseMove={(event) => {
+                showImagePreview(event);
+                textSnippetOverlay.showPreview(event);
+                showChipDetails(event);
+                showConversationPreview(event);
+              }}
+              onMouseLeave={() => {
+                scheduleHideImagePreview();
+                textSnippetOverlay.scheduleHidePreview();
+                scheduleHideChipDetails();
+                scheduleHideConversationPreview();
+              }}
+              onContextMenu={(event) => {
+                // 网页引用 chip 的菜单优先接管；其余位置交给全局编辑菜单
+                // （GlobalEditContextMenu，本组件不再自建）。
+                handleWebChipContextMenu(event);
+              }}
+              onClick={(event) => {
+                handleChipRemove(event);
+                handleImageChipClick(event);
+                textSnippetOverlay.handleChipClick(event);
+                handleWebChipClick(event);
+              }}
+            />
+            {replyPrediction ? (
+              <div
+                className="reply-prediction-ghost"
+                aria-hidden="true"
+                style={
+                  textareaRef.current
+                    ? {
+                        top: textareaRef.current.offsetTop,
+                        left: textareaRef.current.offsetLeft,
+                        width: textareaRef.current.clientWidth,
+                      }
+                    : undefined
+                }
+              >
+                <span className="reply-prediction-text">{replyPrediction}</span>
+                <kbd className="reply-prediction-hint">
+                  {t("chatInput.replyPredictionHint")}
+                </kbd>
+              </div>
+            ) : null}
+            <InputOverlayLayer
+              imagePreview={imagePreview}
+              imageLightbox={imageLightbox}
+              setImageLightbox={setImageLightbox}
+              textSnippetOverlay={textSnippetOverlay}
+              webChipMenu={webChipMenu}
+              setWebChipMenu={setWebChipMenu}
+              chipDetails={chipDetails}
+              conversationPreview={conversationPreview}
+              cancelHideChipDetails={cancelHideChipDetails}
+              scheduleHideChipDetails={scheduleHideChipDetails}
+              cancelHideConversationPreview={cancelHideConversationPreview}
+              scheduleHideConversationPreview={scheduleHideConversationPreview}
+              syncContent={syncContent}
+              onOpenWebChip={(url) => {
+                rightPanelEvents.emit("open-browser-tab", { url });
+              }}
+            />
+            <ChatInputToolbar
+              sessionKey={sessionViewKey ?? ""}
+              conversationId={activeConversationId ?? null}
+              projectId={projectId}
+              plusMenuSections={plusMenuSections}
+              commandTriggerRef={commandTriggerRef}
+              isCommandOpen={isCommandOpen}
+              handleToggleCommand={handleToggleCommand}
+              onOpenWorkflowComposer={() => {
+                setComposerRestore(null);
+                setIsWorkflowComposerOpen(true);
+              }}
+              onNavigateToView={onNavigateToView}
+              value={value}
+              tokenUsage={tokenUsage}
+              isAborting={isAborting}
+              isCompacting={isCompacting}
+              yoloMode={yoloMode}
+              isUpdatingYoloMode={isUpdatingYoloMode}
+              onYoloModeChange={onYoloModeChange}
+              onRefreshYoloMode={onRefreshYoloMode}
+              liteMode={liteMode}
+              isUpdatingLiteMode={isUpdatingLiteMode}
+              onLiteModeChange={onLiteModeChange}
+              onRefreshLiteMode={onRefreshLiteMode}
+              goalMode={goalMode}
+              isUpdatingGoalMode={isUpdatingGoalMode}
+              onGoalModeChange={onGoalModeChange}
+              onRefreshGoalMode={onRefreshGoalMode}
+              worktreeMode={worktreeMode}
+              isUpdatingWorktreeMode={isUpdatingWorktreeMode}
+              onWorktreeModeChange={onWorktreeModeChange}
+              onRefreshWorktreeMode={onRefreshWorktreeMode}
+              workflowMode={workflowMode}
+              isUpdatingWorkflowMode={isUpdatingWorkflowMode}
+              onWorkflowModeChange={onWorkflowModeChange}
+              onRefreshWorkflowMode={onRefreshWorkflowMode}
+              goalModeTokenBudget={goalModeTokenBudget}
+              onGoalModeTokenBudgetChange={onGoalModeTokenBudgetChange}
+              autoFormatEnabled={autoFormatEnabled}
+              onAutoFormatChange={onAutoFormatChange}
+              onRefreshAutoFormat={onRefreshAutoFormat}
+              toolCorrectionEnabled={toolCorrectionEnabled}
+              onToolCorrectionChange={onToolCorrectionChange}
+              onRefreshToolCorrection={onRefreshToolCorrection}
+              contextFoldEnabled={contextFoldEnabled}
+              onContextFoldChange={onContextFoldChange}
+              onRefreshContextFold={onRefreshContextFold}
+              checkpointEnabled={checkpointEnabled}
+              onCheckpointChange={onCheckpointChange}
+              onRefreshCheckpoint={onRefreshCheckpoint}
+              handleAbort={handleAbort}
+              handleSend={handleSend}
+              apiConfigs={apiConfigs}
+              selectedApiProfile={selectedApiProfile}
+              modelMenuView={modelMenuView}
+              isSubAgentConversation={isSubAgentConversation}
+              models={models}
+              selectedModel={selectedModel}
+              displayModel={displayModel}
+              isLoadingModels={isLoadingModels}
+              modelError={modelError}
+              isModelMenuOpen={isModelMenuOpen}
+              isManualMode={isManualMode}
+              manualValue={manualValue}
+              dropdownRef={dropdownRef}
+              runtimeApiConfig={runtimeApiConfig}
+              requestMethod={requestMethod}
+              thinkingOptions={thinkingOptions}
+              thinkingValue={thinkingValue || effectiveThinkingValue}
+              thinkingLabel={thinkingLabel}
+              ActiveThinkingIcon={ActiveThinkingIcon}
+              isLoadingApiConfig={isLoadingApiConfig}
+              thinkingError={thinkingError}
+              responsesFastMode={responsesFastMode}
+              fastModeError={fastModeError}
+              responsesNativeToolsConfig={responsesNativeToolsConfig}
+              responsesNativeToolsOverride={responsesNativeToolsOverride}
+              effectiveWebSearchEnabled={effectiveWebSearchEnabled}
+              labels={labels}
+              isStreaming={isStreaming}
+              sendKeyMode={sendKeyMode}
+              setSendKeyMode={setSendKeyMode}
+              setManualValue={setManualValue}
+              setIsManualMode={setIsManualMode}
+              setModelMenuView={setModelMenuView}
+              handleSelectModel={handleSelectModel}
+              handleOpenManualMode={handleOpenManualMode}
+              handleConfirmManualModel={handleConfirmManualModel}
+              handleManualKeyDown={handleManualKeyDown}
+              handleRetryFetchModels={handleRetryFetchModels}
+              handleApiConfigSaved={handleApiConfigSaved}
+              handleToggleModelMenu={handleToggleModelMenu}
+              handleSelectApiProfile={handleSelectApiProfile}
+              handleSelectThinking={handleSelectThinking}
+              handleSelectResponsesFastMode={handleSelectResponsesFastMode}
+              handleToggleNativeWebSearch={handleToggleNativeWebSearch}
+              handleUpdateResponsesNativeToolsOverride={
+                handleUpdateResponsesNativeToolsOverride
               }
-            >
-              <span className="reply-prediction-text">{replyPrediction}</span>
-              <kbd className="reply-prediction-hint">
-                {t("chatInput.replyPredictionHint")}
-              </kbd>
-            </div>
-          ) : null}
-          <InputOverlayLayer
-            imagePreview={imagePreview}
-            imageLightbox={imageLightbox}
-            setImageLightbox={setImageLightbox}
-            textSnippetOverlay={textSnippetOverlay}
-            webChipMenu={webChipMenu}
-            setWebChipMenu={setWebChipMenu}
-            chipDetails={chipDetails}
-            conversationPreview={conversationPreview}
-            cancelHideChipDetails={cancelHideChipDetails}
-            scheduleHideChipDetails={scheduleHideChipDetails}
-            cancelHideConversationPreview={cancelHideConversationPreview}
-            scheduleHideConversationPreview={scheduleHideConversationPreview}
-            syncContent={syncContent}
-            onOpenWebChip={(url) => {
-              rightPanelEvents.emit("open-browser-tab", { url });
-            }}
-          />
-          <ChatInputToolbar
-            sessionKey={sessionViewKey ?? ""}
-            conversationId={activeConversationId ?? null}
-            projectId={projectId}
-            plusMenuSections={plusMenuSections}
-            commandTriggerRef={commandTriggerRef}
-            isCommandOpen={isCommandOpen}
-            handleToggleCommand={handleToggleCommand}
-            onOpenWorkflowComposer={() => {
-              setComposerRestore(null);
-              setIsWorkflowComposerOpen(true);
-            }}
-            onNavigateToView={onNavigateToView}
-            value={value}
-            tokenUsage={tokenUsage}
-            isAborting={isAborting}
-            isCompacting={isCompacting}
-            yoloMode={yoloMode}
-            isUpdatingYoloMode={isUpdatingYoloMode}
-            onYoloModeChange={onYoloModeChange}
-            onRefreshYoloMode={onRefreshYoloMode}
-            liteMode={liteMode}
-            isUpdatingLiteMode={isUpdatingLiteMode}
-            onLiteModeChange={onLiteModeChange}
-            onRefreshLiteMode={onRefreshLiteMode}
-            goalMode={goalMode}
-            isUpdatingGoalMode={isUpdatingGoalMode}
-            onGoalModeChange={onGoalModeChange}
-            onRefreshGoalMode={onRefreshGoalMode}
-            worktreeMode={worktreeMode}
-            isUpdatingWorktreeMode={isUpdatingWorktreeMode}
-            onWorktreeModeChange={onWorktreeModeChange}
-            onRefreshWorktreeMode={onRefreshWorktreeMode}
-            workflowMode={workflowMode}
-            isUpdatingWorkflowMode={isUpdatingWorkflowMode}
-            onWorkflowModeChange={onWorkflowModeChange}
-            onRefreshWorkflowMode={onRefreshWorkflowMode}
-            goalModeTokenBudget={goalModeTokenBudget}
-            onGoalModeTokenBudgetChange={onGoalModeTokenBudgetChange}
-            autoFormatEnabled={autoFormatEnabled}
-            onAutoFormatChange={onAutoFormatChange}
-            onRefreshAutoFormat={onRefreshAutoFormat}
-            toolCorrectionEnabled={toolCorrectionEnabled}
-            onToolCorrectionChange={onToolCorrectionChange}
-            onRefreshToolCorrection={onRefreshToolCorrection}
-            contextFoldEnabled={contextFoldEnabled}
-            onContextFoldChange={onContextFoldChange}
-            onRefreshContextFold={onRefreshContextFold}
-            handleAbort={handleAbort}
-            handleSend={handleSend}
-            apiConfigs={apiConfigs}
-            selectedApiProfile={selectedApiProfile}
-            modelMenuView={modelMenuView}
-            isSubAgentConversation={isSubAgentConversation}
-            models={models}
-            selectedModel={selectedModel}
-            displayModel={displayModel}
-            isLoadingModels={isLoadingModels}
-            modelError={modelError}
-            isModelMenuOpen={isModelMenuOpen}
-            isManualMode={isManualMode}
-            manualValue={manualValue}
-            dropdownRef={dropdownRef}
-            runtimeApiConfig={runtimeApiConfig}
-            requestMethod={requestMethod}
-            thinkingOptions={thinkingOptions}
-            thinkingValue={thinkingValue || effectiveThinkingValue}
-            thinkingLabel={thinkingLabel}
-            ActiveThinkingIcon={ActiveThinkingIcon}
-            isLoadingApiConfig={isLoadingApiConfig}
-            thinkingError={thinkingError}
-            responsesFastMode={responsesFastMode}
-            fastModeError={fastModeError}
-            responsesNativeToolsConfig={responsesNativeToolsConfig}
-            responsesNativeToolsOverride={responsesNativeToolsOverride}
-            effectiveWebSearchEnabled={effectiveWebSearchEnabled}
-            labels={labels}
-            isStreaming={isStreaming}
-            sendKeyMode={sendKeyMode}
-            setSendKeyMode={setSendKeyMode}
-            setManualValue={setManualValue}
-            setIsManualMode={setIsManualMode}
-            setModelMenuView={setModelMenuView}
-            handleSelectModel={handleSelectModel}
-            handleOpenManualMode={handleOpenManualMode}
-            handleConfirmManualModel={handleConfirmManualModel}
-            handleManualKeyDown={handleManualKeyDown}
-            handleRetryFetchModels={handleRetryFetchModels}
-            handleApiConfigSaved={handleApiConfigSaved}
-            handleToggleModelMenu={handleToggleModelMenu}
-            handleSelectApiProfile={handleSelectApiProfile}
-            handleSelectThinking={handleSelectThinking}
-            handleSelectResponsesFastMode={handleSelectResponsesFastMode}
-            handleToggleNativeWebSearch={handleToggleNativeWebSearch}
-            handleUpdateResponsesNativeToolsOverride={
-              handleUpdateResponsesNativeToolsOverride
-            }
-            handleResetResponsesNativeToolsOverride={
-              handleResetResponsesNativeToolsOverride
-            }
-          />
+              handleResetResponsesNativeToolsOverride={
+                handleResetResponsesNativeToolsOverride
+              }
+            />
           </InputPopoverHost>
         </div>
       </div>

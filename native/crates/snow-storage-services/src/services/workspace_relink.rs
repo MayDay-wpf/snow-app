@@ -36,7 +36,10 @@ const HASHED_SETTING_KEY_PREFIXES: &[&str] = &[
     "project_sensitive_command_scope_",
 ];
 
-const PLAIN_SETTING_KEY_PREFIXES: &[&str] = &["project_lsp_server_configs_"];
+const PLAIN_SETTING_KEY_PREFIXES: &[&str] = &[
+    "project_lsp_server_configs_",
+    "checkpoint_enabled_",
+];
 
 const BUILTIN_SOURCE: &str = "builtin";
 const LOCAL_KIND: &str = "local";

@@ -4,6 +4,7 @@ import {
   Drill,
   Feather,
   GitBranch,
+  History,
   Layers,
   Plus,
   ShieldAlert,
@@ -76,6 +77,9 @@ export type PlusMenuProps = {
   contextFoldEnabled: boolean;
   onContextFoldChange?: (enabled: boolean) => void;
   onRefreshContextFold?: () => void | Promise<boolean | void>;
+  checkpointEnabled: boolean;
+  onCheckpointChange?: (enabled: boolean) => void;
+  onRefreshCheckpoint?: () => void | Promise<boolean | void>;
 };
 
 type PlusToggleRowProps = {
@@ -173,6 +177,9 @@ export const PlusMenu = ({
   contextFoldEnabled,
   onContextFoldChange,
   onRefreshContextFold,
+  checkpointEnabled,
+  onCheckpointChange,
+  onRefreshCheckpoint,
 }: PlusMenuProps): React.JSX.Element => {
   const { t } = useI18n();
   const { replyPredictionEnabled, setReplyPredictionEnabled } =
@@ -230,6 +237,7 @@ export const PlusMenu = ({
         void onRefreshAutoFormat?.();
         void onRefreshToolCorrection?.();
         void onRefreshContextFold?.();
+        void onRefreshCheckpoint?.();
       }
       return next;
     });
@@ -242,6 +250,7 @@ export const PlusMenu = ({
     onRefreshAutoFormat,
     onRefreshToolCorrection,
     onRefreshContextFold,
+    onRefreshCheckpoint,
   ]);
 
   const handleItemClick = useCallback(
@@ -459,6 +468,16 @@ export const PlusMenu = ({
               disabled={!onContextFoldChange}
               onChange={() => {
                 onContextFoldChange?.(!contextFoldEnabled);
+              }}
+            />
+            <PlusToggleRow
+              icon={History}
+              label={t("plusMenu.checkpoint")}
+              description={t("plusMenu.checkpointDescription")}
+              checked={checkpointEnabled}
+              disabled={!onCheckpointChange}
+              onChange={() => {
+                onCheckpointChange?.(!checkpointEnabled);
               }}
             />
           </div>

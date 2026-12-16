@@ -4567,17 +4567,7 @@ export const en = {
   "settings.generalSettingsClosePanel": "Close general settings",
   "settings.sessionSectionTitle": "Sessions",
   "settings.sessionSectionInfo":
-    "Cache lifetime for conversation messages, context injection budgets, the checkpoint switch, checkpoint snapshot retention and the remote checkpoint scan timeout.",
-  "settings.checkpointEnabledTitle": "Checkpoints",
-  "settings.checkpointEnabledInfo":
-    "Captures a file snapshot of the working directory when a conversation starts, so rollback can restore files changed by the AI. Enabled by default.",
-  "settings.checkpointEnabledLabel": "Enable checkpoints",
-  "settings.checkpointDisabledHint":
-    "Checkpoints are off: new conversations no longer capture file snapshots, so rollback can restore chat messages only and cannot restore files changed by the AI.",
-  "settings.checkpointDisableTitle": "Turn off checkpoints?",
-  "settings.checkpointDisableMessage":
-    "New conversations will no longer capture file snapshots. Rollback can then restore chat messages only and cannot restore files changed by the AI; existing checkpoints still roll back normally.",
-  "settings.checkpointDisableConfirm": "Turn off anyway",
+    "Cache lifetime for conversation messages, context injection budgets, checkpoint snapshot retention and the remote checkpoint scan timeout.",
   "settings.checkpointRetentionTitle": "Checkpoint snapshot retention",
   "settings.checkpointRetentionInfo":
     "Snapshots of deleted conversations are removed right away. On startup, unreferenced snapshot content older than this is cleaned up; recent content is kept as a cache to speed up terminal commands.",
@@ -5370,6 +5360,9 @@ export const en = {
   "plusMenu.contextFold": "Incremental compression",
   "plusMenu.contextFoldDescription":
     "Fold older messages into layered summaries and keep recent ones; originals stay searchable",
+  "plusMenu.checkpoint": "Checkpoints",
+  "plusMenu.checkpointDescription":
+    "Snapshot files for the current project at conversation start so rollback can restore modified files (per project, enabled by default)",
   "plusMenu.yoloMode": "YOLO Mode",
   "plusMenu.yoloModeDescription": "Skip per-tool approval",
   "plusMenu.yoloModeEnabled": "Enabled, no per-tool approval required",
