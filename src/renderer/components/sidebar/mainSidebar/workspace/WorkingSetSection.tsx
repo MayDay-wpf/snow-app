@@ -12,6 +12,7 @@ import {
   FolderInput,
   FolderMinus,
   FolderSymlink,
+  LayoutGrid,
   Library,
   Link2,
   Loader2,
@@ -986,6 +987,7 @@ export function WorkingSetSection({
         aria-label={t("sidebar.openAllProjects")}
         aria-current={isLibraryView ? "page" : undefined}
       >
+        <LayoutGrid size={16} aria-hidden="true" />
         <span className="ws-all-projects-label">
           {t("sidebar.allProjects")}
         </span>
