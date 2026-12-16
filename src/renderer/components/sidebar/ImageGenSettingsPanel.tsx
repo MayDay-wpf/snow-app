@@ -39,6 +39,8 @@ import { ConfirmDialog } from "../common/ConfirmDialog";
 import { Modal } from "../common/Modal";
 import { CustomSelect, type CustomSelectOption } from "../common/CustomSelect";
 import { useI18n } from "../../i18n";
+import { allowsEmptyKey } from "../../../shared/auxiliaryRequest";
+import { AuxiliaryRequestFields } from "./apiSettings/AuxiliaryRequestFields";
 import { ModelBrandIcon } from "../common/ModelBrandIcon";
 import { ApiModelCombobox } from "./apiSettings/ApiModelCombobox";
 import {
@@ -514,6 +516,13 @@ export function ImageGenSettingsPanel(): React.JSX.Element {
   const [editorOpen, setEditorOpen] = useState(false);
   const [isNewChannel, setIsNewChannel] = useState(false);
   const [draft, setDraft] = useState<ImageGenChannelValue | null>(null);
+  const [requestValid, setRequestValid] = useState(true);
+  const customEndpoint = draft?.requestOptions?.baseUrlMode === "custom";
+  const invalidRequest =
+    draft?.provider !== "comfyui" &&
+    (!requestValid || (customEndpoint && !draft?.baseUrl.trim()));
+  const canFetchModels =
+    draft?.provider !== "comfyui" && requestValid && !customEndpoint;
   // 异步绑定只读 React 已提交的草稿，不读发起请求时的闭包或未提交的渲染。
   const committedDraftRef = useRef<ImageGenChannelValue | null>(null);
   useLayoutEffect(() => {
@@ -1733,10 +1742,7 @@ export function ImageGenSettingsPanel(): React.JSX.Element {
     );
   };
 
-  /** 渠道行内启用/禁用（立即保存）。未配置密钥或模型的渠道不允许启用：
-   * 后端只在渠道同时具备 API key 与模型时才向 agent 暴露生图工具。
-   * 「模型」判定需与后端 is_usable 一致：顶层 model 非空，或渠道内存在
-   * 已启用且 model 非空的子模型（多模型渠道常见顶层 model 为空的情况）。 */
+  /** 行内启停：与后端 is_usable 的模型和凭据要求对齐。 */
   const toggleEnabled = async (channel: ImageGenChannelValue) => {
     if (isSaving) {
       return;
@@ -1746,8 +1752,21 @@ export function ImageGenSettingsPanel(): React.JSX.Element {
       (channel.models ?? []).some(
         (item) => item.enabled !== false && item.model.trim() !== "",
       );
-    // 本地 ComfyUI 是免凭据服务：只校验模型/工作流，不要求 API key。
-    const requiresApiKey = channel.provider !== "comfyui";
+    const requiresApiKey =
+      channel.provider !== "comfyui" && !allowsEmptyKey(channel.requestOptions);
+    if (!channel.enabled && channel.provider !== "comfyui") {
+      if (
+        channel.requestOptions?.baseUrlMode === "custom" &&
+        !channel.baseUrl.trim()
+      ) {
+        setError(t("settings.decisionModelBaseUrlRequired"));
+        return;
+      }
+      if (!hasModel && !requiresApiKey) {
+        setError(t("settings.codebaseModelModelRequired"));
+        return;
+      }
+    }
     if (
       !channel.enabled &&
       (!hasModel || (requiresApiKey && !channel.apiKey.trim()))
@@ -2718,7 +2737,13 @@ export function ImageGenSettingsPanel(): React.JSX.Element {
 
   /** 保存弹窗草稿（添加或编辑）。 */
   const saveDraft = async () => {
-    if (!draft || comfyBindingRef.current || newApp || draftSaving) {
+    if (
+      !draft ||
+      invalidRequest ||
+      comfyBindingRef.current ||
+      newApp ||
+      draftSaving
+    ) {
       return;
     }
     setDraftSaving(true);
@@ -2934,15 +2959,8 @@ export function ImageGenSettingsPanel(): React.JSX.Element {
 
   /** 弹窗内加载模型列表。 */
   const requestDraftModels = async () => {
-    if (!draft || draftModelsLoading) {
-      return;
-    }
-    // ComfyUI 原生渠道没有 /v1/models：不给用户看误导性的报错，也不提示装适配器。
-    if (draft.provider === "comfyui") {
-      setDraftModels([]);
-      setDraftModelsError(null);
-      return;
-    }
+    // 完整端点不能用于推导模型列表地址。
+    if (!draft || draftModelsLoading || !canFetchModels) return;
     setDraftModelsLoading(true);
     setDraftModelsError(null);
     const isGemini = draft.provider === "gemini";
@@ -2973,7 +2991,9 @@ export function ImageGenSettingsPanel(): React.JSX.Element {
         baseUrlMode: "custom",
         apiKey: draft.apiKey.trim(),
         requestMethod: isGemini ? "gemini" : "openai",
-        customHeaderSchemeId: "",
+        customHeaderSchemeId:
+          draft.requestOptions?.customHeaderSchemeId?.trim() || "__DISABLED__",
+        requestOptions: draft.requestOptions ?? {},
       });
       const picked = filterImageModels(allModels, draft.provider, {
         allowAll: workflowChannel,
@@ -3786,6 +3806,14 @@ export function ImageGenSettingsPanel(): React.JSX.Element {
             ) : null}
           </div>
         </div>
+
+        {!isComfyui && (
+          <AuxiliaryRequestFields
+            value={draft.requestOptions}
+            onChange={(value) => updateDraft("requestOptions", value)}
+            onValidityChange={setRequestValid}
+          />
+        )}
 
         {/* 多模型配置区块（支持单渠道配置多个绘图模型及各自独立参数） */}
         <div className="api-settings-form-section">
@@ -5711,6 +5739,7 @@ export function ImageGenSettingsPanel(): React.JSX.Element {
           <div className="api-settings-form-actions imagegen-editor-actions">
             <ApiSettingsFormActions
               isSaving={draftSaving}
+              saveDisabled={invalidRequest}
               onCancel={closeEditor}
               onSave={() => void saveDraft()}
               saveLabel={

@@ -3498,7 +3498,16 @@ export const en = {
   "settings.decisionModelBaseUrl": "Base URL",
   "settings.decisionModelBaseUrlMode": "Base URL mode",
   "settings.decisionModelBaseUrlModeAuto": "Auto",
-  "settings.decisionModelBaseUrlModeCustom": "Custom",
+  "settings.decisionModelBaseUrlModeCustom": "Full endpoint",
+  "settings.auxRequest": "Custom request",
+  "settings.auxAuth": "Authentication",
+  "settings.auxNoAuth": "None (omit API key)",
+  "settings.auxHeaderPriority":
+    "Manual headers override the selected scheme, which overrides default authentication.",
+  "settings.auxHeaderInvalid":
+    "Check header names, duplicates, reserved fields and invalid characters.",
+  "settings.auxEndpointHint":
+    "Full endpoint uses the exact Base URL and query string without appending a path.",
   "settings.decisionModelEndpointHint": "Endpoint in use: {{url}}",
   "settings.decisionModelApiKey": "API key",
   "settings.decisionModelToggle": "Enable or disable this decision model",
@@ -6953,8 +6962,10 @@ export const en = {
   "rightPanel.aiDrawing.layout.participation": "Generation",
   "rightPanel.aiDrawing.layout.included": "Included",
   "rightPanel.aiDrawing.layout.excluded": "Disabled",
-  "rightPanel.aiDrawing.layout.err.noEnabled": "Enable at least one block for generation.",
-  "rightPanel.aiDrawing.layout.err.badEnabled": "Block {{index}}: enabled must be a boolean.",
+  "rightPanel.aiDrawing.layout.err.noEnabled":
+    "Enable at least one block for generation.",
+  "rightPanel.aiDrawing.layout.err.badEnabled":
+    "Block {{index}}: enabled must be a boolean.",
   "rightPanel.aiDrawing.layout.err.tooMany":
     "The items array can contain at most 16 blocks. Remove the extra blocks.",
   "rightPanel.aiDrawing.layout.err.badItem":

@@ -1,3 +1,5 @@
+import type { AuxiliaryRequestOptions } from "../../shared/auxiliaryRequest";
+
 /** 代理协议：http/https 走 HTTP 隧道，socks5 走 SOCKS5 握手。 */
 export type ProxyProtocol = "http" | "https" | "socks5";
 
@@ -321,6 +323,7 @@ export type CodebaseSettingsInput = {
 
 /** 嵌入模型条目（embedding_models 表）。 */
 export type EmbeddingModelConfig = {
+  requestOptions?: AuxiliaryRequestOptions;
   id: string;
   name: string;
   embeddingType: string;
@@ -335,6 +338,7 @@ export type EmbeddingModelConfig = {
 
 /** 重排模型条目（reranking_models 表）。 */
 export type RerankingModelConfig = {
+  requestOptions?: AuxiliaryRequestOptions;
   id: string;
   name: string;
   modelName: string;
@@ -346,6 +350,7 @@ export type RerankingModelConfig = {
 
 /** 决策模型条目（decision_models 表；provider / baseUrlMode 由前端再收窄）。 */
 export type DecisionModelEntry = {
+  requestOptions?: AuxiliaryRequestOptions;
   id: string;
   name: string;
   provider: string;
@@ -748,6 +753,7 @@ export type SensitiveCommandDecisionRecord = {
 
 /** 待检测的决策模型（字段与决策模型配置一致，可以是尚未保存的草稿）。 */
 export type DecisionModelTestInput = {
+  requestOptions?: AuxiliaryRequestOptions;
   id: string;
   baseUrl: string;
   baseUrlMode: string;
@@ -760,6 +766,7 @@ export type DecisionModelTestInput = {
 
 /** 待检测的嵌入模型配置（dimensions 为 0 表示不指定维度）。 */
 export type EmbeddingTestInput = {
+  requestOptions?: AuxiliaryRequestOptions;
   /** 嵌入模型条目 id，检测结果按它归档。 */
   id: string;
   embeddingType: string;
@@ -773,6 +780,7 @@ export type EmbeddingTestInput = {
 
 /** 待检测的重排模型配置。 */
 export type RerankingTestInput = {
+  requestOptions?: AuxiliaryRequestOptions;
   /** 重排模型条目 id，检测结果按它归档。 */
   id: string;
   modelName: string;

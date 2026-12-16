@@ -3311,7 +3311,15 @@ export const zhCN = {
   "settings.decisionModelBaseUrl": "Base URL",
   "settings.decisionModelBaseUrlMode": "Base URL 模式",
   "settings.decisionModelBaseUrlModeAuto": "自动",
-  "settings.decisionModelBaseUrlModeCustom": "自定义",
+  "settings.decisionModelBaseUrlModeCustom": "完整端点",
+  "settings.auxRequest": "自定义请求",
+  "settings.auxAuth": "鉴权方式",
+  "settings.auxNoAuth": "无（不发送 API Key）",
+  "settings.auxHeaderPriority":
+    "同名请求头以手动填写的值为准，其次使用方案，最后使用默认鉴权。",
+  "settings.auxHeaderInvalid": "请检查请求头名称、重复项、保留字段或无效字符。",
+  "settings.auxEndpointHint":
+    "完整端点会原样使用 Base URL 和查询参数，不再拼接路径。",
   "settings.decisionModelEndpointHint": "实际请求地址：{{url}}",
   "settings.decisionModelApiKey": "API Key",
   "settings.decisionModelToggle": "启用或停用该决策模型",
@@ -6510,7 +6518,8 @@ export const zhCN = {
   "rightPanel.aiDrawing.layout.included": "参与生成",
   "rightPanel.aiDrawing.layout.excluded": "已停用",
   "rightPanel.aiDrawing.layout.err.noEnabled": "至少需要一个参与生成的条目",
-  "rightPanel.aiDrawing.layout.err.badEnabled": "第 {{index}} 个条目的 enabled 必须是布尔值",
+  "rightPanel.aiDrawing.layout.err.badEnabled":
+    "第 {{index}} 个条目的 enabled 必须是布尔值",
   "rightPanel.aiDrawing.layout.err.tooMany":
     "items 最多允许 16 个条目，请移除多余条目",
   "rightPanel.aiDrawing.layout.err.badItem": "第 {{index}} 个条目必须是对象",

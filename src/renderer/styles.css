@@ -8290,6 +8290,20 @@ body.is-panel-resizing * {
   margin-bottom: 10px;
 }
 
+.auxiliary-request {
+  grid-column: 1 / -1;
+  min-width: 0;
+  padding-block: 8px;
+  border-top: 1px solid var(--border-light);
+}
+
+.auxiliary-request > summary {
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
 .api-settings-form-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;

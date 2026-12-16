@@ -41,6 +41,7 @@ mod personalization_scope;
 mod plugins_scope;
 mod privacy_scope;
 mod request_logging_scope;
+mod request_options;
 mod scheduled_tasks_scope;
 mod stream_cursor_scope;
 mod usage_scope;
@@ -4422,7 +4423,7 @@ SCOPE REFERENCE:
 11. buddy (~/.snow/buddy.json): version, companion, muted
 12. subAgents (app DB): key=agentId; value={name, description?, systemPrompt?, toolsJson?, configProfile?, model?}; an explicit toolsJson tool list requires projectId; list returns items + CREATING guidance.
 13. hooks (app DB): key=hookType; value={rules:[{description, matcher?, hooks:[{type, ...}]}]}; list returns items + CONFIGURING guidance.
-14. imagegen (app DB): channels plus top-level maxConcurrentImages (1-8, default 4), timeoutSecs (60-3600, default 300) and executionMode (auto|sync|async). set key="new" value={provider,model,...} appends one channel (optional unique id); never retry as a replacement. set value={channels:[...]} replaces every channel, {<channelId>: {...}} merges by id (models deep-merged by model id, so untouched models and fields are preserved), or a global field alone {maxConcurrentImages: N}. An openai channel baseUrl MUST include the /v1 path segment; a gemini channel baseUrl includes its version segment (default .../v1beta). delete clears ALL channels. When no channel is configured the imagegen-generate tool is hidden.
+14. imagegen (app DB): channels plus top-level maxConcurrentImages (1-8, default 4), timeoutSecs (60-3600, default 300) and executionMode (auto|sync|async). set key="new" value={provider,model,...} appends one channel (optional unique id); never retry as a replacement. set value={channels:[...]} replaces every channel, {<channelId>: {...}} merges by id (models deep-merged by model id, so untouched models and fields are preserved), or a global field alone {maxConcurrentImages: N}. Auto adds /v1 for bare OpenAI hosts; Gemini needs its version segment (default .../v1beta). Use requestOptions.baseUrlMode=custom for a full URL. See requestOptionsGuidance for headers, authType, method and paramOverride. delete clears ALL channels. When no channel is configured the imagegen-generate tool is hidden.
 15. skills (delegated to the skills config service): key=skillId; value {enabled: bool} toggles a skill, {url, location: "global"|"project"} installs from GitHub; delete uninstalls (requires confirmed).
 16. Logs are read with action=logs (Snow App SQLite). ~/.snow/log/ belongs to Snow CLI and is not exposed here.
 17. personalization (~/.snow/ROLE.md): key=role; plain markdown, not JSON; get returns the full text, set replaces the whole file (value must be a string; takes effect in the next conversation), delete removes it (restores default rules, requires confirmed).

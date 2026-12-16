@@ -24,6 +24,7 @@ use base64::Engine;
 use napi::bindgen_prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use snow_providers::auxiliary::RequestOptions;
 
 use super::super::servers::bash::{BashStreamCallback, BashStreamChunk};
 use super::super::service::McpService;
@@ -229,6 +230,8 @@ struct ImageGenChannel {
     base_url: String,
     #[serde(default, deserialize_with = "deserialize_string_lenient")]
     api_key: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    request_options: Option<Value>,
     /// 渠道专属网络代理 id；空值跟随系统启用代理。
     #[serde(default)]
     proxy_id: String,
@@ -279,12 +282,18 @@ struct ImageGenChannel {
 }
 
 impl ImageGenChannel {
+    fn request_options(&self) -> RequestOptions {
+        RequestOptions::parse(self.request_options.as_ref())
+    }
+
     fn is_usable(&self) -> bool {
         if !self.enabled {
             return false;
         }
-        // ComfyUI 是本地服务，不需要 API key；远程端点（openai / gemini）仍要求凭据齐全。
-        if !self.provider.eq_ignore_ascii_case("comfyui") && self.api_key.trim().is_empty() {
+        if !self.provider.eq_ignore_ascii_case("comfyui")
+            && self.api_key.trim().is_empty()
+            && !self.request_options().allows_empty_key()
+        {
             return false;
         }
         !self.model.trim().is_empty()
@@ -549,10 +558,6 @@ impl ImageGenService {
 
         // --- 2. Resolve channel (provider): argument > first usable channel ---
         let channel_label = channel_config.display_name();
-
-        // --- 3. Resolve credentials / endpoint from the channel ---
-        let base_url = channel_base_url(channel_config);
-        let api_key = channel_config.api_key.trim();
 
         // Generation and auto mode share the same model-level default resolution and capability filtering.
         let options::ResolvedImageOptions {
@@ -896,8 +901,6 @@ impl ImageGenService {
                     &model,
                     &size,
                     &quality,
-                    &base_url,
-                    api_key,
                     requests,
                     stream_enabled,
                     on_chunk,
@@ -913,6 +916,7 @@ impl ImageGenService {
             }
             provider if provider.eq_ignore_ascii_case("comfyui") => {
                 // 本地 ComfyUI：走渠道里配置的 API 格式工作流，不需要 api_key。
+                let base_url = channel_base_url(channel_config);
                 self.generate_comfyui(
                     args,
                     channel_config,
@@ -932,11 +936,10 @@ impl ImageGenService {
             "novelai" => {
                 let future = self.generate_novelai(
                     args,
+                    channel_config,
                     per_request_prompts.as_slice(),
                     &model,
                     &size,
-                    &base_url,
-                    api_key,
                     requests,
                     per_request_images.as_slice(),
                     seed,
@@ -944,7 +947,6 @@ impl ImageGenService {
                     mask.as_ref(),
                     &channel_label,
                     timeout_secs,
-                    &channel_config.proxy_id,
                 );
                 race_with_cancel(cancel_token, future).await
             }
@@ -953,6 +955,7 @@ impl ImageGenService {
                     normalize_openai_size(&model, &size, output_format.as_deref(), frame_count)?;
                 let future = self.generate_openai(
                     args,
+                    channel_config,
                     per_request_prompts.as_slice(),
                     &model,
                     &size,
@@ -960,8 +963,6 @@ impl ImageGenService {
                     &output_format,
                     frame_count,
                     frame_duration_ms,
-                    &base_url,
-                    api_key,
                     requests,
                     stream_enabled,
                     on_chunk,
@@ -975,7 +976,6 @@ impl ImageGenService {
                     mask.as_ref(),
                     &channel_label,
                     timeout_secs,
-                    &channel_config.proxy_id,
                 );
                 race_with_cancel(cancel_token, future).await
             }
@@ -1294,6 +1294,7 @@ fn load_imagegen_settings() -> napi::Result<ImageGenSettings> {
             let mut channel = ImageGenChannel {
                 enabled: true,
                 base_url: old_base_url.to_string(),
+                request_options: parsed.get("requestOptions").filter(|v| !v.is_null()).cloned(),
                 api_key: parsed
                     .get("apiKey")
                     .and_then(Value::as_str)
@@ -2199,7 +2200,7 @@ fn resolve_channel_candidate<'a>(
             match channel {
                 Some(channel) => Ok((channel.provider.as_str(), channel)),
                 None => Err(Error::from_reason(format!(
-                    "Channel \"{key}\" is not configured or not usable (needs enabled + API key + model). {}",
+                    "Channel \"{key}\" is not usable. Check that it is enabled and has a model and an API key if required. {}",
                     available_channels_summary(settings)
                 ))),
             }
@@ -2220,7 +2221,7 @@ fn resolve_channel_candidate<'a>(
             }
             let Some(channel) = settings.channels.iter().find(|channel| channel.is_usable()) else {
                 return Err(Error::from_reason(format!(
-                    "No image generation channel configured. Configure at least one channel in Settings -> Image generation (API key + model), then the imagegen-generate tool becomes available. {}",
+                    "No image generation channel configured. Enable a channel in Settings -> Image generation with a model and an API key if required. {}",
                     available_channels_summary(settings)
                 )));
             };

@@ -1,3 +1,4 @@
+import type { AuxiliaryRequestOptions } from "../../shared/auxiliaryRequest";
 import type { ImageGenerationNativeApi } from "../../shared/imageGeneration";
 import type { HtmlPreviewDocument } from "../../shared/htmlPreview";
 import type { BackupR2Config, BackupTarget } from "../../shared/backupSchedule";
@@ -1279,6 +1280,7 @@ export type SensitiveCommandDecisionRecord = {
 
 /** 待检测的决策模型（字段与 decision_models 表条目一致）。 */
 export type DecisionModelTestInput = {
+  requestOptions?: AuxiliaryRequestOptions;
   id: string;
   baseUrl: string;
   baseUrlMode: string;
@@ -1290,6 +1292,7 @@ export type DecisionModelTestInput = {
 
 /** 待检测的嵌入模型配置（dimensions 为 0 表示不指定维度）。 */
 export type EmbeddingTestInput = {
+  requestOptions?: AuxiliaryRequestOptions;
   id: string;
   embeddingType: string;
   modelName: string;
@@ -1301,6 +1304,7 @@ export type EmbeddingTestInput = {
 
 /** 待检测的重排模型配置。 */
 export type RerankingTestInput = {
+  requestOptions?: AuxiliaryRequestOptions;
   id: string;
   modelName: string;
   baseUrl: string;
@@ -1335,6 +1339,7 @@ export type ModelHealthSnapshot = {
 
 /** 嵌入模型（embedding_models 表）。 */
 export type EmbeddingModelEntry = {
+  requestOptions?: AuxiliaryRequestOptions;
   id: string;
   name: string;
   embeddingType: string;
@@ -1348,6 +1353,7 @@ export type EmbeddingModelEntry = {
 
 /** 重排模型（reranking_models 表）。 */
 export type RerankingModelEntry = {
+  requestOptions?: AuxiliaryRequestOptions;
   id: string;
   name: string;
   modelName: string;
@@ -1359,6 +1365,7 @@ export type RerankingModelEntry = {
 
 /** 决策模型（decision_models 表）。 */
 export type DecisionModelEntry = {
+  requestOptions?: AuxiliaryRequestOptions;
   id: string;
   name: string;
   provider: string;
@@ -1394,6 +1401,7 @@ export type ModelLimits = {
   maxOutputTokens: number | null;
 };
 export type ApiModelsConfig = {
+  requestOptions?: AuxiliaryRequestOptions;
   baseUrl: string;
   baseUrlMode: string;
   apiKey: string;

@@ -3312,7 +3312,15 @@ export const zhTW = {
   "settings.decisionModelBaseUrl": "Base URL",
   "settings.decisionModelBaseUrlMode": "Base URL 模式",
   "settings.decisionModelBaseUrlModeAuto": "自動",
-  "settings.decisionModelBaseUrlModeCustom": "自訂",
+  "settings.decisionModelBaseUrlModeCustom": "完整端點",
+  "settings.auxRequest": "自訂請求",
+  "settings.auxAuth": "驗證方式",
+  "settings.auxNoAuth": "無（不傳送 API 金鑰）",
+  "settings.auxHeaderPriority":
+    "同名標頭優先使用手動填寫的值，其次使用方案，最後使用預設驗證。",
+  "settings.auxHeaderInvalid": "請檢查標頭名稱、重複項目、保留欄位或無效字元。",
+  "settings.auxEndpointHint":
+    "完整端點會原樣使用 Base URL 和查詢參數，不再附加路徑。",
   "settings.decisionModelEndpointHint": "實際請求位址：{{url}}",
   "settings.decisionModelApiKey": "API Key",
   "settings.decisionModelToggle": "啟用或停用該決策模型",
@@ -6297,7 +6305,8 @@ export const zhTW = {
   "rightPanel.aiDrawing.layout.included": "參與生成",
   "rightPanel.aiDrawing.layout.excluded": "已停用",
   "rightPanel.aiDrawing.layout.err.noEnabled": "至少需要一個參與生成的項目",
-  "rightPanel.aiDrawing.layout.err.badEnabled": "第 {{index}} 個項目的 enabled 必須是布林值",
+  "rightPanel.aiDrawing.layout.err.badEnabled":
+    "第 {{index}} 個項目的 enabled 必須是布林值",
   "rightPanel.aiDrawing.layout.err.tooMany":
     "items 最多允許 16 個條目，請移除多餘條目",
   "rightPanel.aiDrawing.layout.err.badItem": "第 {{index}} 個條目必須是物件",

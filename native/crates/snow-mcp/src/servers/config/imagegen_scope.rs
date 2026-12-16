@@ -74,7 +74,8 @@ pub(crate) fn execute_imagegen_scope(tool_name: &str, args: &Value) -> napi::Res
                         .get("provider")
                         .and_then(Value::as_str)
                         .unwrap_or("openai");
-                    let requires_key = !provider.eq_ignore_ascii_case("comfyui");
+                    let requires_key = !provider.eq_ignore_ascii_case("comfyui")
+                        && channel.pointer("/requestOptions/authType").and_then(Value::as_str) != Some("none");
                     let has_model = !model.is_empty() || !child_models.is_empty();
                     json!({
                         "key": channel.get("id").and_then(Value::as_str).unwrap_or(""),
@@ -99,11 +100,12 @@ pub(crate) fn execute_imagegen_scope(tool_name: &str, args: &Value) -> napi::Res
                     .get("timeoutSecs")
                     .cloned()
                     .unwrap_or_else(|| json!(300)),
+                "requestOptionsGuidance": super::request_options::GUIDANCE,
                 "executionMode": settings
                     .get("executionMode")
                     .cloned()
                     .unwrap_or_else(|| json!("auto")),
-                "note": "Channels are independent; enable one or more at once. When none is configured the imagegen-generate tool is hidden from the model. MULTI-MODEL CHANNELS: one channel (a single baseUrl + apiKey, e.g. a relay service) can host several image models — each channel entry's `models` array lists them with their own defaultSize / defaultQuality / supportedRatios / supportedResolutions / supportedThinking / customPrompt, and the entry's top-level `model` is the default primary model. `configured` is true when the channel is enabled and has at least one model (either the top-level `model` or an enabled child in `models`), plus an apiKey for credentialed providers — a comfyui channel needs no apiKey. Pass the exact child `model` route to imagegen-generate to use that item's defaults. maxConcurrentImages (top-level global field, 1-8, default 4) caps how many generation requests run in parallel when the agent asks for several images at once; read it with action=get key=maxConcurrentImages, and write it with action=set value={\"maxConcurrentImages\": N} — the value MUST be an object (a bare number is rejected, and the key argument does not select this global field for writes). timeoutSecs (top-level global field, 60-3600, default 300) is the per-request timeout for image generation (including streaming); raise it if complex/high-resolution prompts time out. executionMode (top-level global field, \"auto\" | \"sync\" | \"async\", default \"auto\") configures whether generation blocks the agent loop (sync) or yields immediately and wakes up upon completion (async). Pass provider=<channelId|channelName|openai|gemini> to imagegen-generate to pick a channel. IMPORTANT when writing: an openai channel's baseUrl MUST include the /v1 path segment (e.g. https://api.openai.com/v1, or http://host:port/v1 — the same rule as the conversation API baseUrl); generation requests are built as {baseUrl}/images/generations and {baseUrl}/images/edits, so a bare host root without /v1 returns 404. A gemini channel's baseUrl must include its version segment (default https://generativelanguage.googleapis.com/v1beta). Writing `models` via {<channelId>: {models:[...]}} is a DEEP merge by model id (only the fields you pass change; other models and fields are preserved) — to fully replace the list, use the {channels:[...]} form instead. A comfyui channel's baseUrl is ComfyUI's own root (e.g. http://127.0.0.1:8188 — no /v1 and no apiKey), and `model` is a compatibility route, NOT a workflow name. Bind the workflow explicitly on the item or channel; `paramMap` can override inferred semantic inputs. When available, use comfyui-profiles({}) to list bound local apps, then pass server and model to comfyui-profiles for the input contract.",
+                "note": "Channels are independent; enable one or more at once. When none is configured the imagegen-generate tool is hidden from the model. MULTI-MODEL CHANNELS: one channel (a single baseUrl + apiKey, e.g. a relay service) can host several image models — each channel entry's `models` array lists them with their own defaultSize / defaultQuality / supportedRatios / supportedResolutions / supportedThinking / customPrompt, and the entry's top-level `model` is the default primary model. `configured` is true when the channel is enabled and has at least one model (either the top-level `model` or an enabled child in `models`), plus an apiKey for credentialed providers — a comfyui channel needs no apiKey. Pass the exact child `model` route to imagegen-generate to use that item's defaults. maxConcurrentImages (top-level global field, 1-8, default 4) caps how many generation requests run in parallel when the agent asks for several images at once; read it with action=get key=maxConcurrentImages, and write it with action=set value={\"maxConcurrentImages\": N} — the value MUST be an object (a bare number is rejected, and the key argument does not select this global field for writes). timeoutSecs (top-level global field, 60-3600, default 300) is the per-request timeout for image generation (including streaming); raise it if complex/high-resolution prompts time out. executionMode (top-level global field, \"auto\" | \"sync\" | \"async\", default \"auto\") configures whether generation blocks the agent loop (sync) or yields immediately and wakes up upon completion (async). Pass provider=<channelId|channelName|openai|gemini> to imagegen-generate to pick a channel. In auto mode OpenAI adds /v1 to a bare host root before appending /images/generations or /images/edits; Gemini uses a versioned base (default https://generativelanguage.googleapis.com/v1beta). With requestOptions.baseUrlMode=custom supply the full request URL. Writing `models` via {<channelId>: {models:[...]}} is a DEEP merge by model id (only the fields you pass change; other models and fields are preserved) — to fully replace the list, use the {channels:[...]} form instead. A comfyui channel's baseUrl is ComfyUI's own root (e.g. http://127.0.0.1:8188 — no /v1 and no apiKey), and `model` is a compatibility route, NOT a workflow name. Bind the workflow explicitly on the item or channel; `paramMap` can override inferred semantic inputs. When available, use comfyui-profiles({}) to list bound local apps, then pass server and model to comfyui-profiles for the input contract.",
             }))
         }
         TOOL_GET => {
@@ -321,7 +323,11 @@ pub(crate) fn execute_imagegen_scope(tool_name: &str, args: &Value) -> napi::Res
                                             }
                                             continue;
                                         }
-                                        merged_map.insert(field.clone(), val.clone());
+                                        if field == "requestOptions" {
+                                            super::request_options::apply(merged_map, val)?;
+                                        } else {
+                                            merged_map.insert(field.clone(), val.clone());
+                                        }
                                     }
                                 }
                             }
@@ -753,37 +759,19 @@ fn save_imagegen_settings_value(settings: &Value) -> napi::Result<()> {
     .map_err(|error| Error::from_reason(format!("Failed to save imagegen settings: {error}")))
 }
 
-/// 递归脱敏对象中的 apiKey 字段（如 sk-****abcd），防止明文密钥外泄。
-fn mask_channel_api_key(value: Value) -> Value {
-    match value {
-        Value::Object(map) => {
-            let mut masked = serde_json::Map::new();
-            for (key, val) in map {
-                if key == "apiKey" {
-                    if let Some(text) = val.as_str() {
-                        masked.insert(key, json!(mask_api_key(text)));
-                        continue;
-                    }
-                }
-                masked.insert(key, mask_channel_api_key(val));
-            }
-            Value::Object(masked)
-        }
-        Value::Array(items) => Value::Array(items.into_iter().map(mask_channel_api_key).collect()),
-        other => other,
-    }
-}
+use super::request_options::masked as mask_channel_api_key;
 
 pub(crate) fn mask_api_key(key: &str) -> String {
     let trimmed = key.trim();
     if trimmed.is_empty() {
         return String::new();
     }
-    if trimmed.len() <= 8 {
+    let chars: Vec<char> = trimmed.chars().collect();
+    if chars.len() <= 8 {
         return "****".to_string();
     }
-    let prefix = &trimmed[..4];
-    let suffix = &trimmed[trimmed.len() - 4..];
+    let prefix: String = chars[..4].iter().collect();
+    let suffix: String = chars[chars.len() - 4..].iter().collect();
     format!("{prefix}****{suffix}")
 }
 

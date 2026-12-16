@@ -36,18 +36,21 @@
 //! 全部异步执行，不阻塞 Node.js 主线程。请求完成后把响应的 usage 写入
 //! usage_records（request_method = decisions）；Jev 不返回 usage，不写 0 值记录。
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{hash_map::RandomState, HashMap, HashSet};
+use std::hash::BuildHasher;
 use std::path::Path;
-use std::sync::{Mutex, OnceLock};
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use napi::bindgen_prelude::*;
 use reqwest::header::{HeaderMap, HeaderValue};
 use serde_json::{json, Map, Value};
+use snow_providers::auxiliary::RequestOptions as AuxiliaryOptions;
+use tokio::sync::Mutex;
 
-use crate::api::config::normalize_base_url;
 use crate::api::model_health::{
-    observe_call, post_json, ModelCallReport, ModelKind, ModelRequestError, CONNECTION_TEST_FUNC,
+    observe_call, request_json, ModelCallReport, ModelKind, ModelRequest, ModelRequestError,
+    CONNECTION_TEST_FUNC,
 };
 use crate::storage::services::codebase_index::SearchResult;
 use crate::storage::services::sensitive_command_feedback::PreferenceExample;
@@ -237,6 +240,7 @@ pub struct DecisionModelConfig {
     pub provider: DecisionProvider,
     /// 配置级网络代理 id；空值跟随系统启用代理。
     pub proxy_id: String,
+    pub request_options: AuxiliaryOptions,
 }
 
 /// 一次决策模型调用的用量归属：条目名（档案名）+ 会话/项目。
@@ -287,11 +291,13 @@ impl DecisionModelConfig {
         model: &str,
         provider: DecisionProvider,
         proxy_id: &str,
+        request_options: Option<&Value>,
     ) -> std::result::Result<Self, String> {
+        let request_options = AuxiliaryOptions::parse(request_options);
         let api_key = api_key.trim();
         let model = model.trim();
 
-        if api_key.is_empty() {
+        if api_key.is_empty() && !request_options.allows_empty_key() {
             return Err("The decision model API key is empty".to_string());
         }
         if model.is_empty() {
@@ -311,6 +317,7 @@ impl DecisionModelConfig {
             api_key: api_key.to_string(),
             model: model.to_string(),
             provider,
+            request_options,
             proxy_id: proxy_id.to_string(),
         })
     }
@@ -368,6 +375,7 @@ pub fn resolve_decision_model(models: &[DecisionModel], model_id: &str) -> Decis
         &selected.model,
         DecisionProvider::from_str(&selected.provider),
         &snow_net::http_client::load_proxy_binding("decision", &selected.id).unwrap_or_default(),
+        selected.request_options.as_ref(),
     ) {
         Ok(config) => DecisionModelResolution::Ready { name, config },
         Err(reason) => DecisionModelResolution::Unavailable { name, reason },
@@ -418,11 +426,20 @@ fn resolve_provider_endpoint(
     base_url_mode: &str,
     provider: DecisionProvider,
 ) -> String {
-    match provider {
-        DecisionProvider::Typesafe => resolve_systemone_endpoint(base_url, base_url_mode),
-        DecisionProvider::Openai => resolve_decisions_endpoint(base_url),
-        DecisionProvider::Gemini => resolve_gemini_endpoint(base_url, base_url_mode),
-    }
+    crate::resolve_url(base_url, base_url_mode == CUSTOM_BASE_URL_MODE, |base| {
+        let (version, action) = match provider {
+            DecisionProvider::Typesafe => ("v1", "systemone"),
+            DecisionProvider::Openai => ("v1", "decisions"),
+            DecisionProvider::Gemini => ("v1beta", "decisions"),
+        };
+        if base.ends_with(&format!("/{action}")) {
+            base.to_owned()
+        } else if base.ends_with("/v1") || base.ends_with(&format!("/{version}")) {
+            format!("{base}/{action}")
+        } else {
+            format!("{base}/{version}/{action}")
+        }
+    })
 }
 
 fn normalize_base_url_mode(base_url_mode: &str) -> String {
@@ -439,16 +456,11 @@ fn resolve_base_url(
     base_url_mode: &str,
     provider: DecisionProvider,
 ) -> String {
-    let normalized = normalize_base_url(base_url);
-
-    if base_url_mode == CUSTOM_BASE_URL_MODE {
-        return normalized;
-    }
-
-    if normalized.is_empty() {
+    let base_url = base_url.trim();
+    if base_url.is_empty() && base_url_mode != CUSTOM_BASE_URL_MODE {
         provider.default_base_url().to_string()
     } else {
-        normalized
+        base_url.to_owned()
     }
 }
 
@@ -1509,22 +1521,10 @@ fn legacy_endpoints() -> &'static Mutex<HashSet<String>> {
     LEGACY_ENDPOINTS.get_or_init(|| Mutex::new(HashSet::new()))
 }
 
-fn is_legacy_endpoint(endpoint: &str, model: &str) -> bool {
-    let endpoints = legacy_endpoints()
-        .lock()
-        .unwrap_or_else(|error| error.into_inner());
-    endpoints.contains(&legacy_endpoint_key(endpoint, model))
-}
-
-fn remember_legacy_endpoint(endpoint: &str, model: &str) {
-    let mut endpoints = legacy_endpoints()
-        .lock()
-        .unwrap_or_else(|error| error.into_inner());
-    endpoints.insert(legacy_endpoint_key(endpoint, model));
-}
-
 fn legacy_endpoint_key(endpoint: &str, model: &str) -> String {
-    format!("{endpoint}|{model}")
+    static HASHER: OnceLock<RandomState> = OnceLock::new();
+    let hash = HASHER.get_or_init(RandomState::new).hash_one((endpoint, model));
+    format!("{hash:x}")
 }
 
 /// 端点只支持 GA 前协议的错误特征：`input` 只接受纯文本与 user 消息的
@@ -1565,13 +1565,27 @@ where
     I: Fn(Value) -> std::result::Result<T, String>,
 {
     let provider = config.provider;
-    let (status, text) = post_json(
+    let mut headers = HeaderMap::new();
+    if matches!(provider, DecisionProvider::Typesafe) && options.with_images {
+        headers.insert(TYPESAFE_IMAGES_HEADER, HeaderValue::from_static("true"));
+    }
+    let default_auth = if matches!(provider, DecisionProvider::Gemini) && is_google_endpoint(endpoint) {
+        GOOGLE_API_KEY_HEADER
+    } else {
+        "bearer"
+    };
+    let (status, text) = request_json(
         ModelKind::Decision,
         endpoint,
-        build_headers(&config.api_key, provider, options.with_images, endpoint),
-        &body,
+        ModelRequest {
+            options: &config.request_options,
+            api_key: &config.api_key,
+            default_auth,
+            proxy_id: &config.proxy_id,
+            headers,
+        },
+        body,
         timeout,
-        Some(config.proxy_id.as_str()),
     )
     .await
     .map_err(|error| {
@@ -1633,8 +1647,9 @@ where
         &config.model,
         async {
             // 已知只支持 GA 前协议的端点：直接发兼容形态。
+            let key = legacy_endpoint_key(endpoint_ref, &config.model);
             let (body, fallback) = match fallback {
-                Some(fallback) if is_legacy_endpoint(endpoint_ref, &config.model) => {
+                Some(fallback) if legacy_endpoints().lock().await.contains(&key) => {
                     (fallback, None)
                 }
                 other => (body, other),
@@ -1649,7 +1664,7 @@ where
 
             match outcome {
                 Err(error) if is_legacy_protocol_rejection(&error) => {
-                    remember_legacy_endpoint(endpoint_ref, &config.model);
+                    legacy_endpoints().lock().await.insert(key);
                     log_protocol_fallback(func, provider, &config.model).await;
                     post_decision_request(
                         config,
@@ -2743,108 +2758,10 @@ fn build_state(
     (json!({ "query": query, "results": items }), asked)
 }
 
-fn resolve_systemone_endpoint(base_url: &str, base_url_mode: &str) -> String {
-    let normalized = normalize_base_url(base_url);
-
-    if base_url_mode == CUSTOM_BASE_URL_MODE {
-        return normalized;
-    }
-
-    if normalized.is_empty() {
-        return format!("{DEFAULT_TYPESAFE_BASE_URL}/systemone");
-    }
-
-    if normalized.ends_with("/systemone") {
-        return normalized;
-    }
-
-    if normalized.ends_with("/v1") {
-        return format!("{normalized}/systemone");
-    }
-
-    format!("{normalized}/v1/systemone")
-}
-
-/// OpenAI Decisions 端点：尊重用户已填的完整地址，只补齐缺失的 /decisions。
-fn resolve_decisions_endpoint(base_url: &str) -> String {
-    let normalized = normalize_base_url(base_url);
-
-    if normalized.is_empty() {
-        return format!("{DEFAULT_OPENAI_BASE_URL}/decisions");
-    }
-
-    if normalized.ends_with("/decisions") {
-        return normalized;
-    }
-
-    if normalized.ends_with("/v1") {
-        return format!("{normalized}/decisions");
-    }
-
-    format!("{normalized}/v1/decisions")
-}
-
-/// Gemini Decisions 端点：自定义模式原样使用，自动模式补齐 /v1beta/decisions。
-fn resolve_gemini_endpoint(base_url: &str, base_url_mode: &str) -> String {
-    let normalized = normalize_base_url(base_url);
-
-    if base_url_mode == CUSTOM_BASE_URL_MODE {
-        return normalized;
-    }
-
-    if normalized.is_empty() {
-        return format!("{DEFAULT_GEMINI_BASE_URL}/decisions");
-    }
-
-    if normalized.ends_with("/decisions") {
-        return normalized;
-    }
-
-    if normalized.ends_with("/v1beta") || normalized.ends_with("/v1") {
-        return format!("{normalized}/decisions");
-    }
-
-    format!("{normalized}/v1beta/decisions")
-}
-
 /// Google 官方域名（googleapis.com）只认 `x-goog-api-key`。
 fn is_google_endpoint(endpoint: &str) -> bool {
     reqwest::Url::parse(endpoint)
         .ok()
         .and_then(|url| url.host_str().map(str::to_ascii_lowercase))
         .is_some_and(|host| host == "googleapis.com" || host.ends_with(".googleapis.com"))
-}
-
-fn build_headers(
-    api_key: &str,
-    provider: DecisionProvider,
-    with_images: bool,
-    endpoint: &str,
-) -> HeaderMap {
-    let mut headers = HeaderMap::new();
-    headers.insert("Content-Type", HeaderValue::from_static("application/json"));
-    headers.insert("Accept", HeaderValue::from_static("application/json"));
-
-    // Gemini 用 x-goog-api-key；官方端点带无效 Bearer 会被拒，只有中转端点再补 Bearer。
-    let with_bearer = match provider {
-        DecisionProvider::Gemini => {
-            if let Ok(value) = HeaderValue::from_str(api_key) {
-                headers.insert(GOOGLE_API_KEY_HEADER, value);
-            }
-            !is_google_endpoint(endpoint)
-        }
-        DecisionProvider::Typesafe | DecisionProvider::Openai => true,
-    };
-    if with_bearer {
-        if let Ok(value) = HeaderValue::from_str(&format!("Bearer {api_key}")) {
-            headers.insert("Authorization", value);
-        }
-    }
-
-    // Jev 的图片能力默认关闭，请求含图片时必须显式开启。
-    if with_images && provider == DecisionProvider::Typesafe {
-        headers.insert(TYPESAFE_IMAGES_HEADER, HeaderValue::from_static("true"));
-    }
-
-    headers
 }

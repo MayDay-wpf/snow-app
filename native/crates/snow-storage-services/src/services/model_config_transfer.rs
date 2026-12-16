@@ -314,6 +314,12 @@ pub fn export_model_configs(
         .iter()
         .filter(|item| requested.iter().any(|id| id == &text(item, "id")))
         .cloned()
+        .map(|mut item| {
+            if let Some(options) = item.get_mut("requestOptions").and_then(Value::as_object_mut) {
+                options.remove("headers");
+            }
+            item
+        })
         .collect();
     if selected.is_empty() {
         return Err(invalid("None of the selected items exist any more"));

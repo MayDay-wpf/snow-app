@@ -11,6 +11,7 @@ macro_rules! diagnostic {
 pub(crate) use diagnostic;
 
 pub mod anthropic;
+pub mod auxiliary;
 pub mod chat;
 pub mod common;
 pub mod context_port;

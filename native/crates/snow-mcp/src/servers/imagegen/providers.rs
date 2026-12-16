@@ -1,12 +1,99 @@
 use super::*;
 
+struct CloudRequest {
+    client: reqwest::Client,
+    options: RequestOptions,
+    headers: reqwest::header::HeaderMap,
+    base_url: String,
+}
+
+impl CloudRequest {
+    async fn new(channel: &ImageGenChannel, timeout_secs: Option<u64>) -> napi::Result<Self> {
+        let options = channel.request_options();
+        if options.custom_endpoint() && channel.base_url.trim().is_empty() {
+            return Err(Error::from_reason("A custom image endpoint requires a baseUrl"));
+        }
+        let default_auth = match channel.provider.as_str() {
+            "gemini" => "x-goog-api-key",
+            _ => "bearer",
+        };
+        let headers = options.headers(channel.api_key.trim(), default_auth).await?;
+        Ok(Self {
+            client: build_client(timeout_secs, Some(&channel.proxy_id)).await?,
+            options,
+            headers,
+            base_url: channel_base_url(channel),
+        })
+    }
+
+    fn endpoint(&self, path: &str) -> String {
+        if self.options.custom_endpoint() {
+            return self.base_url.clone();
+        }
+        // 自动模式只拼路径，不改已有查询串。
+        let split = self.base_url.find(['?', '#']).unwrap_or(self.base_url.len());
+        let (base, suffix) = self.base_url.split_at(split);
+        let base = base.trim_end_matches('/');
+        let version = if path.starts_with("images/")
+            && url::Url::parse(base).is_ok_and(|url| url.path() == "/")
+        {
+            "/v1"
+        } else {
+            ""
+        };
+        format!("{base}{version}/{path}{suffix}")
+    }
+
+    fn request(&self, path: &str) -> reqwest::RequestBuilder {
+        self.client
+            .request(self.options.method(), self.endpoint(path))
+            .headers(self.headers.clone())
+    }
+}
+
+fn edit_form(
+    fields: &Value,
+    images: &[ReferenceImage],
+    mask: Option<&ReferenceImage>,
+) -> napi::Result<reqwest::multipart::Form> {
+    fn part(image: &ReferenceImage, name: &str) -> napi::Result<reqwest::multipart::Part> {
+        let bytes = reference_image::decode_base64(&image.data)?;
+        let ext = reference_image::ext_for_mime(&image.mime_type);
+        reqwest::multipart::Part::bytes(bytes)
+            .file_name(format!("{name}.{ext}"))
+            .mime_str(&image.mime_type)
+            .map_err(|error| generic_error(format!("Failed to build multipart part: {error}")))
+    }
+
+    let fields = fields.as_object().ok_or_else(|| {
+        Error::from_reason("Image edit overrides must produce an object")
+    })?;
+    let mut form = reqwest::multipart::Form::new();
+    for (key, value) in fields {
+        // 文件只从参考图和蒙版构建，避免同名文本部件。
+        if value.is_null() || matches!(key.as_str(), "image" | "image[]" | "mask") {
+            continue;
+        }
+        let text = match value {
+            Value::String(text) => text.clone(),
+            _ => value.to_string(),
+        };
+        form = form.text(key.clone(), text);
+    }
+    for (index, image) in images.iter().enumerate() {
+        form = form.part("image[]", part(image, &format!("image-{}", index + 1))?);
+    }
+    if let Some(mask) = mask {
+        form = form.part("mask", part(mask, "mask")?);
+    }
+    Ok(form)
+}
+
 impl ImageGenService {
-    /// OpenAI Images API branch:
-    /// - text-to-image:   POST {base}/images/generations (JSON, optional SSE stream)
-    /// - image-to-image:  POST {base}/images/edits (multipart form, reference images)
     pub(super) async fn generate_openai(
         &self,
         args: &Value,
+        channel: &ImageGenChannel,
         prompts: &[&str],
         model: &str,
         size: &Option<String>,
@@ -14,8 +101,6 @@ impl ImageGenService {
         output_format: &Option<String>,
         frame_count: Option<u64>,
         frame_duration_ms: Option<u64>,
-        base_url: &str,
-        api_key: &str,
         n: usize,
         stream_enabled: bool,
         on_chunk: Option<&BashStreamCallback>,
@@ -29,7 +114,6 @@ impl ImageGenService {
         mask: Option<&ReferenceImage>,
         channel_label: &str,
         timeout_secs: Option<u64>,
-        proxy_id: &str,
     ) -> napi::Result<Value> {
         let mime_type = mime_for_format(output_format.as_deref().unwrap_or("png"));
         let format_lower = output_format
@@ -57,14 +141,12 @@ impl ImageGenService {
             && !is_grok
             && !is_svg_or_gif
             && images.iter().all(|set| set.is_empty());
-        let client = build_client(timeout_secs, Some(proxy_id)).await?;
+        let cloud = &CloudRequest::new(channel, timeout_secs).await?;
+        let proxy_id = channel.proxy_id.as_str();
 
         let tasks: Vec<_> = (0..requests)
             .map(|request_index| {
-                let client = client.clone();
                 let mime_type = mime_type.clone();
-                let edits_endpoint = format!("{base_url}/images/edits");
-                let generations_endpoint = format!("{base_url}/images/generations");
                 async move {
                     // Hold through streaming, downloads and image-library persistence; legacy n uses one per image.
                     let _permit = limiter::acquire().await;
@@ -75,12 +157,10 @@ impl ImageGenService {
                     // 用户显式指定 seed 且并发多张时逐张递增，避免生成完全相同的图
                     let request_seed = seed.map(|value| value.wrapping_add(request_index as u64));
 
-                    // --- Image-to-image: POST /images/edits ---
                     if !request_images.is_empty() {
-                        // xAI Grok Imagine：edits 走 application/json（非 multipart），
-                        // 参考图以 data URI 形式放入 image.url；暂取第一张。
+                        // Grok 编辑用 JSON 而非 multipart。
                         if is_grok {
-                            let body = json!({
+                            let mut body = json!({
                                 "model": model,
                                 "prompt": prompt,
                                 "image": {
@@ -90,9 +170,9 @@ impl ImageGenService {
                                     )
                                 }
                             });
-                            let response = client
-                                .post(&edits_endpoint)
-                                .bearer_auth(api_key)
+                            cloud.options.apply(&mut body)?;
+                            let response = cloud
+                                .request("images/edits")
                                 .json(&body)
                                 .send()
                                 .await
@@ -128,94 +208,32 @@ impl ImageGenService {
                             )
                             .await;
                         }
-                        let build_form =
-                            |background: Option<&str>| -> napi::Result<reqwest::multipart::Form> {
-                                let mut form = reqwest::multipart::Form::new()
-                                    .text("model", model.to_string())
-                                    .text("prompt", prompt.to_string())
-                                    .text("n", "1");
-                                for (index, image) in request_images.iter().enumerate() {
-                                    let bytes = reference_image::decode_base64(&image.data)?;
-                                    let file_name = format!(
-                                        "image-{}.{}",
-                                        index + 1,
-                                        reference_image::ext_for_mime(&image.mime_type)
-                                    );
-                                    let part = reqwest::multipart::Part::bytes(bytes)
-                                        .file_name(file_name)
-                                        .mime_str(&image.mime_type)
-                                        .map_err(|error| {
-                                            generic_error(format!(
-                                                "Failed to build multipart part: {error}"
-                                            ))
-                                        })?;
-                                    form = form.part("image[]", part);
-                                }
-                                if let Some(value) = size {
-                                    form = form.text("size", value.clone());
-                                }
-                                if let Some(value) = quality {
-                                    form = form.text("quality", value.clone());
-                                }
-                                if let Some(value) = output_format {
-                                    form = form.text("output_format", value.clone());
-                                }
-                                if let Some(value) =
-                                    args.get("outputCompression").and_then(Value::as_u64)
-                                {
-                                    form = form.text(
-                                        "output_compression",
-                                        value.clamp(0, 100).to_string(),
-                                    );
-                                }
-                                if let Some(value) = input_fidelity {
-                                    // gpt-image-2 不允许设置 input_fidelity（自动高保真）
-                                    if !is_gpt_image_2 && matches!(value, "low" | "high" | "auto") {
-                                        form = form.text("input_fidelity", value.to_string());
-                                    }
-                                }
-                                if let Some(value) = sanitize_background(model, background) {
-                                    form = form.text("background", value.to_string());
-                                }
-                                if let Some(value) = moderation {
-                                    if matches!(value, "auto" | "low") {
-                                        form = form.text("moderation", value.to_string());
-                                    }
-                                }
-                                if let Some(value) = complexity {
-                                    form = form.text("complexity", value.to_string());
-                                }
-                                if let Some(value) = safety_identifier {
-                                    form = form.text("safety_identifier", value.to_string());
-                                }
-                                if let Some(mask_image) = mask {
-                                    let bytes = reference_image::decode_base64(&mask_image.data)?;
-                                    let file_name = format!(
-                                        "mask.{}",
-                                        reference_image::ext_for_mime(&mask_image.mime_type)
-                                    );
-                                    let part = reqwest::multipart::Part::bytes(bytes)
-                                        .file_name(file_name)
-                                        .mime_str(&mask_image.mime_type)
-                                        .map_err(|error| {
-                                            generic_error(format!(
-                                                "Failed to build mask multipart part: {error}"
-                                            ))
-                                        })?;
-                                    form = form.part("mask", part);
-                                }
-                                Ok(form)
-                            };
-
-                        // 部分模型/代理不支持透明背景（400 "Transparent background is not
-                        // supported"）：去掉 background 参数后重试一次
-                        let mut attempt = 0;
-                        let mut current_background = background;
+                        let mut fields = json!({"model": model, "prompt": prompt, "n": 1});
+                        let background = sanitize_background(model, background);
+                        for (key, value) in [
+                            ("size", size.as_deref()),
+                            ("quality", quality.as_deref()),
+                            ("output_format", output_format.as_deref()),
+                            ("background", background.as_deref()),
+                            ("complexity", complexity),
+                            ("safety_identifier", safety_identifier),
+                            ("moderation", moderation.filter(|v| matches!(*v, "auto" | "low"))),
+                            ("input_fidelity", input_fidelity.filter(|v| {
+                                !is_gpt_image_2 && matches!(*v, "low" | "high" | "auto")
+                            })),
+                        ] {
+                            if let Some(value) = value {
+                                fields[key] = json!(value);
+                            }
+                        }
+                        if let Some(value) = args.get("outputCompression").and_then(Value::as_u64) {
+                            fields["output_compression"] = json!(value.min(100));
+                        }
+                        cloud.options.apply(&mut fields)?;
                         let response = loop {
-                            let form = build_form(current_background)?;
-                            let response = client
-                                .post(&edits_endpoint)
-                                .bearer_auth(api_key)
+                            let form = edit_form(&fields, request_images, mask)?;
+                            let response = cloud
+                                .request("images/edits")
                                 .multipart(form)
                                 .send()
                                 .await
@@ -228,12 +246,9 @@ impl ImageGenService {
                             }
                             let response_body: Value =
                                 response.json().await.unwrap_or_else(|_| json!({}));
-                            if attempt == 0
-                                && current_background.is_some()
-                                && is_transparent_unsupported_error(&response_body)
+                            if is_transparent_unsupported_error(&response_body)
+                                && fields.as_object_mut().and_then(|m| m.remove("background")).is_some()
                             {
-                                current_background = None;
-                                attempt += 1;
                                 continue;
                             }
                             return Err(api_error(
@@ -361,13 +376,11 @@ impl ImageGenService {
                         }
                     }
 
-                    // 部分模型/代理不支持透明背景（400 "Transparent background is not
-                    // supported"）：去掉 background 参数后重试一次
-                    let mut attempt = 0;
+                    // 透明背景降级沿用同一请求，只应用一次覆盖。
+                    cloud.options.apply(&mut body)?;
                     let response = loop {
-                        let response = client
-                            .post(&generations_endpoint)
-                            .bearer_auth(api_key)
+                        let response = cloud
+                            .request("images/generations")
                             .json(&body)
                             .send()
                             .await
@@ -380,14 +393,9 @@ impl ImageGenService {
                         }
                         let response_body: Value =
                             response.json().await.unwrap_or_else(|_| json!({}));
-                        if attempt == 0
-                            && body.get("background").is_some()
-                            && is_transparent_unsupported_error(&response_body)
+                        if is_transparent_unsupported_error(&response_body)
+                            && body.as_object_mut().and_then(|m| m.remove("background")).is_some()
                         {
-                            if let Some(map) = body.as_object_mut() {
-                                map.remove("background");
-                            }
-                            attempt += 1;
                             continue;
                         }
                         return Err(api_error(
@@ -398,14 +406,14 @@ impl ImageGenService {
                     };
 
                     // --- Streaming path: consume the SSE stream and forward partials ---
-                    if allow_stream {
+                    if body["stream"] == true {
                         let mut partials: Vec<(usize, String)> = Vec::new();
                         let mut completed: Vec<Value> = Vec::new();
                         openai_stream::read_openai_sse(
                             response,
                             &mut partials,
                             &mut completed,
-                            on_chunk.expect("allow_stream guarantees on_chunk is some"),
+                            on_chunk.filter(|_| requests == 1),
                             &mime_type,
                         )
                         .await?;
@@ -474,11 +482,10 @@ impl ImageGenService {
     pub(super) async fn generate_novelai(
         &self,
         args: &Value,
+        channel: &ImageGenChannel,
         prompts: &[&str],
         model: &str,
         size: &Option<String>,
-        base_url: &str,
-        api_key: &str,
         n: usize,
         images: &[&[ReferenceImage]],
         seed: Option<u64>,
@@ -486,17 +493,14 @@ impl ImageGenService {
         mask: Option<&ReferenceImage>,
         channel_label: &str,
         timeout_secs: Option<u64>,
-        proxy_id: &str,
     ) -> napi::Result<Value> {
         // 单次调用内并发 n 个子请求（每个子请求 n_samples=1），与 OpenAI 分支同策略。
         let requests = n.max(1);
-        let client = build_client(timeout_secs, Some(proxy_id)).await?;
-        let endpoint = format!("{base_url}/ai/generate-image");
+        let cloud = &CloudRequest::new(channel, timeout_secs).await?;
+        let proxy_id = channel.proxy_id.as_str();
 
         let tasks: Vec<_> = (0..requests)
             .map(|request_index| {
-                let client = client.clone();
-                let endpoint = endpoint.clone();
                 async move {
                     let _permit = limiter::acquire().await;
                     runtime::request_started(args, None).await?;
@@ -564,16 +568,15 @@ impl ImageGenService {
                         }
                     }
 
-                    let body = json!({
+                    let mut body = json!({
                         "input": prompt,
                         "model": model,
                         "action": action,
                         "parameters": parameters,
                     });
-
-                    let response = client
-                        .post(&endpoint)
-                        .bearer_auth(api_key)
+                    cloud.options.apply(&mut body)?;
+                    let response = cloud
+                        .request("ai/generate-image")
                         .json(&body)
                         .send()
                         .await
@@ -623,8 +626,6 @@ impl ImageGenService {
         model: &str,
         size: &Option<String>,
         quality: &Option<String>,
-        base_url: &str,
-        api_key: &str,
         n: usize,
         stream_enabled: bool,
         on_chunk: Option<&BashStreamCallback>,
@@ -664,10 +665,9 @@ impl ImageGenService {
         // （多路流式事件无法区分归属，预览会互相覆盖）。
         let requests = n.max(1);
         let allow_stream = stream_enabled && on_chunk.is_some() && requests == 1;
-        let client = build_client(timeout_secs, Some(channel.proxy_id.as_str())).await?;
+        let cloud = &CloudRequest::new(channel, timeout_secs).await?;
 
         // --- Nano Banana 2+: Interactions API 共享配置 ---
-        let interactions_endpoint = format!("{base_url}/interactions");
         let mut interactions_response_format = json!({
             "type": "image",
         });
@@ -743,8 +743,7 @@ impl ImageGenService {
         }
 
         // --- Legacy: generateContent API 共享配置 ---
-        let legacy_endpoint = format!("{base_url}/models/{model}:generateContent");
-        let legacy_stream_endpoint = format!("{base_url}/models/{model}:streamGenerateContent");
+        let legacy_action = if allow_stream { "streamGenerateContent" } else { "generateContent" };
         let mut legacy_generation_config = json!({ "responseModalities": ["IMAGE"] });
         // size: "1K"/"2K"/"4K" -> imageSize; "N:N" (e.g. "16:9") -> aspectRatio;
         // "16:9@2K" -> 两者同时设置。
@@ -812,13 +811,9 @@ impl ImageGenService {
 
         let tasks: Vec<_> = (0..requests)
             .map(|request_index| {
-                let client = client.clone();
                 let tools = tools.clone();
                 let interactions_response_format = interactions_response_format.clone();
                 let interactions_generation_config = interactions_generation_config.clone();
-                let interactions_endpoint = interactions_endpoint.clone();
-                let legacy_endpoint = legacy_endpoint.clone();
-                let legacy_stream_endpoint = legacy_stream_endpoint.clone();
                 let legacy_generation_config = legacy_generation_config.clone();
                 async move {
                     // Share the same permit pool as OpenAI, including every legacy join_all member.
@@ -868,9 +863,8 @@ impl ImageGenService {
                             body["stream"] = json!(true);
                         }
 
-                        let response = client
-                            .post(&interactions_endpoint)
-                            .header("x-goog-api-key", api_key)
+                        cloud.options.apply(&mut body)?;
+                        let response = cloud.request("interactions")
                             .json(&body)
                             .send()
                             .await
@@ -889,10 +883,10 @@ impl ImageGenService {
                         }
 
                         // --- 流式路径：边到达边推送预览图 ---
-                        if allow_stream {
+                        if body["stream"] == true {
                             let images = gemini_stream::read_interactions_stream(
                                 response,
-                                on_chunk.expect("allow_stream guarantees on_chunk is some"),
+                                on_chunk.filter(|_| requests == 1),
                             )
                             .await?;
                             return gemini_stream::collect_gemini_result(
@@ -946,14 +940,8 @@ impl ImageGenService {
                         body["tools"] = json!(tools);
                     }
 
-                    let endpoint = if allow_stream {
-                        &legacy_stream_endpoint
-                    } else {
-                        &legacy_endpoint
-                    };
-                    let response = client
-                        .post(endpoint)
-                        .header("x-goog-api-key", api_key)
+                    cloud.options.apply(&mut body)?;
+                    let response = cloud.request(&format!("models/{model}:{legacy_action}"))
                         .json(&body)
                         .send()
                         .await

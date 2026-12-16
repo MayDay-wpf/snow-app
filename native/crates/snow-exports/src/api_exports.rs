@@ -74,6 +74,18 @@ pub async fn fetch_available_models() -> napi::Result<Vec<Model>> {
 pub async fn fetch_available_models_for_config(
     config: ApiConfigForModels,
 ) -> napi::Result<Vec<Model>> {
+    if let Some(raw) = config.request_options.as_ref() {
+        let options = snow_providers::auxiliary::RequestOptions::parse(Some(raw));
+        if options.custom_endpoint() {
+            return Err(Error::from_reason("A full image endpoint has no model list URL"));
+        }
+        let gemini = config.request_method == "gemini";
+        let auth = if gemini { "x-goog-api-key" } else { "bearer" };
+        let headers = options.headers(&config.api_key, auth).await?;
+        let mut models = snow_ai::models::fetch_image_models(config, headers).await?;
+        crate::api::llm_specs::enrich_models_with_specs(&mut models).await;
+        return Ok(models);
+    }
     // 已保存的 OAuth 档案以库内最新 token 为准（必要时先刷新），不信任渲染层快照
     let config = resolve_saved_oauth_profile(config).await?;
     // 插件档案优先使用插件的 models 钩子

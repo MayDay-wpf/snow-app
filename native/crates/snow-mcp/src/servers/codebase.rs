@@ -197,6 +197,7 @@ impl CodebaseService {
             settings.embedding_dimensions,
             &snow_net::http_client::load_proxy_binding("embedding", &settings.embedding_model_id)
                 .unwrap_or_default(),
+            settings.embedding_request_options.as_ref(),
         );
 
         let query_vectors =
@@ -532,6 +533,8 @@ struct CodebaseSettings {
     embedding_model_name: String,
     embedding_base_url: String,
     embedding_api_key: String,
+    embedding_request_options: Option<serde_json::Value>,
+    reranking_request_options: Option<serde_json::Value>,
     embedding_dimensions: i32,
     embedding_model_id: String,
     reranking_model_name: String,
@@ -567,6 +570,7 @@ fn build_reranking_config(settings: &CodebaseSettings) -> crate::api::reranking:
         settings.reranking_top_n,
         &snow_net::http_client::load_proxy_binding("reranking", &settings.reranking_model_id)
             .unwrap_or_default(),
+        settings.reranking_request_options.as_ref(),
     )
 }
 

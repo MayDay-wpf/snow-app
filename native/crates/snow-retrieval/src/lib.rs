@@ -5,6 +5,22 @@ pub mod embedding;
 pub mod model_health;
 pub mod reranking;
 
+/// 自动补路径时只看路径部分，完整端点保留尾斜线和查询串。
+fn resolve_url(base_url: &str, custom: bool, auto: impl FnOnce(&str) -> String) -> String {
+    let url = base_url.trim();
+    if custom {
+        return url.to_string();
+    }
+    let (base, suffix) = url.split_at(url.find(['?', '#']).unwrap_or(url.len()));
+    let normalized = base.trim_end_matches('/');
+    let mut endpoint = auto(normalized);
+    if endpoint == normalized {
+        return url.to_string();
+    }
+    endpoint.push_str(suffix);
+    endpoint
+}
+
 pub(crate) mod api {
     pub use crate::{decision_model, embedding, model_health, reranking};
     pub use snow_ai::config;

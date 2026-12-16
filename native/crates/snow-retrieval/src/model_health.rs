@@ -1,6 +1,6 @@
 //! 决策 / 嵌入 / 重排模型的可观测性：共享请求发送、失败日志、连接自检与检测结果持久化。
 //!
-//! - [`post_json`]：三类模型共用的 JSON POST 发送路径，失败时带上 HTTP 状态，
+//! - [`ModelRequest`]：三类模型共用的 JSON 发送路径，失败时带上 HTTP 状态，
 //!   让运行时调用与「测试连接」拿到同样的诊断信息。
 //! - [`observe_call`]：计时并把失败写入系统日志（module = `decision_model` /
 //!   `embedding` / `reranking`，含 endpoint / status / duration / error），在
@@ -15,8 +15,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
-use reqwest::header::HeaderMap;
+use reqwest::header::{HeaderMap, HeaderValue};
 use serde_json::{json, Value};
+use snow_providers::auxiliary::RequestOptions;
 
 use crate::api::common::truncate_chars;
 use crate::api::embedding::EmbeddingConfig;
@@ -109,38 +110,61 @@ impl<T> ModelCallReport<T> {
     }
 }
 
-/// 发送一次模型 JSON 请求，成功（2xx）时返回 `(HTTP 状态, 响应体)`。
-///
-/// 传输失败、读取失败与非 2xx 状态都转成 [`ModelRequestError`]，并尽量带上 HTTP 状态。
-/// 开启请求日志时，请求体按原有规则写入系统日志。
-pub async fn post_json(
+impl From<napi::Error> for ModelRequestError {
+    fn from(error: napi::Error) -> Self {
+        Self::new(None, error.reason.clone())
+    }
+}
+
+pub(crate) struct ModelRequest<'a> {
+    pub options: &'a RequestOptions,
+    pub api_key: &'a str,
+    pub default_auth: &'a str,
+    pub proxy_id: &'a str,
+    pub headers: HeaderMap,
+}
+
+/// 运行、自检、兼容重试都在序列化前应用一次覆盖。
+pub(crate) async fn request_json(
     kind: ModelKind,
     endpoint: &str,
-    headers: HeaderMap,
-    body: &Value,
+    request: ModelRequest<'_>,
+    mut body: Value,
     timeout: Duration,
-    proxy_id: Option<&str>,
 ) -> std::result::Result<(u16, String), ModelRequestError> {
-    log_request_payload(kind, endpoint, body).await;
-
     let label = kind.api_label();
-    let client =
-        crate::api::http_client::build_proxied_client_for_with_timeout(proxy_id, timeout)
-            .await
-            .map_err(|error| ModelRequestError::new(None, error.reason.clone()))?;
+    if endpoint.is_empty() {
+        return Err(ModelRequestError::new(None, format!("{label} URL is empty")));
+    }
+    request.options.apply(&mut body)?;
+    let mut headers = request.headers;
+    headers.insert("Content-Type", HeaderValue::from_static("application/json"));
+    headers.insert("Accept", HeaderValue::from_static("application/json"));
+    headers.extend(request.options.headers(request.api_key, request.default_auth).await?);
+    log_request_payload(kind, endpoint, &body).await;
 
+    let client = crate::api::http_client::build_proxied_client_for_with_timeout(
+        Some(request.proxy_id),
+        timeout,
+    )
+    .await?;
     let response = client
-        .post(endpoint)
+        .request(request.options.method(), endpoint)
         .headers(headers)
-        .json(body)
+        .json(&body)
         .send()
         .await
-        .map_err(|error| ModelRequestError::new(None, format!("{label} request failed: {error}")))?;
+        .map_err(|error| {
+            ModelRequestError::new(None, format!("{label} request failed: {}", error.without_url()))
+        })?;
 
     let status = response.status();
     let code = status.as_u16();
     let text = response.text().await.map_err(|error| {
-        ModelRequestError::new(Some(code), format!("Failed to read {label} response: {error}"))
+        ModelRequestError::new(
+            Some(code),
+            format!("Failed to read {label} response: {}", error.without_url()),
+        )
     })?;
 
     if !status.is_success() {
@@ -276,6 +300,7 @@ pub async fn test_decision_model(
     api_key: &str,
     model: &str,
     proxy_id: Option<&str>,
+    request_options: Option<&Value>,
 ) -> Result<ModelConnectionTestResult> {
     let provider = crate::api::decision_model::DecisionProvider::from_str(provider);
     let endpoint = crate::api::decision_model::resolve_endpoint(base_url, base_url_mode, provider);
@@ -288,7 +313,8 @@ pub async fn test_decision_model(
         api_key,
         model,
         provider,
-        &proxy_id,
+        proxy_id,
+        request_options,
     ) {
         Ok(config) => crate::api::decision_model::test_connection(&config).await,
         Err(reason) => reject_config(ModelKind::Decision, &endpoint, model, reason).await,
@@ -342,12 +368,12 @@ pub async fn test_embedding(
     Ok(result)
 }
 
-/// 测试重排模型连接：发送一条 query + 一条 document，并校验返回了 results。
+/// 测试重排模型连接：校验至少返回一条重排结果。
 pub async fn test_reranking(
     target_id: &str,
     config: RerankingConfig,
 ) -> Result<ModelConnectionTestResult> {
-    let endpoint = crate::api::reranking::resolve_rerank_endpoint(&config.base_url);
+    let endpoint = crate::api::reranking::resolve_rerank_endpoint(&config);
     let report = crate::api::reranking::test_connection(&config, &endpoint).await;
 
     let result = test_result_from_report(target_id, &endpoint, &config.model_name, &report);

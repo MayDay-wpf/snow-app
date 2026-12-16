@@ -244,6 +244,7 @@ export type ModelLimits = {
 };
 
 export type ApiModelsConfig = {
+  requestOptions?: import("../../shared/auxiliaryRequest").AuxiliaryRequestOptions;
   baseUrl: string;
   baseUrlMode: string;
   apiKey: string;

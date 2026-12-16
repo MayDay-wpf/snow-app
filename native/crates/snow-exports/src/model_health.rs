@@ -13,6 +13,7 @@ use crate::api::reranking::RerankingConfig;
 #[napi(object)]
 pub struct DecisionModelTestInput {
     pub id: String,
+    pub request_options: Option<serde_json::Value>,
     pub base_url: String,
     pub base_url_mode: String,
     pub provider: String,
@@ -27,6 +28,7 @@ pub struct DecisionModelTestInput {
 pub struct EmbeddingTestInput {
     /// 嵌入模型条目 id，检测结果按它归档。
     pub id: String,
+    pub request_options: Option<serde_json::Value>,
     pub embedding_type: String,
     pub model_name: String,
     pub base_url: String,
@@ -42,6 +44,7 @@ pub struct EmbeddingTestInput {
 pub struct RerankingTestInput {
     /// 重排模型条目 id，检测结果按它归档。
     pub id: String,
+    pub request_options: Option<serde_json::Value>,
     pub model_name: String,
     pub base_url: String,
     pub api_key: String,
@@ -61,6 +64,7 @@ pub async fn test_decision_model_connection(
         &input.api_key,
         &input.model,
         input.proxy_id.as_deref(),
+        input.request_options.as_ref(),
     )
     .await
 }
@@ -78,6 +82,7 @@ pub async fn test_embedding_connection(
             input.api_key.trim(),
             input.dimensions,
             input.proxy_id.as_deref().unwrap_or(""),
+            input.request_options.as_ref(),
         ),
     )
     .await
@@ -96,6 +101,7 @@ pub async fn test_reranking_connection(
             0,
             0,
             input.proxy_id.as_deref().unwrap_or(""),
+            input.request_options.as_ref(),
         ),
     )
     .await

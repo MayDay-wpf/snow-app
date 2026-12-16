@@ -397,6 +397,9 @@ const readChannel = (source: unknown): ImageGenChannelValue => {
     enabled: toBoolean(source.enabled, DEFAULT_IMAGE_GEN_CHANNEL.enabled),
     baseUrl: toText(source.baseUrl, DEFAULT_IMAGE_GEN_CHANNEL.baseUrl),
     apiKey: toText(source.apiKey, DEFAULT_IMAGE_GEN_CHANNEL.apiKey),
+    ...(source.provider !== "comfyui" && isRecord(source.requestOptions)
+      ? { requestOptions: source.requestOptions }
+      : {}),
     proxyId: toText(source.proxyId, DEFAULT_IMAGE_GEN_CHANNEL.proxyId),
     model: toText(source.model, DEFAULT_IMAGE_GEN_CHANNEL.model),
     defaultSize: toText(
@@ -633,6 +636,8 @@ const serializeImageGenSettings = (form: ImageGenSettingsForm): string =>
       enabled: channel.enabled,
       baseUrl: channel.baseUrl.trim(),
       apiKey: channel.apiKey.trim(),
+      requestOptions:
+        channel.provider === "comfyui" ? undefined : channel.requestOptions,
       proxyId: (channel.proxyId ?? "").trim(),
       model: channel.model.trim(),
       defaultSize: channel.defaultSize.trim(),

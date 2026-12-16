@@ -1,3 +1,5 @@
+import type { AuxiliaryRequestOptions } from "../../../../shared/auxiliaryRequest";
+
 /** 渠道协议类型：openai = OpenAI 兼容 Images API；gemini = Google Gemini Imagen；novelai = NovelAI 原生图片 API；
  *  comfyui = 本地 ComfyUI 原生直连（不需要 API key，也不需要任何桥接插件）。 */
 export type ImageGenProvider = "openai" | "gemini" | "novelai" | "comfyui";
@@ -124,6 +126,7 @@ export type ImageGenChannelValue = {
   /** 留空 = 使用服务商官方默认端点。 */
   baseUrl: string;
   apiKey: string;
+  requestOptions?: AuxiliaryRequestOptions;
   /** 渠道专属网络代理 id；空字符串 = 跟随系统启用代理。 */
   proxyId: string;
   /** 默认主模型 ID；留空时若 models 非空取首个。 */

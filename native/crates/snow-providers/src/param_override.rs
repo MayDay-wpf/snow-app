@@ -470,7 +470,7 @@ fn update_string_at(
     Ok(())
 }
 
-fn apply_override_spec(root: &mut Value, spec: &Value) -> std::result::Result<(), String> {
+pub(crate) fn apply_override_spec(root: &mut Value, spec: &Value) -> std::result::Result<(), String> {
     if !root.is_object() {
         return Err("request body is not a JSON object".to_string());
     }

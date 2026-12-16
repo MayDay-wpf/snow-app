@@ -162,6 +162,7 @@ pub(crate) struct CodebaseSettings {
     pub(crate) embedding_model_name: String,
     pub(crate) embedding_base_url: String,
     pub(crate) embedding_api_key: String,
+    pub(crate) embedding_request_options: Option<serde_json::Value>,
     pub(crate) embedding_dimensions: i32,
     pub(crate) embedding_model_id: String,
     pub(crate) reranking_model_id: String,
@@ -482,6 +483,7 @@ pub async fn start_codebase_embedding(
         settings.embedding_dimensions,
         &snow_net::http_client::load_proxy_binding("embedding", &settings.embedding_model_id)
             .unwrap_or_default(),
+        settings.embedding_request_options.as_ref(),
     );
 
     // Build all chunks（读文件 + tiktoken 计数是 CPU 密集操作，放到阻塞线程池）

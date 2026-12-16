@@ -98,6 +98,8 @@ pub fn resolve_codebase_settings(
     reranking_models: &[RerankingModelEntry],
 ) -> Value {
     let mut object = parse_object(raw);
+    object.remove("embeddingRequestOptions");
+    object.remove("rerankingRequestOptions");
 
     if object.contains_key(EMBEDDING_MODEL_ID_KEY) {
         let id = text_field(&object, EMBEDDING_MODEL_ID_KEY);
@@ -115,6 +117,7 @@ pub fn resolve_codebase_settings(
                 object.insert("embeddingModelName".into(), json!(model.model_name.trim()));
                 object.insert("embeddingBaseUrl".into(), json!(model.base_url.trim()));
                 object.insert("embeddingApiKey".into(), json!(model.api_key.trim()));
+                object.insert("embeddingRequestOptions".into(), json!(model.request_options));
                 object.insert("embeddingDimensions".into(), json!(model.dimensions.max(0)));
                 object.insert(
                     "modelContextLength".into(),
@@ -139,6 +142,7 @@ pub fn resolve_codebase_settings(
                 object.insert("rerankingModelName".into(), json!(model.model_name.trim()));
                 object.insert("rerankingBaseUrl".into(), json!(model.base_url.trim()));
                 object.insert("rerankingApiKey".into(), json!(model.api_key.trim()));
+                object.insert("rerankingRequestOptions".into(), json!(model.request_options));
                 object.insert(
                     "rerankingContextLength".into(),
                     json!(positive_or(model.context_length, DEFAULT_RERANKING_CONTEXT_LENGTH)),
