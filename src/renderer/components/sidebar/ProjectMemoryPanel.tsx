@@ -286,7 +286,8 @@ export function ProjectMemoryPanel({
   const [searchInput, setSearchInput] = useState("");
   /** 已生效的检索词（防抖后）；非空时列表走关键词检索而非分页浏览。 */
   const [activeQuery, setActiveQuery] = useState("");
-  const [hitTotal, setHitTotal] = useState(0);
+  /** 当前筛选/检索条件下的条目总数（随列表重载更新）。 */
+  const [listTotal, setListTotal] = useState(0);
   const [selection, setSelection] = useState<Selection>({ mode: "none" });
   /** 正文区模式：查阅优先渲染 Markdown，编辑时回源码。 */
   const [contentMode, setContentMode] = useState<"preview" | "edit">("preview");
@@ -347,7 +348,7 @@ export function ProjectMemoryPanel({
       if (requestScope === "project" && !directoryId) {
         setMemories([]);
         setHasMore(false);
-        setHitTotal(0);
+        setListTotal(0);
         setLoadedScopeKey(requestScopeKey);
         setFailedScopeKey(null);
         setIsLoading(false);
@@ -397,7 +398,7 @@ export function ProjectMemoryPanel({
             ];
           });
           setHasMore(page.hasMore);
-          setHitTotal(activeQuery ? page.total : 0);
+          setListTotal(page.total);
           setLoadedScopeKey(requestScopeKey);
           setFailedScopeKey(null);
         })
@@ -405,7 +406,7 @@ export function ProjectMemoryPanel({
           if (requestId === requestIdRef.current && !append) {
             setMemories([]);
             setHasMore(false);
-            setHitTotal(0);
+            setListTotal(0);
             // 失败记账：结束整块占位改为展示空态，避免永久转圈。
             setFailedScopeKey(requestScopeKey);
           }
@@ -440,7 +441,7 @@ export function ProjectMemoryPanel({
   useEffect(() => {
     setSearchInput("");
     setActiveQuery("");
-    setHitTotal(0);
+    setListTotal(0);
     setSelection({ mode: "none" });
     setSourceConversations(new Map());
     resolvedSourceIdsRef.current = new Set();
@@ -800,7 +801,7 @@ export function ProjectMemoryPanel({
             setScopeTab("project");
             setSelection({ mode: "none" });
             setSelectedMemoryIds(new Set());
-            setHitTotal(0);
+            setListTotal(0);
           }}
           role="tab"
           title={t("memory.tabProjectHint", {
@@ -823,7 +824,7 @@ export function ProjectMemoryPanel({
             setScopeTab("global");
             setSelection({ mode: "none" });
             setSelectedMemoryIds(new Set());
-            setHitTotal(0);
+            setListTotal(0);
           }}
           role="tab"
           title={t("memory.tabGlobalHint", {
@@ -1023,12 +1024,12 @@ export function ProjectMemoryPanel({
           {activeQuery
             ? t("memory.searchHits", {
                 defaultValue: "{{count}} matches",
-                values: { count: hitTotal },
+                values: { count: listTotal },
               })
             : stats
               ? t("memory.statsCompact", {
                   defaultValue: "{{total}} entries",
-                  values: { total: currentTabCount },
+                  values: { total: listTotal },
                 })
               : ""}
         </span>

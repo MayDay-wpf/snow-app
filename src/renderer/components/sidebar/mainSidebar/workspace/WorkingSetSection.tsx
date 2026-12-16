@@ -22,6 +22,7 @@ import {
   ServerCog,
   Terminal,
   Trash2,
+  Unlink,
 } from "lucide-react";
 
 import type {
@@ -683,7 +684,7 @@ export function WorkingSetSection({
             : t("sidebar.memberLink", {
                 defaultValue: "Link to the project group",
               }),
-          icon: linked ? undefined : <Link2 size={13} />,
+          icon: linked ? <Unlink size={13} /> : <Link2 size={13} />,
           onClick: () => {
             onToggleMemberLinked(
               currentCollection.collectionId,

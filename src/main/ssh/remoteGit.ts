@@ -8,9 +8,9 @@ import {
 import {
   buildRemoteWorkspaceUri,
   normalizeRemotePath,
-  shellQuote,
   withSshSession,
 } from "./remoteWorkspaceCommand";
+import { quoteRemoteShellPath, shellQuote } from "./remoteShellPath";
 import type {
   GitBranch,
   GitCheckoutResult,
@@ -99,7 +99,7 @@ export const runRemoteGit = (
     ].join(" ");
     return executeSshCommand(
       sessionId,
-      `cd -- ${shellQuote(remotePath)} && ${gitCommand}`,
+      `cd -- ${quoteRemoteShellPath(remotePath)} && ${gitCommand}`,
     );
   });
 
@@ -126,7 +126,7 @@ const runRemoteGitRaw = (
     ].join(" ");
     return executeSshCommand(
       sessionId,
-      `cd -- ${shellQuote(remotePath)} && (${gitCommand}) || true`,
+      `cd -- ${quoteRemoteShellPath(remotePath)} && (${gitCommand}) || true`,
     );
   });
 
@@ -365,7 +365,7 @@ export const remoteGetGitHead = (workspacePath: string): Promise<GitHeadInfo> =>
     try {
       const output = await executeSshCommand(
         sessionId,
-        `cd -- ${shellQuote(remotePath)} && ${git} rev-parse --git-dir >/dev/null && (${git} symbolic-ref --short -q HEAD || echo HEAD)`,
+        `cd -- ${quoteRemoteShellPath(remotePath)} && ${git} rev-parse --git-dir >/dev/null && (${git} symbolic-ref --short -q HEAD || echo HEAD)`,
       );
       return { isRepo: true, currentBranch: output.trim() || "HEAD" };
     } catch (error) {
@@ -1131,7 +1131,7 @@ const remoteUnpushedHashes = (workspacePath: string): Promise<Set<string>> =>
     try {
       const output = await executeSshCommand(
         sessionId,
-        `cd -- ${shellQuote(remotePath)} && (${remoteRefsProbe}) && ${listUnpushed} || true`,
+        `cd -- ${quoteRemoteShellPath(remotePath)} && (${remoteRefsProbe}) && ${listUnpushed} || true`,
       );
       return new Set(
         output
@@ -1450,7 +1450,7 @@ export const remoteDiscoverGitRepos = async (
         const branch = (
           await executeSshCommand(
             sessionId,
-            `cd -- ${shellQuote(remotePath)} && (git -c core.quotepath=false -c safe.directory=* rev-parse --abbrev-ref HEAD) || true`,
+            `cd -- ${quoteRemoteShellPath(remotePath)} && (git -c core.quotepath=false -c safe.directory=* rev-parse --abbrev-ref HEAD) || true`,
           )
         ).trim();
         return !branch || branch === "HEAD" ? "" : branch;
