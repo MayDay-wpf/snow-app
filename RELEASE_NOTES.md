@@ -1,5 +1,24 @@
 # Release Notes
 
+## v0.6.4
+
+### New Features
+
+- **ComfyUI Local Workflows**: connect a local ComfyUI instance with workflow profiles, workbench parameter controls and reproducible drawing history; the drawing settings panel edits and previews workflows.
+- **Computer Use Enhancements**: screenshots attach the foreground accessibility tree with ref-based targeting; new read-only `windows` / `tree` actions and background `invoke` / `set-value` via `windowId`.
+- **Auxiliary Model Request Options**: embedding, reranking and decision models accept custom request parameter overrides like the chat models.
+- **Project-Scoped Checkpoints**: the checkpoint switch is stored per project and configured from the input plus menu.
+- **Fork Tree in Sidebar**: forked conversations nest as a tree in chat lists.
+- **Also**: DeepSeek account balance in the quota panel; project tab context menu with bulk close; `Ctrl/Cmd + wheel` zoom in the file viewer; adjacent Bash calls batched in isolated shells; localized Edit menu and shared tab reordering.
+
+### Bug Fixes
+
+- The copy button no longer copies partial Markdown while a response is streaming.
+- SSH falls back to the home directory when `.ssh` is missing, and remote drive paths are quoted for the target shell.
+- Task manager panels scroll in short windows.
+- PTY resize debouncing applies only on Windows and the initial size is synced.
+- Drawing overlays render in a portal, and library empty states fit their layouts.
+
 ## v0.6.3
 
 ### New Features
