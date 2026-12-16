@@ -332,7 +332,8 @@ const retainPendingStream = (
   }, remaining);
 };
 
-export const callMcpTool = async (
+const invokeStream = async (
+  channel: "mcp:call-tool" | "comfyui:call-workbench",
   toolFullName: string,
   argsJson: string,
   projectId?: string,
@@ -367,7 +368,7 @@ export const callMcpTool = async (
     streams.set(streamId, state);
   try {
     const result: string = await ipcRenderer.invoke(
-      "mcp:call-tool",
+      channel,
       toolFullName,
       argsJson,
       projectId,
@@ -402,3 +403,10 @@ export const callMcpTool = async (
     throw error;
   }
 };
+
+// Both exports share the stream lifecycle, not a renderer-selectable channel.
+export const callMcpTool = invokeStream.bind(null, "mcp:call-tool");
+export const callComfyWorkbench: typeof callMcpTool = invokeStream.bind(
+  null,
+  "comfyui:call-workbench",
+);

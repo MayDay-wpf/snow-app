@@ -87,6 +87,14 @@ export type ModelCapabilities = {
   supportsMarkup: boolean;
   /** 质量选项（空数组 = 隐藏质量控件）。 */
   qualityOptions: QualityOption[];
+  /**
+   * 参数由用户工作流决定（ComfyUI 原生直连）。
+   *
+   * 置位时绘图台只保留「正面词 + 参考图 + 生成」的最小表单：尺寸 / 质量 /
+   * 数量 / 背景 / 保真度 / 流式 / 思考 / 搜索 / 格式 / 压缩全部由工作流模板
+   * 决定，不做逐控件猜测。
+   */
+  workflowDriven?: boolean;
 };
 
 /** 官方质量选项取值 → i18n 标签 */
@@ -347,6 +355,47 @@ export const inferModelCapabilities = (
   model: string,
 ): ModelCapabilities => {
   const id = model.toLowerCase();
+
+  // ---- ComfyUI 原生直连：参数集合由用户选择的工作流决定 ----
+  // 工作台只保留「正面词 + 参考图 + 生成」；其余控件一律关闭，避免把工作流
+  // 参数误当 OpenAI 参数下发（尺寸/质量/数量在 ComfyUI 里由模板决定）。
+  if (provider === "comfyui") {
+    return {
+      sizeSystem: "openai-size",
+      ratios: [],
+      resolutions: [],
+      tiers: [],
+      fixedSizePresets: [],
+      // 参考图槽位由工作流决定：基线一律按「没有」处理，只有实时契约
+      // （comfyui-describe）确认存在 image 槽位时才打开入口。宁可少给不错给：
+      // 契约读取中 / 读不到时不该让用户上传一张注定被后端拒绝的图。
+      supportsReference: false,
+      maxReferenceImages: 0,
+      supportsTransparent: false,
+      supportsMultiCount: false,
+      maxCount: 1,
+      supportsThinking: false,
+      thinkingOptions: [],
+      supportsImageSearch: false,
+      supportsWebSearch: false,
+      supportsOutputFormat: false,
+      supportsCompression: false,
+      supportsBackground: false,
+      supportsFidelity: false,
+      supportsSeed: true,
+      // 负向词是否可编辑由实时契约决定（workflowNegative 输入）；基线先关，
+      // 契约就绪后 comfyControls.negativeWritable 会把它打开。
+      supportsNegativePrompt: false,
+      supportsStream: false,
+      qualityOptions: [],
+      // 原生工作流只接受契约开放的输入，不继承云端模型专属参数。
+      supportsGif: false,
+      supportsSvg: false,
+      supportsComplexity: false,
+      supportsMarkup: false,
+      workflowDriven: true,
+    };
+  }
 
   if (provider === "gemini") {
     // imagen 系列与 gemini-2.5-flash-image：仅文生图（不支持参考图/编辑）

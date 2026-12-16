@@ -23,6 +23,11 @@ import {
   type ImageGenErrorKind,
 } from "../mainContent/chatMessages/toolCalls/imagegenUtils";
 import type { DrawingGalleryItem, StreamingImageItem } from "./drawingTypes";
+import { resolveLibraryDataUrl, resolveUploadDataUrl } from "./LibraryImage";
+import { drawingAnimation, type DrawingAnimation } from "./drawingAnimation";
+import { drawingLabels } from "./drawingLabels";
+import type { drawingResultSummary } from "./drawingWorkbenchText";
+import "./drawingLayout.css";
 
 /** 流式预览图项。 */
 export type { StreamingImageItem };
@@ -46,6 +51,7 @@ export type DrawingCanvasAreaProps = {
   onOpenImageGenSettings?: () => void;
   resultRawText: string | null;
   resultItems: CanvasGalleryItem[];
+  resultSummary?: ReturnType<typeof drawingResultSummary>;
   lastDurationMs: number;
   saving: boolean;
   handleSaveAll: () => Promise<void>;
@@ -194,6 +200,49 @@ const GenerativeSkeletonCard = memo(function GenerativeSkeletonCard({
   );
 });
 
+/** 只为成品检查帧结构。后缀和 MIME 仅用于限制本地 IPC 读取，不请求远程地址。 */
+const AnimationBadge = memo(function AnimationBadge({
+  item,
+}: {
+  item: CanvasGalleryItem;
+}) {
+  const { locale } = useI18n();
+  const [result, setResult] = useState<{
+    item: CanvasGalleryItem;
+    format: DrawingAnimation;
+  } | null>(null);
+  useEffect(() => {
+    const path = item.path || item.image?.path;
+    const mime = item.image?.mimeType ?? item.record?.mimeType;
+    let active = true;
+    const check = (data: string | null): void => {
+      if (!active || !data) return;
+      const format = drawingAnimation(data);
+      if (format) setResult({ item, format });
+    };
+    if (!path) {
+      check(item.image?.data || item.src);
+    } else if (
+      /\.(gif|webp)$/i.test(path) ||
+      /^image\/(gif|webp)$/i.test(mime ?? "")
+    ) {
+      if (path.startsWith("image/"))
+        void resolveLibraryDataUrl(path).then(check);
+      else if (path.startsWith("upload/"))
+        void resolveUploadDataUrl(path).then(check);
+    }
+    return () => {
+      active = false;
+    };
+  }, [item]);
+
+  return result?.item === item ? (
+    <span className="ai-drawing-animated">
+      {drawingLabels[locale].animated} · {result.format}
+    </span>
+  ) : null;
+});
+
 export const DrawingCanvasArea = memo(function DrawingCanvasArea({
   isGenerating,
   streamingItems,
@@ -206,6 +255,7 @@ export const DrawingCanvasArea = memo(function DrawingCanvasArea({
   onOpenImageGenSettings,
   resultRawText,
   resultItems,
+  resultSummary,
   lastDurationMs,
   saving,
   handleSaveAll,
@@ -377,6 +427,17 @@ export const DrawingCanvasArea = memo(function DrawingCanvasArea({
           </button>
         </div>
 
+        {resultSummary?.partialNote && (
+          <div className="ai-drawing-result-partial" role="status">
+            <AlertCircle size={14} strokeWidth={1.8} aria-hidden />
+            <span>{resultSummary.partialNote}</span>
+          </div>
+        )}
+        {resultSummary?.stageText && (
+          <div className="ai-drawing-stage-values">
+            {resultSummary.stageText}
+          </div>
+        )}
         <div className="ai-drawing-gallery">
           {resultItems.map((item, itemIdx) => (
             <div
@@ -394,6 +455,7 @@ export const DrawingCanvasArea = memo(function DrawingCanvasArea({
               {/* 成品卡片角标序号 */}
               <div className="ai-drawing-gallery-item-badge">
                 {String(itemIdx + 1).padStart(2, "0")}
+                <AnimationBadge item={item} />
               </div>
               <div className="ai-drawing-gallery-actions">
                 <button

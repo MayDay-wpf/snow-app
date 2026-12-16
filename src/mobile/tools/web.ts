@@ -26,7 +26,16 @@
  * 纯文本展示（不做外跳链接）；未登记的操作 / 无法解析的输入返回 null 交给兜底卡。
  */
 import type { SnowRemoteToolCall } from "../../renderer/types/remoteControl";
-import { t } from "../i18n";
+import { localeBcp47, t } from "../i18n";
+import { parseDrawingJson } from "../../shared/drawingJson";
+import {
+  displaySeed,
+  historyRows,
+  imageGenErrorMessage,
+  partialFailureNote,
+  readImageGenHistory,
+  type ImageGenHistory,
+} from "../../renderer/components/mainContent/chatMessages/toolCalls/imagegenHistory";
 import { iconMarkup, type MobileIconName } from "../icons";
 import type { ToolModule } from "./types";
 import {
@@ -687,7 +696,7 @@ type ImageGenArgs = {
   outputFormat?: string;
   outputCompression?: number;
   n?: number;
-  seed?: number;
+  seed?: number | string;
   personGeneration?: string;
   inputFidelity?: string;
   background?: string;
@@ -704,7 +713,7 @@ type ImageGenArgs = {
 
 type GenImage = { data: string; mimeType: string; path?: string };
 
-type ImageGenResult =
+type ImageGenResult = { history?: ImageGenHistory } & (
   | {
       kind: "ok";
       imageCount: number;
@@ -715,15 +724,26 @@ type ImageGenResult =
     }
   | { kind: "error"; message: string }
   | { kind: "raw"; text: string }
-  | { kind: "none" };
+  | { kind: "none" }
+);
 
 /** 持久化时 image block 的 base64 被占位符替换，图片追加为 `@@image:…@@`（data URL 或 upload/ 路径）。 */
 const INLINE_IMAGE_TAG_RE = /@@image:([^@]+)@@/g;
 
 const PLACEHOLDER_DATA = "[attached as multimodal image]";
 
+const parseImageGenRecord = (raw?: string): JsonRecord | null => {
+  if (!raw) return null;
+  try {
+    const value = parseDrawingJson(raw, "imagegen");
+    return isRecord(value) ? value : null;
+  } catch {
+    return null;
+  }
+};
+
 const parseImageGenArgs = (raw?: string): ImageGenArgs | null => {
-  const record = parseJsonRecord(raw);
+  const record = parseImageGenRecord(raw);
   if (!record) return null;
   const prompt = readString(record, "prompt");
   if (prompt === undefined || prompt.trim() === "") return null;
@@ -747,7 +767,7 @@ const parseImageGenArgs = (raw?: string): ImageGenArgs | null => {
     outputFormat: optional(readString(record, "outputFormat")),
     outputCompression: readNumber(record, "outputCompression"),
     n: readNumber(record, "n"),
-    seed: readNumber(record, "seed"),
+    seed: displaySeed(record.seed),
     personGeneration: optional(readString(record, "personGeneration")),
     inputFidelity: optional(readString(record, "inputFidelity")),
     background: optional(readString(record, "background")),
@@ -761,7 +781,7 @@ const parseImageGenArgs = (raw?: string): ImageGenArgs | null => {
   };
 };
 
-const parseImageGenResult = (raw?: string): ImageGenResult => {
+export const parseImageGenResult = (raw?: string): ImageGenResult => {
   if (!raw) return { kind: "none" };
 
   const inlineDataUrls: string[] = [];
@@ -772,11 +792,15 @@ const parseImageGenResult = (raw?: string): ImageGenResult => {
     })
     .trim();
 
-  const record = parseJsonRecord(stripped);
+  const record = parseImageGenRecord(stripped);
   if (!record) return { kind: "raw", text: raw };
 
-  const error = readString(record, "error");
-  if (error) return { kind: "error", message: error };
+  const history = readImageGenHistory(record);
+  const error = imageGenErrorMessage(record);
+  if (error !== undefined) return { kind: "error", message: error, history };
+  if (record.status === "pending" && typeof record.taskId === "string") {
+    return { kind: "none", history };
+  }
 
   const images: GenImage[] = [];
   for (const block of records(readArray(record, "content"))) {
@@ -795,11 +819,12 @@ const parseImageGenResult = (raw?: string): ImageGenResult => {
   );
 
   if (images.length === 0 && remoteUrls.length === 0) {
-    return { kind: "raw", text: raw };
+    return { kind: "raw", text: raw, history };
   }
 
   return {
     kind: "ok",
+    history,
     imageCount:
       readNumber(record, "imageCount") ?? images.length + remoteUrls.length,
     images,
@@ -933,16 +958,10 @@ const imageGenErrorBlock = (message: string): HTMLElement => {
   return wrap;
 };
 
-/** 部分失败摘要：contentPreview 尾部由 Rust 追加的「X/Y parallel requests failed: …」。 */
-const partialFailure = (preview: string): string => {
-  const match = /(\d+\/\d+ parallel requests failed: [\s\S]*)$/.exec(preview);
-  return match ? match[1] : "";
-};
-
 const renderImageGen = (tool: SnowRemoteToolCall): HTMLElement | null => {
   const args = parseImageGenArgs(tool.arguments);
   const result = parseImageGenResult(tool.result);
-  if (!args && result.kind === "raw") return null; // 交给兜底卡展示原文
+  if (!args && result.kind === "raw" && !result.history) return null;
   const prompt = args?.prompt ?? "";
   const body = document.createDocumentFragment();
 
@@ -952,8 +971,20 @@ const renderImageGen = (tool: SnowRemoteToolCall): HTMLElement | null => {
         icon: "sparkles",
       }),
     );
-    const flags = imageGenFlags(args);
+    const stages = result.history?.stageValues;
+    const flags = imageGenFlags({
+      ...args,
+      seed: stages?.seed || stages?.noise_seed ? undefined : args.seed,
+      size:
+        stages?.width || stages?.height || stages?.size ? undefined : args.size,
+    });
     if (flags.length > 0) body.append(flagsHost(...flags));
+  }
+
+  if (result.history) {
+    const rows = historyRows(result.history, localeBcp47());
+    if (rows.length)
+      body.append(paramsHost(...rows.map(([key, value]) => kv(key, value))));
   }
 
   if (result.kind === "error") {
@@ -984,7 +1015,11 @@ const renderImageGen = (tool: SnowRemoteToolCall): HTMLElement | null => {
       body.append(noteRow("empty", "image", tr("imagegen.noImages")));
     }
 
-    const failure = partialFailure(result.contentPreview);
+    const failure = partialFailureNote(
+      result.history,
+      result.contentPreview,
+      localeBcp47(),
+    );
     if (failure)
       body.append(warnRow(`${tr("imagegen.partialFailed")} ${failure}`));
 

@@ -562,7 +562,23 @@ export const METADATA_DOMAINS: MetadataDomainDefinition[] = [
   {
     id: "imageLibrary",
     collect: async () => ({
-      images: await safe(() => window.snow.listImageLibrary()),
+      // 固定旧版图库字段，避免本地预设快照和未来新增字段自动进入插件域。
+      images: await safe(async () =>
+        (await window.snow.listImageLibrary()).map((image) => ({
+          id: image.id,
+          relativePath: image.relativePath,
+          fileName: image.fileName,
+          mimeType: image.mimeType,
+          sizeBytes: image.sizeBytes,
+          width: image.width,
+          height: image.height,
+          prompt: image.prompt,
+          model: image.model,
+          provider: image.provider,
+          createdAt: image.createdAt,
+          albumId: image.albumId,
+        })),
+      ),
       albums: await safe(() => window.snow.listImageAlbums()),
       directory: await safe(() => window.snow.getImageLibraryDir()),
     }),

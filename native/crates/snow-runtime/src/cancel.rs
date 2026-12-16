@@ -62,7 +62,7 @@ pub fn register_stream(stream_id: &str, token: CancellationToken) {
     });
 }
 
-/// Trigger cancellation for the given stream id and remove the token from the registry.
+/// Cancel a stream. Only tool execution handles remain registered until cleanup.
 ///
 /// If the token has not been registered yet (the stream is still in the
 /// initial HTTP request phase), the id is added to a pre-cancelled set so
@@ -70,8 +70,15 @@ pub fn register_stream(stream_id: &str, token: CancellationToken) {
 ///
 /// Returns `true` if a token was found and cancelled, `false` otherwise.
 pub fn cancel_stream(stream_id: &str) -> bool {
+    // Tool executions may be polled after cancellation (queued ComfyUI jobs).
+    // Keep their handle until unregister; ordinary streams still remove on cancel.
     let cancelled = with_registry(|registry| {
-        if let Some(token) = registry.remove(stream_id) {
+        let token = if stream_id.starts_with(TOOL_EXECUTION_PREFIX) {
+            registry.get(stream_id).cloned()
+        } else {
+            registry.remove(stream_id)
+        };
+        if let Some(token) = token {
             token.cancel();
             true
         } else {
@@ -261,8 +268,17 @@ pub fn register_tool_execution(tool_execution_id: &str) -> CancellationToken {
     create_and_register(&format!("{TOOL_EXECUTION_PREFIX}{tool_execution_id}"))
 }
 
-/// Trigger cancellation for a tool execution and remove its token from the
-/// registry.  Returns `true` if a token was found and cancelled.
+/// Register another handle for the same operation. In particular, a queued image
+/// task must observe a stop issued via the tool handle before admission finished.
+pub fn register_tool_execution_alias(tool_execution_id: &str, token: &CancellationToken) {
+    let key = format!("{TOOL_EXECUTION_PREFIX}{tool_execution_id}");
+    register_stream(&key, token.clone());
+    if with_pre_cancelled(|set| set.remove(&key)) {
+        token.cancel();
+    }
+}
+
+/// Trigger cancellation for a tool execution. The handle lives until unregister.
 pub fn cancel_tool_execution(tool_execution_id: &str) -> bool {
     cancel_tool_execution_with_reason(tool_execution_id, "user")
 }
@@ -337,4 +353,46 @@ pub fn request_tool_detach(tool_execution_id: &str) -> bool {
         map.insert(tool_execution_id.to_string(), "detach".to_string());
     });
     cancel_stream(&key)
+}
+
+/// Read the token of a tool execution by its **raw** id (the one handed to the
+/// executor), applying the registry prefix internally.  Callers that only hold
+/// the execution id must use this instead of `get_token`, which expects the
+/// fully-prefixed key and would silently return `None` here.
+pub fn get_tool_execution_token(tool_execution_id: &str) -> Option<CancellationToken> {
+    get_token(&format!("{TOOL_EXECUTION_PREFIX}{tool_execution_id}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cancelling_a_regular_stream_still_removes_its_handle() {
+        let id = "test-cancel-regular-stream";
+        let token = CancellationToken::new();
+        register_stream(id, token.clone());
+        assert!(cancel_stream(id));
+        assert!(token.is_cancelled());
+        assert!(get_token(id).is_none());
+    }
+
+    /// Tool execution 的 raw id 必须能通过专用函数读到（带 `tool:` 前缀）。
+    #[test]
+    fn tool_execution_token_uses_the_prefixed_key() {
+        let id = "test-tool-execution-token";
+        register_tool_execution(id);
+        assert!(get_tool_execution_token(id).is_some());
+        // 直接用无前缀的 get_token 不应命中。
+        assert!(get_token(id).is_none());
+        assert!(cancel_tool_execution(id));
+        assert!(cancel_tool_execution(id));
+        assert!(
+            get_tool_execution_token(id)
+                .map(|token| token.is_cancelled())
+                .unwrap_or(false)
+        );
+        unregister_tool_execution(id);
+        assert!(get_tool_execution_token(id).is_none());
+    }
 }

@@ -1528,6 +1528,13 @@ export const zhTW = {
   "markdown.link.openExternal": "在系統瀏覽器開啟",
   "toolCall.imagegen.name": "生圖",
   "toolCall.imagegen.prompt": "提示詞",
+  "toolCall.imagegen.positivePrompt": "正向提示詞",
+  "toolCall.imagegen.fromTemplate": "模板",
+  "toolCall.imagegen.fromRequest": "請求",
+  "toolCall.imagegen.expand": "展開",
+  "toolCall.imagegen.collapse": "收合",
+  "toolCall.imagegen.copyPrompt": "複製提示詞",
+  "toolCall.imagegen.promptCopied": "已複製",
   "toolCall.imagegen.prompts": "{{count}} 個提示詞",
   "toolCall.imagegen.refGroups": "共 {{count}} 組參考圖",
   "toolCall.imagegen.model": "模型",
@@ -1556,6 +1563,20 @@ export const zhTW = {
   "toolCall.imagegen.close": "關閉",
   "toolCall.imagegen.generatedImage": "生成的圖片",
   "toolCall.imagegen.remoteUrls": "遠端圖片連結",
+  "toolCall.imagegen.effectiveParams": "生效參數",
+  "toolCall.imagegen.negativePrompt": "負向提示詞",
+  "toolCall.imagegen.workflow": "工作流",
+  "toolCall.imagegen.steps": "步數",
+  "toolCall.imagegen.cfg": "CFG",
+  "toolCall.imagegen.workflowDetails": "工作流詳情",
+  "toolCall.imagegen.workflowSize": "工作流尺寸",
+  "toolCall.imagegen.appliedParams": "實際提交",
+  "toolCall.imagegen.paramDiff": "請求 → 提交",
+  "toolCall.imagegen.diffNotice": "{{count}} 項參數未按請求提交",
+  "toolCall.imagegen.seedFromTemplate": "模板 seed",
+  "toolCall.imagegen.seedFromRequest": "請求 seed",
+  "toolCall.imagegen.seedStart": "起始 seed",
+  "toolCall.imagegen.referenceSlots": "參考圖落點",
   "toolCall.imagegen.remoteFailed": "遠端圖片載入失敗（連結可能已失效）",
   "toolCall.imagegen.partialFailed": "部分圖片生成失敗：",
   "toolCall.imagegen.retry": "重試生成",
@@ -2348,6 +2369,59 @@ export const zhTW = {
   "settings.imagegenCap.capDeprecated": "已棄用（2026-08-17 關停）",
   "settings.imagegenCap.capTextToImageOnly": "僅文生圖",
   "settings.imagegenMultiModelsGroup": "繪圖模型配置",
+  "settings.imagegenComfyWorkflowsGroup": "工作流",
+  "settings.imagegenComfyWorkflowsHint":
+    "一個渠道可以掛多個工作流；每個工作流有自己的參數、檢查結果與預設身份。",
+  "settings.imagegenComfyAddWorkflow": "新增工作流",
+  "settings.imagegenComfyWorkflowConfigured": "已新增",
+  "settings.imagegenComfyWorkflowFilter": "搜尋工作流…",
+  "settings.imagegenComfyWorkflowNoMatch": "沒有符合的工作流。",
+  "settings.imagegenComfyWorkflowFallback": "工作流",
+  "settings.imagegenComfyNewWorkflow": "新工作流",
+  "settings.imagegenComfyExpert":
+    "專家設定（通常不需要）：參數映射 / Agent 權限 / 任務契約",
+  "settings.imagegenComfySizeHint":
+    "留空 = 沿用工作流模板尺寸；只有顯式填寫 WIDTHxHEIGHT 才會覆蓋模板值",
+  "settings.imagegenComfySizePlaceholder": "留空 = 沿用模板",
+  "settings.imagegenComfyCurrentWorkflow": "目前工作流",
+  "settings.imagegenComfyNotSelected": "尚未選擇工作流",
+  "settings.imagegenComfyChooseOrReplace": "選擇/更換",
+  "settings.imagegenComfyChooseWorkflow": "選擇工作流",
+  "settings.imagegenComfyManageWorkflows": "管理已接入的工作流（{{count}}）",
+  "settings.imagegenComfyManageTitle": "已接入的工作流",
+  "settings.imagegenComfyManageHint":
+    "接入另一張會保留目前項目；不會在 ComfyUI 新建畫布，也不會自動接入未選擇的工作流。",
+  "settings.imagegenComfyAttachAnother": "接入另一張（保留目前）",
+  "settings.imagegenComfyAttachPlaceholder": "接入另一張工作流（保留目前）…",
+  "settings.imagegenComfyReplaceWorkflow": "更換目前工作流",
+  "settings.imagegenComfyReplaceHint": "選擇後會替換目前這一項，不會新增。",
+  "settings.imagegenComfyPickerCancel": "取消",
+  "settings.imagegenComfyModelId": "模型 ID",
+  "settings.imagegenComfySource": "來源",
+  "settings.imagegenComfySourceCanvas": "ComfyUI 畫布",
+  "settings.imagegenComfySourceLibrary": "Snow 已匯入",
+  "settings.imagegenComfySourceInline": "內嵌 JSON",
+  "settings.imagegenComfyCopyMissing":
+    "本機工作流副本不存在或已被刪除：{{name}}；請重新選擇或從畫布重新匯入。",
+  "settings.imagegenComfyServiceIdle": "尚未偵測",
+  "settings.imagegenComfyServiceChecking": "檢查中…",
+  "settings.imagegenComfyServiceUnreachable": "無法連線",
+  "settings.imagegenComfyServiceRetry": "重試",
+  "settings.imagegenComfyServiceRecheck": "重新偵測",
+  "settings.imagegenComfyServiceHint":
+    "無法連線 ComfyUI；本機副本仍可檢視，但暫不能出圖。",
+  "settings.imagegenComfyReadiness": "檢查結果",
+  "settings.imagegenComfyPickFirst": "選擇工作流後顯示檢查結果",
+  "settings.imagegenComfyCheckPending":
+    "尚未檢查；重新整理或重新選擇工作流後會讀取節點與模型清單",
+  "settings.imagegenComfyServiceConnected": "ComfyUI 已連線",
+  "settings.imagegenComfyServiceUnverified": "未能確認服務連線",
+  "settings.imagegenComfyReady": "預檢通過",
+  "settings.imagegenComfyOffline": "僅完成離線分析",
+  "settings.imagegenComfyNotReady": "有阻斷項",
+  "settings.imagegenComfyIssueDetails": "檢視缺失項",
+  "settings.imagegenComfyReadinessHint":
+    "檢查結果只說明圖與目前服務是否可用，不會修改工作流；參數映射與 Agent 權限在「專家設定」裡調整。",
   "settings.imagegenMultiModelsHint":
     "一個渠道連線可配置多個繪圖模型，每個模型獨立配置其預設尺寸、質量、思考強度與專屬提示詞。",
   "settings.imagegenAddModel": "新增模型",
@@ -2542,7 +2616,7 @@ export const zhTW = {
     "確定刪除這張圖片嗎？會話中的對應圖片也會一併移除。",
   "settings.imageLibraryMigrateTitle": "遷移圖片",
   "settings.imageLibraryMigrateConfirm":
-    "圖片庫中的圖片將遷移到：{{dir}}。遷移完成前不會刪除原圖片，中途取消或失敗會自動回滾。",
+    "複製圖庫至 {{dir}}，驗證成功後切換目錄。原檔會保留並繼續占用舊磁碟空間；不會覆寫內容不同的同名檔案。取消或失敗時只回收可確認安全的新副本。",
   "settings.imageLibraryMigrateStart": "開始遷移",
   "settings.imageLibraryMigrateProgress": "正在遷移圖片 {{current}}/{{total}}",
   "settings.imageLibraryMigrateRollingBack": "正在回滾…",
@@ -6077,6 +6151,14 @@ export const zhTW = {
   "rightPanel.aiDrawing.seed": "種子",
   "rightPanel.aiDrawing.seedPlaceholder": "留空隨機",
   "rightPanel.aiDrawing.seedHint": "相同種子可重現相似結果",
+  "rightPanel.aiDrawing.seedPlaceholderWorkflow": "留空沿用工作流",
+  "rightPanel.aiDrawing.seedHintWorkflow":
+    "留空時使用工作流範本裡的種子；填寫則覆蓋",
+  "rightPanel.aiDrawing.workflow": "工作流",
+  "rightPanel.aiDrawing.entryReselect":
+    "之前選擇的模型已不可用，請重新選擇後再生成",
+  "rightPanel.aiDrawing.refUnreadable":
+    "有參考圖讀取失敗，已取消本次提交；請重新選擇該圖片或移除後再試",
   "rightPanel.aiDrawing.count": "數量",
   "rightPanel.aiDrawing.countRandom": "隨機 (1~8)",
   "rightPanel.aiDrawing.randomCountHint": "隨機抽取 1~8 張",
@@ -6116,6 +6198,8 @@ export const zhTW = {
   "rightPanel.aiDrawing.modelNoImageSearch": "目前模型不支援圖片搜尋",
   "rightPanel.aiDrawing.modelUnsupportedRef":
     "目前模型不支援圖生圖，參考圖將在產生時忽略",
+  "rightPanel.aiDrawing.refUnsupportedWorkflow":
+    "目前工作流沒有參考圖輸入，參考圖不會被提交；請移除參考圖或換一張支援圖生圖的工作流",
   "rightPanel.aiDrawing.uploadImage": "上傳參考圖",
   "rightPanel.aiDrawing.uploadHint":
     "上傳本機圖片作為參考圖（圖生圖），不會進入圖庫",
@@ -6162,7 +6246,80 @@ export const zhTW = {
     "生成失敗，可調整提示詞或參數後重試；若持續失敗請查看下方錯誤詳情。",
   "rightPanel.aiDrawing.cancel": "取消",
   "rightPanel.aiDrawing.cancelHint":
-    "放棄等待並丟棄本次結果（後台請求會繼續完成，但結果將被忽略）",
+    "取消目前生成：排隊中的任務會被移除，執行中的任務會讓引擎按任務中斷",
+  "rightPanel.aiDrawing.stopping": "正在停止…",
+  "rightPanel.aiDrawing.stoppingHint": "已請求取消，等待後端確認清理結果",
+  "rightPanel.aiDrawing.cancelOutcome.interrupted":
+    "已中斷：引擎接受了定向取消，GPU 已釋放",
+  "rightPanel.aiDrawing.cancelOutcome.removedFromQueue":
+    "已從佇列移除：任務還沒開始執行就被刪掉了",
+  "rightPanel.aiDrawing.cancelOutcome.alreadyFinished":
+    "取消前任務已經結束，結果（若有）已在圖庫歷史裡",
+  "rightPanel.aiDrawing.cancelOutcome.engineStillRunning":
+    "Snow 已停止等待，但這個引擎版本不支援按任務取消，任務仍在引擎裡執行",
+  "rightPanel.aiDrawing.cancelOutcome.unknown": "已停止等待；清理結果：",
+  "rightPanel.aiDrawing.cancelOutcome.dismiss": "關閉",
+  "rightPanel.aiDrawing.layout.field": "佈局",
+  "rightPanel.aiDrawing.layout.stateCustom": "自訂佈局 · {{count}} 個區塊",
+  "rightPanel.aiDrawing.layout.stateTemplate": "使用工作流範本佈局",
+  "rightPanel.aiDrawing.layout.edit": "編輯佈局",
+  "rightPanel.aiDrawing.layout.useTemplate": "改用範本",
+  "rightPanel.aiDrawing.layout.title": "佈局編輯",
+  "rightPanel.aiDrawing.layout.canvasTab": "畫布",
+  "rightPanel.aiDrawing.layout.canvasHint":
+    "在空白處拖曳新建框；拖框體移動，拖角柄縮放",
+  "rightPanel.aiDrawing.layout.addItem": "新增條目",
+  "rightPanel.aiDrawing.layout.removeItem": "刪除條目",
+  "rightPanel.aiDrawing.layout.fieldLabel": "類型",
+  "rightPanel.aiDrawing.layout.fieldCaption": "描述 caption（必填）",
+  "rightPanel.aiDrawing.layout.fieldText": "文字內容 text（必填）",
+  "rightPanel.aiDrawing.layout.fieldBox": "像素角點 [x1, y1, x2, y2]",
+  "rightPanel.aiDrawing.layout.itemLimit": "最多 16 個條目，請先刪除一個再新增",
+  "rightPanel.aiDrawing.layout.vertical": "直排",
+  "rightPanel.aiDrawing.layout.valid": "佈局有效",
+  "rightPanel.aiDrawing.layout.cancel": "取消",
+  "rightPanel.aiDrawing.layout.apply": "套用",
+  "rightPanel.aiDrawing.layout.jsonApply": "套用 JSON",
+  "rightPanel.aiDrawing.layout.jsonInvalid": "JSON 無效",
+  "rightPanel.aiDrawing.layout.label.object": "物件",
+  "rightPanel.aiDrawing.layout.label.text": "文字",
+  "rightPanel.aiDrawing.layout.label.character": "角色",
+  "rightPanel.aiDrawing.layout.err.badLayout":
+    "佈局必須是含有 items 陣列的物件",
+  "rightPanel.aiDrawing.layout.err.badSize":
+    "畫布 width 和 height 必須為正整數",
+  "rightPanel.aiDrawing.layout.err.badLayoutCaption":
+    "佈局頂層的 caption 必須是字串",
+  "rightPanel.aiDrawing.layout.err.mixedLayout":
+    "請從佈局頂層移除 bbox、bbox_coord_space 和 bbox_format，只用條目中的像素 box",
+  "rightPanel.aiDrawing.layout.err.empty": "items 至少需要 1 個條目",
+  "rightPanel.aiDrawing.layout.participation": "生成狀態",
+  "rightPanel.aiDrawing.layout.included": "參與生成",
+  "rightPanel.aiDrawing.layout.excluded": "已停用",
+  "rightPanel.aiDrawing.layout.err.noEnabled": "至少需要一個參與生成的項目",
+  "rightPanel.aiDrawing.layout.err.badEnabled": "第 {{index}} 個項目的 enabled 必須是布林值",
+  "rightPanel.aiDrawing.layout.err.tooMany":
+    "items 最多允許 16 個條目，請移除多餘條目",
+  "rightPanel.aiDrawing.layout.err.badItem": "第 {{index}} 個條目必須是物件",
+  "rightPanel.aiDrawing.layout.err.badLabel":
+    "第 {{index}} 個條目：label 只能是 object、text 或 character",
+  "rightPanel.aiDrawing.layout.err.mixedItem":
+    "第 {{index}} 個條目：請移除 bbox、bbox_coord_space 和 bbox_format，只用像素 box",
+  "rightPanel.aiDrawing.layout.err.badBox":
+    "第 {{index}} 個條目：box 必須是 4 個整數像素角點值 [x1, y1, x2, y2]",
+  "rightPanel.aiDrawing.layout.err.boxOrder":
+    "第 {{index}} 個條目：box 必須符合 0 ≤ x1 < x2 且 0 ≤ y1 < y2",
+  "rightPanel.aiDrawing.layout.err.boxBounds":
+    "第 {{index}} 個條目：box 超出畫布，請檢查畫布尺寸和右下角座標",
+  "rightPanel.aiDrawing.layout.err.boxTooSmall":
+    "第 {{index}} 個條目：box 的寬和高都不能小於 8 px",
+  "rightPanel.aiDrawing.layout.err.captionRequired":
+    "第 {{index}} 個條目：描述 caption 必須是非空字串，文字框也要填寫",
+  "rightPanel.aiDrawing.layout.err.badText":
+    "第 {{index}} 個條目：text 必須是字串",
+  "rightPanel.aiDrawing.layout.err.textRequired":
+    "第 {{index}} 個條目：文字框還需填寫文字內容 text（非空字串）",
+  "rightPanel.aiDrawing.layout.err.unknown": "佈局無效",
   "rightPanel.aiDrawing.streamOffCount": "數量大於 1 時不支援串流預覽",
   "rightPanel.aiDrawing.streamOffRef": "圖生圖不支援串流預覽",
   "rightPanel.aiDrawing.examplesTitle": "試試這些",
@@ -6186,6 +6343,8 @@ export const zhTW = {
     "提示詞中用 {{Image N}} 引用第 N 張參考圖（點擊縮圖可插入）",
   "rightPanel.aiDrawing.refPlaceholderOutOfRange":
     "{{refs}} 引用了不存在的參考圖（目前共 {{count}} 張）",
+  "rightPanel.aiDrawing.refLimitExceeded":
+    "該工作流最多支援 {{count}} 張參考圖",
   "rightPanel.aiDrawing.refOpenImage": "點擊查看參考圖",
   "rightPanel.aiDrawing.refChipLabel": "圖片 {{n}}",
   "rightPanel.aiDrawing.refPickerTitle": "插入參考圖引用",
@@ -7798,6 +7957,57 @@ export const zhTW = {
   "projectCodebase.embedding.errorAt": "失敗於 {{time}}",
   "settings.systemLogsModuleFilter": "依模組篩選",
   "settings.systemLogsModuleAll": "全部模組",
+  // ---- ComfyUI 繪圖工作台 / 設定頁 ----
+  "rightPanel.aiDrawing.workflowRecommended": "推薦：{{value}}",
+  "rightPanel.aiDrawing.workflowRange": "允許範圍：{{range}}",
+  "rightPanel.aiDrawing.workflowTemplateValue": "模板 {{value}}",
+  "rightPanel.aiDrawing.workflowTemplateDefault": "沿用模板",
+  "rightPanel.aiDrawing.workflowContractRefBlocked":
+    "工作流參數還沒讀到，暫時只能提交純提示詞；請移除參考圖後重試，或點參數區的重新整理按鈕重新讀取",
+  "rightPanel.aiDrawing.workflowSize": "尺寸",
+  "rightPanel.aiDrawing.workflowSizeDefault": "預設 {{size}}",
+  "rightPanel.aiDrawing.workflowSizeNotAllowed":
+    "尺寸 {{size}} 不在目前工作流的候選清單裡，請重新選擇",
+  "rightPanel.aiDrawing.workflowContractLoading": "正在讀取工作流參數…",
+  "rightPanel.aiDrawing.workflowContractReload":
+    "重新讀取工作流參數（改過工作流檔案後點這裡）",
+  "rightPanel.aiDrawing.workflowContractUnavailable":
+    "讀不到工作流參數（ComfyUI 未啟動？），目前只提供提示詞；點擊重試",
+  "rightPanel.aiDrawing.workflowNegative": "負向詞",
+  "rightPanel.aiDrawing.workflowNegativeTemplate": "留空沿用模板：{{value}}",
+  "rightPanel.aiDrawing.seedPlaceholderWorkflowRandom": "留空隨機",
+  "rightPanel.aiDrawing.seedHintWorkflowRandom":
+    "留空時每次生成都用新的隨機種子（實際值見結果參數）；填寫則固定，便於重現",
+  "rightPanel.aiDrawing.workflowLastSeed": "本次種子 {{seed}}",
+  "rightPanel.aiDrawing.workflowPinSeedHint":
+    "填入種子欄；之後每次生成都用這個種子，便於重現或只改其他參數",
+  "rightPanel.aiDrawing.workflowPinSeed": "固定此種子",
+  "rightPanel.aiDrawing.workflowUnpinSeedHint": "清空種子欄，恢復每次隨機",
+  "rightPanel.aiDrawing.workflowUnpinSeed": "恢復隨機",
+  "settings.imagegenChannelComfyui": "ComfyUI（本機）",
+  "settings.imagegenProviderComfyui": "ComfyUI（本機）",
+  "settings.imagegenComfyCanvasError": "ComfyUI 畫布工作流清單讀取失敗",
+  "settings.imagegenComfyFound": "已找到工作流",
+  "settings.imagegenComfyEmpty": "ComfyUI 沒有畫布工作流，工作流庫也是空的。",
+  "settings.imagegenComfyConverted": "工作流已轉換",
+  "settings.imagegenToggleMissingWorkflow":
+    "啟用這條管道前，請先選擇一個 ComfyUI 工作流（並保留模型 ID）。",
+  "settings.imagegenLocalEndpointNoModels":
+    "沒有拉到模型清單：該端點可能不提供 /v1/models。若它是自建的 OpenAI 相容工作流端點，請確認 Base URL 以 /v1 結尾；若你想連本機 ComfyUI，改用「ComfyUI（原生直連）」管道 —— 那條路不需要模型清單。",
+  "settings.imagegenComfyPulling": "讀取中…",
+  "settings.imagegenComfyPull": "重新整理清單",
+  "settings.imagegenComfyWorkflow": "ComfyUI 工作流",
+  "settings.imagegenComfyPullHint":
+    "重新讀取 ComfyUI 的工作流目錄（/userdata/workflows）與本機工作流庫",
+  "settings.imagegenComfyPick": "選擇工作流…",
+  "settings.imagegenComfyHint":
+    "工作流名稱直接來自 ComfyUI 自己的目錄（/userdata/workflows），選取後自動轉成 API 格式 —— 不需要安裝任何橋接外掛。",
+  "settings.imagegenComfyModelIdHint":
+    "ComfyUI 管道的「模型」就是工作流名稱：選一個工作流，模型 ID 自動就是它。",
+  "settings.imagegenComfyPickModel": "選擇一個 ComfyUI 工作流…",
+  "settings.imagegenComfyWorkflowBound":
+    "已由上面的模型選擇綁定；留空則直接拿模型名稱當工作流識別。",
+  "settings.imagegenComfyParamMap": "參數對映",
   "sidebar.workspaceSearch": "搜尋 / 切換專案",
   "sidebar.workspaceSearchHint": "搜尋專案名稱、路徑、標籤或拼音首字母",
   "sidebar.projectsTitle": "專案",

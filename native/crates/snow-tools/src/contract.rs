@@ -105,6 +105,7 @@ pub const BUILTIN_SERVER_IDS: &[&str] = &[
     "toolSearch",
     "websearch",
     "imagegen",
+    "comfyui",
     "codebase",
     "context",
     "browser",

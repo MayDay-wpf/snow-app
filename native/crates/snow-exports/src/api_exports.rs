@@ -900,8 +900,7 @@ pub async fn evaluate_sensitive_command_decision(
                 context_messages: u32::try_from(usage.messages).unwrap_or(u32::MAX),
                 context_truncated: usage.truncated,
                 context_empty: usage.empty,
-                preference_records: u32::try_from(verdict.preference_examples)
-                    .unwrap_or(u32::MAX),
+                preference_records: u32::try_from(verdict.preference_examples).unwrap_or(u32::MAX),
                 error: None,
             }
         }
@@ -915,8 +914,9 @@ pub async fn evaluate_sensitive_command_decision(
 pub async fn record_sensitive_command_feedback(feedback: String) -> napi::Result<bool> {
     let database_path = PathBuf::from(initialize_app_storage()?.database_path);
     tokio::task::spawn_blocking(move || -> napi::Result<bool> {
-        let assist =
-            crate::storage::services::system_settings::get_sensitive_command_assist(&database_path)?;
+        let assist = crate::storage::services::system_settings::get_sensitive_command_assist(
+            &database_path,
+        )?;
         if !assist.enabled || !assist.learn_preferences {
             return Ok(false);
         }
@@ -1000,11 +1000,11 @@ async fn mask_conversation_tool_outputs(
     let masked = futures::future::join_all(messages.iter().flat_map(|message| {
         message.tool_calls.iter().map(|call| async move {
             match call.output.as_deref() {
-                Some(output) => crate::mcp::privacy_mask::mask_tool_result_if_needed(
-                    &call.name, output,
-                )
-                .await
-                .map(Some),
+                Some(output) => {
+                    crate::mcp::privacy_mask::mask_tool_result_if_needed(&call.name, output)
+                        .await
+                        .map(Some)
+                }
                 None => Ok(None),
             }
         })
@@ -1016,7 +1016,9 @@ async fn mask_conversation_tool_outputs(
         for call in &mut message.tool_calls {
             if let Some(result) = masked.next() {
                 call.output = result.map_err(|error| {
-                    format!("Failed to apply privacy filtering to the conversation context: {error}")
+                    format!(
+                        "Failed to apply privacy filtering to the conversation context: {error}"
+                    )
                 })?;
             }
         }
@@ -1051,8 +1053,7 @@ pub async fn call_mcp_tool(
     conversation_id: Option<String>,
     model_request_id: Option<String>,
 ) -> napi::Result<String> {
-    let cancellable =
-        crate::mcp::tools::begin_external_tool_execution(&tool_full_name, &on_chunk);
+    let cancellable = crate::mcp::tools::begin_external_tool_execution(&tool_full_name, &on_chunk);
     let execution = call_tool(
         tool_full_name,
         args_json,
@@ -1070,6 +1071,7 @@ pub async fn call_mcp_tool(
         sub_agent_allowed_tools,
         conversation_id,
         model_request_id,
+        false, // MCP arguments (including source and __snow*) never grant workbench authority.
     );
     let Some((tool_execution_id, cancel_token)) = cancellable else {
         return crate::utils::panic_guard::guard_panic(execution).await;
@@ -1116,4 +1118,277 @@ pub async fn validate_workflow_graph(
             format!("Failed to execute validate_workflow_graph: {e}"),
         )
     })?
+}
+
+#[napi(
+    ts_args_type = "toolFullName: string, argsJson: string, projectId: string | undefined, checkpointIds: string[] | undefined, checkpointWorkDir: string | undefined, sensitiveAuthorizationToken: string | undefined, onChunk: (chunk: BashStreamChunk) => void, onBrowserCommand: (command: BrowserCommand) => Promise<string>, onWebSearchCommand: (command: WebSearchCommand) => Promise<string>, onUserQuestion: (question: UserQuestionCommand) => Promise<string>, onAppControl: (command: AppControlCommand) => Promise<string>, onRemoteWorkspaceCommand: (command: RemoteWorkspaceCommand) => Promise<string>, onTerminalCommand: (command: TerminalCommand) => Promise<string>, subAgentAllowedTools: string[] | undefined, conversationId: string | undefined, modelRequestId?: string",
+    ts_return_type = "Promise<string>"
+)]
+pub async fn call_comfy_workbench(
+    tool_full_name: String,
+    args_json: String,
+    project_id: Option<String>,
+    checkpoint_ids: Option<Vec<String>>,
+    checkpoint_work_dir: Option<String>,
+    sensitive_authorization_token: Option<String>,
+    on_chunk: BashStreamCallback,
+    on_browser_command: BrowserCommandCallback,
+    on_websearch_command: WebSearchCommandCallback,
+    on_user_question: UserQuestionCallback,
+    on_app_control: AppControlCallback,
+    on_remote_workspace_command: RemoteWorkspaceCallback,
+    on_terminal_command: TerminalCommandCallback,
+    sub_agent_allowed_tools: Option<Vec<String>>,
+    conversation_id: Option<String>,
+    model_request_id: Option<String>,
+) -> napi::Result<String> {
+    if tool_full_name != "imagegen-generate" || sub_agent_allowed_tools.is_some() {
+        return Err(Error::from_reason("Invalid ComfyUI workbench invocation"));
+    }
+    let execution = call_tool(
+        tool_full_name,
+        args_json,
+        project_id,
+        checkpoint_ids.unwrap_or_default(),
+        checkpoint_work_dir,
+        sensitive_authorization_token,
+        on_chunk,
+        on_browser_command,
+        on_websearch_command,
+        on_user_question,
+        on_app_control,
+        on_remote_workspace_command,
+        on_terminal_command,
+        sub_agent_allowed_tools,
+        conversation_id,
+        model_request_id,
+        true,
+    );
+    crate::utils::panic_guard::guard_panic(execution).await
+}
+
+/// 仅向本地工作台返回可回填的字段，原始图不进入 IPC、MCP 和插件。
+#[napi]
+pub async fn read_comfy_snapshot(image_id: String) -> napi::Result<String> {
+    tokio::task::spawn_blocking(move || {
+        let mut data =
+            snow_storage_services::services::image_library::read_workflow_snapshot(&image_id)?;
+        let fields = data
+            .as_object_mut()
+            .ok_or_else(|| Error::from_reason("Invalid workflow snapshot"))?;
+        fields.retain(|name, _| {
+            matches!(
+                name.as_str(),
+                "channelId"
+                    | "model"
+                    | "profileId"
+                    | "profileRevision"
+                    | "workflowHash"
+                    | "executionHash"
+                    | "workbenchExecutionHash"
+                    | "snapshotId"
+                    | "prompt"
+                    | "negativePrompt"
+                    | "seed"
+                    | "size"
+                    | "params"
+                    | "images"
+            )
+        });
+        Ok(data.to_string())
+    })
+    .await
+    .map_err(|_| Error::from_reason("Unable to read workflow snapshot"))?
+}
+
+// 只导出图本身，不经过 JS 的 JSON 解析（尤其是 u64 种子），不改绑定或运行工作流。
+fn write_comfy_snapshot(snapshot: &Value, path: &std::path::Path) -> napi::Result<()> {
+    use std::io::Write;
+    let invalid = || Error::from_reason("Invalid workflow export");
+    let name = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .ok_or_else(invalid)?;
+    if !path.is_absolute()
+        || name.len() <= ".api.json".len()
+        || !name.to_ascii_lowercase().ends_with(".api.json")
+        || name.contains(':')
+        || path
+            .components()
+            .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        return Err(invalid());
+    }
+    #[cfg(windows)]
+    if !matches!(path.components().next(), Some(std::path::Component::Prefix(p))
+        if matches!(p.kind(), std::path::Prefix::Disk(_)))
+        || path.components().any(
+            |c| matches!(c, std::path::Component::Normal(s) if s.to_string_lossy().contains(':')),
+        )
+    {
+        return Err(invalid());
+    }
+    let graph = &snapshot["graph"];
+    if !graph.as_object().is_some_and(|nodes| !nodes.is_empty()) {
+        return Err(invalid());
+    }
+    let mut canonical = graph.clone();
+    canonical.sort_all_objects();
+    if snapshot["workflowHash"]
+        != blake3::hash(canonical.to_string().as_bytes())
+            .to_hex()
+            .to_string()
+    {
+        return Err(invalid());
+    }
+    let bytes = serde_json::to_vec(graph).map_err(|_| invalid())?;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let failed = || Error::from_reason("Cannot create a new workflow copy");
+    let mut file = options.open(path).map_err(|_| failed())?;
+    file.write_all(&bytes)
+        .and_then(|_| file.sync_all())
+        .map_err(|_| failed())
+}
+
+#[napi]
+pub async fn export_comfy_snapshot(image_id: String, destination: String) -> napi::Result<()> {
+    tokio::task::spawn_blocking(move || {
+        let snapshot =
+            snow_storage_services::services::image_library::read_workflow_snapshot(&image_id)?;
+        write_comfy_snapshot(&snapshot, std::path::Path::new(&destination))
+    })
+    .await
+    .map_err(|_| Error::from_reason("Unable to export workflow snapshot"))?
+}
+
+// 存储层按图库关联和内容哈希校验、物化参考图。绝不接收 JS 路径；再次读取后
+// 复核实际字节，避免校验和预览之间被替换。整批返回，保留角色顺序及重复图。
+fn comfy_snapshot_references(snapshot: &Value, snapshot_id: &str) -> napi::Result<Vec<String>> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    use std::io::Read;
+    let invalid = || Error::from_reason("Invalid workflow reference");
+    if snapshot["snapshotId"].as_str() != Some(snapshot_id) {
+        return Err(invalid());
+    }
+    let images = snapshot["images"]
+        .as_array()
+        .filter(|v| v.len() <= 14)
+        .ok_or_else(invalid)?;
+    let mut remaining: u64 = 64 * 1024 * 1024;
+    let mut urls = Vec::with_capacity(images.len());
+    for image in images {
+        let path = std::path::Path::new(image["path"].as_str().ok_or_else(invalid)?);
+        let mime = image["mimeType"].as_str().ok_or_else(invalid)?;
+        let ext = match mime {
+            "image/png" => "png",
+            "image/jpeg" => "jpg",
+            "image/gif" => "gif",
+            "image/webp" => "webp",
+            "image/bmp" => "bmp",
+            _ => return Err(invalid()),
+        };
+        let meta = path.symlink_metadata().map_err(|_| invalid())?;
+        if !meta.is_file() || meta.len() > remaining.min(20 * 1024 * 1024) {
+            return Err(invalid());
+        }
+        let mut bytes = Vec::new();
+        std::fs::File::open(path)
+            .and_then(|f| f.take(meta.len() + 1).read_to_end(&mut bytes))
+            .map_err(|_| invalid())?;
+        let filename = format!("{}.{ext}", blake3::hash(&bytes).to_hex());
+        if bytes.len() as u64 != meta.len()
+            || path.file_name().and_then(|s| s.to_str()) != Some(filename.as_str())
+        {
+            return Err(invalid());
+        }
+        remaining -= meta.len();
+        urls.push(format!("data:{mime};base64,{}", STANDARD.encode(bytes)));
+    }
+    Ok(urls)
+}
+
+#[napi]
+pub async fn read_comfy_snapshot_references(
+    image_id: String,
+    snapshot_id: String,
+) -> napi::Result<Vec<String>> {
+    tokio::task::spawn_blocking(move || {
+        let snapshot =
+            snow_storage_services::services::image_library::read_workflow_snapshot(&image_id)?;
+        comfy_snapshot_references(&snapshot, &snapshot_id)
+    })
+    .await
+    .map_err(|_| Error::from_reason("Unable to read workflow references"))?
+}
+
+#[cfg(test)]
+mod comfy_snapshot_tests {
+    use super::{comfy_snapshot_references, write_comfy_snapshot};
+    use serde_json::json;
+    use std::fs;
+
+    #[test]
+    fn exports_only_original_graph_once() {
+        let graph = json!({"1":{"class_type":"Sampler", "inputs":{"seed":u64::MAX}}});
+        let digest = blake3::hash(graph.to_string().as_bytes())
+            .to_hex()
+            .to_string();
+        let mut snapshot = json!({"graph":graph,"workflowHash":digest,"prompt":"not exported"});
+        let path = std::env::temp_dir().join(format!("{}.api.json", uuid::Uuid::new_v4()));
+        assert!(write_comfy_snapshot(&snapshot, &path.with_extension("txt")).is_err());
+        assert!(
+            write_comfy_snapshot(&snapshot, std::path::Path::new("relative.api.json")).is_err()
+        );
+        write_comfy_snapshot(&snapshot, &path).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), graph.to_string());
+        fs::write(&path, "keep").unwrap();
+        assert!(write_comfy_snapshot(&snapshot, &path).is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "keep");
+        fs::remove_file(&path).unwrap();
+        snapshot["graph"]["1"]["inputs"]["seed"] = json!(1);
+        assert!(write_comfy_snapshot(&snapshot, &path).is_err());
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn references_reject_stale_snapshot_and_changed_cache() {
+        let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        fs::create_dir(&dir).unwrap();
+        let bytes = b"GIF89a";
+        let path = dir.join(format!("{}.gif", blake3::hash(bytes).to_hex()));
+        fs::write(&path, bytes).unwrap();
+        let item = json!({"path":path,"mimeType":"image/gif"});
+        let snapshot = json!({"snapshotId":"id","images":[item,item]});
+        assert!(comfy_snapshot_references(&snapshot, "stale").is_err());
+        let urls = comfy_snapshot_references(&snapshot, "id").unwrap();
+        assert_eq!(urls, vec!["data:image/gif;base64,R0lGODlh"; 2]);
+        fs::write(&path, b"GIF87a").unwrap();
+        assert!(comfy_snapshot_references(&snapshot, "id").is_err());
+        fs::remove_file(path).unwrap();
+        fs::remove_dir(dir).unwrap();
+    }
+}
+
+/// Only the trusted main frame may request a saved layout. Never an MCP tool.
+#[napi]
+pub async fn read_comfy_layout_template(
+    channel_id: String,
+    model: String,
+    workflow_hash: String,
+) -> napi::Result<String> {
+    tokio::task::spawn_blocking(move || {
+        crate::mcp::servers::imagegen::ImageGenService::read_comfy_layout_template(
+            &channel_id,
+            &model,
+            &workflow_hash,
+        )
+    })
+    .await
+    .map_err(|_| Error::from_reason("Unable to read the saved layout"))?
 }

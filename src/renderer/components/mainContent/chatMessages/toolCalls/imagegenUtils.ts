@@ -8,6 +8,17 @@
 /** 上游服务商不支持单次调用多图（n>1 / prompts 数组）时，多图场景完全由
  *  并行独立调用构成；本文件同时支撑两种数据形态的解析。 */
 
+import {
+  drawingJson,
+  parseDrawingJson,
+} from "../../../../../shared/drawingJson";
+import {
+  displaySeed,
+  imageGenErrorMessage,
+  isWorkflowHistory,
+  readImageGenHistory,
+  type ImageGenHistory,
+} from "./imagegenHistory";
 import { localImageProxyUrl } from "../../../../utils/imageProxyUrl";
 import {
   IMAGE_DATA_PLACEHOLDER,
@@ -16,6 +27,10 @@ import {
 
 export type ParsedImageGenArgs = {
   prompt: string;
+  /** 请求显式给出的负向提示词（ComfyUI 等按工作流出图的 provider 才会用）。 */
+  negativePrompt?: string;
+  /** 工作流专属参数（`cfg` / `steps` / 点号键等）：仅用于判断请求是否覆盖了模板值。 */
+  params?: Record<string, unknown>;
   /** 执行模式：auto / sync / async */
   mode?: string;
   /** 逐请求不同提示词（一次调用生成多张不同设计稿）；提供时覆盖 n */
@@ -27,13 +42,15 @@ export type ParsedImageGenArgs = {
   outputCompression?: number;
   n?: number;
   provider?: string;
+  /** 请求自带约束时即使错误结果没有版本也要允许用户显式解除。 */
+  hasVersionConstraint?: boolean;
   personGeneration?: string;
   webSearch?: boolean;
   stream?: boolean;
   inputFidelity?: string;
   background?: string;
   moderation?: string;
-  seed?: number;
+  seed?: number | string;
   thinkingLevel?: string;
   imageSearch?: boolean;
   images?: Array<{
@@ -59,6 +76,70 @@ export type GeneratedImage = {
   path?: string;
 };
 
+/**
+ * ComfyUI 生效参数摘要：后端从**注入后的工作流**读回，而不是回显请求参数。
+ *
+ * `seed` 可能由引擎随机生成、尺寸可能被模板锁定、锁定语义保留模板值 ——
+ * 这些值前端无法自行推算，只能由后端提供。
+ */
+/** 实际写进提交图的工作流专属参数（从提交图读回，不是回显请求）。 */
+export type AppliedWorkflowParam = {
+  name: string;
+  value: unknown;
+  target?: string;
+  description?: string;
+};
+
+/** 请求值与被提交值不一致的条目：只有不一致时才展示。 */
+export type ImageParamDiff = {
+  name: string;
+  requested: unknown;
+  effective: unknown;
+  reason?: string;
+};
+
+/** 参考图对应的注入落点（`9.image` 这类点号路径）。 */
+export type ReferenceSlot = { index: number; target?: string };
+
+export type EffectiveImageParams = {
+  stageValues?: ImageGenHistory["stageValues"];
+  workflow?: string;
+  prompt?: string;
+  negative?: string;
+  /**
+   * seed：超过 JS Number 安全整数（2^53-1）时后端用十进制字符串传递，
+   * 否则前端会把 9007199254740993 显示成 9007199254740992。
+   * 旧后端的数字形式仍然兼容。
+   */
+  seed?: number | string;
+  /** seed 来源：请求显式给出，或保留工作流模板值。 */
+  seedSource?: "request" | "template";
+  width?: number;
+  height?: number;
+  steps?: number;
+  cfg?: number;
+  /** `params` 里真正写进提交图的工作流专属参数。 */
+  applied?: AppliedWorkflowParam[];
+  /** 请求与提交不一致的条目。 */
+  diff?: ImageParamDiff[];
+  /** 参考图落点。 */
+  referenceSlots?: ReferenceSlot[];
+};
+
+/** 参数值展示：长字符串/对象截断，避免详情区被整份 JSON 撑爆。 */
+export const formatParamValue = (value: unknown, max = 160): string => {
+  if (value === null || value === undefined) {
+    return "—";
+  }
+  const text =
+    typeof value === "string"
+      ? value
+      : typeof value === "number" || typeof value === "boolean"
+        ? String(value)
+        : (drawingJson(value) ?? String(value));
+  return text.length > max ? `${text.slice(0, max)}…` : text;
+};
+
 /** 生成图片的展示地址：落盘引用经 img-proxy 按需读盘，渲染进程不持有图片数据。 */
 export const generatedImageSrc = (image: GeneratedImage): string =>
   image.path
@@ -77,7 +158,11 @@ export const referenceImageSrc = (image: {
       ? localImageProxyUrl(image.path)
       : "";
 
-export type ParsedImageGenResult =
+export type ParsedImageGenResult = {
+  history?: ImageGenHistory;
+} & ImageGenOutcome;
+
+type ImageGenOutcome =
   | {
       type: "success";
       prompt: string;
@@ -86,6 +171,8 @@ export type ParsedImageGenResult =
       images: GeneratedImage[];
       remoteUrls: string[];
       contentPreview: string;
+      /** ComfyUI 等按工作流出图的 provider 才有：最终实际提交的参数。 */
+      effectiveParams?: EffectiveImageParams;
     }
   | {
       type: "pending";
@@ -113,18 +200,60 @@ export type LightboxTarget =
 export const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
+/** 重跑只从完整请求读取，不把展示用字符串写回数字字段。 */
+export const parseImageGenRequest = (
+  argsJson: string,
+): Record<string, unknown> => {
+  const args = parseDrawingJson(argsJson, "imagegen");
+  if (!isRecord(args))
+    throw new Error("imagegen arguments must be a JSON object");
+  return args;
+};
+
+/** 重跑路由与失败卡片必须使用相同的工作流判据。 */
+export const isWorkflowRequest = (args: Record<string, unknown>): boolean =>
+  (typeof args.provider === "string" &&
+    args.provider.trim().toLowerCase() === "comfyui") ||
+  "workflowChannelId" in args ||
+  "workflowProfileId" in args ||
+  "workflowHash" in args ||
+  "executionHash" in args ||
+  "profileRevision" in args;
+
+/** 仅投影到 UI 的自由结构字段；差异明细等下游仍使用普通 JSON.stringify。 */
+const displayParam = (value: unknown): unknown => {
+  if (typeof value === "bigint") return String(value);
+  if (Array.isArray(value)) return value.map(displayParam);
+  if (isRecord(value)) return displayParams(value);
+  return value;
+};
+
+const displayParams = (
+  params: Record<string, unknown>,
+): Record<string, unknown> =>
+  Object.fromEntries(
+    Object.entries(params).map(([key, value]) => [key, displayParam(value)]),
+  );
+
 export const parseImageGenArgs = (args: string): ParsedImageGenArgs | null => {
   try {
-    const parsed: unknown = JSON.parse(args);
+    const parsed = parseImageGenRequest(args);
+    const workflow = isWorkflowRequest(parsed);
+    const prompt = typeof parsed.prompt === "string" ? parsed.prompt : "";
+    // 纯图处理工作流允许省略提示词；路由和版本信息仍可用于失败重试。
+    if (!prompt.trim() && !workflow) return null;
+    const result: ParsedImageGenArgs = { prompt };
+    if (workflow) result.hasVersionConstraint = true;
     if (
-      !isRecord(parsed) ||
-      typeof parsed.prompt !== "string" ||
-      parsed.prompt.trim() === ""
+      typeof parsed.negativePrompt === "string" &&
+      parsed.negativePrompt.trim() !== ""
     ) {
-      return null;
+      result.negativePrompt = parsed.negativePrompt;
     }
-
-    const result: ParsedImageGenArgs = { prompt: parsed.prompt };
+    if (isRecord(parsed.params) && Object.keys(parsed.params).length > 0) {
+      // 这里仅供界面展示；复制和重跑使用完整请求。
+      result.params = displayParams(parsed.params);
+    }
     if (typeof parsed.mode === "string") {
       result.mode = parsed.mode;
     }
@@ -149,9 +278,8 @@ export const parseImageGenArgs = (args: string): ParsedImageGenArgs | null => {
     if (typeof parsed.provider === "string" && parsed.provider.trim() !== "") {
       result.provider = parsed.provider;
     }
-    if (typeof parsed.seed === "number") {
-      result.seed = parsed.seed;
-    }
+    const seed = displaySeed(parsed.seed);
+    if (seed !== undefined) result.seed = seed;
     if (typeof parsed.thinkingLevel === "string") {
       result.thinkingLevel = parsed.thinkingLevel;
     }
@@ -257,6 +385,132 @@ export const parseImageGenArgs = (args: string): ParsedImageGenArgs | null => {
   }
 };
 
+/** 解析后端返回的生效参数摘要；没有有效字段时返回 undefined（不伪造默认值）。 */
+const parseEffectiveParams = (
+  receipt: Record<string, unknown>,
+  stages?: ImageGenHistory["stageValues"],
+): EffectiveImageParams | undefined => {
+  // 原生终态将明细与 effectiveParams 并列；旧嵌套记录仍可展示。
+  const nested = isRecord(receipt.effectiveParams)
+    ? receipt.effectiveParams
+    : {};
+  const raw: Record<string, unknown> = {
+    ...nested,
+    applied: Array.isArray(receipt.appliedParams)
+      ? receipt.appliedParams
+      : nested.applied,
+    diff: Array.isArray(receipt.paramDiff) ? receipt.paramDiff : nested.diff,
+    referenceSlots: Array.isArray(receipt.referenceSlots)
+      ? receipt.referenceSlots
+      : nested.referenceSlots,
+  };
+  const parsed: EffectiveImageParams = {};
+  if (typeof raw.workflow === "string" && raw.workflow.trim() !== "") {
+    parsed.workflow = raw.workflow;
+  }
+  if (typeof raw.prompt === "string") {
+    parsed.prompt = raw.prompt;
+  }
+  if (typeof raw.negative === "string") {
+    parsed.negative = raw.negative;
+  }
+  const seed = displaySeed(raw.seed, true);
+  if (seed !== undefined) parsed.seed = seed;
+  if (typeof raw.width === "number") {
+    parsed.width = raw.width;
+  }
+  if (typeof raw.height === "number") {
+    parsed.height = raw.height;
+  }
+  if (typeof raw.steps === "number") {
+    parsed.steps = raw.steps;
+  }
+  if (typeof raw.cfg === "number") {
+    parsed.cfg = raw.cfg;
+  }
+  if (
+    seed !== undefined &&
+    (raw.seedSource === "request" || raw.seedSource === "template")
+  ) {
+    parsed.seedSource = raw.seedSource;
+  }
+  if (Array.isArray(raw.applied)) {
+    const applied: AppliedWorkflowParam[] = [];
+    for (const item of raw.applied) {
+      if (
+        isRecord(item) &&
+        typeof item.name === "string" &&
+        item.name.trim() !== ""
+      ) {
+        applied.push({
+          name: item.name,
+          value: displayParam(item.value),
+          target: typeof item.target === "string" ? item.target : undefined,
+          description:
+            typeof item.description === "string" &&
+            item.description.trim() !== ""
+              ? item.description
+              : undefined,
+        });
+      }
+    }
+    if (applied.length > 0) {
+      parsed.applied = applied;
+    }
+  }
+  if (Array.isArray(raw.diff)) {
+    const diff: ImageParamDiff[] = [];
+    for (const item of raw.diff) {
+      if (
+        isRecord(item) &&
+        typeof item.name === "string" &&
+        item.name.trim() !== ""
+      ) {
+        diff.push({
+          name: item.name,
+          requested: displayParam(item.requested),
+          effective: displayParam(item.effective),
+          reason: typeof item.reason === "string" ? item.reason : undefined,
+        });
+      }
+    }
+    if (diff.length > 0) {
+      parsed.diff = diff;
+    }
+  }
+  if (Array.isArray(raw.referenceSlots)) {
+    const slots: ReferenceSlot[] = [];
+    for (const item of raw.referenceSlots) {
+      if (isRecord(item) && typeof item.index === "number") {
+        slots.push({
+          index: item.index,
+          target: typeof item.target === "string" ? item.target : undefined,
+        });
+      }
+    }
+    if (slots.length > 0) {
+      parsed.referenceSlots = slots;
+    }
+  }
+  // 多阶段回执优先于旧的首阶段标量。保留标记，让图注也不会回退到请求值。
+  if (stages) {
+    parsed.stageValues = stages;
+    if (stages.seed || stages.noise_seed) {
+      delete parsed.seed;
+      delete parsed.seedSource;
+    }
+    if (stages.steps) delete parsed.steps;
+    if (stages.cfg) delete parsed.cfg;
+    if (stages.width || stages.height || stages.size) {
+      delete parsed.width;
+      delete parsed.height;
+    }
+    if (stages.prompt) delete parsed.prompt;
+    if (stages.negative) delete parsed.negative;
+  }
+  return Object.keys(parsed).length > 0 ? parsed : undefined;
+};
+
 export const parseImageGenResult = (
   result: string | undefined,
 ): ParsedImageGenResult => {
@@ -270,16 +524,17 @@ export const parseImageGenResult = (
   const { text: stripped, values: inlineValues } = stripInlineImageTags(result);
 
   try {
-    const parsed: unknown = JSON.parse(stripped);
+    const parsed = parseDrawingJson(stripped, "imagegen");
     if (!isRecord(parsed)) {
       return { type: "raw", text: result };
     }
-    if (typeof parsed.error === "string") {
-      return { type: "error", message: parsed.error };
-    }
+    const history = readImageGenHistory(parsed);
+    const error = imageGenErrorMessage(parsed);
+    if (error !== undefined) return { type: "error", message: error, history };
     if (parsed.status === "pending" && typeof parsed.taskId === "string") {
       return {
         type: "pending",
+        history,
         taskId: parsed.taskId,
         prompt: typeof parsed.prompt === "string" ? parsed.prompt : "",
         message: typeof parsed.message === "string" ? parsed.message : "",
@@ -313,10 +568,8 @@ export const parseImageGenResult = (
             typeof block.path === "string" ? block.path.trim() : "";
           if (inlineValue?.startsWith("data:")) {
             const comma = inlineValue.indexOf(",");
-            images.push({
-              data: comma > 0 ? inlineValue.slice(comma + 1) : "",
-              mimeType,
-            });
+            const inline = comma > 0 ? inlineValue.slice(comma + 1) : "";
+            if (inline) images.push({ data: inline, mimeType });
           } else if (inlineValue || (isPlaceholder && blockPath)) {
             // 落盘引用（image/ 图库、upload/ 上传）：渲染时经 img-proxy 读盘
             images.push({
@@ -324,7 +577,8 @@ export const parseImageGenResult = (
               mimeType,
               path: inlineValue ?? blockPath,
             });
-          } else {
+          } else if (!isPlaceholder && data.trim()) {
+            // 无附件的占位符不是可用图片，不能进入图集变体。
             images.push({ data, mimeType });
           }
         }
@@ -340,11 +594,12 @@ export const parseImageGenResult = (
     }
 
     if (images.length === 0 && remoteUrls.length === 0) {
-      return { type: "raw", text: result };
+      return { type: "raw", text: result, history };
     }
 
     return {
       type: "success",
+      history,
       prompt: typeof parsed.prompt === "string" ? parsed.prompt : "",
       model: typeof parsed.model === "string" ? parsed.model : "",
       imageCount:
@@ -355,6 +610,7 @@ export const parseImageGenResult = (
       remoteUrls,
       contentPreview:
         typeof parsed.contentPreview === "string" ? parsed.contentPreview : "",
+      effectiveParams: parseEffectiveParams(parsed, history?.stageValues),
     };
   } catch {
     return { type: "raw", text: result };
@@ -363,6 +619,397 @@ export const parseImageGenResult = (
 
 export const truncateLabel = (value: string, max: number): string =>
   value.length > max ? `${value.slice(0, max)}...` : value;
+
+// ---------------------------------------------------------------------------
+// 提示词区（正向 / 负向）
+// ---------------------------------------------------------------------------
+
+/** 提示词来源：请求显式给出，或沿用了工作流模板值。 */
+export type PromptSource = "request" | "template";
+
+export type ResolvedPromptLine = { text: string; source: PromptSource };
+
+/**
+ * 负向提示词判定：生效值优先（引擎从提交图读回），其次请求参数。
+ *
+ * - 生效值与请求值一致 → 请求给的；
+ * - 生效值存在但与请求值不同 → 模板值（请求没覆盖，或覆盖后被工作流改写）；
+ * - 没有生效值（非工作流 provider）→ 退化为请求值。
+ *
+ * 没有负向词时返回 null，调用方不渲染该行（不伪造「空」占位）。
+ */
+export const resolveNegativePrompt = (
+  effective: EffectiveImageParams | undefined,
+  args: ParsedImageGenArgs | null,
+): ResolvedPromptLine | null => {
+  const fromEffective =
+    typeof effective?.negative === "string" ? effective.negative.trim() : "";
+  const fromRequest =
+    typeof args?.negativePrompt === "string" ? args.negativePrompt.trim() : "";
+  if (fromEffective) {
+    return {
+      text: fromEffective,
+      source:
+        fromRequest && fromRequest === fromEffective ? "request" : "template",
+    };
+  }
+  if (fromRequest) {
+    return { text: fromRequest, source: "request" };
+  }
+  return null;
+};
+
+/** 正向提示词来源：工作流模式且请求未给 prompt 覆盖时为模板值。 */
+export const resolvePromptSource = (
+  effective: EffectiveImageParams | undefined,
+  args: ParsedImageGenArgs | null,
+): PromptSource | null => {
+  const fromEffective =
+    typeof effective?.prompt === "string" ? effective.prompt.trim() : "";
+  if (!fromEffective) {
+    return null;
+  }
+  const fromRequest = args?.prompt?.trim() ?? "";
+  return fromRequest && fromRequest === fromEffective ? "request" : "template";
+};
+
+// ---------------------------------------------------------------------------
+// 工作流展示名
+// ---------------------------------------------------------------------------
+
+/**
+ * 工作流展示名：去掉目录与 `.json` / `.api.json` 后缀，只留可读的模型名。
+ *
+ * 消息流里摊一整条绝对路径（`C:\Users\...\comfyui-workflows\anima-t2i.api.json`）
+ * 既占宽又无信息量；完整路径改由 title 承载，需要时悬停可见。
+ */
+export const workflowFileLabel = (workflow: string): string => {
+  const normalized = workflow.replace(/\\/g, "/");
+  const base = normalized.slice(normalized.lastIndexOf("/") + 1) || workflow;
+  return base.replace(/\.(api\.)?json$/i, "") || base;
+};
+
+// ---------------------------------------------------------------------------
+// 并行图集：逐格差异参数
+// ---------------------------------------------------------------------------
+
+/** 图集图注可对比的参数（顺序即展示顺序，保持稳定）。 */
+export type GallerySlotParamName = "seed" | "cfg" | "steps" | "size";
+
+export type GallerySlotInput = {
+  seed?: number | string;
+  cfg?: number;
+  steps?: number;
+  size?: string;
+};
+
+export type GallerySlotParam = { name: GallerySlotParamName; value: string };
+
+/** 验证过的变体种子上限：与 `Math.floor(Math.random() * 2_147_483_647)` 同域。 */
+export const VARIANT_SEED_MAX = 2_147_483_647;
+
+/** 变体种子：注入随机数源便于断言（默认 Math.random）。 */
+export const randomVariantSeed = (random: () => number = Math.random): number =>
+  Math.floor(random() * VARIANT_SEED_MAX);
+
+/**
+ * 变体参数：在原参数上覆盖 seed。
+ *
+ * 只替换 seed 一个字段 —— 尺寸 / 参考图 / 提示词全部沿用原请求，
+ * 这样「生成变体」得到的才是同一次意图的另一个采样，而不是新请求。
+ */
+export const withVariantSeed = (argsJson: string, seed: number): string =>
+  drawingJson({ ...parseImageGenRequest(argsJson), seed });
+
+type LibraryResolver = (path: string) => Promise<string | null>;
+
+/** 不信任历史回执中的绝对路径；图库 API 在原生层校验真实路径位于图库内。 */
+const referenceInput = async (
+  image: GeneratedImage,
+  resolve?: LibraryResolver,
+) => {
+  if (!image.path) {
+    if (!image.data || image.data === IMAGE_DATA_PLACEHOLDER)
+      throw new Error("Missing reference image");
+    return { data: image.data, mimeType: image.mimeType };
+  }
+  const path = image.path;
+  if (
+    !/^(image|upload)\/[\w.-]+(?:\/[\w.-]+)*\.(png|jpe?g|gif|webp|bmp)$/i.test(
+      path,
+    ) ||
+    path.includes("..") ||
+    path.includes("/./")
+  ) {
+    throw new Error("Invalid reference image path");
+  }
+  if (path.startsWith("upload/")) return { path, mimeType: image.mimeType };
+  if (!path.startsWith("image/") || !resolve)
+    throw new Error("Invalid library reference");
+  const url = await resolve(path);
+  const prefix = url?.match(
+    /^data:image\/(?:png|jpeg|webp|gif|bmp);base64,/i,
+  )?.[0];
+  if (!url || !prefix) throw new Error("Cannot read library image");
+  const data = url.slice(prefix.length);
+  // 图库 API 按扩展名标记 MIME，提交前仍按文件头确认类型。
+  if (
+    !data ||
+    data.length > 20 * 1024 * 1024 ||
+    data.length % 4 ||
+    /[^A-Za-z0-9+/=]/.test(data)
+  )
+    throw new Error("Invalid library image data or size");
+  const header = atob(data.slice(0, 16));
+  let mimeType: string;
+  if (header.startsWith("\x89PNG\r\n\x1a\n")) mimeType = "image/png";
+  else if (header.startsWith("\xff\xd8\xff")) mimeType = "image/jpeg";
+  else if (/^GIF8[79]a/.test(header)) mimeType = "image/gif";
+  else if (header.startsWith("RIFF") && header.slice(8, 12) === "WEBP")
+    mimeType = "image/webp";
+  else if (header.startsWith("BM")) mimeType = "image/bmp";
+  else throw new Error("Unrecognized library image format");
+  return { data, mimeType };
+};
+
+/** 单图编辑器不能为多槽工作流猜测底图，也不能丢弃其余输入。按原始数组判断，
+ * 不能使用已经滤掉占位符的展示数据。云端 markup 的标注层不算工作流输入槽。 */
+export const canReplaceReference = (
+  args: Record<string, unknown>,
+  result?: ParsedImageGenResult,
+): boolean => {
+  if (result && result.type !== "success") return false;
+  const history = result?.history;
+  if (history?.inputImageCount !== undefined && history.inputImageCount !== 1)
+    return false;
+  const slots = result?.effectiveParams?.referenceSlots;
+  if (slots && slots.length > 1) return false;
+  const workflow =
+    isWorkflowHistory(history) || isWorkflowRequest(args) || !!slots;
+  const maxImages = !workflow && args.markup === true ? 2 : 1;
+  if (Array.isArray(args.images) && args.images.length > maxImages)
+    return false;
+  if (Array.isArray(args.requestImages)) {
+    if (workflow && args.requestImages.length > 1) return false;
+    if (
+      args.requestImages.some(
+        (group) => !Array.isArray(group) || group.length > maxImages,
+      )
+    )
+      return false;
+  }
+  return true;
+};
+
+/** 换底图时不沿用前一张的蒙版、标注层、分组或仅文生图可用的输出选项。 */
+export const withReferenceImage = async (
+  argsJson: string,
+  image: GeneratedImage,
+  prompt: string,
+  resolve?: LibraryResolver,
+  result?: ParsedImageGenResult,
+): Promise<string> => {
+  const args = parseImageGenRequest(argsJson);
+  if (!canReplaceReference(args, result))
+    throw new Error("Reference replacement requires a single image input");
+  const reference = await referenceInput(image, resolve);
+  if (args.outputFormat === "svg" || args.outputFormat === "gif")
+    delete args.outputFormat;
+  return drawingJson({
+    ...args,
+    prompt: prompt.trim() || args.prompt || "",
+    images: [reference],
+    mask: undefined,
+    markup: undefined,
+    inputFidelity: undefined,
+    frameCount: undefined,
+    frameDurationMs: undefined,
+    requestImages: undefined,
+    n: 1,
+    prompts: undefined,
+  });
+};
+
+/** 图集复制使用各格当前请求；坏记录仍按原文复制，不影响其余格。 */
+export const galleryArgsText = (
+  calls: readonly { argsJson: string }[],
+): string => {
+  const list = calls.map(({ argsJson }) => {
+    try {
+      return parseDrawingJson(argsJson, "imagegen");
+    } catch {
+      return argsJson;
+    }
+  });
+  return drawingJson(list, 2);
+};
+
+// 忽略对象键顺序，但保留参数值中数组的顺序。比较完整明细，不用截断后的展示文案。
+const diffKey = (item: ImageParamDiff): string =>
+  JSON.stringify(item, (_key, value: unknown) =>
+    isRecord(value)
+      ? Object.fromEntries(
+          Object.keys(value)
+            .sort()
+            .map((key) => [key, value[key]]),
+        )
+      : value,
+  );
+
+/** 只有所有格子的差异清单相同才展示；缺少生效回执的格子也必须参与判断。 */
+export const galleryCommonDiff = (
+  entries: readonly { effective?: EffectiveImageParams }[],
+): ImageParamDiff[] | undefined => {
+  const first = entries[0]?.effective?.diff;
+  if (!first?.length) return undefined;
+  // 各格旧摘要可能同为首阶段值，不能因此把它当作所有阶段的共同差异。
+  if (
+    entries.some(({ effective }) =>
+      first.some((item) => effective?.stageValues?.[item.name]),
+    )
+  )
+    return undefined;
+  const ordered = first
+    .map((item) => ({ item, key: diffKey(item) }))
+    .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+  for (const { effective } of entries.slice(1)) {
+    if (effective?.diff?.length !== ordered.length) return undefined;
+    const keys = effective.diff.map(diffKey).sort();
+    if (keys.some((key, i) => key !== ordered[i].key)) return undefined;
+  }
+  return ordered.map(({ item }) => item);
+};
+
+/** 图集请求标签只取每格相同的标量，不把首格的渠道、模型或尺寸当作整批参数。 */
+export const galleryRequestTags = (
+  entries: readonly {
+    args: ParsedImageGenArgs | null;
+    effective?: EffectiveImageParams;
+  }[],
+): ParsedImageGenArgs | null => {
+  const first = entries[0]?.args;
+  if (!first) return null;
+  const tags = Object.entries(first).filter(
+    ([key, value]) =>
+      key !== "prompt" &&
+      key !== "seed" &&
+      typeof value !== "object" &&
+      entries.every(
+        ({ args, effective }) =>
+          args?.[key as keyof ParsedImageGenArgs] === value &&
+          (key !== "size" || gallerySlotParams(args, effective).size === value),
+      ),
+  );
+  return { prompt: "", ...Object.fromEntries(tags) };
+};
+
+/** 与逐格图注使用同一取值顺序；云端回执可没有 effectiveParams。 */
+export const galleryCommonSeed = (
+  entries: readonly {
+    args: ParsedImageGenArgs | null;
+    effective?: EffectiveImageParams;
+  }[],
+): Pick<EffectiveImageParams, "seed" | "seedSource"> | undefined => {
+  if (!entries.length) return undefined;
+  const { args, effective } = entries[0];
+  const seed = gallerySlotParams(args, effective).seed;
+  if (
+    seed === undefined ||
+    !entries.every(
+      (item) =>
+        String(gallerySlotParams(item.args, item.effective).seed) ===
+        String(seed),
+    )
+  )
+    return undefined;
+  const source = effective?.seedSource;
+  return source &&
+    entries.every((item) => item.effective?.seedSource === source)
+    ? { seed, seedSource: source }
+    : { seed };
+};
+
+/** 从一次调用的请求参数与生效参数里抽出图注要对比的字段（生效值优先）。 */
+export const gallerySlotParams = (
+  args: ParsedImageGenArgs | null,
+  effective?: EffectiveImageParams,
+): GallerySlotInput => {
+  const paramNumber = (key: string): number | undefined => {
+    const value = args?.params?.[key];
+    return typeof value === "number" ? value : undefined;
+  };
+  const stages = effective?.stageValues;
+  return {
+    seed:
+      stages?.seed || stages?.noise_seed
+        ? undefined
+        : (effective?.seed ?? args?.seed),
+    cfg: stages?.cfg ? undefined : (effective?.cfg ?? paramNumber("cfg")),
+    steps: stages?.steps
+      ? undefined
+      : (effective?.steps ?? paramNumber("steps")),
+    size:
+      stages?.width || stages?.height || stages?.size
+        ? undefined
+        : effective?.width !== undefined && effective?.height !== undefined
+          ? `${effective.width}×${effective.height}`
+          : args?.size,
+  };
+};
+
+/**
+ * 图集逐格差异参数：只有多格之间取值不同的项才返回。
+ *
+ * 单格图注只有一行空间，重复展示「两个格子都一样」的参数毫无意义；
+ * 一致的项交给工具栏的统计行，图注只承担「这一张和别张不一样在哪」。
+ */
+export const galleryVaryingParams = (
+  slots: GallerySlotInput[],
+): GallerySlotParam[][] => {
+  const names: GallerySlotParamName[] = ["seed", "cfg", "steps", "size"];
+  const keyOf = (slot: GallerySlotInput, name: GallerySlotParamName): string =>
+    slot[name] === undefined ? "\u0000" : String(slot[name]);
+  const differing = names.filter((name) => {
+    const values = new Set(slots.map((slot) => keyOf(slot, name)));
+    return values.size > 1;
+  });
+  return slots.map((slot) =>
+    differing
+      .filter((name) => slot[name] !== undefined)
+      .map((name) => ({ name, value: String(slot[name]) })),
+  );
+};
+
+/**
+ * 图集共同参数：所有格子取值一致且已定义的项。
+ *
+ * 与 `galleryVaryingParams` 互补 —— 一致的项提到工具栏统一展示一次，
+ * 差异项落到各自图注，避免同一组参数在页面上出现两遍。
+ */
+export const galleryCommonParams = (
+  slots: GallerySlotInput[],
+): GallerySlotParam[] => {
+  if (slots.length === 0) {
+    return [];
+  }
+  const names: GallerySlotParamName[] = ["seed", "cfg", "steps", "size"];
+  const result: GallerySlotParam[] = [];
+  for (const name of names) {
+    const first = slots[0][name];
+    if (first === undefined) {
+      continue;
+    }
+    const value = String(first);
+    if (
+      slots.every(
+        (slot) => slot[name] !== undefined && String(slot[name]) === value,
+      )
+    ) {
+      result.push({ name, value });
+    }
+  }
+  return result;
+};
 
 // ---------------------------------------------------------------------------
 // 失败原因分类与国际化

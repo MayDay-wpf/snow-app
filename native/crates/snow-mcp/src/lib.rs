@@ -1,5 +1,7 @@
 pub mod builtin;
 pub mod codebase_review;
+// ComfyUI 原生协议层：imagegen provider 与内置 comfyui 服务的共用实现。
+pub mod comfyui;
 pub use snow_tools::external;
 pub mod privacy_mask;
 pub mod servers;

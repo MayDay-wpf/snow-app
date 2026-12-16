@@ -35,14 +35,15 @@ export type SavableImageItem = {
 
 export type DrawingLightboxProps = {
   lightbox: {
-    items: any[];
+    items: LightboxGalleryItem[];
     index: number;
   } | null;
   closeLightbox: () => void;
   lightboxStep: (step: number) => void;
   saving: boolean;
-  handleSaveOne: (item: any) => Promise<void>;
-  handleUseAsReference: (record: any) => void;
+  handleSaveOne: (item: SavableImageItem) => Promise<void>;
+  canUseAsReference: boolean;
+  handleUseAsReference: (record: DrawingLibraryRecord) => void;
   formatTime: (iso: string) => string;
   renderLibraryImage: (props: {
     path?: string;
@@ -57,6 +58,7 @@ export const DrawingLightbox = memo(function DrawingLightbox({
   lightboxStep,
   saving,
   handleSaveOne,
+  canUseAsReference,
   handleUseAsReference,
   formatTime,
   renderLibraryImage,
@@ -238,7 +240,7 @@ export const DrawingLightbox = memo(function DrawingLightbox({
                   })}
             </span>
           </button>
-          {lightboxItem.record && (
+          {canUseAsReference && lightboxItem.record && (
             <button
               type="button"
               className="ai-drawing-lightbox-btn"

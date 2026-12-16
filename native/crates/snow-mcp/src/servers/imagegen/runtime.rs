@@ -22,10 +22,20 @@ struct TaskCancellation {
 }
 
 impl TaskCancellation {
-    fn new(task_id: &str) -> Self {
+    fn new(task_id: &str, tool_id: Option<&str>) -> Self {
+        use crate::api::cancel;
+        // An early stop may already be recorded. Alias the existing token instead
+        // of waiting on a second event, even when the outer invoke is about to end.
+        let token = match tool_id.and_then(cancel::get_tool_execution_token) {
+            Some(token) => {
+                cancel::register_tool_execution_alias(task_id, &token);
+                token
+            }
+            None => cancel::register_tool_execution(task_id),
+        };
         Self {
-            task_id: task_id.to_string(),
-            token: crate::api::cancel::register_tool_execution(task_id),
+            task_id: task_id.to_owned(),
+            token,
         }
     }
 }
@@ -60,11 +70,154 @@ impl Admission {
     }
 }
 
+// Resolve exactly as generation will, against the same saved snapshot. A name,
+// protocol alias, disabled item or ambiguous model must never select another graph.
+fn workbench_binding<'a>(
+    args: &Value,
+    settings: &'a ImageGenSettings,
+) -> napi::Result<(&'a ImageGenChannel, ImageGenModelItem)> {
+    let denied = || {
+        profile_runtime::invalid("Expected a unique enabled local ComfyUI binding and sync mode")
+    };
+    if args.get("mode").and_then(Value::as_str) != Some("sync") {
+        return Err(denied());
+    }
+    let (_, channel) = resolve_channel(args, settings).map_err(|_| denied())?;
+    let model = args
+        .get("model")
+        .and_then(Value::as_str)
+        .ok_or_else(denied)?
+        .trim();
+    let mut matches = channel.get_model_items().into_iter().filter(|item| {
+        item.model.trim().eq_ignore_ascii_case(model) || item.id.trim().eq_ignore_ascii_case(model)
+    });
+    let item = matches.next().ok_or_else(denied)?;
+    if matches.next().is_some()
+        || settings
+            .channels
+            .iter()
+            .filter(|c| c.id.eq_ignore_ascii_case(&channel.id))
+            .count()
+            != 1
+    {
+        return Err(denied());
+    }
+    profile_runtime::check_workbench_route(args, channel, Some(&item), &channel_base_url(channel))?;
+    Ok((channel, item))
+}
+
+const MAX_LAYOUT_BYTES: usize = 256 * 1024;
+
+fn saved_layout(
+    settings: &ImageGenSettings,
+    channel_id: &str,
+    model: &str,
+    expected_hash: &str,
+) -> napi::Result<String> {
+    use crate::comfyui::{
+        convert, effective, policy::ControlPolicy, policy::Exposure, profile, workflow,
+    };
+
+    let denied =
+        || profile_runtime::invalid("No authorized layout template for this saved workflow");
+    if expected_hash.len() != 64 || !expected_hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(denied());
+    }
+    let args = json!({"provider": channel_id, "model": model, "mode": "sync"});
+    let (channel, item) = workbench_binding(&args, settings)?;
+    // Never resolve user input as a path, or fall back to a canvas/network lookup.
+    let binding = [item.workflow.trim(), channel.workflow.trim()]
+        .into_iter()
+        .find(|value| !value.is_empty())
+        .ok_or_else(denied)?;
+    if binding.len() > workflow::MAX_WORKFLOW_BYTES {
+        return Err(denied());
+    }
+    let text = workflow::read_workflow_text(binding).map_err(|_| denied())?;
+    if text.len() > workflow::MAX_WORKFLOW_BYTES {
+        return Err(denied());
+    }
+    let graph: Value = serde_json::from_str(&text).map_err(|_| denied())?;
+    if profile::workflow_hash(&graph) != expected_hash {
+        return Err(profile_runtime::invalid(
+            "Workflow changed; refresh the workflow contract",
+        ));
+    }
+    let raw_map = if item.param_map.trim().is_empty() {
+        &channel.param_map
+    } else {
+        &item.param_map
+    };
+    let overrides = workflow::parse_param_map(raw_map).map_err(|_| denied())?;
+    let task = item.task_contract.as_ref();
+    let info = crate::servers::comfyui::cached_object_info(&channel.base_url);
+    let controls = effective::workbench_controls_with_info(
+        &graph,
+        &overrides,
+        item.agent_controls.as_ref(),
+        task,
+        info.as_ref(),
+    )
+    .map_err(|_| denied())?;
+    let policy = ControlPolicy::from_json(Some(&controls)).map_err(|_| denied())?;
+    let scope = profile::WorkflowScope::new(&graph, info.as_ref(), task);
+    let map = workflow::merge_param_map(convert::scoped_param_map(&scope), overrides);
+    let [target] = map.get("layout").ok_or_else(denied)?.as_slice() else {
+        return Err(denied());
+    };
+    let path = workflow::normalize_path(target);
+    // Only an actual literal layout socket on the active branch, not an alias to
+    // arbitrary JSON, a linked input, or another semantic's locked destination.
+    if policy.exposure_for("layout") == Exposure::Locked
+        || path
+            .split_once('.')
+            .is_none_or(|(_, field)| field != "inputs.layout")
+        || map.iter().any(|(key, paths)| {
+            key != "layout"
+                && paths
+                    .iter()
+                    .any(|p| workflow::normalize_path(p).eq_ignore_ascii_case(&path))
+        })
+        || !scope
+            .candidates_for(info.as_ref(), &policy)
+            .iter()
+            .any(|c| workflow::normalize_path(&c.path) == path && c.value_type == "object")
+    {
+        return Err(denied());
+    }
+    let layout = match workflow::read_path(&scope.graph, &path) {
+        Some(Value::String(text)) if text.len() <= MAX_LAYOUT_BYTES => {
+            serde_json::from_str::<Value>(text).map_err(|_| denied())?
+        }
+        Some(value @ Value::Object(_)) => value.clone(),
+        _ => return Err(denied()),
+    };
+    if !layout.is_object() {
+        return Err(denied());
+    }
+    let output = layout.to_string();
+    if output.len() > MAX_LAYOUT_BYTES {
+        return Err(denied());
+    }
+    Ok(output)
+}
+
 impl ImageGenService {
+    pub fn read_comfy_layout_template(
+        channel_id: &str,
+        model: &str,
+        hash: &str,
+    ) -> napi::Result<String> {
+        let settings = load_imagegen_settings()
+            .map_err(|_| Error::from_reason("Image settings unavailable"))?;
+        saved_layout(&settings, channel_id, model, hash)
+    }
+
     pub async fn execute_generate(
         &self,
         args: &Value,
         on_chunk: BashStreamCallback,
+        workbench: bool,
     ) -> napi::Result<Value> {
         let args = args.clone();
         // NAPI 3 TSFs are not Clone. One Arc owns the real callback through previews and terminal enqueue.
@@ -73,7 +226,7 @@ impl ImageGenService {
         let (finished_tx, finished_rx) = oneshot::channel();
         // Admission itself is detached so cancellation during SQLite's queued commit cannot orphan a task.
         tokio::spawn(async move {
-            let result = supervise(args, on_chunk, admission_tx).await;
+            let result = supervise(args, on_chunk, admission_tx, workbench).await;
             let _ = finished_tx.send(result);
         });
         let admission = admission_rx
@@ -131,6 +284,7 @@ async fn supervise(
     args: Value,
     on_chunk: Arc<BashStreamCallback>,
     admission_tx: oneshot::Sender<napi::Result<Admission>>,
+    workbench: bool,
 ) -> napi::Result<Value> {
     let setup = guard_panic(async {
         let (database_path, settings) = tokio::task::spawn_blocking(|| {
@@ -150,10 +304,11 @@ async fn supervise(
             .and_then(Value::as_str)
             .unwrap_or("")
             .to_string();
-        let asynchronous = settings
-            .as_ref()
-            .ok()
-            .is_some_and(|settings| options::asynchronous(&args, settings));
+        let asynchronous = !workbench
+            && settings
+                .as_ref()
+                .ok()
+                .is_some_and(|settings| options::asynchronous(&args, settings));
         let timeout_secs = settings
             .as_ref()
             .ok()
@@ -176,13 +331,35 @@ async fn supervise(
                     .unwrap_or(DEFAULT_N as u64) as usize
             })
             .clamp(1, MAX_PARALLEL_IMAGES);
-        let waves = count.div_ceil(concurrency) as u64;
+        // ComfyUI 逐张串行提交：预算按请求数算，否则多张请求会先耗尽
+        // 外层 budget，已收集的部分结果也可能被丢弃。
+        let serial = settings
+            .as_ref()
+            .ok()
+            .and_then(|settings| super::resolve_channel(&args, settings).ok())
+            .map(|(provider, _)| provider.eq_ignore_ascii_case("comfyui"))
+            .unwrap_or(false);
+        let waves = if serial {
+            count as u64
+        } else {
+            count.div_ceil(concurrency) as u64
+        };
         // Includes a bounded queue allowance, a single compatibility retry per image,
         // downloads, privacy and SQLite finalization. It never repeats a timed-out paid request.
+        // 串行 provider 的最大批次接近 `count * timeout`；固定 4 倍常量上限
+        // 会把 10×3600s 的批次提前掐断。串行时按实际最大批次给上限。
+        let hard_cap = if serial {
+            timeout_secs
+                .saturating_mul(count as u64)
+                .saturating_add(REMOTE_IMAGE_TIMEOUT_SECS.saturating_mul(count as u64))
+                .saturating_add(FINALIZATION_TIMEOUT_SECS)
+        } else {
+            MAX_TIMEOUT_SECS * 4
+        };
         let budget_secs = (timeout_secs * (waves * 2 + 1)
             + REMOTE_IMAGE_TIMEOUT_SECS * count as u64
             + FINALIZATION_TIMEOUT_SECS)
-            .min(MAX_TIMEOUT_SECS * 4);
+            .min(hard_cap);
         let path = database_path.clone();
         let prepared = tokio::task::spawn_blocking(move || {
             tasks::prepare_task(&path, &conversation_id, &interaction_id, asynchronous)
@@ -215,14 +392,21 @@ async fn supervise(
             ));
         }
     };
-    let _ = admission_tx.send(Ok(admission.clone()));
     if !admission.execute {
+        let _ = admission_tx.send(Ok(admission.clone()));
         return if tasks::is_terminal(&admission.task.status) {
             stored_result(&admission.task)
         } else {
             Ok(admission.pending())
         };
     }
+    // Only the first admission may register the durable handle. Do it before
+    // returning an async receipt (the caller then unregisters the tool handle).
+    let cancellation = TaskCancellation::new(
+        &admission.task.task_id,
+        args.get("__snowComfyCancelId").and_then(Value::as_str),
+    );
+    let _ = admission_tx.send(Ok(admission.clone()));
     let started = Instant::now();
     // The generation worker is spawned only after prepare_task committed queued.
     // The outer admission supervisor merely prevents invoke cancellation from orphaning that commit.
@@ -236,7 +420,9 @@ async fn supervise(
             &settings,
             &worker_admission,
             &worker_callback,
+            cancellation,
             started,
+            workbench,
         ))
         .await
     })
@@ -246,8 +432,9 @@ async fn supervise(
         Ok(value) => Ok(value),
         Err(_) => {
             // Includes panic or failed success persistence. Never emit an uncommitted success.
-            let failure = tasks::failure_result(&admission.task, "terminal_persistence_failed",
+            let mut failure = tasks::failure_result(&admission.task, "terminal_persistence_failed",
                 "Image generation could not commit its final result. The paid request was not retried.", "failed");
+            failure["retryRouteUnavailable"] = json!(true);
             match commit_result(
                 &database_path,
                 &admission.task,
@@ -276,17 +463,19 @@ async fn supervise(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn execute_admitted(
     database_path: &Path,
     args: &Value,
     settings: &napi::Result<ImageGenSettings>,
     admission: &Admission,
     on_chunk: &BashStreamCallback,
+    cancellation: TaskCancellation,
     started: Instant,
+    workbench: bool,
 ) -> napi::Result<Value> {
     log_stage(database_path, &admission.task, "submission_committed", None);
     emit_snapshot(database_path, on_chunk, &admission.task);
-    let cancellation = TaskCancellation::new(&admission.task.task_id);
     let enqueue_status = on_chunk.call(
         BashStreamChunk {
             stream: "tool_execution".to_string(),
@@ -309,28 +498,58 @@ async fn execute_admitted(
         "batchId": admission.task.batch_id,
     });
     let generated = guard_panic(async {
-        let settings = settings.as_ref().map_err(|_| Error::from_reason("Image generation settings could not be loaded"))?;
-        let service = ImageGenService::new();
-        tokio::select! {
-            biased;
-            _ = cancellation.token.cancelled() => Ok(tasks::failure_result(&admission.task,
-                "cancelled", "Image generation was cancelled. The request was not retried.", "cancelled")),
-            outcome = tokio::time::timeout(
-                Duration::from_millis(admission.budget_ms.saturating_sub(FINALIZATION_TIMEOUT_SECS * 1000)),
-                service.generate_with_settings(&request_args, Some(on_chunk), settings),
-            ) => outcome.map_err(|_| Error::from_reason("Image generation exceeded its overall task budget; it was not retried"))?,
+        let settings = settings
+            .as_ref()
+            .map_err(|_| Error::from_reason("Image generation settings could not be loaded"))?;
+        if workbench {
+            workbench_binding(&request_args, settings)?;
         }
-    }).await;
+        let service = ImageGenService::new();
+        // 取消不再由外层直接吞掉：provider 同时检查这个 task_id token，
+        // 在下一个轮询点返回带 cleanup 状态的错误，任务结果才能如实展示
+        // 「Snow 已停止等待」与「引擎是否确认停止」。
+        tokio::time::timeout(
+            Duration::from_millis(
+                admission
+                    .budget_ms
+                    .saturating_sub(FINALIZATION_TIMEOUT_SECS * 1000),
+            ),
+            service.generate_with_settings(
+                &request_args,
+                Some(on_chunk),
+                settings,
+                Some(&cancellation.token),
+                workbench,
+            ),
+        )
+        .await
+        .map_err(|_| {
+            Error::from_reason(
+                "Image generation exceeded its overall task budget; it was not retried",
+            )
+        })?
+    })
+    .await;
     let settings = settings.as_ref().ok();
-    let result = match generated {
+    let mut result = match generated {
         Ok(value) => value,
-        Err(error) => tasks::failure_result(
-            &admission.task,
-            "generation_failed",
-            &result_privacy::safe_error(&error, settings),
-            "failed",
-        ),
+        Err(error) => {
+            let detail = result_privacy::safe_error(&error, settings);
+            if cancellation.token.is_cancelled() {
+                tasks::failure_result(
+                    &admission.task,
+                    "cancelled",
+                    &format!("Image generation was cancelled. Cleanup: {detail}"),
+                    "cancelled",
+                )
+            } else {
+                tasks::failure_result(&admission.task, "generation_failed", &detail, "failed")
+            }
+        }
     };
+    if result["isError"] == true || result["status"] == "cancelled" {
+        retry_route::annotate_failure(&mut result, &request_args, settings);
+    }
     let result = match tokio::time::timeout(
         Duration::from_secs(FINALIZATION_TIMEOUT_SECS),
         guard_panic(result_privacy::mask_result(result, settings)),
@@ -338,12 +557,16 @@ async fn execute_admitted(
     .await
     {
         Ok(Ok(value)) => value,
-        _ => tasks::failure_result(
-            &admission.task,
-            "privacy_filter_failed",
-            "Image generation result privacy filtering failed. The request was not retried.",
-            "failed",
-        ),
+        _ => {
+            let mut failure = tasks::failure_result(
+                &admission.task,
+                "privacy_filter_failed",
+                "Image generation result privacy filtering failed. The request was not retried.",
+                "failed",
+            );
+            failure["retryRouteUnavailable"] = json!(true);
+            failure
+        }
     };
     let task = commit_result(
         database_path,
@@ -496,4 +719,112 @@ fn log_stage(
             },
         );
     });
+}
+
+#[cfg(test)]
+mod workbench_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn stop_via_either_handle_prevents_queued_cloud_dispatch() {
+        use crate::api::cancel;
+        for (case, early) in [("early", true), ("queued", false), ("task", false)] {
+            let tool = format!("qa-generation-tool-{case}");
+            let task = format!("qa-generation-task-{case}");
+            let outer = cancel::register_tool_execution(&tool);
+            if early {
+                assert!(cancel::cancel_tool_execution(&tool));
+            }
+            let guard = TaskCancellation::new(&task, Some(&tool));
+            if case == "queued" {
+                assert!(cancel::cancel_tool_execution(&tool));
+            }
+            cancel::unregister_tool_execution(&tool);
+            if case == "task" {
+                assert!(cancel::cancel_tool_execution(&task));
+            }
+            assert!(outer.is_cancelled() && guard.token.is_cancelled());
+            let result = race_with_cancel(Some(&guard.token), async {
+                panic!("a cancelled request must not reach the provider");
+            })
+            .await;
+            assert!(result.is_err());
+            drop(guard);
+            assert!(cancel::get_tool_execution_token(&task).is_none());
+        }
+    }
+
+    fn fixture(layout: Value) -> (ImageGenSettings, String) {
+        let graph = json!({
+            "1": {"class_type":"MOSSLayoutBoard", "inputs":{"layout":layout, "prompt":"not returned"}},
+            "2": {"class_type":"SaveImage", "inputs":{"images":["1",0]}}
+        });
+        let settings = serde_json::from_value(json!({"channels":[{
+            "id":"studio", "provider":"comfyui", "enabled":true, "baseUrl":"http://127.0.0.1:8188",
+            "models":[{"model":"board", "enabled":true, "workflow":graph.to_string()}]
+        }]}))
+        .unwrap();
+        (settings, crate::comfyui::profile::workflow_hash(&graph))
+    }
+
+    #[test]
+    fn workbench_requires_explicit_unique_local_sync_route() {
+        let (mut settings, _) = fixture(json!({}));
+        let args = json!({"provider":"studio", "model":"board", "mode":"sync"});
+        assert!(workbench_binding(&args, &settings).is_ok());
+        for (key, value) in [
+            ("provider", "auto"),
+            ("provider", "comfyui"),
+            ("model", ""),
+            ("mode", "async"),
+        ] {
+            let mut invalid = args.clone();
+            invalid[key] = json!(value);
+            assert!(workbench_binding(&invalid, &settings).is_err());
+        }
+        let duplicate = settings.channels[0].clone();
+        settings.channels.push(duplicate);
+        assert!(workbench_binding(&args, &settings).is_err());
+        settings.channels.pop();
+        settings.channels[0].base_url = "https://remote.invalid".into();
+        assert!(workbench_binding(&args, &settings).is_err());
+    }
+
+    #[test]
+    fn layout_is_hash_bound_and_respects_workbench_policy() {
+        let layout = json!({"width":512,"height":512,"items":[]});
+        for raw in [layout.clone(), json!(layout.to_string())] {
+            let (mut settings, hash) = fixture(raw);
+            let read = |s: &ImageGenSettings| saved_layout(s, "studio", "board", &hash);
+            assert_eq!(read(&settings).unwrap(), layout.to_string());
+            assert!(saved_layout(&settings, "studio", "board", &"0".repeat(64)).is_err());
+            settings.channels[0].models[0].agent_controls =
+                Some(json!({"layout":{"exposure":"locked"}}));
+            assert!(read(&settings).is_err());
+            settings.channels[0].models[0].task_contract =
+                Some(json!({"profile":{"ui":{"layout":{"editable":true}}}}));
+            assert_eq!(read(&settings).unwrap(), layout.to_string());
+            for mapping in [json!([]), json!("1.prompt"), json!("2.images")] {
+                settings.channels[0].models[0].param_map = json!({"layout":mapping}).to_string();
+                assert!(read(&settings).is_err());
+            }
+            settings.channels[0].models[0].param_map.clear();
+            settings.channels[0].models[0].enabled = false;
+            assert!(read(&settings).is_err());
+        }
+    }
+
+    #[test]
+    fn layout_denies_links_non_objects_and_large_or_sensitive_payloads() {
+        for raw in [
+            json!(["1", 0]),
+            json!("[]"),
+            json!("broken"),
+            json!({"filePath":"private"}),
+            json!({"caption":"x".repeat(MAX_LAYOUT_BYTES)}),
+        ] {
+            let (settings, hash) = fixture(raw);
+            assert!(saved_layout(&settings, "studio", "board", &hash).is_err());
+        }
+    }
 }

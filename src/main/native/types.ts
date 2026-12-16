@@ -1539,6 +1539,9 @@ export type ImageLibraryRecord = {
   createdAt: string;
   /** 所属相册 id；null = 未分类 */
   albumId: string | null;
+  profileLabel?: string | null;
+  profileRevision?: number | null;
+  hasWorkflowSnapshot?: boolean;
   /** 媒体类型：image | video | audio */
   mediaKind?: string;
   /** 来源类型：mcp_imagegen | native_imagegen | code_interpreter | imported | chat_upload */
@@ -2671,6 +2674,35 @@ export type AppLockTotpBinding = {
 export type NativeBridge = ImageGenerationNativeApi & {
   initializeAppStorage: () => Promise<AppStorageInfo>;
   subAgentRunCommand: (commandJson: string) => Promise<string>;
+
+  /** 仅可信工作台 IPC 使用；普通 MCP 不接受来源标志。 */
+  callComfyWorkbench: NativeBridge["callMcpTool"];
+  readComfySnapshot: (imageId: string) => Promise<string>;
+  readComfySnapshotReferences: (
+    imageId: string,
+    snapshotId: string,
+  ) => Promise<string[]>;
+  /** 路径只来自主进程的保存对话框，原始图不返回 JS。 */
+  exportComfySnapshot: (imageId: string, destination: string) => Promise<void>;
+  readComfyLayoutTemplate: (
+    channelId: string,
+    model: string,
+    workflowHash: string,
+  ) => Promise<string>;
+  /** ComfyUI 原生直连：列出 ComfyUI 自己保存的画布工作流（JSON 字符串数组）。 */
+  listComfyuiWorkflows: (baseUrl: string) => Promise<string>;
+  /** ComfyUI 服务探测：只请求 `/system_stats`，返回连接状态（JSON 字符串）。 */
+  checkComfyuiService: (baseUrl: string) => Promise<string>;
+  /** ComfyUI 原生直连：拉取并转换成 API 格式 + 自动推导 paramMap（JSON 字符串）。 */
+  convertComfyuiWorkflow: (baseUrl: string, name: string) => Promise<string>;
+  /** ComfyUI 原生直连：推导参数映射 + 完整输入契约（JSON 字符串）。 */
+  describeComfyuiWorkflow: (
+    path: string,
+    baseUrl?: string,
+    paramMapJson?: string,
+    agentControlsJson?: string,
+    taskContractJson?: string,
+  ) => Promise<string>;
 
   getSystemSettingValue: (settingCode: string) => Promise<string | null>;
   /** 通过指定代理探测出口 IP（Rust 侧发起异步请求，不阻塞主进程）。 */

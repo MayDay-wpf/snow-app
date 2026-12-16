@@ -1,6 +1,15 @@
-import { BrowserWindow, dialog, ipcMain, nativeTheme } from "electron";
+import {
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  nativeTheme,
+  type IpcMainInvokeEvent,
+} from "electron";
+import { is } from "@electron-toolkit/utils";
+import { pathToFileURL } from "node:url";
+import { getMainWindow } from "../../app/mainWindow";
 import { writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, isAbsolute, join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { setFlagsFromString } from "node:v8";
 import type {
@@ -45,6 +54,7 @@ import { refreshUserscriptSyncStore } from "../../app/userscriptSyncStore";
 import { syncPluginBackgrounds } from "../../pluginBackground/pluginBackgroundHost";
 import {
   MAIN_LANGUAGE_SETTING_CODE,
+  getMainLocale,
   refreshMainLocale,
 } from "../../i18n/mainI18n";
 import {
@@ -123,8 +133,160 @@ const readConfigKeyList = (argsJson: string): string[] => {
   }
 };
 
+// 身份取自 Electron，不接受渲染层声明；同一 WebContents 导航后也要重新校验。
+const assertWorkbenchFrame = (event: IpcMainInvokeEvent): void => {
+  const main = getMainWindow();
+  const frame = event.senderFrame;
+  if (
+    !main ||
+    main.isDestroyed() ||
+    event.sender !== main.webContents ||
+    !frame ||
+    frame !== event.sender.mainFrame
+  ) {
+    throw new Error("ComfyUI workbench requires the Snow main frame");
+  }
+  const expected =
+    is.dev && process.env.ELECTRON_RENDERER_URL
+      ? new URL(process.env.ELECTRON_RENDERER_URL)
+      : pathToFileURL(join(import.meta.dirname, "../renderer/index.html"));
+  const actual = new URL(frame.url);
+  actual.search = actual.hash = expected.search = expected.hash = "";
+  if (actual.href !== expected.href)
+    throw new Error("Unexpected ComfyUI workbench document");
+};
+
+const workbenchId = (value: unknown): value is string =>
+  typeof value === "string" &&
+  !!value.trim() &&
+  value.length <= 512 &&
+  !/[\u0000-\u001f\u007f]/u.test(value);
+
+const snapshotImageId = (id: unknown): id is string =>
+  workbenchId(id) && /^[a-zA-Z0-9_-]+$/u.test(id);
+
+const exportDialogText = {
+  "zh-CN": [
+    "导出原工作流副本",
+    "仅保存工作流，不含模型文件或参考图。可能包含本地路径、提示词等信息，请谨慎分享。请选择新的 .api.json 文件，不会覆盖已有文件。可在设置 → 图像生成中重新绑定，不会自动运行。",
+    "选择保存位置",
+    "取消",
+  ],
+  "zh-TW": [
+    "匯出原始工作流副本",
+    "僅儲存工作流，不含模型檔案或參考圖。可能包含本機路徑、提示詞等資訊，請謹慎分享。請選擇新的 .api.json 檔案，不會覆寫現有檔案。可在設定 → 圖像生成中重新綁定，不會自動執行。",
+    "選擇儲存位置",
+    "取消",
+  ],
+  en: [
+    "Export original workflow copy",
+    "Workflow only, without model files or reference images. It may contain local paths and prompts. Review before sharing. Choose a new .api.json file; existing files cannot be overwritten. Rebind it in Settings → Image generation. Nothing runs automatically.",
+    "Choose location",
+    "Cancel",
+  ],
+} as const;
+
 export const registerNativeHandlers = (native: NativeBridge): void => {
   registerImageGenerationHandlers(native);
+  let exportingSnapshot = false;
+  ipcMain.handle(
+    "comfyui:export-snapshot",
+    async (event, imageId: unknown, ...extra: unknown[]) => {
+      assertWorkbenchFrame(event);
+      if (extra.length || !snapshotImageId(imageId))
+        throw new Error("Invalid library image ID");
+      const main = getMainWindow();
+      if (!main || exportingSnapshot) return "canceled";
+      exportingSnapshot = true;
+      try {
+        const [message, detail, choose, cancel] =
+          exportDialogText[getMainLocale()];
+        const { response } = await dialog.showMessageBox(main, {
+          type: "warning",
+          message,
+          detail,
+          buttons: [cancel, choose],
+          defaultId: 0,
+          cancelId: 0,
+        });
+        if (response !== 1) return "canceled";
+        assertWorkbenchFrame(event);
+        const { canceled, filePath } = await dialog.showSaveDialog(main, {
+          title: message,
+          defaultPath: "workflow.api.json",
+          filters: [{ name: "ComfyUI API (*.api.json)", extensions: ["json"] }],
+        });
+        if (canceled || !filePath) return "canceled";
+        assertWorkbenchFrame(event);
+        if (
+          !isAbsolute(filePath) ||
+          !/^.+\.api\.json$/iu.test(basename(filePath)) ||
+          /[\u0000-\u001f]/u.test(filePath) ||
+          filePath.split(/[\\/]/u).includes("..") ||
+          filePath.replace(/^[a-z]:[\\/]/iu, "").includes(":") ||
+          /^[\\/]{2}/u.test(filePath)
+        )
+          return "failed";
+        await native.exportComfySnapshot(imageId, filePath);
+        return "saved";
+      } catch {
+        // 不回传原生异常、文件位置或任何工作流内容。
+        return "failed";
+      } finally {
+        exportingSnapshot = false;
+      }
+    },
+  );
+  ipcMain.handle(
+    "comfyui:read-snapshot-references",
+    async (
+      event,
+      imageId: unknown,
+      snapshotId: unknown,
+      ...extra: unknown[]
+    ) => {
+      assertWorkbenchFrame(event);
+      if (
+        extra.length ||
+        !snapshotImageId(imageId) ||
+        typeof snapshotId !== "string" ||
+        !/^[a-f0-9]{64}$/u.test(snapshotId)
+      )
+        throw new Error("Invalid snapshot reference binding");
+      return native.readComfySnapshotReferences(imageId, snapshotId);
+    },
+  );
+  ipcMain.handle(
+    "comfyui:read-snapshot",
+    async (event, imageId: unknown, ...extra: unknown[]) => {
+      assertWorkbenchFrame(event);
+      if (extra.length || !workbenchId(imageId))
+        throw new Error("Invalid library image ID");
+      return native.readComfySnapshot(imageId);
+    },
+  );
+  ipcMain.handle(
+    "comfyui:read-layout-template",
+    async (
+      event,
+      channelId: unknown,
+      model: unknown,
+      hash: unknown,
+      ...extra: unknown[]
+    ) => {
+      assertWorkbenchFrame(event);
+      if (
+        extra.length ||
+        !workbenchId(channelId) ||
+        !workbenchId(model) ||
+        typeof hash !== "string" ||
+        !/^[a-f0-9]{64}$/u.test(hash)
+      ) {
+        throw new Error("Invalid ComfyUI layout binding");
+      }
+      return native.readComfyLayoutTemplate(channelId, model, hash);
+    },
+  );
   // SSH checkpoint 与仓库 Wiki 后台任务需要一个独立于工具调用链的远程命令
   // 通道：renderer 的 checkpoint 导出 API（create/restore/list）与 Wiki 任务
   // 都不经过 callMcpTool，无法把 onRemoteWorkspaceCommand 传入 Rust。这里注册
@@ -159,6 +321,37 @@ export const registerNativeHandlers = (native: NativeBridge): void => {
     "settings:get-system-setting-value",
     async (_event, settingCode: string) =>
       native.getSystemSettingValue(settingCode),
+  );
+  // ComfyUI 原生直连（Settings -> Image generation -> 本地 ComfyUI）：
+  // 只做工作流列举与 UI→API 转换，出图仍走 imagegen-generate。
+  ipcMain.handle("comfyui:list-workflows", async (_event, baseUrl: string) =>
+    native.listComfyuiWorkflows(baseUrl),
+  );
+  ipcMain.handle("comfyui:check-service", async (_event, baseUrl: string) =>
+    native.checkComfyuiService(baseUrl),
+  );
+  ipcMain.handle(
+    "comfyui:convert-workflow",
+    async (_event, baseUrl: string, name: string) =>
+      native.convertComfyuiWorkflow(baseUrl, name),
+  );
+  ipcMain.handle(
+    "comfyui:describe-workflow",
+    async (
+      _event,
+      path: string,
+      baseUrl?: string,
+      paramMapJson?: string,
+      agentControlsJson?: string,
+      taskContractJson?: string,
+    ) =>
+      native.describeComfyuiWorkflow(
+        path,
+        baseUrl,
+        paramMapJson,
+        agentControlsJson,
+        taskContractJson,
+      ),
   );
   // 内置浏览器兼容模式的默认 UA（设置面板展示用）。
   ipcMain.handle("browser:default-user-agent", () =>
@@ -1402,201 +1595,221 @@ export const registerNativeHandlers = (native: NativeBridge): void => {
       return native.detachToolExecution(toolExecutionId.trim());
     },
   );
-  ipcMain.handle(
-    "mcp:call-tool",
-    async (
-      event,
-      toolFullName: unknown,
-      argsJson: unknown,
-      projectId: unknown,
-      checkpointIds: unknown,
-      checkpointWorkDir: unknown,
-      sensitiveAuthorizationToken: unknown,
-      streamId: unknown,
-      interactionId: unknown,
-      subAgentAllowedTools: unknown,
-      conversationId: unknown,
-      modelRequestId: unknown,
-    ) => {
-      if (typeof toolFullName !== "string" || !toolFullName.trim()) {
-        throw new Error("Tool full name is required");
-      }
-      if (typeof argsJson !== "string") {
-        throw new Error("Arguments JSON string is required");
-      }
+  const handleTool = async (
+    workbench: boolean,
+    event: IpcMainInvokeEvent,
+    toolFullName: unknown,
+    argsJson: unknown,
+    projectId: unknown,
+    checkpointIds: unknown,
+    checkpointWorkDir: unknown,
+    sensitiveAuthorizationToken: unknown,
+    streamId: unknown,
+    interactionId: unknown,
+    subAgentAllowedTools: unknown,
+    conversationId: unknown,
+    modelRequestId: unknown,
+  ) => {
+    if (workbench) {
+      assertWorkbenchFrame(event);
       if (
-        projectId !== undefined &&
-        (typeof projectId !== "string" || !projectId.trim())
+        toolFullName !== "imagegen-generate" ||
+        subAgentAllowedTools !== undefined ||
+        typeof argsJson !== "string"
       ) {
-        throw new Error("Project id must be a non-empty string");
+        throw new Error("Invalid ComfyUI workbench invocation");
       }
+      const args = JSON.parse(argsJson) as Record<string, unknown> | null;
       if (
-        checkpointIds !== undefined &&
-        (!Array.isArray(checkpointIds) ||
-          checkpointIds.some((id) => typeof id !== "string" || !id.trim()))
-      ) {
-        throw new Error("Checkpoint ids must be non-empty strings");
-      }
-      if (
-        checkpointWorkDir !== undefined &&
-        (typeof checkpointWorkDir !== "string" || !checkpointWorkDir.trim())
-      ) {
-        throw new Error("Checkpoint working directory must be a string");
-      }
-      if (
-        sensitiveAuthorizationToken !== undefined &&
-        (typeof sensitiveAuthorizationToken !== "string" ||
-          !sensitiveAuthorizationToken.trim())
+        args?.mode !== "sync" ||
+        !workbenchId(args.provider) ||
+        args.provider.trim().toLowerCase() === "auto" ||
+        !workbenchId(args.model)
       ) {
         throw new Error(
-          "Sensitive command authorization token must be a string",
+          "ComfyUI workbench requires sync mode, channel ID and model",
         );
       }
-      if (typeof streamId !== "string" || !streamId.trim()) {
-        throw new Error("Tool stream ID is required");
-      }
-      if (typeof interactionId !== "string" || !interactionId.trim()) {
-        throw new Error("Tool interaction ID is required");
-      }
-      if (
-        conversationId !== undefined &&
-        (typeof conversationId !== "string" || !conversationId.trim())
-      ) {
-        throw new Error("Conversation id must be a non-empty string");
-      }
+    }
+    if (typeof toolFullName !== "string" || !toolFullName.trim()) {
+      throw new Error("Tool full name is required");
+    }
+    if (typeof argsJson !== "string") {
+      throw new Error("Arguments JSON string is required");
+    }
+    if (
+      projectId !== undefined &&
+      (typeof projectId !== "string" || !projectId.trim())
+    ) {
+      throw new Error("Project id must be a non-empty string");
+    }
+    if (
+      checkpointIds !== undefined &&
+      (!Array.isArray(checkpointIds) ||
+        checkpointIds.some((id) => typeof id !== "string" || !id.trim()))
+    ) {
+      throw new Error("Checkpoint ids must be non-empty strings");
+    }
+    if (
+      checkpointWorkDir !== undefined &&
+      (typeof checkpointWorkDir !== "string" || !checkpointWorkDir.trim())
+    ) {
+      throw new Error("Checkpoint working directory must be a string");
+    }
+    if (
+      sensitiveAuthorizationToken !== undefined &&
+      (typeof sensitiveAuthorizationToken !== "string" ||
+        !sensitiveAuthorizationToken.trim())
+    ) {
+      throw new Error("Sensitive command authorization token must be a string");
+    }
+    if (typeof streamId !== "string" || !streamId.trim()) {
+      throw new Error("Tool stream ID is required");
+    }
+    if (typeof interactionId !== "string" || !interactionId.trim()) {
+      throw new Error("Tool interaction ID is required");
+    }
+    if (
+      conversationId !== undefined &&
+      (typeof conversationId !== "string" || !conversationId.trim())
+    ) {
+      throw new Error("Conversation id must be a non-empty string");
+    }
 
-      if (
-        modelRequestId !== undefined &&
-        (typeof modelRequestId !== "string" || !modelRequestId.trim())
-      ) {
-        throw new Error("Model request ID must be a non-empty string");
-      }
-      const normalizedStreamId = streamId.trim();
-      const normalizedInteractionId = interactionId.trim();
-      const normalizedSubAgentAllowedTools =
-        Array.isArray(subAgentAllowedTools) &&
-        subAgentAllowedTools.every(
-          (tool) => typeof tool === "string" && tool.trim(),
-        )
-          ? (subAgentAllowedTools as string[])
-          : undefined;
+    if (
+      modelRequestId !== undefined &&
+      (typeof modelRequestId !== "string" || !modelRequestId.trim())
+    ) {
+      throw new Error("Model request ID must be a non-empty string");
+    }
+    const normalizedStreamId = streamId.trim();
+    const normalizedInteractionId = interactionId.trim();
+    const normalizedSubAgentAllowedTools =
+      Array.isArray(subAgentAllowedTools) &&
+      subAgentAllowedTools.every(
+        (tool) => typeof tool === "string" && tool.trim(),
+      )
+        ? (subAgentAllowedTools as string[])
+        : undefined;
 
-      // One AbortController per tool call: remote workspace commands (SSH)
-      // receive its signal so `abortToolExecution` can close the exec channel.
-      // The Rust layer emits a `tool_execution` chunk with a UUID before any
-      // remote command runs; we map every emitted id to this controller.
-      const sshAbortController = new AbortController();
-      const remoteExecutionIds = new Set<string>();
-      const normalizedProjectId = (projectId as string | undefined)?.trim();
-      const normalizedConversationId = (
-        conversationId as string | undefined
-      )?.trim();
-      const runtimeArgsJson = injectImageGenerationContext(
-        toolFullName.trim(),
-        argsJson,
-        normalizedConversationId ?? "",
-        normalizedInteractionId,
-      );
-      const callPromise = native.callMcpTool(
-        toolFullName.trim(),
-        runtimeArgsJson,
-        normalizedProjectId,
-        (checkpointIds as string[] | undefined)?.map((id) => id.trim()),
-        (checkpointWorkDir as string | undefined)?.trim(),
-        (sensitiveAuthorizationToken as string | undefined)?.trim(),
-        (chunk: BashStreamChunk) => {
-          if (
-            chunk.stream === "tool_execution" &&
-            typeof chunk.data === "string" &&
-            chunk.data.trim()
-          ) {
-            const executionId = chunk.data.trim();
-            remoteExecutionIds.add(executionId);
-            registerSshCommandAbort(executionId, sshAbortController);
-          }
-          forwardMcpToolChunk(
-            event.sender,
-            normalizedStreamId,
-            normalizedConversationId ?? "",
-            chunk,
-          );
-        },
-        (command: BrowserCommand) =>
-          dispatchBrowserCommand(event.sender, command),
-        (command: WebSearchCommand) =>
-          dispatchWebSearchCommand(native, command),
-        (question: UserQuestionCommand) =>
-          dispatchUserQuestion(event.sender, question, normalizedInteractionId),
-        (command: AppControlCommand) =>
-          dispatchAppControl(event.sender, command),
-        (command) =>
-          dispatchRemoteWorkspaceCommand(command, {
-            signal: sshAbortController.signal,
-          }),
-        (command: TerminalCommand) =>
-          dispatchTerminalCommand(event.sender, command),
-        normalizedSubAgentAllowedTools,
-        normalizedConversationId,
-        typeof modelRequestId === "string" ? modelRequestId.trim() : undefined,
-      );
-
-      try {
-        const result = await callPromise;
-        // memory 写工具成功后广播记忆变更：AI 可在主对话/子代理/工作流
-        // 任意路径改库，仅此处统一可见，侧边栏徽标据此刷新。
-        const toolName = toolFullName.trim();
-        // config-manage 的写动作才需要广播（读动作无副作用）。
-        const configAction = readConfigAction(argsJson);
-        const isConfigWrite =
-          toolName === "config-manage" &&
-          (configAction === "set" || configAction === "delete");
+    // One AbortController per tool call: remote workspace commands (SSH)
+    // receive its signal so `abortToolExecution` can close the exec channel.
+    // The Rust layer emits a `tool_execution` chunk with a UUID before any
+    // remote command runs; we map every emitted id to this controller.
+    const sshAbortController = new AbortController();
+    const remoteExecutionIds = new Set<string>();
+    const normalizedProjectId = (projectId as string | undefined)?.trim();
+    const normalizedConversationId = (
+      conversationId as string | undefined
+    )?.trim();
+    const runtimeArgsJson = injectImageGenerationContext(
+      toolFullName.trim(),
+      argsJson,
+      normalizedConversationId ?? "",
+      normalizedInteractionId,
+    );
+    const callPromise = (
+      workbench ? native.callComfyWorkbench : native.callMcpTool
+    )(
+      toolFullName.trim(),
+      runtimeArgsJson,
+      normalizedProjectId,
+      (checkpointIds as string[] | undefined)?.map((id) => id.trim()),
+      (checkpointWorkDir as string | undefined)?.trim(),
+      (sensitiveAuthorizationToken as string | undefined)?.trim(),
+      (chunk: BashStreamChunk) => {
         if (
-          toolName === "memory-save" ||
-          toolName === "memory-update" ||
-          toolName === "memory-delete"
+          chunk.stream === "tool_execution" &&
+          typeof chunk.data === "string" &&
+          chunk.data.trim()
         ) {
-          safeSend(event.sender, "memories:changed", normalizedProjectId);
+          const executionId = chunk.data.trim();
+          remoteExecutionIds.add(executionId);
+          registerSshCommandAbort(executionId, sshAbortController);
         }
-        // 插件安装/启停/卸载（config-manage 的 plugins 作用域）
-        // 成功后广播插件变更：AI 同样可在主对话/子代理/定时任务任意路径改库，
-        // 渲染层的插件列表与侧边栏插件徽标仅在此处能感知。
-        if (isConfigWrite && readConfigScope(argsJson) === "plugins") {
-          void syncPluginBackgrounds();
-          safeSend(event.sender, "plugins:changed");
-        }
-        // 用户脚本（config-manage 的 userscripts 作用域）：AI 可
-        // 直接安装客户端脚本，刷新匹配缓存并广播，让脚本列表与注入立即生效。
-        if (isConfigWrite && readConfigScope(argsJson) === "userscripts") {
-          refreshUserscriptSyncStore(native);
-          safeSend(event.sender, "userscripts:changed");
-        }
-        // 自定义命令（config-manage 的 customCommands 作用域）：
-        // AI 写库后渲染层的命令面板与 / 菜单无从感知，广播后统一刷新。
-        if (isConfigWrite && readConfigScope(argsJson) === "customCommands") {
-          safeSend(event.sender, "customCommands:changed");
-        }
-        // 备忘录（memos 作用域）：广播刷新备忘面板，delete 时附带被删 memoId。
-        if (isConfigWrite && readConfigScope(argsJson) === "memos") {
-          safeSend(
-            event.sender,
-            "memos:changed",
-            configAction === "delete" ? readConfigKeyList(argsJson) : [],
-          );
-        }
-        // 流式指示器（streamCursor 作用域）写入主题设置：通知所有窗口重载主题。
-        if (isConfigWrite && readConfigScope(argsJson) === "streamCursor") {
-          for (const win of BrowserWindow.getAllWindows()) {
-            safeSend(win.webContents, "theme:settings-changed");
-          }
-        }
-        return result;
-      } finally {
-        for (const executionId of remoteExecutionIds) {
-          unregisterSshCommandAbort(executionId);
+        forwardMcpToolChunk(
+          event.sender,
+          normalizedStreamId,
+          normalizedConversationId ?? "",
+          chunk,
+        );
+      },
+      (command: BrowserCommand) =>
+        dispatchBrowserCommand(event.sender, command),
+      (command: WebSearchCommand) => dispatchWebSearchCommand(native, command),
+      (question: UserQuestionCommand) =>
+        dispatchUserQuestion(event.sender, question, normalizedInteractionId),
+      (command: AppControlCommand) => dispatchAppControl(event.sender, command),
+      (command) =>
+        dispatchRemoteWorkspaceCommand(command, {
+          signal: sshAbortController.signal,
+        }),
+      (command: TerminalCommand) =>
+        dispatchTerminalCommand(event.sender, command),
+      normalizedSubAgentAllowedTools,
+      normalizedConversationId,
+      typeof modelRequestId === "string" ? modelRequestId.trim() : undefined,
+    );
+
+    try {
+      const result = await callPromise;
+      // memory 写工具成功后广播记忆变更：AI 可在主对话/子代理/工作流
+      // 任意路径改库，仅此处统一可见，侧边栏徽标据此刷新。
+      const toolName = toolFullName.trim();
+      // config-manage 的写动作才需要广播（读动作无副作用）。
+      const configAction = readConfigAction(argsJson);
+      const isConfigWrite =
+        toolName === "config-manage" &&
+        (configAction === "set" || configAction === "delete");
+      if (
+        toolName === "memory-save" ||
+        toolName === "memory-update" ||
+        toolName === "memory-delete"
+      ) {
+        safeSend(event.sender, "memories:changed", normalizedProjectId);
+      }
+      // 插件安装/启停/卸载（config-manage 的 plugins 作用域）
+      // 成功后广播插件变更：AI 同样可在主对话/子代理/定时任务任意路径改库，
+      // 渲染层的插件列表与侧边栏插件徽标仅在此处能感知。
+      if (isConfigWrite && readConfigScope(argsJson) === "plugins") {
+        void syncPluginBackgrounds();
+        safeSend(event.sender, "plugins:changed");
+      }
+      // 用户脚本（config-manage 的 userscripts 作用域）：AI 可
+      // 直接安装客户端脚本，刷新匹配缓存并广播，让脚本列表与注入立即生效。
+      if (isConfigWrite && readConfigScope(argsJson) === "userscripts") {
+        refreshUserscriptSyncStore(native);
+        safeSend(event.sender, "userscripts:changed");
+      }
+      // 自定义命令（config-manage 的 customCommands 作用域）：
+      // AI 写库后渲染层的命令面板与 / 菜单无从感知，广播后统一刷新。
+      if (isConfigWrite && readConfigScope(argsJson) === "customCommands") {
+        safeSend(event.sender, "customCommands:changed");
+      }
+      // 备忘录（memos 作用域）：广播刷新备忘面板，delete 时附带被删 memoId。
+      if (isConfigWrite && readConfigScope(argsJson) === "memos") {
+        safeSend(
+          event.sender,
+          "memos:changed",
+          configAction === "delete" ? readConfigKeyList(argsJson) : [],
+        );
+      }
+      // 流式指示器（streamCursor 作用域）写入主题设置：通知所有窗口重载主题。
+      if (isConfigWrite && readConfigScope(argsJson) === "streamCursor") {
+        for (const win of BrowserWindow.getAllWindows()) {
+          safeSend(win.webContents, "theme:settings-changed");
         }
       }
-    },
-  );
+      return result;
+    } finally {
+      for (const executionId of remoteExecutionIds) {
+        unregisterSshCommandAbort(executionId);
+      }
+    }
+  };
+  // 仅注册时绑定来源；IPC 的可变参数无法覆盖它。
+  ipcMain.handle("mcp:call-tool", handleTool.bind(null, false));
+  ipcMain.handle("comfyui:call-workbench", handleTool.bind(null, true));
 
   ipcMain.handle("checkpoint:create", (_event, workDir: unknown) => {
     if (typeof workDir !== "string" || !workDir.trim()) {
