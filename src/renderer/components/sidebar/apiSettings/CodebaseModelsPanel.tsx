@@ -11,6 +11,8 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { useI18n } from "../../../i18n";
+import { allowsEmptyKey } from "../../../../shared/auxiliaryRequest";
+import { AuxiliaryRequestFields } from "./AuxiliaryRequestFields";
 import {
   DEFAULT_EMBEDDING_CONTEXT_LENGTH,
   DEFAULT_RERANKING_CONTEXT_LENGTH,
@@ -74,6 +76,7 @@ const fromUnified = (model: UnifiedModel): RerankingModelConfig => ({
   modelName: model.modelName,
   baseUrl: model.baseUrl,
   apiKey: model.apiKey,
+  requestOptions: model.requestOptions,
   contextLength: model.contextLength,
   enabled: model.enabled,
 });
@@ -158,6 +161,7 @@ export function CodebaseModelsPanel({
   const [isLoading, setIsLoading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [draft, setDraft] = useState<ModelDraft | null>(null);
+  const [requestValid, setRequestValid] = useState(true);
   const [isNewDraft, setIsNewDraft] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<UnifiedModel | null>(null);
   const [status, setStatus] = useState("");
@@ -336,23 +340,21 @@ export function CodebaseModelsPanel({
       setStatus("");
 
       try {
+        const input = {
+          id: model.id,
+          modelName: model.modelName,
+          baseUrl: model.baseUrl,
+          apiKey: model.apiKey,
+          requestOptions: model.requestOptions,
+          proxyId: proxyId || undefined,
+        };
         const result = isEmbedding
           ? await window.snow.testEmbeddingConnection({
-              id: model.id,
+              ...input,
               embeddingType: model.embeddingType,
-              modelName: model.modelName,
-              baseUrl: model.baseUrl,
-              apiKey: model.apiKey,
               dimensions: model.dimensions,
-              proxyId: proxyId || undefined,
             })
-          : await window.snow.testRerankingConnection({
-              id: model.id,
-              modelName: model.modelName,
-              baseUrl: model.baseUrl,
-              apiKey: model.apiKey,
-              proxyId: proxyId || undefined,
-            });
+          : await window.snow.testRerankingConnection(input);
         setHealth((previous) => ({ ...previous, [model.id]: result }));
       } catch (e) {
         setError(
@@ -459,6 +461,7 @@ export function CodebaseModelsPanel({
 
   const closeDraft = (): void => {
     if (!isSaving) {
+      setRequestValid(true);
       setDraft(null);
     }
   };
@@ -583,11 +586,13 @@ export function CodebaseModelsPanel({
     );
   };
 
-  const embeddingWarning = (model: {
-    embeddingType: string;
-    apiKey: string;
-  }): string =>
-    isEmbedding && model.embeddingType !== "ollama" && !model.apiKey.trim()
+  const embeddingWarning = (
+    model: Pick<UnifiedModel, "embeddingType" | "apiKey" | "requestOptions">,
+  ): string =>
+    isEmbedding &&
+    model.embeddingType !== "ollama" &&
+    !model.apiKey.trim() &&
+    !allowsEmptyKey(model.requestOptions)
       ? t("modelHealth.embeddingApiKeyEmpty")
       : "";
 
@@ -844,7 +849,12 @@ export function CodebaseModelsPanel({
             {draft ? (
               <ModelTestButton
                 testing={testingId === draft.id}
-                disabled={isSaving || testingId !== null}
+                disabled={
+                  isSaving ||
+                  testingId !== null ||
+                  !requestValid ||
+                  !draft.baseUrl.trim()
+                }
                 onClick={() => void runTest(draftForTest(draft), draft.proxyId)}
               />
             ) : null}
@@ -861,7 +871,7 @@ export function CodebaseModelsPanel({
               type="button"
               className="api-settings-form-btn primary"
               onClick={() => void saveDraft()}
-              disabled={isSaving}
+              disabled={isSaving || !requestValid}
             >
               {isSaving ? (
                 <Loader2 size={15} className="spin" />
@@ -1016,6 +1026,15 @@ export function CodebaseModelsPanel({
                 </small>
               ) : null}
             </label>
+            <AuxiliaryRequestFields
+              value={draft.requestOptions}
+              onValidityChange={setRequestValid}
+              onChange={(requestOptions) =>
+                setDraft((previous) =>
+                  previous ? { ...previous, requestOptions } : previous,
+                )
+              }
+            />
             {health[draft.id] ? (
               <div className="api-settings-field wide">
                 <ModelConnectionStatus result={health[draft.id]} />

@@ -9,12 +9,12 @@
 use std::time::Duration;
 
 use napi::bindgen_prelude::*;
-use reqwest::header::{HeaderMap, HeaderValue};
 use serde_json::{json, Value};
+use snow_providers::auxiliary::RequestOptions;
 
-use crate::api::config::normalize_base_url;
 use crate::api::model_health::{
-    observe_call, post_json, ModelCallReport, ModelKind, ModelRequestError, CONNECTION_TEST_FUNC,
+    observe_call, request_json, ModelCallReport, ModelKind, ModelRequest, ModelRequestError,
+    CONNECTION_TEST_FUNC,
 };
 
 /// Timeout of one rerank request.
@@ -30,6 +30,7 @@ pub struct RerankingConfig {
     pub top_n: usize,
     /// 配置级网络代理 id；空值跟随系统启用代理。
     pub proxy_id: String,
+    pub request_options: RequestOptions,
 }
 
 impl RerankingConfig {
@@ -40,10 +41,12 @@ impl RerankingConfig {
         context_length: i32,
         top_n: i32,
         proxy_id: &str,
+        request_options: Option<&Value>,
     ) -> Self {
         Self {
             model_name: model_name.to_string(),
-            base_url: normalize_base_url(base_url),
+            base_url: base_url.trim().to_string(),
+            request_options: RequestOptions::parse(request_options),
             api_key: api_key.to_string(),
             context_length: if context_length > 0 {
                 context_length as usize
@@ -98,7 +101,7 @@ pub async fn rerank(
         return Ok(Vec::new());
     }
 
-    let endpoint = resolve_rerank_endpoint(&config.base_url);
+    let endpoint = resolve_rerank_endpoint(config);
 
     observe_call(
         ModelKind::Reranking,
@@ -153,14 +156,18 @@ async fn request_rerank(
         ));
     }
 
-    let body = build_request_body(config, query, documents);
-    let (status, response_text) = post_json(
+    let (status, response_text) = request_json(
         ModelKind::Reranking,
         endpoint,
-        build_headers(config),
-        &body,
+        ModelRequest {
+            options: &config.request_options,
+            api_key: &config.api_key,
+            default_auth: "bearer",
+            proxy_id: &config.proxy_id,
+            headers: Default::default(),
+        },
+        build_request_body(config, query, documents),
         Duration::from_secs(REQUEST_TIMEOUT_SECS),
-        Some(config.proxy_id.as_str()),
     )
     .await?;
 
@@ -169,42 +176,18 @@ async fn request_rerank(
     Ok((results, status))
 }
 
-/// Resolve the full reranking API endpoint URL.
-///
-/// - If the base URL already ends with `/rerank`, use it as-is.
-/// - If it ends with `/v1`, append `/rerank`.
-/// - Otherwise, append `/v1/rerank`.
-pub(crate) fn resolve_rerank_endpoint(base_url: &str) -> String {
-    let normalized = normalize_base_url(base_url);
-
-    if normalized.is_empty() {
-        return "https://api.jina.ai/v1/rerank".to_string();
-    }
-
-    if normalized.ends_with("/rerank") {
-        return normalized;
-    }
-
-    if normalized.ends_with("/v1") {
-        return format!("{normalized}/rerank");
-    }
-
-    format!("{normalized}/v1/rerank")
-}
-
-fn build_headers(config: &RerankingConfig) -> HeaderMap {
-    let mut headers = HeaderMap::new();
-    headers.insert("Content-Type", HeaderValue::from_static("application/json"));
-    headers.insert("Accept", HeaderValue::from_static("application/json"));
-
-    if !config.api_key.is_empty() {
-        let auth_value = HeaderValue::from_str(&format!("Bearer {}", config.api_key));
-        if let Ok(value) = auth_value {
-            headers.insert("Authorization", value);
+pub(crate) fn resolve_rerank_endpoint(config: &RerankingConfig) -> String {
+    crate::resolve_url(&config.base_url, config.request_options.custom_endpoint(), |base| {
+        if base.is_empty() {
+            "https://api.jina.ai/v1/rerank".to_string()
+        } else if base.ends_with("/rerank") {
+            base.to_string()
+        } else if base.ends_with("/v1") || base.ends_with("/v2") {
+            format!("{base}/rerank")
+        } else {
+            format!("{base}/v1/rerank")
         }
-    }
-
-    headers
+    })
 }
 
 fn build_request_body(
@@ -247,7 +230,8 @@ fn parse_rerank_response(response_text: &str, expected_count: usize) -> Result<V
     let results = parsed
         .get("results")
         .and_then(Value::as_array)
-        .ok_or_else(|| Error::from_reason("Reranking response missing 'results' array"))?;
+        .or_else(|| parsed.get("data").and_then(Value::as_array))
+        .ok_or_else(|| Error::from_reason("Reranking response missing 'results' or 'data' array"))?;
 
     let mut collected: Vec<RerankResult> = Vec::with_capacity(results.len());
     for item in results {

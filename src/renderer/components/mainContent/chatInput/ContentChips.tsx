@@ -26,6 +26,16 @@ type ContentChipsProps = {
   segments: ContentSegment[];
 };
 
+/** 引用类 chip 的「引用」前缀徽标：避免引用内容与用户补充正文混淆。 */
+export const QuoteChipBadge = (): React.JSX.Element => {
+  const { t } = useI18n();
+  return (
+    <span className="chip-quote-badge">
+      {t("chatInput.quoteBadge", { defaultValue: "Quote" })}
+    </span>
+  );
+};
+
 /**
  * 把内容片段渲染成聊天区同款 chip：文本段落原样输出，标签段落渲染为带图标
  * 的 chip（`user-message-file-chip` 样式）。不带悬停预览等交互，适合消息
@@ -142,6 +152,7 @@ export const ContentChips = ({
                 className="user-message-file-chip-icon"
                 style={{ color: "#6c757d" }}
               />
+              <QuoteChipBadge />
               <span className="user-message-file-chip-name">
                 {getChipDisplayLabel(segment)}
               </span>
@@ -162,6 +173,7 @@ export const ContentChips = ({
                 className="user-message-file-chip-icon"
                 style={{ color: "var(--accent-color, #4a9eff)" }}
               />
+              <QuoteChipBadge />
               <span className="user-message-file-chip-name">
                 {getChipDisplayLabel(segment)}
               </span>
@@ -333,6 +345,7 @@ export const ContentChips = ({
                 size: 12,
                 className: "user-message-file-chip-icon",
               })}
+              <QuoteChipBadge />
               <span className="user-message-file-chip-name">
                 {getChipDisplayLabel(segment)}
               </span>
@@ -351,6 +364,7 @@ export const ContentChips = ({
                 size: 12,
                 className: "user-message-file-chip-icon",
               })}
+              <QuoteChipBadge />
               <span className="user-message-file-chip-name">
                 {getChipDisplayLabel(segment)}
               </span>

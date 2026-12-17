@@ -1496,11 +1496,7 @@ fn cleanup_orphan_upload_files(
     if relative_paths.is_empty() {
         return;
     }
-    let Some(parent) = database_path.parent() else {
-        drain_steps(&mut on_step, relative_paths.len());
-        return;
-    };
-    let upload_root = parent.join("upload");
+    let upload_root = crate::media::upload_root_for(database_path);
     let Ok(canonical_root) = upload_root.canonicalize() else {
         drain_steps(&mut on_step, relative_paths.len());
         return;
@@ -1513,7 +1509,8 @@ fn cleanup_orphan_upload_files(
             continue;
         }
         // 防路径穿越：解析后必须仍位于 upload 根目录内
-        let file_path = parent.join(relative);
+        let inner = relative.strip_prefix("upload/").unwrap_or(relative);
+        let file_path = upload_root.join(inner);
         let Ok(canonical_file) = file_path.canonicalize() else {
             on_step();
             continue;

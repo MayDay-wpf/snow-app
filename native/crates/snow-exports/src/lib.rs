@@ -2,6 +2,7 @@ pub mod api_exports;
 pub mod browser_scripts;
 pub mod checkpoint;
 pub mod codebase;
+pub mod comfyui;
 pub mod detached_tasks;
 pub mod engine;
 pub mod explorer_menu;

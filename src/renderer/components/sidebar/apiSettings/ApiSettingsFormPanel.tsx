@@ -62,6 +62,7 @@ export function ApiSettingsFormPanel({
 
 type ApiSettingsFormActionsProps = {
   isSaving: boolean;
+  saveDisabled?: boolean;
   onCancel: () => void;
   onSave: () => void;
   saveLabel: string;
@@ -70,6 +71,7 @@ type ApiSettingsFormActionsProps = {
 
 export function ApiSettingsFormActions({
   isSaving,
+  saveDisabled = false,
   onCancel,
   onSave,
   saveLabel,
@@ -92,7 +94,7 @@ export function ApiSettingsFormActions({
         onClick={asForm ? undefined : onSave}
         type={asForm ? "submit" : "button"}
         form={asForm ? "api-settings-form" : undefined}
-        disabled={isSaving}
+        disabled={isSaving || saveDisabled}
       >
         {isSaving ? (
           <Loader2 size={15} className="spin" />

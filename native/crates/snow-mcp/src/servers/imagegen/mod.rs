@@ -17,12 +17,14 @@
 //!   3. a clear error telling the agent to configure the settings or pass the
 //!      missing argument.
 
+use std::collections::HashMap;
 use std::time::Duration;
 
 use base64::Engine;
 use napi::bindgen_prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use snow_providers::auxiliary::RequestOptions;
 
 use super::super::servers::bash::{BashStreamCallback, BashStreamChunk};
 use super::super::service::McpService;
@@ -32,9 +34,12 @@ mod gemini_stream;
 mod limiter;
 mod openai_stream;
 mod options;
+mod profile_runtime;
 mod providers;
-mod reference_image;
+mod providers_comfyui;
+pub(crate) mod reference_image;
 mod result_privacy;
+mod retry_route;
 mod runtime;
 
 use reference_image::ReferenceImage;
@@ -79,6 +84,10 @@ const IMAGE_GEN_SETTING_CODE: &str = "imagegen_settings";
 
 const DEFAULT_OPENAI_BASE_URL: &str = "https://api.openai.com/v1";
 const DEFAULT_GEMINI_BASE_URL: &str = "https://generativelanguage.googleapis.com/v1beta";
+/// 本地 ComfyUI 默认端点（未配置 baseUrl 时使用）。ComfyUI 是本地服务，
+/// 既不需要 API key，也不需要 /v1 之类的版本段。
+const DEFAULT_COMFYUI_BASE_URL: &str = "http://127.0.0.1:8188";
+
 /// NovelAI 原生图片 API 默认端点（主机根地址，无 `/v1` 路径段；
 /// 请求按 `{base}/ai/generate-image` 拼接）。
 const DEFAULT_NOVELAI_BASE_URL: &str = "https://image.novelai.net";
@@ -113,32 +122,71 @@ impl ImageGenSettings {
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct ImageGenModelItem {
+    #[serde(default, deserialize_with = "deserialize_string_lenient")]
     pub id: String,
+    #[serde(default, deserialize_with = "deserialize_string_lenient")]
     pub model: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_string_lenient")]
     pub name: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_string_lenient")]
     pub default_size: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_string_lenient")]
     pub default_quality: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_complexity: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_output_format: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_string_lenient")]
     pub supported_ratios: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_string_lenient")]
     pub supported_resolutions: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_string_lenient")]
     pub supported_thinking: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_string_lenient")]
     pub custom_prompt: String,
+    /// 该模型支持的额外参数声明（JSON 字符串）。注入到工具描述里，让 Agent
+    /// 直接看到「这个模型能传什么」，而不必靠人写文档；空 = 不声明。
+    #[serde(default, deserialize_with = "deserialize_string_lenient")]
+    pub params_schema: String,
+    /// 该模型对应的 ComfyUI 工作流（API 格式 JSON 文本，或 `.json` 文件路径）。
+    /// 仅 `provider = "comfyui"` 使用：一个渠道 = 一个端点，`models[]` 里每一项
+    /// 就是一个工作流。空 = 回退渠道级 `workflow`。
+    #[serde(default, deserialize_with = "deserialize_string_lenient")]
+    pub workflow: String,
+    /// 该模型的语义参数映射（JSON 对象文本）。空 = 回退渠道级 `paramMap`。
+    #[serde(default, deserialize_with = "deserialize_string_lenient")]
+    pub param_map: String,
+    /// Agent 控制策略（JSON 对象）：`{semantic: {exposure, min, max, options, ...}}`。
+    /// 稀疏配置；缺失 = 全部按默认 exposure。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_controls: Option<Value>,
+    /// 任务/输入输出语义契约（JSON 对象）。仅 ComfyUI 图片家族使用；
+    /// 图本身能可靠表达时不填。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task_contract: Option<Value>,
     #[serde(default = "default_model_enabled")]
     pub enabled: bool,
 }
 
 fn default_model_enabled() -> bool {
     true
+}
+
+/// 容错字符串反序列化：`null` / 缺失 / 类型不符一律当空串。
+///
+/// `#[serde(default)]` 只处理「键缺失」；一旦键存在且值为显式 `null`，
+/// 仍会按 `String` 校验并把**整份生图设置**打成解析失败（工具随之消失）。
+/// 设置面板与外部脚本都可能写出 null，这里把两种形态等同看待。
+fn deserialize_string_lenient<'de, D>(deserializer: D) -> std::result::Result<String, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let raw = <Option<Value> as serde::Deserialize>::deserialize(deserializer)?;
+    Ok(match raw {
+        Some(Value::String(text)) => text,
+        Some(Value::Null) | None => String::new(),
+        Some(other) => other.to_string(),
+    })
 }
 
 /// 渠道内模型列表的容错反序列化：`models` 是新增字段，历史/手工编辑的存储
@@ -167,51 +215,85 @@ where
 #[serde(default, rename_all = "camelCase")]
 struct ImageGenChannel {
     /// 渠道唯一 ID（前端生成；旧数据迁移时使用协议名），供 provider 参数引用。
+    #[serde(default, deserialize_with = "deserialize_string_lenient")]
     id: String,
     /// 用户自定义显示名（留空时回退到协议名）。
+    #[serde(default, deserialize_with = "deserialize_string_lenient")]
     name: String,
     /// 协议类型："openai"（OpenAI 兼容 Images API）/ "gemini"（Gemini Imagen）。
+    #[serde(default, deserialize_with = "deserialize_string_lenient")]
     provider: String,
     /// 渠道启用开关（未启用时该渠道不可用）
     enabled: bool,
     /// 留空 = 使用官方默认端点
+    #[serde(default, deserialize_with = "deserialize_string_lenient")]
     base_url: String,
+    #[serde(default, deserialize_with = "deserialize_string_lenient")]
     api_key: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    request_options: Option<Value>,
     /// 渠道专属网络代理 id；空值跟随系统启用代理。
     #[serde(default)]
     proxy_id: String,
     /// 默认主绘图模型名（未配置 models 时作为唯一模型；配置 models 时作为默认模型）
+    #[serde(default, deserialize_with = "deserialize_string_lenient")]
     model: String,
+    #[serde(default, deserialize_with = "deserialize_string_lenient")]
     default_size: String,
+    #[serde(default, deserialize_with = "deserialize_string_lenient")]
     default_quality: String,
+    #[serde(default, deserialize_with = "deserialize_string_lenient")]
     output_format: String,
     /// Gemini 联网搜索（Grounding with Google Search），仅 Gemini 生效
     web_search: bool,
     /// 默认流式预览（partial image 实时推送到会话页），工具参数 stream 可覆盖
     default_stream: bool,
     /// 用户配置的模型支持的宽高比（逗号分隔，如 "1:1, 16:9, 9:16, 4:3, 3:4, 21:9"）
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_string_lenient")]
     supported_ratios: String,
     /// 用户配置的模型支持的分辨率档位（如 "1K, 2K, 4K" 或具体像素尺寸）
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_string_lenient")]
     supported_resolutions: String,
     /// 用户配置的模型支持的思考强度选项（如 "low, medium, high"）
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_string_lenient")]
     supported_thinking: String,
     /// 用户自定义的提示词/模型特性说明（注入给工具提示词，告诉模型此渠道的特殊要求或能力）
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_string_lenient")]
     custom_prompt: String,
     /// 渠道专属执行模式（可选覆写：auto / sync / async）
     #[serde(default)]
     pub execution_mode: Option<String>,
+    /// ComfyUI 工作流标识（逻辑名或内联 API JSON）。
+    ///
+    /// 可填：工作流库里的文件名（`anima-t2i.api.json`）、ComfyUI 画布工作流名
+    /// （`anima-t2i.json`，运行时拉取并转换）、或直接一段 API 格式 JSON。
+    /// 空 = 拿模型名当工作流标识（模型即工作流）。
+    #[serde(default, deserialize_with = "deserialize_string_lenient")]
+    workflow: String,
+    /// ComfyUI 语义名 → 工作流点号键的映射（JSON 对象文本，如
+    /// `{"prompt":"6.text","width":"5.width"}`）。**留空 = 出图时从工作流图
+    /// 运行时推导**；只有推导不准（或要刻意禁用某个语义，如 `{"negative": []}`）
+    /// 时才需要显式覆盖。
+    #[serde(default, deserialize_with = "deserialize_string_lenient")]
+    param_map: String,
     /// 渠道内配置的多个独立生图模型列表（每个模型有独立的尺寸/画质/思考强度/提示词配置）
     #[serde(default, deserialize_with = "deserialize_models_lenient")]
     models: Vec<ImageGenModelItem>,
 }
 
 impl ImageGenChannel {
+    fn request_options(&self) -> RequestOptions {
+        RequestOptions::parse(self.request_options.as_ref())
+    }
+
     fn is_usable(&self) -> bool {
-        if !self.enabled || self.api_key.trim().is_empty() {
+        if !self.enabled {
+            return false;
+        }
+        if !self.provider.eq_ignore_ascii_case("comfyui")
+            && self.api_key.trim().is_empty()
+            && !self.request_options().allows_empty_key()
+        {
             return false;
         }
         !self.model.trim().is_empty()
@@ -225,7 +307,15 @@ impl ImageGenChannel {
     fn primary_model(&self) -> String {
         let m = self.model.trim();
         if !m.is_empty() {
-            return m.to_string();
+            // 顶层 model 指向的条目若被禁用，不能继续当作默认：否则执行侧
+            // 会报「未知模型」，或静默跑到用户已经关掉的模型上。
+            let disabled = self
+                .models
+                .iter()
+                .any(|item| (item.id == m || item.model == m) && !item.enabled);
+            if !disabled {
+                return m.to_string();
+            }
         }
         self.models
             .iter()
@@ -245,6 +335,11 @@ impl ImageGenChannel {
         if !active_models.is_empty() {
             return active_models;
         }
+        // 有显式模型项但**全部禁用**：不能从顶层字段复活（那会让用户刚关掉的
+        // 模型重新变成可用项）。只有完全没配模型项的旧配置才走下面的合成。
+        if !self.models.is_empty() {
+            return Vec::new();
+        }
         let m = self.model.trim();
         if !m.is_empty() {
             vec![ImageGenModelItem {
@@ -259,6 +354,15 @@ impl ImageGenChannel {
                 supported_resolutions: self.supported_resolutions.clone(),
                 supported_thinking: self.supported_thinking.clone(),
                 custom_prompt: self.custom_prompt.clone(),
+                // 参数态只在 models[] 里声明：渠道顶层的兼容镜像没有对应字段，
+                // 合成项保持空 = 不额外声明参数。
+                params_schema: String::new(),
+                // 工作流同理：合成项回退到渠道级配置（单工作流渠道的形态）。
+                workflow: self.workflow.clone(),
+                param_map: self.param_map.clone(),
+                // 策略/任务契约只在 models[] 里声明，合成项不继承渠道级。
+                agent_controls: None,
+                task_contract: None,
                 enabled: true,
             }]
         } else {
@@ -273,8 +377,15 @@ impl ImageGenChannel {
     /// 2. 中转前缀 / 别名包含匹配（如 `[yu]gpt-image-2.5-flare` 匹配
     ///    `gpt-image-2.5-flare`）——**取最长命中**，避免 `gpt-image-2` 抢先
     ///    匹配掉更具体的 `gpt-image-2.5-flare`；
-    /// 3. 兜底首个模型项（Agent 传了渠道未登记的模型时，继承渠道默认参数）。
+    /// 兜底首个模型项（Agent 传了渠道未登记的模型时，继承渠道默认参数）。
     fn find_model_config(&self, requested_model: &str) -> Option<ImageGenModelItem> {
+        if self.provider.eq_ignore_ascii_case("comfyui") {
+            // 默认尺寸和执行必须选择同一条模型项（规范 model 优先于实体 id）。
+            return self
+                .find_model_config_strict(requested_model)
+                .ok()
+                .flatten();
+        }
         let req = requested_model.trim().to_ascii_lowercase();
         let items = self.get_model_items();
         if items.is_empty() {
@@ -283,11 +394,12 @@ impl ImageGenChannel {
         if req.is_empty() {
             return items.first().cloned();
         }
-        // 1. 精确匹配 model ID
-        if let Some(matched) = items
-            .iter()
-            .find(|item| item.model.trim().eq_ignore_ascii_case(&req))
-        {
+        // 1. 精确匹配 model ID 或模型项 id（ComfyUI 支持按 id 选择模型项，
+        // 共享选项解析必须与执行侧保持一致，否则默认参数会取到另一个模型）。
+        if let Some(matched) = items.iter().find(|item| {
+            item.model.trim().eq_ignore_ascii_case(&req)
+                || item.id.trim().eq_ignore_ascii_case(&req)
+        }) {
             return Some(matched.clone());
         }
         // 2. 模糊/中转前缀匹配：取最长命中项（最具体的那个）
@@ -305,12 +417,64 @@ impl ImageGenChannel {
         items.first().cloned()
     }
 
+    /// 严格版：ComfyUI 渠道里「模型 = 工作流」，静默回退会跑错图，必须报错。
+    fn find_model_config_strict(
+        &self,
+        requested_model: &str,
+    ) -> std::result::Result<Option<ImageGenModelItem>, String> {
+        let items = self.get_model_items();
+        let requested = requested_model.trim();
+        if requested.is_empty() {
+            return Ok(items.into_iter().next());
+        }
+        if items.is_empty() && !self.models.is_empty() {
+            return Err("No enabled ComfyUI model is available for this channel".into());
+        }
+        if items.is_empty() {
+            // 单模型渠道：顶层 model 就是唯一项
+            return Ok(self.get_model_items().into_iter().next().or_else(|| {
+                let model = self.primary_model();
+                if model.is_empty() {
+                    None
+                } else {
+                    Some(ImageGenModelItem {
+                        id: model.clone(),
+                        model,
+                        ..Default::default()
+                    })
+                }
+            }));
+        }
+        if let Some(hit) = items
+            .iter()
+            .find(|item| item.model.trim().eq_ignore_ascii_case(requested))
+        {
+            return Ok(Some(hit.clone()));
+        }
+        if let Some(hit) = items
+            .iter()
+            .find(|item| item.id.trim().eq_ignore_ascii_case(requested))
+        {
+            return Ok(Some(hit.clone()));
+        }
+        Err(format!(
+            "Unknown model \"{requested}\" for this ComfyUI channel; refusing to fall back to another workflow. Available models: [{}]",
+            items
+                .iter()
+                .map(|item| item.model.clone())
+                .collect::<Vec<_>>()
+                .join(", ")
+        ))
+    }
+
     /// 渠道的显示名（name 留空时回退到协议名）。
     fn display_name(&self) -> String {
         let trimmed = self.name.trim();
         if trimmed.is_empty() {
             if self.provider == "gemini" {
                 "gemini".to_string()
+            } else if self.provider.eq_ignore_ascii_case("comfyui") {
+                "comfyui".to_string()
             } else {
                 "openai".to_string()
             }
@@ -327,7 +491,7 @@ impl ImageGenService {
         ImageGenService
     }
 
-    /// `image-describe`：读取磁盘图片（绝对路径或 upload/ 相对路径）并用
+    /// `image-describe`：读取磁盘图片（绝对路径、upload/ 或已入库的 image/ 生成图）并用
     /// 视觉模型生成描述。用于「读取项目中的 UI 设计稿 → 理解设计 →
     /// 编码还原前端页面」的工作流。主模型支持视觉时直接用主通道，否则
     /// 复用主 API 的 vision 通道。
@@ -344,8 +508,19 @@ impl ImageGenService {
             .filter(|text| !text.is_empty())
             .unwrap_or(DEFAULT_DESCRIBE_PROMPT);
 
+        // 只在本机解析生成图的逻辑路径，仍保留原来的上传/绝对路径处理和视觉校验。
+        let library_path = if path.starts_with("image/") {
+            let db = crate::storage::ensure_database_file()?;
+            Some(snow_storage_services::services::image_library::generated_image_path(&db, path)?)
+        } else {
+            None
+        };
+        let resolved = match library_path.as_ref() {
+            Some(file) => file.to_str().ok_or_else(|| profile_runtime::invalid("Invalid library path"))?,
+            None => path,
+        };
         let description =
-            crate::api::vision::describe_image_file(path, user_prompt, conversation_id).await?;
+            crate::api::vision::describe_image_file(resolved, user_prompt, conversation_id).await?;
 
         Ok(json!({
             "path": path,
@@ -359,8 +534,16 @@ impl ImageGenService {
         args: &Value,
         on_chunk: Option<&BashStreamCallback>,
         settings: &ImageGenSettings,
+        // 共享 runtime 的取消令牌：非 ComfyUI 分支用它竞速，ComfyUI 分支
+        // 自己检查并在轮询点返回清理状态。
+        cancel_token: Option<&tokio_util::sync::CancellationToken>,
+        workbench: bool,
     ) -> napi::Result<Value> {
-        let prompt = required_string(args, "prompt", TOOL_GENERATE)?;
+        let (provider, channel_config) = resolve_channel(args, settings)?;
+        if workbench && !provider.eq_ignore_ascii_case("comfyui") {
+            return Err(profile_runtime::invalid("The local workbench requires a ComfyUI channel"));
+        }
+        let prompt = profile_runtime::request_prompt(args, channel_config)?;
         // Legacy multi-image calls acquire the shared real-request limiter per image.
         let n = args
             .get("n")
@@ -374,14 +557,7 @@ impl ImageGenService {
         let timeout_secs = settings.timeout_secs;
 
         // --- 2. Resolve channel (provider): argument > first usable channel ---
-        let channel = resolve_channel(args, &settings)?;
-        let provider = channel.0;
-        let channel_config = channel.1;
         let channel_label = channel_config.display_name();
-
-        // --- 3. Resolve credentials / endpoint from the channel ---
-        let base_url = channel_base_url(channel_config);
-        let api_key = channel_config.api_key.trim();
 
         // Generation and auto mode share the same model-level default resolution and capability filtering.
         let options::ResolvedImageOptions {
@@ -394,9 +570,10 @@ impl ImageGenService {
             .map(|item| item.supported_thinking.trim().to_string())
             .unwrap_or_default();
         // 这些默认值只属于精确匹配的模型，不沿用模糊匹配或首项兜底。
-        let selected_model = channel_config.models.iter().find(|item| {
-            item.enabled && item.model.trim().eq_ignore_ascii_case(&model)
-        });
+        let selected_model = channel_config
+            .models
+            .iter()
+            .find(|item| item.enabled && item.model.trim().eq_ignore_ascii_case(&model));
         let output_format = args
             .get("outputFormat")
             .and_then(Value::as_str)
@@ -413,12 +590,8 @@ impl ImageGenService {
             && output_format
                 .as_deref()
                 .is_some_and(|format| format.eq_ignore_ascii_case("gif"));
-        let frame_count = optional_bounded_integer(
-            args,
-            "frameCount",
-            GIF_MIN_FRAMES,
-            GIF_MAX_FRAMES,
-        )?;
+        let frame_count =
+            optional_bounded_integer(args, "frameCount", GIF_MIN_FRAMES, GIF_MAX_FRAMES)?;
         let frame_duration_ms = optional_bounded_integer(
             args,
             "frameDurationMs",
@@ -547,7 +720,7 @@ impl ImageGenService {
             request_images.iter().map(Vec::as_slice).collect()
         };
 
-        let seed = args.get("seed").and_then(Value::as_u64);
+        let seed = parse_seed(args)?;
         let input_fidelity = args
             .get("inputFidelity")
             .and_then(Value::as_str)
@@ -721,15 +894,13 @@ impl ImageGenService {
 
         match provider {
             "gemini" => {
-                self.generate_gemini(
+                let future = self.generate_gemini(
                     args,
                     channel_config,
                     per_request_prompts.as_slice(),
                     &model,
                     &size,
                     &quality,
-                    &base_url,
-                    api_key,
                     requests,
                     stream_enabled,
                     on_chunk,
@@ -740,17 +911,35 @@ impl ImageGenService {
                     image_search,
                     &channel_label,
                     timeout_secs,
+                );
+                race_with_cancel(cancel_token, future).await
+            }
+            provider if provider.eq_ignore_ascii_case("comfyui") => {
+                // 本地 ComfyUI：走渠道里配置的 API 格式工作流，不需要 api_key。
+                let base_url = channel_base_url(channel_config);
+                self.generate_comfyui(
+                    args,
+                    channel_config,
+                    per_request_prompts.as_slice(),
+                    &model,
+                    &size,
+                    &quality,
+                    &base_url,
+                    requests,
+                    per_request_images.as_slice(),
+                    seed,
+                    timeout_secs,
+                    workbench,
                 )
                 .await
             }
             "novelai" => {
-                self.generate_novelai(
+                let future = self.generate_novelai(
                     args,
+                    channel_config,
                     per_request_prompts.as_slice(),
                     &model,
                     &size,
-                    &base_url,
-                    api_key,
                     requests,
                     per_request_images.as_slice(),
                     seed,
@@ -758,19 +947,15 @@ impl ImageGenService {
                     mask.as_ref(),
                     &channel_label,
                     timeout_secs,
-                    &channel_config.proxy_id,
-                )
-                .await
+                );
+                race_with_cancel(cancel_token, future).await
             }
             _ => {
-                let size = normalize_openai_size(
-                    &model,
-                    &size,
-                    output_format.as_deref(),
-                    frame_count,
-                )?;
-                self.generate_openai(
+                let size =
+                    normalize_openai_size(&model, &size, output_format.as_deref(), frame_count)?;
+                let future = self.generate_openai(
                     args,
+                    channel_config,
                     per_request_prompts.as_slice(),
                     &model,
                     &size,
@@ -778,8 +963,6 @@ impl ImageGenService {
                     &output_format,
                     frame_count,
                     frame_duration_ms,
-                    &base_url,
-                    api_key,
                     requests,
                     stream_enabled,
                     on_chunk,
@@ -793,9 +976,8 @@ impl ImageGenService {
                     mask.as_ref(),
                     &channel_label,
                     timeout_secs,
-                    &channel_config.proxy_id,
-                )
-                .await
+                );
+                race_with_cancel(cancel_token, future).await
             }
         }
     }
@@ -810,14 +992,24 @@ impl McpService for ImageGenService {
         vec![McpTool {
             server_id: SERVER_ID.to_string(),
             name: TOOL_GENERATE.to_string(),
-            description: "Generate or edit image(s) using the INDEPENDENT image-generation configuration from Settings -> Image generation (separate from the conversation API; no built-in default model). TEXT-TO-IMAGE: pass only `prompt`. IMAGE-TO-IMAGE (edit / reference / restyle): pass `images` (reference images extracted from the user's attached images — either base64 from the @@image:...@@ tags, or the exact [Reference image #N for imagegen-generate: {...}] JSON blocks present in textified user messages when the main model is text-only) plus an edit `prompt`; the server resolves `path` references itself, so you NEVER need to copy huge base64 strings. OpenAI uses POST /v1/images/edits, Gemini embeds inlineData parts. Supported backends: OpenAI-compatible (gpt-image / dall-e) and Google Gemini Imagen (optional Google Search grounding). Provider auto-detected from the configured base URL unless overridden. IMPORTANT: your current default channel, provider, model, size and quality are listed at the end of this description under \"Current configuration:\". For normal requests OMIT both `model` and `provider` so the configured defaults are inherited — only pass them when the user EXPLICITLY asks to override the model or channel (e.g. \"use Gemini\", \"use gpt-image-2\"); guessing models from this static text is what causes 404s. USE THIS when the user asks to create, draw, generate, render, edit, restyle, or vary an image — ESPECIALLY when the user attached reference image(s): edit/vary THOSE images (image-to-image) instead of generating a new image from the text description alone. RENDERING RULE: after the tool returns, the generated image(s) are automatically shown to the user via a dedicated image UI component -- you MUST NOT use Markdown image syntax (![...](path)) to display them, and you MUST NOT echo the returned file paths back to the user; just reply with a natural, brief text response (e.g. what you drew, or asking if they want changes). TRANSPARENT BACKGROUND: when the user needs a transparent-background image (desktop pet, sticker, logo overlay, PNG cutout), pass background=\"transparent\" AND outputFormat=\"png\" AND prefer model gpt-image-1, the only model that can actually output transparency. gpt-image-2 CANNOT produce transparent backgrounds: requesting \"transparent\" there is silently downgraded to \"opaque\", so never expect transparency from gpt-image-2. dall-e-3 and Gemini ignore the background parameter entirely (always opaque). If the configured/available model cannot do transparency, tell the user and either switch to gpt-image-1 or generate with a plain solid background instead. MULTIPLE IMAGES / PARALLEL GENERATION: ONE call generates ONE image. To produce several images (e.g. a set with different styles or themes), call this tool MULTIPLE TIMES in parallel — one call per image, each with its own single `prompt` (and its own `images` group when editing). Parallel generation is ONLY possible through multiple separate calls: do NOT pass several prompts, a batch of styles, or `n` > 1 in a single call. (The legacy `n` / `prompts` / `requestImages` parameters remain accepted for backward compatibility but are NOT the way to generate multiple different images.)"
+            description: "Generate or edit image(s) using the INDEPENDENT image-generation configuration from Settings -> Image generation (separate from the conversation API; no built-in default model). TEXT-TO-IMAGE: pass only `prompt`. IMAGE-TO-IMAGE (edit / reference / restyle): pass `images` (reference images extracted from the user's attached images — either base64 from the @@image:...@@ tags, or the exact [Reference image #N for imagegen-generate: {...}] JSON blocks present in textified user messages when the main model is text-only) plus an edit `prompt`; the server resolves `path` references itself, so you NEVER need to copy huge base64 strings. OpenAI uses POST /v1/images/edits, Gemini embeds inlineData parts. Supported backends: OpenAI-compatible (gpt-image / dall-e), Google Gemini Imagen (optional Google Search grounding), NovelAI, and a local ComfyUI instance (provider=\\\"comfyui\\\", no bridge plugin needed; model is a configured application alias, not necessarily a workflow filename. Discover enabled applications and effective inputs via comfyui-profiles). Provider auto-detected from the configured base URL unless overridden. IMPORTANT: your current default channel, provider, model, size and quality are listed at the end of this description under \"Current configuration:\". For normal requests OMIT both `model` and `provider` so the configured defaults are inherited — only pass them when the user EXPLICITLY asks to override the model or channel (e.g. \"use Gemini\", \"use gpt-image-2\"); guessing models from this static text is what causes 404s. USE THIS when the user asks to create, draw, generate, render, edit, restyle, or vary an image — ESPECIALLY when the user attached reference image(s): edit/vary THOSE images (image-to-image) instead of generating a new image from the text description alone. RENDERING RULE: after the tool returns, the generated image(s) are automatically shown to the user via a dedicated image UI component -- you MUST NOT use Markdown image syntax (![...](path)) to display them, and you MUST NOT echo the returned file paths back to the user; just reply with a natural, brief text response (e.g. what you drew, or asking if they want changes). TRANSPARENT BACKGROUND: when the user needs a transparent-background image (desktop pet, sticker, logo overlay, PNG cutout), pass background=\"transparent\" AND outputFormat=\"png\" AND prefer model gpt-image-1, the only model that can actually output transparency. gpt-image-2 CANNOT produce transparent backgrounds: requesting \"transparent\" there is silently downgraded to \"opaque\", so never expect transparency from gpt-image-2. dall-e-3 and Gemini ignore the background parameter entirely (always opaque). If the configured/available model cannot do transparency, tell the user and either switch to gpt-image-1 or generate with a plain solid background instead. MULTIPLE IMAGES / PARALLEL GENERATION: ONE call generates ONE image. To produce several images (e.g. a set with different styles or themes), call this tool MULTIPLE TIMES in parallel — one call per image, each with its own single `prompt` (and its own `images` group when editing). Parallel generation is ONLY possible through multiple separate calls: do NOT pass several prompts, a batch of styles, or `n` > 1 in a single call. (The legacy `n` / `prompts` / `requestImages` parameters remain accepted for backward compatibility but are NOT the way to generate multiple different images.)"
                 .to_string(),
             input_schema: json!({
                 "type": "object",
                 "properties": {
                     "prompt": {
                         "type": "string",
-                        "description": "Description of the image to generate, or the edit instruction when reference images are provided (e.g. \"make it photorealistic\", \"put it in a cyberpunk city\"). The more specific (subject, style, lighting, composition, colors), the better the result."
+                        "description": "Required text prompt or edit instruction. Only registered ComfyUI upscale or process workflows with explicit provider, model and images may omit prompt."
+                    },
+                    "workflowChannelId": {"type":"string", "minLength":1, "description":"ComfyUI replay only: require the original channelId. Never substitute a cloud channel."},
+                    "workflowProfileId": {"type":"string", "minLength":1, "description":"ComfyUI replay only: require the original profileId, including when using the latest revision."},
+                    "executionHash": {"type":"string", "minLength":1, "description":"ComfyUI replay only: require unchanged execution conditions, including preset defaults and policies."},
+                    "workflowHash": {"type":"string", "minLength":1, "description":"ComfyUI only: expected template hash from comfyui-profiles. Stale graphs are rejected."},
+                    "profileRevision": {"type":"integer", "minimum":0, "description":"ComfyUI only: expected preset revision from comfyui-profiles."},
+                    "params": {
+                        "type": "object",
+                        "additionalProperties": true,
+                        "description": "Workflow parameters for opted-in channels only. For ComfyUI, call comfyui-profiles with server and model as needed; use exposed semantic keys and their schemas. Set prompt, seed, size and images at the top level."
                     },
                     "mode": {
                         "type": "string",
@@ -831,7 +1023,7 @@ impl McpService for ImageGenService {
                             "type": "object",
                             "properties": {
                                 "data": { "type": "string", "description": "Base64-encoded image data (without the data: prefix)" },
-                                "path": { "type": "string", "description": "Absolute disk path (e.g. C:/path/to/photo.png) or a path relative to the conversation's upload/ directory (e.g. upload/2026-07-25/hash.png, from [Reference image #N for imagegen-generate: ...] blocks)" },
+                                "path": { "type": "string", "description": "Absolute disk path, an upload/ reference from the conversation, or the image/ path of an indexed generated image from a previous result" },
                                 "mimeType": { "type": "string", "description": "Image MIME type, e.g. image/png, image/jpeg, image/webp" }
                             },
                             "required": ["data", "mimeType"]
@@ -853,7 +1045,7 @@ impl McpService for ImageGenService {
                                 "type": "object",
                                 "properties": {
                                     "data": { "type": "string", "description": "Base64-encoded image data (without the data: prefix)" },
-                                    "path": { "type": "string", "description": "Absolute disk path (e.g. C:/path/to/photo.png) or a path relative to the conversation's upload/ directory (e.g. upload/2026-07-25/hash.png, from [Reference image #N for imagegen-generate: ...] blocks)" },
+                                    "path": { "type": "string", "description": "Absolute disk path, an upload/ reference from the conversation, or the image/ path of an indexed generated image from a previous result" },
                                     "mimeType": { "type": "string", "description": "Image MIME type, e.g. image/png, image/jpeg, image/webp" }
                                 },
                                 "required": ["data", "mimeType"]
@@ -943,7 +1135,7 @@ impl McpService for ImageGenService {
                         "description": "OpenAI image edits only: inpainting mask image {data, mimeType} or {path, mimeType} (same shape as one `images` entry), sent as the multipart `mask` part. Mutually exclusive with `markup` (passing both is an explicit error); requires at least one reference image.",
                         "properties": {
                             "data": { "type": "string", "description": "Base64-encoded image data (without the data: prefix)" },
-                            "path": { "type": "string", "description": "Absolute disk path or upload/ relative path" },
+                            "path": { "type": "string", "description": "Absolute disk path or upload/ or indexed generated image/ relative path" },
                             "mimeType": { "type": "string", "description": "Image MIME type, e.g. image/png" }
                         }
                     },
@@ -963,8 +1155,9 @@ impl McpService for ImageGenService {
                         "description": "OpenAI only: optional safety identifier for content provenance (max 128 characters), sent as safety_identifier. New code never sends a `user` field."
                     },
                     "seed": {
-                        "type": "number",
-                        "description": "Deterministic seed for reproducible results (OpenAI and Gemini both support it)."
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "Non-negative integer seed (0-18446744073709551615) for reproducible results. Omit it to keep the default: ComfyUI keeps the workflow's template seed (NOT random); other providers use their own default. For a different result pass a NEW explicit seed — negative values such as -1 are rejected, not treated as random."
                     },
                     "thinkingLevel": {
                         "type": "string",
@@ -977,10 +1170,14 @@ impl McpService for ImageGenService {
                     },
                     "negativePrompt": {
                         "type": "string",
-                        "description": "Negative prompt — comma-separated visual attributes to avoid (e.g. \"blurry, low quality, distorted hands\"). Gemini Imagen: written into generationConfig.negativePrompt. NovelAI: sent as the `uc` field. Nano Banana (gemini 2.5 / 3 image models) and OpenAI do NOT support negative prompts (their guidance is to describe the desired result positively) — the value is ignored for those models."
+                        "description": "Negative prompt — comma-separated visual attributes to avoid (e.g. \"blurry, low quality, distorted hands\"). ComfyUI (provider=\"comfyui\"): written into the workflow's negative text input whenever the bound workflow exposes one (auto-derived from the sampler's negative chain) — omit it to keep the workflow's own negative prompt. Gemini Imagen: written into generationConfig.negativePrompt. NovelAI: sent as the `uc` field. Nano Banana (gemini 2.5 / 3 image models) and OpenAI do NOT support negative prompts (their guidance is to describe the desired result positively) — the value is ignored for those models."
+                    },
+                    "allowLayoutOverflow": {
+                        "type": "boolean",
+                        "description": "ComfyUI only: by default a size change that leaves layout boxes outside the new canvas is rejected before submit. Set true only when you intentionally accept possible cropping or recomposition."
                     }
-                },
-                "required": ["prompt"]
+                }
+
             }),
         }, McpTool {
             server_id: SERVER_ID.to_string(),
@@ -992,7 +1189,7 @@ impl McpService for ImageGenService {
                 "properties": {
                     "path": {
                         "type": "string",
-                        "description": "Path of the image to analyze: absolute disk path (e.g. C:/Users/xx/project/design/home.png) or upload/ relative path."
+                        "description": "Path of the image to analyze: absolute disk path (e.g. C:/Users/xx/project/design/home.png), a conversation upload/ reference, or the image/ path from an indexed generation result."
                     },
                     "prompt": {
                         "type": "string",
@@ -1085,15 +1282,19 @@ fn load_imagegen_settings() -> napi::Result<ImageGenSettings> {
                 });
             }
 
-            // 更旧单渠道格式（顶层字段）→ 迁移为一个渠道
+            // 更旧单渠道格式（顶层字段）→ 迁移为一个渠道。ComfyUI 不需要
+            // apiKey，provider 也不能被默认成 openai。
             let old_provider = parsed.get("provider").and_then(Value::as_str).unwrap_or("");
             let old_base_url = parsed.get("baseUrl").and_then(Value::as_str).unwrap_or("");
-            let is_gemini = old_provider == "gemini"
-                || old_base_url.contains("generativelanguage")
-                || old_base_url.contains("googleapis.com");
+            let is_comfyui = old_provider.eq_ignore_ascii_case("comfyui");
+            let is_gemini = !is_comfyui
+                && (old_provider.eq_ignore_ascii_case("gemini")
+                    || old_base_url.contains("generativelanguage")
+                    || old_base_url.contains("googleapis.com"));
             let mut channel = ImageGenChannel {
                 enabled: true,
                 base_url: old_base_url.to_string(),
+                request_options: parsed.get("requestOptions").filter(|v| !v.is_null()).cloned(),
                 api_key: parsed
                     .get("apiKey")
                     .and_then(Value::as_str)
@@ -1127,9 +1328,29 @@ fn load_imagegen_settings() -> napi::Result<ImageGenSettings> {
                     .get("defaultStream")
                     .and_then(Value::as_bool)
                     .unwrap_or(false),
+                // ComfyUI 旧配置的工作流绑定与语义映射也要带过来，否则
+                // 迁移后只剩一个空工作流名的渠道。
+                workflow: parsed
+                    .get("workflow")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string(),
+                param_map: parsed
+                    .get("paramMap")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string(),
+                models: parsed
+                    .get("models")
+                    .cloned()
+                    .and_then(|value| serde_json::from_value(value).ok())
+                    .unwrap_or_default(),
                 ..ImageGenChannel::default()
             };
-            if is_gemini {
+            if is_comfyui {
+                channel.id = "comfyui".to_string();
+                channel.provider = "comfyui".to_string();
+            } else if is_gemini {
                 channel.id = "gemini".to_string();
                 channel.provider = "gemini".to_string();
             } else {
@@ -1161,7 +1382,10 @@ pub fn is_imagegen_configured() -> napi::Result<bool> {
 
 /// 格式化单个渠道内模型项（子模型）的独立能力说明：尺寸/画质/思考强度/提示词。
 /// 用于把「一个渠道多个模型、每个模型参数不同」的事实完整暴露给 Agent。
-fn format_model_item_capabilities(item: &ImageGenModelItem) -> Vec<String> {
+fn format_model_item_capabilities(
+    channel: &ImageGenChannel,
+    item: &ImageGenModelItem,
+) -> Vec<String> {
     let mut lines = Vec::new();
     let label = if item.name.trim().is_empty() {
         item.model.trim().to_string()
@@ -1198,6 +1422,26 @@ fn format_model_item_capabilities(item: &ImageGenModelItem) -> Vec<String> {
                 .to_string(),
         );
     }
+    // 本地 ComfyUI：控制面必须与执行侧同源（实际 workflow + 有效 paramMap +
+    // agentControls）。旧 `paramsSchema` 快照在 ComfyUI 上会误导 Agent，
+    // 因此仅在非 ComfyUI 的工作流后端保留。
+    if channel.provider.eq_ignore_ascii_case("comfyui") {
+        // 不截断：关键控制项（seed / negative / layout）被 take(N) 切掉会让
+        // Agent 误以为它们不可写。超出部分由摘要内部的「… +N more」显式说明。
+        if let Some(controls) = comfyui_effective_controls(channel, Some(item), usize::MAX) {
+            lines.push(format!("  agent controls: {controls}"));
+        }
+    } else {
+        // 工作流契约（拉取/描述时自动生成）：只输出摘要，完整结构由
+        // `comfyui-validate` 按需查询，避免几十个工作流撑爆上下文。
+        let schema = item.params_schema.trim();
+        if !schema.is_empty() {
+            lines.push(format!(
+                "  workflow parameters: {}",
+                summarize_params_schema(schema).unwrap_or_else(|| schema.to_string())
+            ));
+        }
+    }
     let notes = item.custom_prompt.trim();
     if !notes.is_empty() {
         lines.push(format!("  notes: {notes}"));
@@ -1205,6 +1449,353 @@ fn format_model_item_capabilities(item: &ImageGenModelItem) -> Vec<String> {
     lines
 }
 
+/// 从**当前有效** workflow + paramMap + agentControls 推导 Agent 可见控制摘要。
+///
+/// 与执行路径同源：不再读取转换时保存的 `paramsSchema` 快照，也不输出点号
+/// 节点键；只列出未被 locked、且仍 exposed 的语义名。
+fn comfyui_effective_controls(
+    channel: &ImageGenChannel,
+    item: Option<&ImageGenModelItem>,
+    limit: usize,
+) -> Option<String> {
+    let binding = item
+        .map(|item| item.workflow.trim())
+        .filter(|workflow| !workflow.is_empty())
+        .unwrap_or_else(|| channel.workflow.trim());
+    // 与执行路径一致：没有显式 workflow 时，模型名就是工作流标识。
+    let binding = if binding.is_empty() {
+        item.map(|item| item.model.trim()).unwrap_or("")
+    } else {
+        binding
+    };
+    if binding.is_empty() {
+        return None;
+    }
+    let text = crate::comfyui::workflow::read_workflow_text(binding).ok()?;
+    let graph: Value = serde_json::from_str(&text).ok()?;
+    let cached_info = crate::servers::comfyui::cached_object_info(&channel.base_url);
+    let task = item.and_then(|m| m.task_contract.as_ref());
+    let scope = crate::comfyui::profile::WorkflowScope::new(&graph, cached_info.as_ref(), task);
+    let mut semantic: HashMap<String, Vec<String>> =
+        crate::comfyui::convert::scoped_param_map(&scope)
+            .into_iter()
+            .collect();
+    let item_map = item.map(|item| item.param_map.trim()).unwrap_or("");
+    let raw_map = if item_map.is_empty() {
+        channel.param_map.trim()
+    } else {
+        item_map
+    };
+    if !raw_map.is_empty() {
+        if let Ok(overrides) = crate::comfyui::workflow::parse_param_map(raw_map) {
+            for (name, paths) in overrides {
+                semantic.insert(name, paths);
+            }
+        }
+    }
+    let policy = crate::comfyui::policy::ControlPolicy::from_json(
+        item.and_then(|item| item.agent_controls.as_ref()),
+    )
+    .ok();
+    // 旧绑定未指定终点时仍提交完整模板；预设和显式输出只展示实际执行分支。
+    let slot_graph = if scope.has_profile || task.and_then(|t| t.pointer("/outputs/nodeIds")).is_some() {
+        scope.graph.as_ref()
+    } else {
+        &graph
+    };
+    let declared_slots = crate::comfyui::workflow::declared_image_slot_map_with_info(
+        task.and_then(|t| t.get("inputs")),
+        slot_graph,
+        cached_info.as_ref(),
+    )
+    .ok()?;
+    for (name, paths) in &declared_slots {
+        if !semantic.get(name).is_some_and(Vec::is_empty) {
+            semantic.insert(name.clone(), paths.clone());
+        }
+    }
+    let contract = crate::comfyui::contract::derive_scoped_contract(
+        &graph,
+        &scope,
+        cached_info.as_ref(),
+        Some(&semantic),
+        policy.as_ref(),
+    );
+    // 节点定义的范围（min / max / enum）只有在 describe 拉过 object_info 时才有；
+    // 这里从保存的契约快照借来**只用于显示范围**，可写性仍由上面的 live policy
+    // 决定。没有快照时安静跳过，不猜测范围。
+    let snapshot_schemas: HashMap<String, Value> = item
+        .map(|item| item.params_schema.trim())
+        .filter(|raw| !raw.is_empty())
+        .and_then(|raw| serde_json::from_str::<Value>(raw).ok())
+        .and_then(|value| value.get("inputs").and_then(Value::as_array).cloned())
+        .map(|inputs| {
+            inputs
+                .iter()
+                .filter_map(|input| {
+                    let name = input.get("name").and_then(Value::as_str)?;
+                    let schema = input.get("schema")?;
+                    Some((name.to_string(), schema.clone()))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    // taskContract.inputs 的显式参考图槽位必须一起告诉 Agent：否则它只知道
+    // 工作流有几个 LoadImage，不知道哪张图该落进哪个槽。
+    let policy_ref = policy.as_ref();
+    let mut parts: Vec<String> = contract
+        .inputs
+        .iter()
+        .filter(|input| input.exposed && input.exposure != "locked")
+        .take(limit)
+        .map(|input| {
+            // live schema（含节点范围）优先，其次保存快照，最后只给类型。
+            let schema = input
+                .schema
+                .as_ref()
+                .or_else(|| snapshot_schemas.get(&input.name));
+            let control = policy_ref.and_then(|policy| policy.control(&input.name));
+            // 复杂结构化输入完整体塞进工具描述会撑爆上下文：只报类型与必填性，
+            // 并指向 describe / 布局 Skill 取完整结构。
+            let compact_complex = matches!(input.value_type.as_str(), "object" | "array");
+            // 执行端会同时检查节点技术边界与 agentControls。一旦策略收窄了范围
+            // 或枚举，就**只**展示交集：把 `min=0, max=100` 和 `allowed 3-6`
+            // 并排放，Agent 会挑那个更宽松的。
+            let narrowed = if compact_complex {
+                None
+            } else {
+                effective_range_hint(schema, control)
+            };
+            let mut text = if compact_complex {
+                format!("{}:{}", input.name, input.value_type)
+            } else if narrowed.is_some() {
+                // 策略已收窄：忽略节点 summary 里的范围，只保留值类型。
+                format!("{}:{}", input.name, input.value_type)
+            } else {
+                match schema {
+                    Some(schema) => format!(
+                        "{}:{}",
+                        input.name,
+                        crate::comfyui::contract::summarize_schema(schema, 2)
+                    ),
+                    None => format!("{}:{}", input.name, input.value_type),
+                }
+            };
+            if let Some(narrowed) = narrowed {
+                text.push_str(&format!(" {narrowed}"));
+            }
+            // exposure / required 是「能不能改」的核心信息，必须显式给出：
+            // 只报类型会让 Agent 以为 locked 的参数也能改。
+            text.push_str(&format!("[{}]", input.exposure));
+            if input.agent_required {
+                text.push_str("(required)");
+            }
+            if let Some(recommended) = input
+                .recommended
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+            {
+                text.push_str(&format!(" (recommended {recommended})"));
+            }
+            // 推荐值只说「多少」，不说「什么时候该调」。关键使用说明（例如
+            // CFG=1 时负向词不生效）必须露一句，否则 Agent 能传合法值却传不出
+            // 合理组合。完整说明留给 describe，这里只取第一条分句并限长。
+            let note = control
+                .and_then(|control| control.description.as_deref())
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .or_else(|| {
+                    input
+                        .description
+                        .split(['。', ';', '；'])
+                        .next()
+                        .map(str::trim)
+                        .filter(|value| !value.is_empty() && value.len() <= 60)
+                });
+            if let Some(note) = note {
+                text.push_str(&format!(" — {}", truncate_note(note, 80)));
+            }
+            text
+        })
+        .collect();
+    // 被 limit 截掉的语义必须显式计数，否则 Agent 会以为清单就这么短。
+    let exposed_total = contract
+        .inputs
+        .iter()
+        .filter(|input| input.exposed && input.exposure != "locked")
+        .count();
+    if exposed_total > parts.len() {
+        parts.push(format!(
+            "… +{} more (call describe for the full contract)",
+            exposed_total - parts.len()
+        ));
+    }
+    if contract.inputs.iter().any(|input| {
+        matches!(input.value_type.as_str(), "object" | "array")
+            && input.exposed
+            && input.exposure != "locked"
+    }) {
+        parts.push(
+            "structured inputs are summarized; call describe for the full JSON schema or use the layout skill"
+                .to_string(),
+        );
+    }
+    if !declared_slots.is_empty() {
+        let mut slots: Vec<String> = declared_slots
+            .iter()
+            .map(|(name, paths)| format!("{name}->{}", paths.join("|")))
+            .collect();
+        slots.sort();
+        parts.push(format!("declared image slots: {}", slots.join(", ")));
+    }
+    if parts.is_empty() {
+        None
+    } else {
+        // 省略语义整表统一：不逐项重复，否则一行会被括号撑爆。
+        // 措辞要收窄：说「工作流默认值」而不是「模板值」——尺寸等参数的实际
+        // 兜底值来自渠道/模型默认尺寸，与工作流模板里写的可能是两回事。
+        let mut text = parts.join(", ");
+        text.push_str(
+            " (unlisted optional params fall back to the workflow default; `required` ones must be supplied; exceptions are noted per param)",
+        );
+        // 尺寸的实际来源：模型默认尺寸优先于模板，必须单独说明，否则
+        // Agent 会以为省略 size 就永远是模板那个比例。
+        let default_size = item
+            .map(|item| item.default_size.trim())
+            .filter(|value| !value.is_empty())
+            .or_else(|| {
+                let channel_default = channel.default_size.trim();
+                if channel_default.is_empty() {
+                    None
+                } else {
+                    Some(channel_default)
+                }
+            });
+        // 工作流根本没有可写尺寸输入（例如图编辑跟随参考图尺寸）时，说「省略
+        // size 用模型默认尺寸」是错的：那个默认尺寸根本写不进去。
+        let size_writable = ["width", "height"].into_iter().all(|name| {
+            contract
+                .inputs
+                .iter()
+                .any(|input| input.name == name && input.exposed && input.exposure != "locked")
+        });
+        if !size_writable {
+            text.push_str(
+                "; omit `size`: explicit `size` is rejected because this workflow lacks a writable width/height pair",
+            );
+        } else {
+            match default_size {
+                Some(size) => text.push_str(&format!(
+                    "; omitting `size` uses the model default {size} (not the template size)"
+                )),
+                None => text.push_str("; omitting `size` keeps the workflow's own width/height"),
+            }
+        }
+        Some(text)
+    }
+}
+
+/// 关键说明截断：按字符数而不是字节数，避免把中文截成半个字。
+fn truncate_note(text: &str, limit: usize) -> String {
+    let count = text.chars().count();
+    if count <= limit {
+        return text.to_string();
+    }
+    let kept: String = text.chars().take(limit.saturating_sub(1)).collect();
+    format!("{kept}…")
+}
+
+/// 展示「执行时真正允许的范围」：节点技术边界 ∩ `agentControls` 策略边界。
+///
+/// 执行端（`check_param_write` / `check_input_bounds`）两套约束都要满足，只按
+/// 节点 schema 显示会让 Agent 以为 `0-100` 全可用，而策略其实只允许 `3-6`。
+///
+/// 返回形如 `(allowed 3-6)`；两端都没有约束时返回 None（不编造范围）。
+fn effective_range_hint(
+    schema: Option<&Value>,
+    control: Option<&crate::comfyui::policy::AgentControl>,
+) -> Option<String> {
+    // 枚举优先：策略给了 options 就只列它（执行端同样以策略枚举为准）。
+    if let Some(options) = control.and_then(|control| control.options.as_ref()) {
+        if !options.is_empty() {
+            let shown: Vec<&str> = options.iter().take(8).map(String::as_str).collect();
+            return Some(format!(
+                "(allowed one of [{}]{})",
+                shown.join(", "),
+                if options.len() > 8 { ", …" } else { "" }
+            ));
+        }
+    }
+    let schema_min = schema
+        .and_then(|schema| schema.get("minimum"))
+        .and_then(Value::as_f64);
+    let schema_max = schema
+        .and_then(|schema| schema.get("maximum"))
+        .and_then(Value::as_f64);
+    // 交集：两侧都给出时取更紧的一侧。
+    let min = match (schema_min, control.and_then(|control| control.min)) {
+        (Some(a), Some(b)) => Some(a.max(b)),
+        (a, b) => a.or(b),
+    };
+    let max = match (schema_max, control.and_then(|control| control.max)) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (a, b) => a.or(b),
+    };
+    if min.is_none() && max.is_none() {
+        return None;
+    }
+    let render = |value: Option<f64>| match value {
+        // 整数值不带小数点，避免 `3.0-6.0` 这种读起来像浮点步长的写法。
+        Some(number) if number.fract() == 0.0 => format!("{}", number as i64),
+        Some(number) => format!("{number}"),
+        None => "-".to_string(),
+    };
+    Some(format!("(allowed {}-{})", render(min), render(max)))
+}
+
+/// 把契约 JSON 压成一行「Agent 能直接用的参数表」。
+///
+/// 兼容旧的手写 `paramsSchema`：解析不出 `inputs[]` 时返回 None，调用方原样输出。
+fn summarize_params_schema(raw: &str) -> Option<String> {
+    let value: Value = serde_json::from_str(raw).ok()?;
+    let inputs = value.get("inputs")?.as_array()?;
+    if inputs.is_empty() {
+        return None;
+    }
+    let parts: Vec<String> = inputs
+        .iter()
+        .take(12)
+        .filter_map(|input| {
+            let name = input.get("name").and_then(Value::as_str)?;
+            let kind = input
+                .get("valueType")
+                .and_then(Value::as_str)
+                .unwrap_or("string");
+            let mut text = format!("`{name}`: {kind}");
+            if let Some(schema) = input.get("schema") {
+                text.push_str(&format!(
+                    " = {}",
+                    crate::comfyui::contract::summarize_schema(schema, 2)
+                ));
+            }
+            if input.get("required").and_then(Value::as_bool) == Some(true) {
+                text.push_str(" (required)");
+            }
+            Some(text)
+        })
+        .collect();
+    if parts.is_empty() {
+        return None;
+    }
+    let more = if inputs.len() > 12 {
+        format!(" … +{} more", inputs.len() - 12)
+    } else {
+        String::new()
+    };
+    Some(format!("{}{more}", parts.join("; ")))
+}
+const COMFY_DESCRIBE_HINT: &str = "ComfyUI: when available, use comfyui-profiles(server=<channel id>, model=<model>) for exposed inputs, defaults and bounds. If unavailable, do not guess params; ask to enable the built-in ComfyUI discovery tools for advanced inputs. Omit seed to keep the template seed. Only workflows with writable width AND height accept size; omitting size there uses the model default. Otherwise omit size: dimensions are controlled by the workflow.";
 /// 渠道内所有子模型的摘要（供工具描述与错误提示列出可调用模型）。
 /// 若渠道未配置 models（旧数据），回退为单条顶层模型摘要，保持向后兼容。
 fn channel_model_summaries(channel: &ImageGenChannel) -> Vec<String> {
@@ -1225,6 +1816,16 @@ fn channel_model_summaries(channel: &ImageGenChannel) -> Vec<String> {
                 item.model.trim()
             );
             let mut traits = Vec::new();
+            if channel.provider.eq_ignore_ascii_case("comfyui") {
+                if let Some(op) = item
+                    .task_contract
+                    .as_ref()
+                    .and_then(|t| t.get("operation"))
+                    .and_then(Value::as_str)
+                {
+                    traits.push(format!("operation={op}"));
+                }
+            }
             if !item.default_size.trim().is_empty() {
                 traits.push(format!("size={}", item.default_size.trim()));
             }
@@ -1268,8 +1869,7 @@ fn format_channel_capabilities(
             lines.push("Supported aspect ratios: 1:1, 16:9, 9:16, 4:3, 3:4, 3:2, 2:3, 5:4, 4:5, 21:9 (1:4, 1:8, 4:1, 8:1 for ultra-wide)".to_string());
         } else if channel.provider == "novelai" {
             lines.push(
-                "Supported aspect ratios: 2:3, 3:2, 1:1, 9:16, 16:9, 4:3, 3:4, 21:9"
-                    .to_string(),
+                "Supported aspect ratios: 2:3, 3:2, 1:1, 9:16, 16:9, 4:3, 3:4, 21:9".to_string(),
             );
         } else if m.contains("dall-e-3") {
             lines.push(
@@ -1354,6 +1954,36 @@ fn format_channel_capabilities(
         lines.push(format!("Model prompt instructions: {prompt_notes}"));
     }
 
+    // 旧 paramsSchema 快照：只对**非 ComfyUI** 渠道作为兼容信息输出。
+    // ComfyUI 的控制面由下方 `comfyui_effective_controls`（与执行侧同源）给出，
+    // 再叠加旧快照只会让 Agent 以为已锁定的参数仍可调。
+    let params_schema = model_item
+        .map(|item| item.params_schema.trim())
+        .unwrap_or("");
+    if !params_schema.is_empty() && !channel.provider.eq_ignore_ascii_case("comfyui") {
+        let summary =
+            summarize_params_schema(params_schema).unwrap_or_else(|| params_schema.to_string());
+        lines.push(format!(
+            "Legacy workflow parameter snapshot (may be stale; effective controls below are authoritative): {summary}"
+        ));
+    }
+
+    // 本地 ComfyUI：从**当前有效** workflow / paramMap / agentControls 推导
+    // 可覆盖参数。执行侧已锁的 sampler 等不会再出现在这里。
+    // 多模型渠道只列路由，避免逐项读取并重复展开控制面。
+    if channel.provider.eq_ignore_ascii_case("comfyui") {
+        let items = channel.get_model_items();
+        if items.len() > 1 {
+            lines.push(COMFY_DESCRIBE_HINT.to_owned());
+        } else if let Some(controls) =
+            comfyui_effective_controls(channel, items.first(), usize::MAX)
+        {
+            lines.push(format!(
+                "ComfyUI agent controls (effective workflow, pass semantic names in `params`; omit to keep template values): {controls}"
+            ));
+        }
+    }
+
     lines
 }
 
@@ -1410,13 +2040,15 @@ pub fn default_channel_context() -> napi::Result<Option<String>> {
     // 逐模型列出其独立参数，Agent 才能按用户要求精准传 `model` 并继承对应默认值。
     // 单模型渠道不再重复罗列——上面能力块已按「模型项优先」注入同一份声明。
     let model_items = channel.get_model_items();
-    if model_items.len() > 1 {
+    if model_items.len() > 1 && channel.provider.eq_ignore_ascii_case("comfyui") {
+        parts.extend(channel_model_summaries(channel));
+    } else if model_items.len() > 1 {
         parts.push(format!(
             "\nModels available in this channel ({} total; pass `model` to pick one, otherwise the primary model is used):",
             model_items.len()
         ));
         for item in &model_items {
-            for line in format_model_item_capabilities(item) {
+            for line in format_model_item_capabilities(channel, item) {
                 parts.push(format!("  {line}"));
             }
             parts.push(String::new());
@@ -1462,6 +2094,20 @@ pub fn default_channel_context() -> napi::Result<Option<String>> {
             if !ch_notes.is_empty() {
                 traits.push(format!("notes: {ch_notes}"));
             }
+            // 非首个渠道也要暴露工作流可调参数，否则用户一旦有多渠道，
+            // ComfyUI 的参数表就只会在「默认渠道」位置出现。
+            // 与执行侧同源：由实际 workflow + 有效 paramMap + agentControls 推导。
+            // 多模型渠道逐项给出（每项都有自己的 workflow / 策略），单模型并入 traits。
+            if ch.provider.eq_ignore_ascii_case("comfyui") {
+                let ch_items = ch.get_model_items();
+                if ch_items.len() > 1 {
+                    // 多模型时不塞进 traits（会挤成一行读不动），下面单独列。
+                } else if let Some(hint) =
+                    comfyui_effective_controls(ch, ch_primary_item_ref, usize::MAX)
+                {
+                    traits.push(format!("agent controls: {hint}"));
+                }
+            }
             if !traits.is_empty() {
                 summary.push_str(&format!(" -> [{}]", traits.join("; ")));
             }
@@ -1472,6 +2118,9 @@ pub fn default_channel_context() -> napi::Result<Option<String>> {
             if other_models.len() > 1 {
                 parts.push("     models in this channel:".to_string());
                 parts.extend(other_models);
+                if ch.provider.eq_ignore_ascii_case("comfyui") {
+                    parts.push(format!("     {COMFY_DESCRIBE_HINT}"));
+                }
             }
         }
     }
@@ -1500,6 +2149,20 @@ fn resolve_channel<'a>(
     args: &Value,
     settings: &'a ImageGenSettings,
 ) -> napi::Result<(&'a str, &'a ImageGenChannel)> {
+    let (provider, channel) = if args.get("retryChannelId").is_some() || args.get("retryProvider").is_some() {
+        let channel = retry_route::cloud_channel(args, settings)?;
+        (channel.provider.as_str(), channel)
+    } else {
+        resolve_channel_candidate(args, settings)?
+    };
+    profile_runtime::check_route(args, channel)?;
+    Ok((provider, channel))
+}
+
+fn resolve_channel_candidate<'a>(
+    args: &Value,
+    settings: &'a ImageGenSettings,
+) -> napi::Result<(&'a str, &'a ImageGenChannel)> {
     let requested = args
         .get("provider")
         .and_then(Value::as_str)
@@ -1518,7 +2181,10 @@ fn resolve_channel<'a>(
     match requested.as_deref() {
         Some(key) => {
             let key_lower = key.to_lowercase();
-            let channel = if matches!(key_lower.as_str(), "openai" | "gemini" | "novelai") {
+            let channel = if matches!(
+                key_lower.as_str(),
+                "openai" | "gemini" | "novelai" | "comfyui"
+            ) {
                 // 协议类型：匹配该协议的第一个可用渠道
                 settings.channels.iter().find(|channel| {
                     channel.is_usable() && channel.provider.eq_ignore_ascii_case(&key_lower)
@@ -1534,7 +2200,7 @@ fn resolve_channel<'a>(
             match channel {
                 Some(channel) => Ok((channel.provider.as_str(), channel)),
                 None => Err(Error::from_reason(format!(
-                    "Channel \"{key}\" is not configured or not usable (needs enabled + API key + model). {}",
+                    "Channel \"{key}\" is not usable. Check that it is enabled and has a model and an API key if required. {}",
                     available_channels_summary(settings)
                 ))),
             }
@@ -1555,7 +2221,7 @@ fn resolve_channel<'a>(
             }
             let Some(channel) = settings.channels.iter().find(|channel| channel.is_usable()) else {
                 return Err(Error::from_reason(format!(
-                    "No image generation channel configured. Configure at least one channel in Settings -> Image generation (API key + model), then the imagegen-generate tool becomes available. {}",
+                    "No image generation channel configured. Enable a channel in Settings -> Image generation with a model and an API key if required. {}",
                     available_channels_summary(settings)
                 )));
             };
@@ -1645,10 +2311,16 @@ fn available_channels_summary(settings: &ImageGenSettings) -> String {
 
 /// 渠道端点：渠道 baseUrl > 官方默认（按渠道自身协议类型）。
 fn channel_base_url(channel: &ImageGenChannel) -> String {
-    non_empty(&channel.base_url).unwrap_or_else(|| match channel.provider.as_str() {
-        "gemini" => DEFAULT_GEMINI_BASE_URL.to_string(),
-        "novelai" => DEFAULT_NOVELAI_BASE_URL.to_string(),
-        _ => DEFAULT_OPENAI_BASE_URL.to_string(),
+    non_empty(&channel.base_url).unwrap_or_else(|| {
+        if channel.provider.eq_ignore_ascii_case("comfyui") {
+            DEFAULT_COMFYUI_BASE_URL.to_string()
+        } else {
+            match channel.provider.as_str() {
+                "gemini" => DEFAULT_GEMINI_BASE_URL.to_string(),
+                "novelai" => DEFAULT_NOVELAI_BASE_URL.to_string(),
+                _ => DEFAULT_OPENAI_BASE_URL.to_string(),
+            }
+        }
     })
 }
 
@@ -1732,6 +2404,31 @@ fn hint_for_api_400(message: &str) -> Option<&'static str> {
     None
 }
 
+/// 非 ComfyUI provider 的通用取消竞速：用户停止后立即放弃等待（包括
+/// `limiter::acquire` 等名额），不再继续提交后续请求。
+///
+/// ComfyUI 分支不包这一层：它需要等 provider 自己返回清理结果。
+async fn race_with_cancel<F>(
+    cancel_token: Option<&tokio_util::sync::CancellationToken>,
+    future: F,
+) -> napi::Result<Value>
+where
+    F: std::future::Future<Output = napi::Result<Value>>,
+{
+    match cancel_token {
+        Some(token) => {
+            tokio::select! {
+                biased;
+                _ = token.cancelled() => Err(Error::from_reason(
+                    "Image generation was cancelled by the user",
+                )),
+                result = future => result,
+            }
+        }
+        None => future.await,
+    }
+}
+
 fn build_result(
     prompt: &str,
     model: &str,
@@ -1742,7 +2439,18 @@ fn build_result(
 ) -> Value {
     // 生成图落盘到图库目录并写入索引（失败不阻断：保留 base64 块继续展示）
     let _ = crate::storage::persist_generated_images(prompt, model, provider, &mut content);
+    finish_image_result(prompt, model, provider, generated, content, remote_urls)
+}
 
+/// 仅组装已入库的结果。ComfyUI 在各自的子请求边界入库，不能用第一条提示词重新写入。
+fn finish_image_result(
+    prompt: &str,
+    model: &str,
+    provider: &str,
+    generated: usize,
+    content: Vec<Value>,
+    remote_urls: Vec<String>,
+) -> Value {
     let mut summary = format!(
         "Success: generated {generated} image(s) with {model} ({provider}). \
          The image(s) are already displayed to the user via the built-in image UI component — do NOT render them again with Markdown image syntax (![...](...)) or repeat the file paths; just reply naturally. \
@@ -1980,6 +2688,15 @@ fn optional_bounded_integer(
     Ok(Some(value))
 }
 
+/// 顶层 `seed`：省略或 `null` = 沿用默认（ComfyUI 保留工作流模板 seed，不是随机）。
+///
+/// 显式给出却不是 u64 范围内的非负整数（`-1`、`7.5`、超大值、字符串）时必须拒绝。
+/// 曾经用 `as_u64()` 直接取值，非法值被当成「没传」，静默回落到模板 seed：
+/// 调用方以为传了 `-1` 拿随机，实际每次都用同一个模板 seed 出同一张图。
+fn parse_seed(args: &Value) -> napi::Result<Option<u64>> {
+    optional_bounded_integer(args, "seed", 0, u64::MAX)
+}
+
 /// GPT Image 2.6 将 GIF 帧排列在 frame sheet 上；不同帧数使用不同的网格，
 /// 未使用的格子同样占用总像素预算。
 fn gif_sheet_layouts(frame_count: u64) -> Vec<(u64, u64)> {
@@ -2073,8 +2790,7 @@ fn normalize_openai_size(
         // 非 WIDTHxHEIGHT 写法放行，保持既有行为。
         return Ok(size.clone());
     };
-    let (Ok(width), Ok(height)) =
-        (width.trim().parse::<u64>(), height.trim().parse::<u64>())
+    let (Ok(width), Ok(height)) = (width.trim().parse::<u64>(), height.trim().parse::<u64>())
     else {
         return Err(Error::new(
             Status::InvalidArg,
@@ -2108,8 +2824,7 @@ fn normalize_openai_size(
             ));
         }
         let frames = frame_count.unwrap_or(9);
-        let Some((fitted_width, fitted_height)) = fit_gif_frame_size(width, height, frames)
-        else {
+        let Some((fitted_width, fitted_height)) = fit_gif_frame_size(width, height, frames) else {
             return Err(Error::new(
                 Status::InvalidArg,
                 format!(
@@ -2263,4 +2978,581 @@ pub async fn build_system_prompt_section(project_id: Option<&str>) -> String {
             .to_string(),
     );
     lines.join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 回归：显式 `null` 不能让整份生图设置解析失败。
+    ///
+    /// 曾经因为 `workflow: null`（`#[serde(default)]` 只兜「键缺失」）导致
+    /// 生图设置整体反序列化失败、工具随之消失。
+    #[test]
+    fn tolerates_explicit_null_string_fields() {
+        let raw = r#"{
+            "channels": [{
+                "id": "comfyui-local-native",
+                "provider": "comfyui",
+                "workflow": null,
+                "paramMap": null,
+                "baseUrl": null,
+                "apiKey": null,
+                "models": [{
+                    "id": "anima-t2i",
+                    "model": "anima-t2i",
+                    "workflow": null,
+                    "paramMap": null
+                }]
+            }]
+        }"#;
+        let settings: ImageGenSettings =
+            serde_json::from_str(raw).expect("explicit null must not break the settings");
+        assert_eq!(settings.channels.len(), 1);
+        assert_eq!(settings.channels[0].workflow, "");
+        assert_eq!(settings.channels[0].param_map, "");
+        assert_eq!(settings.channels[0].base_url, "");
+        assert_eq!(settings.channels[0].models[0].workflow, "");
+        assert_eq!(settings.channels[0].models[0].param_map, "");
+    }
+
+    /// 回归：显式但非法的 `seed` 必须拒绝，不得静默回落到模板 seed。
+    ///
+    /// 真机复现（2026-11-30，anima-t2i）：请求 `seed: -1` 返回 Success，
+    /// 引擎 history 里该 prompt 的 KSampler seed 却是模板值 0，调用方毫无察觉。
+    #[test]
+    fn rejects_explicit_invalid_seed_instead_of_falling_back_to_template() {
+        for raw in [
+            json!(-1),
+            json!(7.5),
+            json!(1.8446744073709552e19),
+            json!("42"),
+            json!(true),
+        ] {
+            let error = parse_seed(&json!({ "seed": raw.clone() }))
+                .expect_err(&format!("explicit seed {raw} must be rejected"));
+            assert!(
+                matches!(error.status, Status::InvalidArg),
+                "{raw}: {}",
+                error.reason
+            );
+            assert!(error.reason.contains("`seed`"), "{}", error.reason);
+        }
+    }
+
+    /// 省略 / `null` 仍沿用模板（API 语义不变），u64 范围内的整数原样返回。
+    #[test]
+    fn keeps_omitted_seed_semantics_and_accepts_the_u64_range() {
+        assert_eq!(parse_seed(&json!({})).unwrap(), None);
+        assert_eq!(parse_seed(&json!({ "seed": null })).unwrap(), None);
+        assert_eq!(parse_seed(&json!({ "seed": 0 })).unwrap(), Some(0));
+        assert_eq!(
+            parse_seed(&json!({ "seed": 3_005_825_288u64 })).unwrap(),
+            Some(3_005_825_288)
+        );
+        assert_eq!(
+            parse_seed(&json!({ "seed": u64::MAX })).unwrap(),
+            Some(u64::MAX)
+        );
+    }
+
+    /// 工具 schema 必须声明非负整数 seed，并写明「省略 = 模板 seed，-1 不是随机」。
+    #[test]
+    fn seed_schema_is_a_non_negative_integer_with_omit_semantics() {
+        let tools = ImageGenService::new().tools();
+        let generate = tools
+            .iter()
+            .find(|tool| tool.name == TOOL_GENERATE)
+            .expect("imagegen-generate tool");
+        let seed = &generate.input_schema["properties"]["seed"];
+        assert_eq!(seed["type"], json!("integer"));
+        assert_eq!(seed["minimum"], json!(0));
+        let description = seed["description"].as_str().unwrap_or_default();
+        assert!(description.contains("template seed"), "{description}");
+        assert!(description.contains("-1"), "{description}");
+    }
+
+    /// 回归：请求模型项 `.id` 时，严格解析必须返回该模型的规范 `.model`，
+    /// 否则「模型名即工作流名」会拿别名去找工作流。
+    #[test]
+    fn strict_model_lookup_accepts_id_and_returns_canonical_model() {
+        let channel = ImageGenChannel {
+            provider: "comfyui".to_string(),
+            enabled: true,
+            models: vec![ImageGenModelItem {
+                id: "edit-id".to_string(),
+                model: "qwen-edit".to_string(),
+                enabled: true,
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let found = channel
+            .find_model_config_strict("edit-id")
+            .expect("lookup")
+            .expect("model");
+        assert_eq!(found.model, "qwen-edit");
+        // 共享选项解析也按 id 命中同一个模型项。
+        assert_eq!(
+            channel.find_model_config("edit-id").map(|item| item.model),
+            Some("qwen-edit".to_string())
+        );
+    }
+
+    /// 工具摘要不能只给 `名称:类型`：`taskContract.inputs` 声明的参考图槽位
+    /// 与节点范围都要让 Agent 直接看到，否则它只能猜节点或试错。
+    #[test]
+    fn workflow_summary_lists_declared_image_slots_and_node_ranges() {
+        let graph = serde_json::json!({
+            "1": { "class_type": "LoadImage", "inputs": { "image": "a.png" } },
+            "2": { "class_type": "LoadImage", "inputs": { "image": "b.png" } },
+            "3": { "class_type": "KSampler", "inputs": { "seed": 1, "steps": 20, "cfg": 8.0 } },
+            "4": { "class_type": "SaveImage", "inputs": { "images": ["3", 0] } }
+        });
+        let item = ImageGenModelItem {
+            id: "two-images".to_string(),
+            model: "two-images".to_string(),
+            workflow: graph.to_string(),
+            param_map: serde_json::json!({
+                "seed": "3.seed",
+                "steps": "3.steps",
+                "cfg": "3.cfg",
+                "image": "1.image",
+                "image2": "2.image"
+            })
+            .to_string(),
+            task_contract: Some(serde_json::json!({
+                "inputs": {
+                    "image": { "nodePath": "1.image" },
+                    "image2": { "nodePath": "2.image" }
+                }
+            })),
+            // describe 保存的契约快照：范围只从这里取（没有 live 缓存时）。
+            params_schema: serde_json::json!({
+                "inputs": [
+                    {
+                        "name": "cfg",
+                        "valueType": "number",
+                        "schema": { "type": "number", "minimum": 0, "maximum": 100 }
+                    }
+                ]
+            })
+            .to_string(),
+            enabled: true,
+            ..Default::default()
+        };
+        let channel = ImageGenChannel {
+            provider: "comfyui".to_string(),
+            enabled: true,
+            base_url: "http://127.0.0.1:8188".to_string(),
+            ..Default::default()
+        };
+        let summary = comfyui_effective_controls(&channel, Some(&item), 12).expect("summary");
+        assert!(
+            summary.contains("declared image slots"),
+            "declared slots missing: {summary}"
+        );
+        assert!(
+            summary.contains("image->1.image"),
+            "slot 1 missing: {summary}"
+        );
+        assert!(
+            summary.contains("image2->2.image"),
+            "slot 2 missing: {summary}"
+        );
+        // 范围现在按「执行时允许的范围」渲染（节点 ∩ 策略），不再输出
+        // `min=0, max=100` 这种纯节点写法。
+        assert!(
+            summary.contains("allowed 0-100"),
+            "allowed range missing: {summary}"
+        );
+    }
+
+    /// 摘要必须告诉 Agent「能不能改」：exposure 与 recommended 不能省。
+    ///
+    /// 只报 `name:type` 时 Agent 无法区分 advanced 与 basic，更看不到作者给的
+    /// 推荐值，只能靠试错。
+    #[test]
+    fn workflow_summary_reports_exposure_and_recommended() {
+        let graph = serde_json::json!({
+            "3": { "class_type": "KSampler", "inputs": { "seed": 1, "steps": 20, "cfg": 8.0 } },
+            "4": { "class_type": "SaveImage", "inputs": { "images": ["3", 0] } }
+        });
+        let item = ImageGenModelItem {
+            id: "policy".to_string(),
+            model: "policy".to_string(),
+            workflow: graph.to_string(),
+            param_map: serde_json::json!({
+                "seed": "3.seed",
+                "steps": "3.steps",
+                "cfg": "3.cfg"
+            })
+            .to_string(),
+            agent_controls: Some(serde_json::json!({
+                "steps": {
+                    "exposure": "advanced",
+                    "min": 1,
+                    "max": 10000,
+                    "recommended": "28-32"
+                },
+                "cfg": {
+                    "exposure": "advanced",
+                    "min": 0,
+                    "max": 100,
+                    "recommended": "4-5"
+                },
+                "seed": { "exposure": "basic" }
+            })),
+            enabled: true,
+            ..Default::default()
+        };
+        let channel = ImageGenChannel {
+            provider: "comfyui".to_string(),
+            enabled: true,
+            base_url: "http://127.0.0.1:8188".to_string(),
+            ..Default::default()
+        };
+        let summary =
+            comfyui_effective_controls(&channel, Some(&item), usize::MAX).expect("summary");
+        assert!(
+            summary.contains("[advanced]"),
+            "advanced exposure missing: {summary}"
+        );
+        assert!(
+            summary.contains("[basic]"),
+            "basic exposure missing: {summary}"
+        );
+        assert!(
+            summary.contains("28-32"),
+            "steps recommendation missing: {summary}"
+        );
+        assert!(
+            summary.contains("4-5"),
+            "cfg recommendation missing: {summary}"
+        );
+    }
+
+    /// 锁定的语义不出现在可写清单里（它由 paramMap 关闭 / exposure=locked）。
+    ///
+    /// 保留在契约中（exposed=false）是给 describe 用的；工具摘要必须只列可写项。
+    #[test]
+    fn workflow_summary_omits_locked_semantics() {
+        let graph = serde_json::json!({
+            "3": { "class_type": "KSampler", "inputs": { "seed": 1, "cfg": 8.0 } },
+            "5": { "class_type": "CLIPTextEncode", "inputs": { "text": "neg" } },
+            "4": { "class_type": "SaveImage", "inputs": { "images": ["3", 0] } }
+        });
+        let item = ImageGenModelItem {
+            id: "locked".to_string(),
+            model: "locked".to_string(),
+            workflow: graph.to_string(),
+            param_map: serde_json::json!({
+                "seed": "3.seed",
+                "cfg": "3.cfg",
+                "negative": []
+            })
+            .to_string(),
+            agent_controls: Some(serde_json::json!({
+                "negative": { "exposure": "locked" }
+            })),
+            enabled: true,
+            ..Default::default()
+        };
+        let channel = ImageGenChannel {
+            provider: "comfyui".to_string(),
+            enabled: true,
+            base_url: "http://127.0.0.1:8188".to_string(),
+            ..Default::default()
+        };
+        let summary =
+            comfyui_effective_controls(&channel, Some(&item), usize::MAX).expect("summary");
+        assert!(
+            !summary.contains("negative:"),
+            "a locked semantic must not be advertised as writable: {summary}"
+        );
+        assert!(summary.contains("cfg:"), "writable cfg missing: {summary}");
+    }
+
+    /// 用**真实生效的**配置跑一次工具描述生成，打印 ComfyUI 段落。
+    ///
+    /// 只做人工检查，正常退出（不 panic），所以可以随时重跑：
+    /// `cargo test -p snow-mcp --lib print_real_comfyui_summary -- --ignored --nocapture`
+    #[test]
+    #[ignore = "manual inspection: reads the real imagegen settings and prints the ComfyUI summary"]
+    fn print_real_comfyui_summary() {
+        let context = default_channel_context()
+            .expect("settings must load")
+            .unwrap_or_else(|| "<no usable channel>".to_string());
+        for line in context.lines() {
+            if line.contains("agent controls")
+                || line.contains("ComfyUI")
+                || line.contains('`')
+                || line.contains("omitting `size`")
+                || line.contains("fall back to the workflow default")
+                || line.trim_start().starts_with("models in this channel")
+            {
+                println!("{line}");
+            }
+        }
+    }
+
+    /// 展示的范围必须是**执行时实际允许**的范围：策略比节点更窄时以策略为准。
+    ///
+    /// 反例：节点接受 0–100，工作流只允许 3–6；只显示节点范围会让 Agent
+    /// 传 50（合法但会被执行端拒绝）。
+    #[test]
+    fn workflow_summary_shows_the_intersection_of_node_and_policy_bounds() {
+        let graph = serde_json::json!({
+            "3": { "class_type": "KSampler", "inputs": { "seed": 1, "cfg": 8.0, "steps": 20 } },
+            "4": { "class_type": "SaveImage", "inputs": { "images": ["3", 0] } }
+        });
+        let item = ImageGenModelItem {
+            id: "narrow".to_string(),
+            model: "narrow".to_string(),
+            workflow: graph.to_string(),
+            param_map: serde_json::json!({
+                "cfg": "3.cfg",
+                "steps": "3.steps"
+            })
+            .to_string(),
+            agent_controls: Some(serde_json::json!({
+                "cfg": { "exposure": "advanced", "min": 3, "max": 6 },
+                "steps": { "exposure": "advanced", "min": 1, "max": 40 }
+            })),
+            // 节点声明：cfg 0–100，steps 1–10000。
+            params_schema: serde_json::json!({
+                "inputs": [
+                    { "name": "cfg", "valueType": "number",
+                      "schema": { "type": "number", "minimum": 0, "maximum": 100 } },
+                    { "name": "steps", "valueType": "integer",
+                      "schema": { "type": "integer", "minimum": 1, "maximum": 10000 } }
+                ]
+            })
+            .to_string(),
+            enabled: true,
+            ..Default::default()
+        };
+        let channel = ImageGenChannel {
+            provider: "comfyui".to_string(),
+            enabled: true,
+            base_url: "http://127.0.0.1:8188".to_string(),
+            ..Default::default()
+        };
+        let summary =
+            comfyui_effective_controls(&channel, Some(&item), usize::MAX).expect("summary");
+        assert!(
+            summary.contains("allowed 3-6"),
+            "cfg must show the narrower policy range: {summary}"
+        );
+        assert!(
+            !summary.contains("min=0, max=100"),
+            "node-wide range must not leak once policy narrows it: {summary}"
+        );
+        assert!(
+            summary.contains("allowed 1-40"),
+            "steps must show the narrower policy range: {summary}"
+        );
+    }
+
+    /// 枚举同样以策略为准，不能只列节点的 combo 值。
+    #[test]
+    fn workflow_summary_prefers_policy_enum_over_node_options() {
+        let graph = serde_json::json!({
+            "3": { "class_type": "KSampler", "inputs": { "sampler_name": "euler" } },
+            "4": { "class_type": "SaveImage", "inputs": { "images": ["3", 0] } }
+        });
+        let item = ImageGenModelItem {
+            id: "enum".to_string(),
+            model: "enum".to_string(),
+            workflow: graph.to_string(),
+            param_map: serde_json::json!({ "sampler_name": "3.sampler_name" }).to_string(),
+            agent_controls: Some(serde_json::json!({
+                "sampler_name": {
+                    "exposure": "advanced",
+                    "options": ["euler", "dpmpp_2m"]
+                }
+            })),
+            params_schema: serde_json::json!({
+                "inputs": [
+                    { "name": "sampler_name", "valueType": "string",
+                      "schema": { "type": "string",
+                                  "enum": ["euler", "dpmpp_2m", "ddim", "unipc"] } }
+                ]
+            })
+            .to_string(),
+            enabled: true,
+            ..Default::default()
+        };
+        let channel = ImageGenChannel {
+            provider: "comfyui".to_string(),
+            enabled: true,
+            base_url: "http://127.0.0.1:8188".to_string(),
+            ..Default::default()
+        };
+        let summary =
+            comfyui_effective_controls(&channel, Some(&item), usize::MAX).expect("summary");
+        assert!(
+            summary.contains("allowed one of [euler, dpmpp_2m]"),
+            "policy enum must win: {summary}"
+        );
+        assert!(
+            !summary.contains("ddim"),
+            "node-only options must not be advertised: {summary}"
+        );
+    }
+
+    /// 关键使用说明必须露出（例如 CFG=1 时负向词不生效）。
+    #[test]
+    fn workflow_summary_surfaces_the_agent_control_description() {
+        let graph = serde_json::json!({
+            "3": { "class_type": "KSampler", "inputs": { "cfg": 1.0 } },
+            "4": { "class_type": "SaveImage", "inputs": { "images": ["3", 0] } }
+        });
+        let item = ImageGenModelItem {
+            id: "note".to_string(),
+            model: "note".to_string(),
+            workflow: graph.to_string(),
+            param_map: serde_json::json!({ "cfg": "3.cfg" }).to_string(),
+            agent_controls: Some(serde_json::json!({
+                "cfg": {
+                    "exposure": "advanced",
+                    "recommended": "1",
+                    "description": "CFG=1 时负向词不生效"
+                }
+            })),
+            enabled: true,
+            ..Default::default()
+        };
+        let channel = ImageGenChannel {
+            provider: "comfyui".to_string(),
+            enabled: true,
+            base_url: "http://127.0.0.1:8188".to_string(),
+            ..Default::default()
+        };
+        let summary =
+            comfyui_effective_controls(&channel, Some(&item), usize::MAX).expect("summary");
+        assert!(
+            summary.contains("CFG=1 时负向词不生效"),
+            "the key usage note must be visible: {summary}"
+        );
+    }
+
+    #[test]
+    fn workflow_summary_requires_omitting_size_without_a_writable_pair() {
+        assert!(COMFY_DESCRIBE_HINT.contains("writable width AND height"));
+        assert!(COMFY_DESCRIBE_HINT.contains("Otherwise omit size"));
+        let item = ImageGenModelItem {
+            model: "upscale".into(),
+            workflow: serde_json::json!({
+                "1": {"class_type":"LoadImage", "inputs":{"image":"input.png"}},
+                "2": {"class_type":"SaveImage", "inputs":{"images":["1",0]}}
+            })
+            .to_string(),
+            default_size: "1024x1024".into(),
+            enabled: true,
+            ..Default::default()
+        };
+        let channel = ImageGenChannel {
+            provider: "comfyui".into(),
+            enabled: true,
+            ..Default::default()
+        };
+        let summary = comfyui_effective_controls(&channel, Some(&item), usize::MAX).unwrap();
+        assert!(summary.contains("omit `size`"), "{summary}");
+        assert!(summary.contains("explicit `size` is rejected"), "{summary}");
+        assert!(!summary.contains("uses the model default"), "{summary}");
+    }
+
+    /// 「省略」的承诺必须准确：required 不沿用模板，size 走模型默认。
+    #[test]
+    fn workflow_summary_does_not_promise_omit_keeps_template_for_required_or_size() {
+        let graph = serde_json::json!({
+            "20": { "class_type": "MOSSLayoutBoard", "inputs": {
+                "width": 1024, "height": 1024, "layout": ""
+            } },
+            "4": { "class_type": "SaveImage", "inputs": { "images": ["20", 0] } }
+        });
+        let item = ImageGenModelItem {
+            id: "merge".to_string(),
+            model: "merge".to_string(),
+            workflow: graph.to_string(),
+            param_map: serde_json::json!({ "width": "20.width", "height": "20.height" })
+                .to_string(),
+            default_size: "1536x1024".to_string(),
+            enabled: true,
+            ..Default::default()
+        };
+        let channel = ImageGenChannel {
+            provider: "comfyui".to_string(),
+            enabled: true,
+            base_url: "http://127.0.0.1:8188".to_string(),
+            ..Default::default()
+        };
+        let summary =
+            comfyui_effective_controls(&channel, Some(&item), usize::MAX).expect("summary");
+        assert!(
+            !summary.contains("omit any param to keep the template value"),
+            "the blanket promise must be gone: {summary}"
+        );
+        // 收窄后的措辞：不再声称「保留模板值」，而是「回退到工作流默认值」，
+        // 与尺寸/seed 的实际兜底来源区分开。
+        assert!(
+            summary.contains("fall back to the workflow default"),
+            "the narrowed fallback wording must be present: {summary}"
+        );
+        assert!(
+            summary.contains("omitting `size` uses the model default 1536x1024"),
+            "size default must be stated explicitly: {summary}"
+        );
+        assert!(
+            summary.contains("`required` ones must be supplied"),
+            "required params must not be described as omittable: {summary}"
+        );
+    }
+
+    /// 复杂结构化输入只做摘要，不把整份 schema 塞进工具描述。
+    #[test]
+    fn workflow_summary_compacts_structured_inputs() {
+        let graph = serde_json::json!({
+            "20": { "class_type": "MOSSLayoutBoard", "inputs": {
+                "width": 1536, "height": 1024,
+                "layout": "{\"width\":1536,\"height\":1024,\"items\":[]}"
+            } },
+            "4": { "class_type": "SaveImage", "inputs": { "images": ["20", 0] } }
+        });
+        let item = ImageGenModelItem {
+            id: "layout".to_string(),
+            model: "layout".to_string(),
+            workflow: graph.to_string(),
+            param_map: serde_json::json!({
+                "layout": "20.layout",
+                "width": ["20.width"],
+                "height": ["20.height"]
+            })
+            .to_string(),
+            enabled: true,
+            ..Default::default()
+        };
+        let channel = ImageGenChannel {
+            provider: "comfyui".to_string(),
+            enabled: true,
+            base_url: "http://127.0.0.1:8188".to_string(),
+            ..Default::default()
+        };
+        let summary =
+            comfyui_effective_controls(&channel, Some(&item), usize::MAX).expect("summary");
+        assert!(
+            summary.contains("layout:object") || summary.contains("layout:string"),
+            "structured input must be reported compactly: {summary}"
+        );
+        assert!(
+            summary.contains("call describe"),
+            "must point at describe for the full schema: {summary}"
+        );
+        // 整份布局 JSON 不该出现在摘要里。
+        assert!(
+            !summary.contains("\"items\":[]"),
+            "raw layout JSON must not leak into the summary: {summary}"
+        );
+    }
 }

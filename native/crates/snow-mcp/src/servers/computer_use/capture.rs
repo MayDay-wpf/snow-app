@@ -32,6 +32,7 @@ pub struct ScreenshotOutput {
     pub original_height: u32,
     pub display_index: usize,
     pub region: Option<(u32, u32, u32, u32)>,
+    pub frame: [i64; 4],
     pub pixel_to_screen_scale: f64,
     pub cursor: Option<CursorPosition>,
 }
@@ -85,21 +86,20 @@ fn draw_cursor_marker(image: &mut image::RgbaImage, center_x: i64, center_y: i64
 fn cursor_position_on_image(
     monitor: &Monitor,
     region: (u32, u32, u32, u32),
-    pixel_to_screen_scale: f64,
+    image_size: (u32, u32),
 ) -> Option<CursorPosition> {
     let (cursor_x, cursor_y) = input::mouse_location().ok()?;
     let (region_x, region_y, region_width, region_height) = region;
     let relative_x = i64::from(cursor_x) - i64::from(monitor.x().ok()?) - i64::from(region_x);
     let relative_y = i64::from(cursor_y) - i64::from(monitor.y().ok()?) - i64::from(region_y);
-    let inside = pixel_to_screen_scale > 0.0
-        && relative_x >= 0
+    let inside = relative_x >= 0
         && relative_y >= 0
         && relative_x < i64::from(region_width)
         && relative_y < i64::from(region_height);
     let (image_x, image_y) = if inside {
         (
-            Some((relative_x as f64 / pixel_to_screen_scale).round() as i64),
-            Some((relative_y as f64 / pixel_to_screen_scale).round() as i64),
+            Some(relative_x * i64::from(image_size.0) / i64::from(region_width)),
+            Some(relative_y * i64::from(image_size.1) / i64::from(region_height)),
         )
     } else {
         (None, None)
@@ -320,14 +320,41 @@ pub fn capture_screen(
     let pixel_to_screen_scale = f64::from(region_or_full.2) / f64::from(image_width);
 
     // 系统截图不含鼠标指针：先把光标换算到图内像素，再画十字标记
-    let cursor = cursor_position_on_image(&monitor, region_or_full, pixel_to_screen_scale);
+    let cursor = cursor_position_on_image(&monitor, region_or_full, (image_width, image_height));
     if let (Some(cursor), Some(frame)) = (cursor.as_ref(), resized.as_mut_rgba8()) {
         if let (Some(image_x), Some(image_y)) = (cursor.image_x, cursor.image_y) {
             draw_cursor_marker(frame, image_x, image_y);
         }
     }
 
-    let (mime_type, base64_data) = if png {
+    let (mime_type, base64_data) = encode(&resized, png)?;
+    Ok(ScreenshotOutput {
+        mime_type: mime_type.to_string(), base64_data, image_width, image_height,
+        original_width, original_height, display_index: display_index as usize,
+        frame: [
+            i64::from(monitor.x().map_err(xerr)?) + i64::from(region_or_full.0),
+            i64::from(monitor.y().map_err(xerr)?) + i64::from(region_or_full.1),
+            i64::from(region_or_full.2), i64::from(region_or_full.3),
+        ],
+        region, pixel_to_screen_scale, cursor,
+    })
+}
+
+pub(super) fn encode_window(raw: image::RgbaImage, max: u32, png: bool) -> Result<(u32,u32,&'static str,String),Failure> {
+    if raw.width() == 0 || raw.height() == 0 {
+        return Err(Failure::usage("Empty window capture"));
+    }
+    let image = DynamicImage::ImageRgba8(raw);
+    let image = if image.width() > max {
+        image.resize(max, image.height(), FilterType::Lanczos3)
+    } else { image };
+    let (mime, data) = encode(&image, png)?;
+    Ok((image.width(), image.height(), mime, data))
+}
+
+fn encode(resized: &DynamicImage, png: bool) -> Result<(&'static str, String), Failure> {
+    let (image_width, image_height) = (resized.width(), resized.height());
+    let encoded = if png {
         let mut buffer = Vec::new();
         resized
             .write_to(&mut std::io::Cursor::new(&mut buffer), ImageFormat::Png)
@@ -348,16 +375,5 @@ pub fn capture_screen(
         ("image/jpeg", BASE64_STANDARD.encode(buffer))
     };
 
-    Ok(ScreenshotOutput {
-        mime_type: mime_type.to_string(),
-        base64_data,
-        image_width,
-        image_height,
-        original_width,
-        original_height,
-        display_index: display_index as usize,
-        region: region.map(|(rx, ry, rw, rh)| (rx, ry, rw, rh)),
-        pixel_to_screen_scale,
-        cursor,
-    })
+    Ok(encoded)
 }

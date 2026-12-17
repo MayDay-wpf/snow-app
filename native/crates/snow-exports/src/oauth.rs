@@ -330,10 +330,20 @@ pub struct OAuthQuotaGroup {
 }
 
 #[napi(object)]
+pub struct OAuthQuotaBalance {
+    pub currency: String,
+    pub total: Option<String>,
+    pub granted: Option<String>,
+    pub topped_up: Option<String>,
+}
+
+#[napi(object)]
 pub struct OAuthQuotaSnapshot {
     pub provider: String,
     pub plan: Option<String>,
     pub groups: Vec<OAuthQuotaGroup>,
+    pub balances: Vec<OAuthQuotaBalance>,
+    pub available: Option<bool>,
     pub fetched_at_ms: f64,
 }
 
@@ -359,6 +369,17 @@ fn to_quota_snapshot(snapshot: QuotaSnapshot) -> OAuthQuotaSnapshot {
                     .collect(),
             })
             .collect(),
+        balances: snapshot
+            .balances
+            .into_iter()
+            .map(|balance| OAuthQuotaBalance {
+                currency: balance.currency,
+                total: balance.total,
+                granted: balance.granted,
+                topped_up: balance.topped_up,
+            })
+            .collect(),
+        available: snapshot.available,
         fetched_at_ms: snapshot.fetched_at_ms,
     }
 }

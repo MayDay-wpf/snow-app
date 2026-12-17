@@ -1,12 +1,13 @@
 use std::time::Duration;
 
 use napi::bindgen_prelude::*;
-use reqwest::header::{HeaderMap, HeaderValue};
 use serde_json::{json, Value};
+use snow_providers::auxiliary::RequestOptions;
 
-use crate::api::config::{normalize_base_url, DEFAULT_GEMINI_BASE_URL, DEFAULT_OPENAI_BASE_URL};
+use crate::api::config::{DEFAULT_GEMINI_BASE_URL, DEFAULT_OPENAI_BASE_URL};
 use crate::api::model_health::{
-    observe_call, post_json, ModelCallReport, ModelKind, ModelRequestError, CONNECTION_TEST_FUNC,
+    observe_call, request_json, ModelCallReport, ModelKind, ModelRequest, ModelRequestError,
+    CONNECTION_TEST_FUNC,
 };
 
 const DEFAULT_JINA_BASE_URL: &str = "https://api.jina.ai/v1";
@@ -25,6 +26,7 @@ pub struct EmbeddingConfig {
     pub dimensions: usize,
     /// 配置级网络代理 id；空值跟随系统启用代理。
     pub proxy_id: String,
+    pub request_options: RequestOptions,
 }
 
 impl EmbeddingConfig {
@@ -35,11 +37,13 @@ impl EmbeddingConfig {
         api_key: &str,
         dimensions: i32,
         proxy_id: &str,
+        request_options: Option<&Value>,
     ) -> Self {
         Self {
             embedding_type: embedding_type.to_string(),
             model_name: model_name.to_string(),
-            base_url: normalize_base_url(base_url),
+            base_url: base_url.trim().to_string(),
+            request_options: RequestOptions::parse(request_options),
             api_key: api_key.to_string(),
             // 0 表示不传递 dimensions 参数
             dimensions: dimensions.max(0) as usize,
@@ -108,14 +112,23 @@ async fn request_embeddings(
     endpoint: &str,
     inputs: &[String],
 ) -> std::result::Result<(Vec<Vec<f64>>, u16), ModelRequestError> {
-    let body = build_request_body(config, inputs);
-    let (status, response_text) = post_json(
+    let default_auth = if config.embedding_type == "gemini" {
+        "x-goog-api-key"
+    } else {
+        "bearer"
+    };
+    let (status, response_text) = request_json(
         ModelKind::Embedding,
         endpoint,
-        build_headers(config),
-        &body,
+        ModelRequest {
+            options: &config.request_options,
+            api_key: &config.api_key,
+            default_auth,
+            proxy_id: &config.proxy_id,
+            headers: Default::default(),
+        },
+        build_request_body(config, inputs),
         Duration::from_secs(REQUEST_TIMEOUT_SECS),
-        Some(config.proxy_id.as_str()),
     )
     .await?;
 
@@ -141,13 +154,13 @@ pub fn resolve_default_model(config: &EmbeddingConfig) -> String {
 
 /// Resolve the full embedding API endpoint URL based on embedding type.
 pub(crate) fn resolve_embedding_endpoint(config: &EmbeddingConfig) -> String {
-    let normalized = normalize_base_url(&config.base_url);
-
-    match config.embedding_type.as_str() {
-        "gemini" => resolve_gemini_endpoint(&normalized, &resolve_default_model(config)),
-        "ollama" => resolve_ollama_endpoint(&normalized),
-        _ => resolve_openai_compatible_endpoint(&normalized, &config.embedding_type),
-    }
+    crate::resolve_url(&config.base_url, config.request_options.custom_endpoint(), |base| {
+        match config.embedding_type.as_str() {
+            "gemini" => resolve_gemini_endpoint(base, &resolve_default_model(config)),
+            "ollama" => resolve_ollama_endpoint(base),
+            _ => resolve_openai_compatible_endpoint(base, &config.embedding_type),
+        }
+    })
 }
 
 /// Gemini endpoint: `{base}/models/{model}:batchEmbedContents`
@@ -155,6 +168,9 @@ pub(crate) fn resolve_embedding_endpoint(config: &EmbeddingConfig) -> String {
 /// Uses the batch embed endpoint to support multiple inputs in a single API
 /// call, which is more efficient than calling `:embedContent` repeatedly.
 fn resolve_gemini_endpoint(base_url: &str, model: &str) -> String {
+    if base_url.ends_with(":batchEmbedContents") {
+        return base_url.to_string();
+    }
     let base = if base_url.is_empty() {
         DEFAULT_GEMINI_BASE_URL
     } else {
@@ -217,35 +233,6 @@ fn resolve_openai_compatible_endpoint(base_url: &str, embedding_type: &str) -> S
     }
 
     format!("{base_url}/v1/embeddings")
-}
-
-/// Build HTTP headers based on embedding type.
-///
-/// - `gemini`: uses `x-goog-api-key` header for authentication
-/// - all others: use standard `Authorization: Bearer {key}` header
-fn build_headers(config: &EmbeddingConfig) -> HeaderMap {
-    let mut headers = HeaderMap::new();
-    headers.insert("Content-Type", HeaderValue::from_static("application/json"));
-    headers.insert("Accept", HeaderValue::from_static("application/json"));
-
-    if config.api_key.is_empty() {
-        return headers;
-    }
-
-    if config.embedding_type == "gemini" {
-        // Gemini uses x-goog-api-key header instead of Authorization
-        if let Ok(value) = HeaderValue::from_str(&config.api_key) {
-            headers.insert("x-goog-api-key", value);
-        }
-    } else {
-        // Jina, Ollama, Mistral, OpenAI all use Bearer token
-        let auth_value = HeaderValue::from_str(&format!("Bearer {}", config.api_key));
-        if let Ok(value) = auth_value {
-            headers.insert("Authorization", value);
-        }
-    }
-
-    headers
 }
 
 /// Build the request body based on embedding type.

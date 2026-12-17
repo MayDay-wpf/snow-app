@@ -11,10 +11,12 @@ pub struct ChatImage {
     pub media_type: String,
     pub data: String,
     pub data_url: String,
-    /// 磁盘相对路径（相对数据库文件所在目录），例如 `upload/2026-07-25/hash.png`。
+    /// 磁盘相对路径（相对上传/图库根目录，例如 `upload/2026-07-25/hash.png`）。
     /// 消息持久化时内联 base64 会被写入 upload 目录、标签改为相对路径；
     /// 仍以内联 data URL 形式存在（未持久化）的图片此字段为 None。
     pub source: Option<String>,
+    /// 解析出的绝对磁盘路径；提示模型时用，避免相对路径歧义。
+    pub absolute_path: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,6 +42,8 @@ pub struct ChatMedia {
     pub data: String,
     pub data_url: String,
     pub source: Option<String>,
+    /// 解析出的绝对磁盘路径；内联媒体为 None。
+    pub absolute_path: Option<String>,
 }
 
 /// 音视频内联附件上限（字节，20 MiB）。
@@ -119,7 +123,11 @@ pub fn guard_tool_result_images(
 
 /// 图片降级为文本引用时的说明：保留路径，模型可按需重新读取。
 fn omitted_image_note(index: usize, total: usize, image: &ChatImage, supports_vision: bool) -> String {
-    let location = match image.source.as_deref() {
+    let location = match image
+        .absolute_path
+        .as_deref()
+        .or(image.source.as_deref())
+    {
         Some(path) => path.to_string(),
         None => format!("inline {} attachment", image.media_type),
     };
@@ -156,10 +164,7 @@ pub(super) fn parse_image_tag_value(
     }
 
     let relative_path = value;
-    let file_path = database_path
-        .parent()
-        .unwrap_or_else(|| Path::new("."))
-        .join(relative_path);
+    let file_path = resolve_chat_asset_path(database_path, relative_path);
 
     // Silently skip unreadable files instead of failing the entire request.
     // A stale or invalid image reference should not block the conversation.
@@ -179,7 +184,8 @@ pub(super) fn parse_image_tag_value(
         None => return Ok(None),
     };
     let source = Some(relative_path.to_string());
-    if let Some(image) = request_copy(&bytes, media_type, for_request, &source) {
+    let absolute_path = Some(file_path.to_string_lossy().replace('\\', "/"));
+    if let Some(image) = request_copy(&bytes, media_type, for_request, &source, &absolute_path) {
         return Ok(Some(image));
     }
     let data = base64::engine::general_purpose::STANDARD.encode(&bytes);
@@ -190,6 +196,7 @@ pub(super) fn parse_image_tag_value(
         data,
         data_url,
         source,
+        absolute_path,
     }))
 }
 
@@ -199,6 +206,7 @@ fn request_copy(
     media_type: &str,
     for_request: bool,
     source: &Option<String>,
+    absolute_path: &Option<String>,
 ) -> Option<ChatImage> {
     if !for_request {
         return None;
@@ -210,6 +218,7 @@ fn request_copy(
         data: optimized.data,
         data_url,
         source: source.clone(),
+        absolute_path: absolute_path.clone(),
     })
 }
 
@@ -229,7 +238,7 @@ fn parse_base64_image_data_url(data_url: &str, for_request: bool) -> Option<Chat
     // 参考，实际以嗅探结果为准（`.jpg` 实为 PNG 时修正 media_type 与 data_url）。
     let decoded = base64::engine::general_purpose::STANDARD.decode(data).ok()?;
     let actual_media_type = sniff_image_media_type(&decoded)?;
-    if let Some(image) = request_copy(&decoded, actual_media_type, for_request, &None) {
+    if let Some(image) = request_copy(&decoded, actual_media_type, for_request, &None, &None) {
         return Some(image);
     }
 
@@ -240,6 +249,7 @@ fn parse_base64_image_data_url(data_url: &str, for_request: bool) -> Option<Chat
         data: data.to_string(),
         data_url,
         source: None,
+        absolute_path: None,
     })
 }
 
@@ -307,10 +317,7 @@ pub(super) fn try_extract_svg_source(value: &str, database_path: &Path) -> Optio
     if value.is_empty() || value.contains('{') || !value.contains('/') {
         return None;
     }
-    let file_path = database_path
-        .parent()
-        .unwrap_or_else(|| Path::new("."))
-        .join(value);
+    let file_path = resolve_chat_asset_path(database_path, value);
     if file_path
         .extension()
         .and_then(|e| e.to_str())
@@ -363,8 +370,8 @@ pub fn persist_inline_images_to_disk(content: &str, database_path: &Path) -> Res
     Ok(result)
 }
 
-/// 当天的图片落盘目录：`<数据库所在目录>/upload/<YYYY-MM-DD>`。
-fn upload_root_for(database_path: &Path) -> PathBuf {
+/// 当天的图片落盘目录：`<upload 根目录>/<YYYY-MM-DD>`。
+pub(crate) fn upload_root_for(database_path: &Path) -> PathBuf {
     if let Ok(custom_dir) = crate::storage_locations::get_custom_dir(
         database_path,
         &crate::storage_locations::StorageLocationKind::Upload,
@@ -379,6 +386,33 @@ fn upload_root_for(database_path: &Path) -> PathBuf {
     }
     let parent = database_path.parent().unwrap_or_else(|| Path::new("."));
     parent.join("upload")
+}
+
+/// 解析消息标签里的图片/媒体路径：`upload/` 走可自定义的上传根目录，`image/`
+/// 走图库根目录，其余相对路径按数据库所在目录解析；绝对路径原样返回。
+pub fn resolve_chat_asset_path(database_path: &Path, value: &str) -> PathBuf {
+    let normalized = value.trim().replace('\\', "/");
+    let candidate = Path::new(&normalized);
+    if candidate.is_absolute() {
+        return candidate.to_path_buf();
+    }
+    let safe_sub = |sub: &str| !sub.split('/').any(|part| part == "..");
+    if let Some(sub) = normalized.strip_prefix("upload/") {
+        if safe_sub(sub) {
+            return upload_root_for(database_path).join(sub);
+        }
+    }
+    if let Some(sub) = normalized.strip_prefix("image/") {
+        if safe_sub(sub) {
+            if let Ok(root) = crate::media_library::configured_image_root(database_path) {
+                return root.join(sub);
+            }
+        }
+    }
+    database_path
+        .parent()
+        .unwrap_or_else(|| Path::new("."))
+        .join(normalized)
 }
 
 fn upload_date_dir(database_path: &Path) -> PathBuf {
@@ -542,10 +576,7 @@ pub fn read_upload_image(
         return None;
     }
     let media_type = media_type_for_upload_path(relative_path)?;
-    let file_path = database_path
-        .parent()
-        .unwrap_or_else(|| Path::new("."))
-        .join(relative_path);
+    let file_path = resolve_chat_asset_path(database_path, relative_path);
     let bytes = fs::read(file_path).ok()?;
     (!bytes.is_empty()).then_some((media_type, bytes))
 }
@@ -794,6 +825,7 @@ pub(super) fn parse_media_tag_outcome(
             data: data.to_string(),
             data_url,
             source: None,
+            absolute_path: None,
         }));
     }
 
@@ -802,65 +834,55 @@ pub(super) fn parse_media_tag_outcome(
     }
 
     let path_candidate = Path::new(value);
-    let (file_path, source_label, ext_hint) = if path_candidate.is_absolute() {
+    let (file_path, source_label, display_path, ext_hint) = if path_candidate.is_absolute() {
         let Some(hint) = media_type_for_media_upload_path(value) else {
             return Ok(ParsedMediaTag::Literal);
         };
-        (path_candidate.to_path_buf(), value.to_string(), hint)
+        (
+            path_candidate.to_path_buf(),
+            value.to_string(),
+            value.to_string(),
+            hint,
+        )
     } else if is_safe_relative_media_path(value) {
         let Some(hint) = media_type_for_media_upload_path(value) else {
             return Ok(ParsedMediaTag::Literal);
         };
-        let resolved = if let Some(sub) = value.strip_prefix("image/") {
-            crate::media_library::image_library_root_for(database_path)
-                .map(|root| root.join(sub))
-                .unwrap_or_else(|_| {
-                    database_path
-                        .parent()
-                        .unwrap_or_else(|| Path::new("."))
-                        .join(value)
-                })
-        } else if let Some(sub) = value.strip_prefix("upload/") {
-            upload_root_for(database_path).join(sub)
-        } else {
-            database_path
-                .parent()
-                .unwrap_or_else(|| Path::new("."))
-                .join(value)
-        };
-        (resolved, value.to_string(), hint)
+        let resolved = resolve_chat_asset_path(database_path, value);
+        let display = resolved.to_string_lossy().replace('\\', "/");
+        (resolved, value.to_string(), display, hint)
     } else {
         return Ok(ParsedMediaTag::Literal);
     };
 
     let Ok(metadata) = fs::metadata(&file_path) else {
         return Ok(ParsedMediaTag::Omitted(format!(
-            "[Video/Audio omitted: file not found ({source_label})]"
+            "[Video/Audio omitted: file not found ({display_path})]"
         )));
     };
     if metadata.len() > MAX_INLINE_MEDIA_BYTES as u64 {
         return Ok(ParsedMediaTag::Omitted(format!(
-            "[Video/Audio omitted: file exceeds 20 MB inline limit ({source_label})]"
+            "[Video/Audio omitted: file exceeds 20 MB inline limit ({display_path})]"
         )));
     }
     let Ok(bytes) = fs::read(&file_path) else {
         return Ok(ParsedMediaTag::Omitted(format!(
-            "[Video/Audio omitted: failed to read file ({source_label})]"
+            "[Video/Audio omitted: failed to read file ({display_path})]"
         )));
     };
     if bytes.is_empty() {
         return Ok(ParsedMediaTag::Omitted(format!(
-            "[Video/Audio omitted: empty media file ({source_label})]"
+            "[Video/Audio omitted: empty media file ({display_path})]"
         )));
     }
     if bytes.len() > MAX_INLINE_MEDIA_BYTES {
         return Ok(ParsedMediaTag::Omitted(format!(
-            "[Video/Audio omitted: file exceeds 20 MB inline limit ({source_label})]"
+            "[Video/Audio omitted: file exceeds 20 MB inline limit ({display_path})]"
         )));
     }
     let Some((kind, canonical_mime, format)) = sniff_media_bytes(&bytes, Some(ext_hint)) else {
         return Ok(ParsedMediaTag::Omitted(format!(
-            "[Video/Audio omitted: unsupported media format ({source_label})]"
+            "[Video/Audio omitted: unsupported media format ({display_path})]"
         )));
     };
     let data = base64::engine::general_purpose::STANDARD.encode(&bytes);
@@ -872,6 +894,7 @@ pub(super) fn parse_media_tag_outcome(
         data,
         data_url,
         source: Some(source_label),
+        absolute_path: Some(display_path),
     }))
 }
 
@@ -1021,7 +1044,11 @@ pub fn append_unsupported_media_fallback_text(
         return text;
     }
     for (index, item) in media.iter().enumerate() {
-        let location = match item.source.as_deref() {
+        let location = match item
+            .absolute_path
+            .as_deref()
+            .or(item.source.as_deref())
+        {
             Some(path) => path.to_string(),
             None => format!("inline {} attachment", item.media_type),
         };
@@ -1104,6 +1131,7 @@ mod media_tests {
             data: "SUQz".to_string(),
             data_url: "data:audio/mpeg;base64,SUQz".to_string(),
             source: Some("upload/2026-12-12/abc.mp3".to_string()),
+            absolute_path: None,
         }];
         let out = append_unsupported_media_fallback_text(
             "Transcribe".to_string(),

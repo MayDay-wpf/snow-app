@@ -208,6 +208,19 @@ the runtime API is flat.
   or removing a class (classes from retired layouts are still reused by newer
   panels; duplicate definitions make one copy silently win). Full conventions
   and the CSS-specificity trap: `.trellis/spec/frontend/component-guidelines.md`.
+- **UI must follow the theme system — never hardcode radii or colors**: any new
+  or changed surface consumes the semantic tokens in
+  `src/renderer/themes/tokens.css` — colors via `--bg-*` / `--text-*` /
+  `--border-*` / paired `--accent-<color>-text|-bg`, radii only via
+  `--radius-sm|md|lg|xl|pill` (preset skins rewrite these variables per level;
+  literal `#hex`, `rgba()` or `border-radius: 8px` breaks dark mode and skin
+  consistency).
+- **Icons come from the existing icon sets only**: `lucide-react` (named imports)
+  for general UI, `@lobehub/icons` via `ModelBrandIcon` for model brands,
+  `api.ui.icon(name)` inside plugin panels; icon color inherits `currentColor`
+  (set semantic color with `color:` on the wrapper), size 14–16px. Emoji as
+  icons and a second icon library are both prohibited. Details:
+  [Frontend Reusable Components](9-frontend-reusable-components.md) §5.5.
 
 ## 7. Common Pitfalls
 

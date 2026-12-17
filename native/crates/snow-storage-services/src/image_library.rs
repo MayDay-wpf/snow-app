@@ -24,6 +24,9 @@ pub struct ImageLibraryRecord {
     pub created_at: String,
     /// 所属相册 id；null = 未归类
     pub album_id: Option<String>,
+    pub profile_label: Option<String>,
+    pub profile_revision: Option<i64>,
+    pub has_workflow_snapshot: bool,
     /// 媒体类型：image | video | audio
     pub media_kind: String,
     /// 来源类型：mcp_imagegen | native_imagegen | code_interpreter | imported | chat_upload
@@ -51,6 +54,9 @@ impl From<services::image_library::ImageLibraryRecord> for ImageLibraryRecord {
             provider: record.provider,
             created_at: record.created_at,
             album_id: record.album_id,
+            profile_label: record.profile_label,
+            profile_revision: record.profile_revision,
+            has_workflow_snapshot: record.has_workflow_snapshot,
             media_kind: record.media_kind,
             source_kind: record.source_kind,
             duration_ms: record.duration_ms,

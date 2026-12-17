@@ -121,6 +121,148 @@ impl AppLocale {
             }
         }
     }
+
+    /// 引用块（「添加到输入框」的文本片段 / 划词引用）的展开开头，标出「引用」
+    /// 让模型把引用内容与用户补充正文分开。
+    pub fn quote_content_header(&self) -> &'static str {
+        match self {
+            AppLocale::En => "The user quoted the following content:",
+            AppLocale::ZhCn => "用户引用了以下内容：",
+            AppLocale::ZhTw => "使用者引用了以下內容：",
+        }
+    }
+
+    /// 文件选区等带出处引用块的展开开头（路径 + 位置与口径）。
+    pub fn quote_file_header(&self, path: &str, detail: &str) -> String {
+        match self {
+            AppLocale::En => {
+                format!("The user quoted the following content from file {path} ({detail}):")
+            }
+            AppLocale::ZhCn => format!("用户引用了文件 {path} 的以下内容（{detail}）："),
+            AppLocale::ZhTw => format!("使用者引用了檔案 {path} 的以下內容（{detail}）："),
+        }
+    }
+
+    /// 文件行引用块的展开开头（路径 + 行号列表）。
+    pub fn quote_file_lines_header(&self, path: &str, lines: &str) -> String {
+        match self {
+            AppLocale::En => {
+                format!("The user quoted the following content from file {path} ({lines}):")
+            }
+            AppLocale::ZhCn => format!("用户引用了文件 {path} 的以下内容（{lines}）："),
+            AppLocale::ZhTw => format!("使用者引用了檔案 {path} 的以下內容（{lines}）："),
+        }
+    }
+
+    /// Office 文档选区引用块开头；`location` 为空时不带位置括号。
+    pub fn quote_office_header(&self, file_name: &str, location: &str) -> String {
+        let location = location.trim();
+        let file_name = file_name.trim();
+        match self {
+            AppLocale::En => {
+                let document = if file_name.is_empty() {
+                    "an Office document".to_string()
+                } else {
+                    format!("Office document \"{file_name}\"")
+                };
+                if location.is_empty() {
+                    format!("The user quoted the following content from {document}:")
+                } else {
+                    format!("The user quoted the following content from {document} ({location}):")
+                }
+            }
+            AppLocale::ZhCn => {
+                let document = if file_name.is_empty() {
+                    "Office 文档".to_string()
+                } else {
+                    format!("Office 文档「{file_name}」")
+                };
+                if location.is_empty() {
+                    format!("用户引用了{document}的以下内容：")
+                } else {
+                    format!("用户引用了{document}的以下内容（{location}）：")
+                }
+            }
+            AppLocale::ZhTw => {
+                let document = if file_name.is_empty() {
+                    "Office 文件".to_string()
+                } else {
+                    format!("Office 文件「{file_name}」")
+                };
+                if location.is_empty() {
+                    format!("使用者引用了{document}的以下內容：")
+                } else {
+                    format!("使用者引用了{document}的以下內容（{location}）：")
+                }
+            }
+        }
+    }
+
+    /// 文件标注（审阅）的展开开头：`{file_path}` + 位置与口径。
+    pub fn annotation_header(&self, file_path: &str, detail: &str) -> String {
+        match self {
+            AppLocale::En => {
+                format!("Please review the following Snow annotation on {file_path}:\n{detail}")
+            }
+            AppLocale::ZhCn => format!("请审阅文件 {file_path} 的以下 Snow 侧标注：\n{detail}"),
+            AppLocale::ZhTw => format!("請審閱檔案 {file_path} 的以下 Snow 標註：\n{detail}"),
+        }
+    }
+
+    /// 行号位置描述：`第 9–13 行` / `第 9 行` / `位置未知`（行号 0 表示未知）。
+    pub fn line_range_text(&self, start_line: u64, end_line: u64) -> String {
+        if start_line == 0 {
+            return match self {
+                AppLocale::En => "unknown position".to_string(),
+                AppLocale::ZhCn | AppLocale::ZhTw => "位置未知".to_string(),
+            };
+        }
+        match self {
+            AppLocale::En => {
+                if end_line > start_line {
+                    format!("lines {start_line}–{end_line}")
+                } else {
+                    format!("line {start_line}")
+                }
+            }
+            AppLocale::ZhCn | AppLocale::ZhTw => {
+                if end_line > start_line {
+                    format!("第 {start_line}–{end_line} 行")
+                } else {
+                    format!("第 {start_line} 行")
+                }
+            }
+        }
+    }
+
+    /// 行号口径：源码文件文本 / 文档提取正文。
+    pub fn representation_text(&self, extracted_text: bool) -> &'static str {
+        match (self, extracted_text) {
+            (AppLocale::En, false) => "file text",
+            (AppLocale::En, true) => "extracted text",
+            (AppLocale::ZhCn, false) => "文件文本",
+            (AppLocale::ZhCn, true) => "提取正文",
+            (AppLocale::ZhTw, false) => "檔案文字",
+            (AppLocale::ZhTw, true) => "擷取內文",
+        }
+    }
+
+    /// 行引用列表描述：`第 3、5–8 行` / `lines 3, 5–8`。
+    pub fn line_references_text(&self, spans: &str) -> String {
+        match self {
+            AppLocale::En => format!("lines {spans}"),
+            AppLocale::ZhCn | AppLocale::ZhTw => format!("第 {spans} 行"),
+        }
+    }
+
+    /// 文件行引用被截断时的提示。
+    pub fn truncated_note(&self) -> &'static str {
+        match self {
+            AppLocale::En => "(content too long, truncated)",
+            AppLocale::ZhCn => "（内容过长，已截断）",
+            AppLocale::ZhTw => "（內容過長，已截斷）",
+        }
+    }
 }
 
 pub fn fill(template: &str, args: &[&dyn std::fmt::Display]) -> String {

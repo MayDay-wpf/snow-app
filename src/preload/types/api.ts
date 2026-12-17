@@ -129,10 +129,22 @@ export type OAuthQuotaGroup = {
   buckets: OAuthQuotaBucket[];
 };
 
+/** 官方 DeepSeek 余额（按币种返回的金额字符串）。 */
+export type OAuthQuotaBalance = {
+  currency: string;
+  total?: string | null;
+  granted?: string | null;
+  toppedUp?: string | null;
+};
+
 export type OAuthQuotaSnapshot = {
   provider: string;
   plan?: string | null;
   groups: OAuthQuotaGroup[];
+  /** 官方余额明细；订阅配额为空。 */
+  balances?: OAuthQuotaBalance[];
+  /** 余额是否可用于 API 调用；订阅配额为空。 */
+  available?: boolean | null;
   fetchedAtMs: number;
 };
 
@@ -232,6 +244,7 @@ export type ModelLimits = {
 };
 
 export type ApiModelsConfig = {
+  requestOptions?: import("../../shared/auxiliaryRequest").AuxiliaryRequestOptions;
   baseUrl: string;
   baseUrlMode: string;
   apiKey: string;

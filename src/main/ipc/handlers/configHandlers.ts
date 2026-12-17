@@ -2,6 +2,7 @@ import { ipcMain } from "electron";
 import { spawn } from "node:child_process";
 import { isAbsolute, win32 } from "node:path";
 import type { NativeBridge } from "../../native/types";
+import type { AuxiliaryRequestOptions } from "../../../shared/auxiliaryRequest";
 import {
   normalizeSystemPromptItem,
   readSnowCliSystemPromptConfig,
@@ -88,6 +89,17 @@ const readTestInput = (item: unknown): Record<string, unknown> => {
 
 const readTestText = (raw: Record<string, unknown>, key: string): string =>
   typeof raw[key] === "string" ? (raw[key] as string).trim() : "";
+
+const readRequestOptions = (
+  raw: Record<string, unknown>,
+): AuxiliaryRequestOptions | undefined => {
+  const options = raw.requestOptions;
+  if (options == null) return undefined;
+  if (typeof options !== "object" || Array.isArray(options)) {
+    throw new Error("Model request options must be an object");
+  }
+  return options as AuxiliaryRequestOptions;
+};
 
 const readTestCount = (raw: Record<string, unknown>, key: string): number => {
   const value = raw[key];
@@ -769,6 +781,7 @@ export const registerConfigHandlers = (native: NativeBridge): void => {
   ipcMain.handle("model-health:test-decision", (_event, input: unknown) => {
     const raw = readTestInput(input);
     return native.testDecisionModelConnection({
+      requestOptions: readRequestOptions(raw),
       id: readTestText(raw, "id"),
       baseUrl: readTestText(raw, "baseUrl"),
       baseUrlMode: readTestText(raw, "baseUrlMode"),
@@ -781,6 +794,7 @@ export const registerConfigHandlers = (native: NativeBridge): void => {
   ipcMain.handle("model-health:test-embedding", (_event, input: unknown) => {
     const raw = readTestInput(input);
     return native.testEmbeddingConnection({
+      requestOptions: readRequestOptions(raw),
       id: readTestText(raw, "id"),
       embeddingType: readTestText(raw, "embeddingType"),
       modelName: readTestText(raw, "modelName"),
@@ -793,6 +807,7 @@ export const registerConfigHandlers = (native: NativeBridge): void => {
   ipcMain.handle("model-health:test-reranking", (_event, input: unknown) => {
     const raw = readTestInput(input);
     return native.testRerankingConnection({
+      requestOptions: readRequestOptions(raw),
       id: readTestText(raw, "id"),
       modelName: readTestText(raw, "modelName"),
       baseUrl: readTestText(raw, "baseUrl"),
@@ -813,6 +828,7 @@ export const registerConfigHandlers = (native: NativeBridge): void => {
     (_event, input: unknown) => {
       const raw = readModelInput(input);
       return native.upsertEmbeddingModel({
+        requestOptions: readRequestOptions(raw),
         id: readTestText(raw, "id"),
         name: readTestText(raw, "name"),
         embeddingType: readTestText(raw, "embeddingType"),
@@ -833,6 +849,7 @@ export const registerConfigHandlers = (native: NativeBridge): void => {
     (_event, input: unknown) => {
       const raw = readModelInput(input);
       return native.upsertRerankingModel({
+        requestOptions: readRequestOptions(raw),
         id: readTestText(raw, "id"),
         name: readTestText(raw, "name"),
         modelName: readTestText(raw, "modelName"),
@@ -849,6 +866,7 @@ export const registerConfigHandlers = (native: NativeBridge): void => {
   ipcMain.handle("model-registry:upsert-decision", (_event, input: unknown) => {
     const raw = readModelInput(input);
     return native.upsertDecisionModel({
+      requestOptions: readRequestOptions(raw),
       id: readTestText(raw, "id"),
       name: readTestText(raw, "name"),
       provider: readTestText(raw, "provider"),

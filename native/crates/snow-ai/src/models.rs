@@ -278,13 +278,24 @@ fn fetch_openai_models(
     custom_headers: &HashMap<String, String>,
     proxy_id: Option<&str>,
 ) -> Result<Vec<Model>> {
+    let headers = build_header_map(&build_headers(api_key, custom_headers))?;
+    fetch_models_get(models_url, headers, proxy_id, false)
+}
+
+fn fetch_models_get(
+    models_url: &str,
+    headers: HeaderMap,
+    proxy_id: Option<&str>,
+    gemini: bool,
+) -> Result<Vec<Model>> {
     let client = create_models_http_client(proxy_id)?;
     let retry_options = RetryOptions::default();
+    let provider = if gemini { "gemini" } else { "chat" };
     let data = with_retry_sync(
         || {
             let response = client
                 .get(models_url)
-                .headers(build_header_map(&build_headers(api_key, custom_headers))?)
+                .headers(headers.clone())
                 .send()
                 .map_err(|error| {
                     Error::from_reason(format!("Failed to fetch models: {}", error))
@@ -303,14 +314,36 @@ fn fetch_openai_models(
         &retry_options,
         &RetryLogContext {
             func: "fetch_available_models",
-            provider: "chat",
-            request_method: "chat",
+            provider,
+            request_method: provider,
             endpoint: models_url,
         },
     )?;
 
-    Ok(parse_openai_compatible_models(&data))
+    Ok(if gemini { parse_gemini_models(&data) } else { parse_openai_compatible_models(&data) })
 }
+
+pub async fn fetch_image_models(config: ApiConfigForModels, mut headers: HeaderMap) -> Result<Vec<Model>> {
+    let gemini = config.request_method == "gemini";
+    let mut url = reqwest::Url::parse(&config.base_url)
+        .map_err(|_| Error::from_reason("Invalid image base URL"))?;
+    let base = url.path().trim_end_matches('/');
+    let path = if !gemini && base.is_empty() {
+        "/v1/models".to_owned()
+    } else {
+        format!("{base}/models")
+    };
+    url.set_path(&path);
+    headers.entry("accept-encoding").or_insert(HeaderValue::from_static("identity"));
+    let mut models = tokio::task::spawn_blocking(move || {
+        fetch_models_get(url.as_str(), headers, config.proxy_id.as_deref(), gemini)
+    })
+    .await
+    .map_err(|e| Error::from_reason(format!("Failed to fetch image models: {e}")))??;
+    models.sort_by(|a, b| a.id.cmp(&b.id));
+    Ok(models)
+}
+
 fn fetch_gemini_models(
     base_url: &str,
     api_key: &str,
@@ -323,39 +356,8 @@ fn fetch_gemini_models(
 
     let trimmed_base_url = normalize_base_url(base_url);
     let url = format!("{}/models?key={}", trimmed_base_url, api_key);
-
-    let client = create_models_http_client(proxy_id)?;
-    let retry_options = RetryOptions::default();
-    let data = with_retry_sync(
-        || {
-            let response = client
-                .get(&url)
-                .headers(build_header_map(&build_headers("", custom_headers))?)
-                .send()
-                .map_err(|error| {
-                    Error::from_reason(format!("Failed to fetch models: {}", error))
-                })?;
-
-            if !response.status().is_success() {
-                return Err(Error::from_reason(format!(
-                    "Failed to fetch models: {} {}",
-                    response.status(),
-                    response.status().canonical_reason().unwrap_or("Unknown")
-                )));
-            }
-
-            parse_models_response(response)
-        },
-        &retry_options,
-        &RetryLogContext {
-            func: "fetch_available_models",
-            provider: "gemini",
-            request_method: "gemini",
-            endpoint: &url,
-        },
-    )?;
-
-    Ok(parse_gemini_models(&data))
+    let headers = build_header_map(&build_headers("", custom_headers))?;
+    fetch_models_get(&url, headers, proxy_id, true)
 }
 fn fetch_anthropic_models(
     base_url: &str,
@@ -423,6 +425,7 @@ fn fetch_anthropic_models(
 #[napi(object)]
 #[derive(Clone)]
 pub struct ApiConfigForModels {
+    pub request_options: Option<Value>,
     pub base_url: String,
     pub base_url_mode: String,
     pub api_key: String,
@@ -669,6 +672,7 @@ pub fn fetch_available_models(
 pub fn fetch_available_models_for_active_config() -> Result<Vec<Model>> {
     let context = get_active_api_request_context()?;
     let config = ApiConfigForModels {
+        request_options: None,
         base_url: context.api_config.base_url,
         base_url_mode: context.api_config.base_url_mode,
         api_key: context.api_config.api_key,
@@ -859,6 +863,7 @@ pub async fn sync_profile_model_limits(
     .map_err(|error| Error::from_reason(format!("Failed to load custom headers: {error}")))??;
 
     let config = ApiConfigForModels {
+        request_options: None,
         base_url: record.base_url.clone(),
         base_url_mode: record.base_url_mode.clone(),
         api_key: record.api_key.clone(),

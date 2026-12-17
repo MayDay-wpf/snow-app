@@ -153,8 +153,9 @@ allowed-tools:
   → `2-使用指南/24-插件开发与安装.md#11`
 - **图像生成**：`imagegen` 域（`{channels:[...]}` 全量替换或 `{<channelId>: {...}}`
   按 id 合并，未提供字段保留原值；顶层 `maxConcurrentImages` 1-8/`timeoutSecs`
-  60-3600；渠道需 `enabled`+`apiKey`+`model` 齐备，全未配置时 `imagegen-generate`
-  隐藏；apiKey 脱敏）。→ `9-图像生成.md`
+  60-3600；渠道需启用（`enabled`）并有可用模型（`model` 或 `models` 中已启用的子模型）。
+  本地 ComfyUI 无需 `apiKey`，其他渠道需要；读取时密钥脱敏。没有可用渠道时
+  隐藏 `imagegen-generate`）。→ `9-图像生成.md`
 - **全局规则**：`personalization` 域 `key=role`（`~/.snow/ROLE.md` 纯文本非
   JSON；get 全文/set 整体替换/delete 需确认，写后下一对话生效）。
   → `19-个性化主题与快捷键.md`

@@ -15,7 +15,7 @@ pub(crate) async fn read_openai_sse(
     response: reqwest::Response,
     partials: &mut Vec<(usize, String)>,
     completed: &mut Vec<Value>,
-    on_chunk: &BashStreamCallback,
+    on_chunk: Option<&BashStreamCallback>,
     mime_type: &str,
 ) -> napi::Result<()> {
     let mut stream = response.bytes_stream();
@@ -50,7 +50,7 @@ fn process_openai_sse_line(
     line: &str,
     partials: &mut Vec<(usize, String)>,
     completed: &mut Vec<Value>,
-    on_chunk: &BashStreamCallback,
+    on_chunk: Option<&BashStreamCallback>,
     mime_type: &str,
 ) {
     let trimmed = line.trim();
@@ -77,7 +77,9 @@ fn process_openai_sse_line(
                 .and_then(Value::as_u64)
                 .unwrap_or(0) as usize;
             partials.push((index, b64.to_string()));
-            emit_partial(on_chunk, index, mime_type, b64);
+            if let Some(on_chunk) = on_chunk {
+                emit_partial(on_chunk, index, mime_type, b64);
+            }
         }
         Some("image_generation.completed") => {
             if let Some(items) = event.get("data").and_then(Value::as_array) {

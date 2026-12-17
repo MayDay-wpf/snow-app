@@ -242,6 +242,7 @@
 .tool-call-run-timeout {
   display: inline-flex;
   align-items: center;
+  flex-shrink: 0;
   padding: 2px 7px;
   border-radius: var(--radius-sm);
   color: var(--tool-run-fg, var(--text-secondary));
@@ -250,6 +251,7 @@
   font-weight: 600;
   line-height: 1.6;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .tool-call-run-timeout {
@@ -271,8 +273,9 @@
 .tool-call-sub-agent-run
   .tool-call-sub-agent-observation
   > .tool-call-sub-agent-list-item {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 8px 12px;
 }
 
@@ -284,15 +287,23 @@
   min-width: 0;
 }
 
+.tool-call-run-identity {
+  flex: 1 1 240px;
+}
+
 .tool-call-run-meta {
+  flex: 0 1 auto;
   flex-wrap: wrap;
-  justify-content: flex-end;
+  justify-content: flex-start;
+  max-width: 100%;
 }
 
 .tool-call-sub-agent-run
   .tool-call-run-identity
   .tool-call-sub-agent-list-item-name {
-  flex: 1;
+  flex: 1 1 auto;
+  min-width: 0;
+  line-height: 1.5;
   white-space: normal;
   overflow-wrap: anywhere;
 }
@@ -300,17 +311,20 @@
 .tool-call-run-mode {
   display: inline-flex;
   align-items: center;
+  flex-shrink: 0;
   padding: 2px 7px;
   border-radius: var(--radius-sm);
   color: var(--text-secondary);
   background: var(--bg-tertiary);
   font-size: 11px;
   line-height: 1.6;
+  white-space: nowrap;
 }
 
 .tool-call-run-agent {
   display: inline-flex;
   align-items: center;
+  flex-shrink: 0;
   padding: 2px 7px;
   border-radius: var(--radius-sm);
   color: var(--text-tertiary);
@@ -333,6 +347,7 @@
 .tool-call-sub-agent-run .tool-call-sub-agent-list-item-jump {
   margin-left: 0;
   padding: 3px 7px;
+  white-space: nowrap;
 }
 
 .tool-call-sub-agent-run .tool-call-sub-agent-list-item-jump:hover,
@@ -378,18 +393,6 @@
   margin-top: 8px;
 }
 
-@media (max-width: 720px) {
-  .tool-call-sub-agent-run
-    .tool-call-sub-agent-observation
-    > .tool-call-sub-agent-list-item {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .tool-call-run-meta {
-    justify-content: flex-start;
-  }
-}
-
 /* ============================================================
    Native Tool Activity Group & Citations (aligned with .tcg / .tcn)
    ============================================================ */
@@ -433,7 +436,9 @@
   font-weight: 500;
   line-height: 1;
   white-space: nowrap;
-  transition: background 0.14s ease, color 0.14s ease;
+  transition:
+    background 0.14s ease,
+    color 0.14s ease;
 }
 
 .native-tool-activity-toggle:hover .native-tool-activity-summary-chip {
@@ -627,16 +632,22 @@
   min-width: 0;
 }
 
-.native-tool-imagegen .tool-call-imagegen-grid-single .tool-call-imagegen-figure {
+.native-tool-imagegen
+  .tool-call-imagegen-grid-single
+  .tool-call-imagegen-figure {
   justify-self: start;
   width: min(100%, 420px);
 }
 
-.native-tool-imagegen .tool-call-imagegen-grid-single .tool-call-imagegen-figure-wide {
+.native-tool-imagegen
+  .tool-call-imagegen-grid-single
+  .tool-call-imagegen-figure-wide {
   width: min(100%, 580px);
 }
 
-.native-tool-imagegen .tool-call-imagegen-grid-single .tool-call-imagegen-figure-tall {
+.native-tool-imagegen
+  .tool-call-imagegen-grid-single
+  .tool-call-imagegen-figure-tall {
   width: min(100%, 340px);
 }
 
@@ -653,7 +664,9 @@
   background: var(--bg-secondary);
   box-shadow: var(--shadow-sm);
   overflow: hidden;
-  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+  transition:
+    border-color 0.16s ease,
+    box-shadow 0.16s ease;
 }
 
 .native-imagegen-frame:hover {
@@ -773,7 +786,9 @@
   backdrop-filter: blur(6px);
   opacity: 0;
   transform: translateY(-2px);
-  transition: opacity 0.15s ease, transform 0.15s ease;
+  transition:
+    opacity 0.15s ease,
+    transform 0.15s ease;
 }
 
 .native-imagegen-frame:hover .native-imagegen-tile-actions,
@@ -1004,12 +1019,23 @@
 
 .native-video-ts-badge--seek {
   cursor: pointer;
-  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
 }
 
 .native-video-ts-badge--seek:hover {
-  background: color-mix(in srgb, var(--accent-color, #3b82f6) 14%, var(--bg-tertiary));
-  border-color: color-mix(in srgb, var(--accent-color, #3b82f6) 55%, transparent);
+  background: color-mix(
+    in srgb,
+    var(--accent-color, #3b82f6) 14%,
+    var(--bg-tertiary)
+  );
+  border-color: color-mix(
+    in srgb,
+    var(--accent-color, #3b82f6) 55%,
+    transparent
+  );
   color: var(--text-primary);
 }
 
@@ -1116,7 +1142,10 @@
   line-height: 1.4;
   text-decoration: none;
   min-width: 0;
-  transition: border-color 0.14s ease, color 0.14s ease, background 0.14s ease;
+  transition:
+    border-color 0.14s ease,
+    color 0.14s ease,
+    background 0.14s ease;
 }
 
 .native-tool-citation-pill--url {
@@ -1124,7 +1153,11 @@
 }
 
 .native-tool-citation-pill--url:hover {
-  border-color: color-mix(in srgb, var(--accent-color) 45%, var(--border-color));
+  border-color: color-mix(
+    in srgb,
+    var(--accent-color) 45%,
+    var(--border-color)
+  );
   background: var(--bg-tertiary);
   color: var(--text-primary);
 }

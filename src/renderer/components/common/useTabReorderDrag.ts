@@ -7,10 +7,7 @@ import {
 } from "react";
 import type { PointerEvent as ReactPointerEvent, RefObject } from "react";
 
-import { moveProjectTab } from "../../workspace/projectWorkspaceStore";
-
-/** 标签上的 id 属性，用来定位指针所在的标签。 */
-const TAB_ATTRIBUTE = "data-project-tab-id";
+const TAB_ATTRIBUTE = "data-reorder-tab-id";
 
 /** 拖拽时距离标签栏左右边缘多近开始滚动（像素）。 */
 const AUTO_SCROLL_EDGE = 44;
@@ -31,7 +28,7 @@ type TabAutoScrollState = {
 
 type TabDragState = {
   tabId: string;
-  pointerId: number;
+  pointerId: number | null;
   element: HTMLElement;
   /** 按下时指针相对标签左边缘的距离。 */
   grabX: number;
@@ -48,7 +45,12 @@ type TabDragHandleProps = {
   onPointerDown: (event: ReactPointerEvent<HTMLDivElement>) => void;
 };
 
-export type ProjectTabDragController = {
+type TabDragController = {
+  beginNativeDrag: (
+    event: React.DragEvent<HTMLDivElement>,
+    tabId: string,
+    container: HTMLDivElement,
+  ) => void;
   /** 绑定到标签栏滚动容器。 */
   scrollRef: RefObject<HTMLDivElement | null>;
   /** 正在拖动的标签 id；没有拖动时为 null。 */
@@ -65,20 +67,33 @@ const findTargetTabId = (
   clientX: number,
   sourceTabId: string,
 ): string | null => {
+  const elements = Array.from(
+    container.querySelectorAll<HTMLElement>(`[${TAB_ATTRIBUTE}]`),
+  );
+  const sourceIndex = elements.findIndex(
+    (element) => element.getAttribute(TAB_ATTRIBUTE) === sourceTabId,
+  );
+  if (sourceIndex < 0) {
+    return null;
+  }
   const rect = container.getBoundingClientRect();
   const layoutX =
     clientX - rect.left - container.clientLeft + container.scrollLeft;
-  for (const element of container.querySelectorAll<HTMLElement>(
-    `[${TAB_ATTRIBUTE}]`,
-  )) {
+  for (let index = 0; index < elements.length; index++) {
+    const element = elements[index];
     const tabId = element.getAttribute(TAB_ATTRIBUTE);
     if (!tabId || tabId === sourceTabId) {
       continue;
     }
     if (
-      layoutX >= element.offsetLeft &&
-      layoutX < element.offsetLeft + element.offsetWidth
+      layoutX < element.offsetLeft ||
+      layoutX >= element.offsetLeft + element.offsetWidth
     ) {
+      continue;
+    }
+    const center = element.offsetLeft + element.offsetWidth / 2;
+    // 向右拖需越过目标中点，向左同理，避免宽标签换位后指针仍在其区间内。
+    if (index > sourceIndex ? layoutX > center : layoutX < center) {
       return tabId;
     }
   }
@@ -90,9 +105,10 @@ const findTargetTabId = (
  * 靠近左右边缘时逐帧自动横向滚动。
  * `orderKey` 为标签顺序的标识，换位后据此播放滑移动画。
  */
-export const useProjectTabDrag = (
+export const useTabReorderDrag = (
   orderKey: string,
-): ProjectTabDragController => {
+  moveTab: (source: string, target: string) => boolean | void,
+): TabDragController => {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [draggingTabId, setDraggingTabId] = useState<string | null>(null);
   const dragStateRef = useRef<TabDragState | null>(null);
@@ -199,11 +215,11 @@ export const useProjectTabDrag = (
         return;
       }
       capturePositions();
-      if (!moveProjectTab(state.tabId, targetId)) {
+      if (moveTab(state.tabId, targetId) === false) {
         snapshotRef.current = null;
       }
     },
-    [capturePositions],
+    [capturePositions, moveTab],
   );
 
   /** 越靠近左右边缘滚得越快；离开边缘或标签栏不可滚动时停下。 */
@@ -214,7 +230,8 @@ export const useProjectTabDrag = (
         return;
       }
       const rect = container.getBoundingClientRect();
-      const insideRow = pointerY >= rect.top - 12 && pointerY <= rect.bottom + 12;
+      const insideRow =
+        pointerY >= rect.top - 12 && pointerY <= rect.bottom + 12;
       const leftEdge = rect.left + AUTO_SCROLL_EDGE;
       const rightEdge = rect.right - AUTO_SCROLL_EDGE;
       let velocity = 0;
@@ -295,7 +312,11 @@ export const useProjectTabDrag = (
       return;
     }
     const container = scrollRef.current;
-    if (container?.hasPointerCapture(state.pointerId)) {
+    snapshotRef.current = null;
+    if (
+      state.pointerId !== null &&
+      container?.hasPointerCapture(state.pointerId)
+    ) {
       container.releasePointerCapture(state.pointerId);
     }
     state.element.style.transform = "";
@@ -303,7 +324,7 @@ export const useProjectTabDrag = (
     if (!state.active) {
       return;
     }
-    document.body.style.userSelect = "";
+    if (state.pointerId !== null) document.body.style.userSelect = "";
     setDraggingTabId(null);
   }, [stopAutoScroll]);
 
@@ -315,10 +336,7 @@ export const useProjectTabDrag = (
         if (event.button !== 0 || dragStateRef.current) {
           return;
         }
-        if (
-          event.target instanceof Element &&
-          event.target.closest("button")
-        ) {
+        if (event.target instanceof Element && event.target.closest("button")) {
           return;
         }
         const element = event.currentTarget;
@@ -349,7 +367,7 @@ export const useProjectTabDrag = (
             }
             state.active = true;
             // 越过阈值才算拖拽：此时才捕获指针，普通点击仍能落在标签上。
-            scrollRef.current?.setPointerCapture(state.pointerId);
+            scrollRef.current?.setPointerCapture(moveEvent.pointerId);
             state.element.style.transition = "none";
             document.body.style.userSelect = "none";
             setDraggingTabId(state.tabId);
@@ -383,9 +401,59 @@ export const useProjectTabDrag = (
     [applyFollow, finishDrag, reorderAt, updateAutoScroll],
   );
 
-  return {
-    scrollRef,
-    draggingTabId,
-    getTabDragProps,
+  // 原生拖放保留 DataTransfer，只有源标签栏参与实时换位。
+  const beginNativeDrag = (
+    event: React.DragEvent<HTMLDivElement>,
+    tabId: string,
+    container: HTMLDivElement,
+  ): void => {
+    finishDrag();
+    const element = event.currentTarget;
+    scrollRef.current = container;
+    const ghost = document.createElement("div");
+    ghost.setAttribute("aria-hidden", "true");
+    ghost.style.cssText =
+      "position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;background:transparent;pointer-events:none;";
+    document.body.appendChild(ghost);
+    event.dataTransfer.setDragImage(ghost, 0, 0);
+    window.setTimeout(() => ghost.remove(), 0);
+    dragStateRef.current = {
+      tabId,
+      element,
+      pointerId: null,
+      grabX: event.clientX - element.getBoundingClientRect().left,
+      pointerX: event.clientX,
+      startX: event.clientX,
+      startY: event.clientY,
+      active: true,
+      offsetX: 0,
+    };
+    element.style.transition = "none";
+    setDraggingTabId(tabId);
+    const over = (e: DragEvent): void => {
+      if (!(e.target instanceof Node && container.contains(e.target))) {
+        stopAutoScroll();
+        element.style.transform = "";
+        const state = dragStateRef.current;
+        if (state) state.offsetX = 0;
+        return;
+      }
+      applyFollow(e.clientX);
+      updateAutoScroll(e.clientX, e.clientY);
+      reorderAt(e.clientX);
+    };
+    window.addEventListener("dragover", over, true);
+    window.addEventListener("drop", finishDrag, true);
+    window.addEventListener("dragend", finishDrag, true);
+    window.addEventListener("pointermove", finishDrag, true);
+    dragCleanupRef.current = () => {
+      window.removeEventListener("dragover", over, true);
+      window.removeEventListener("drop", finishDrag, true);
+      window.removeEventListener("dragend", finishDrag, true);
+      window.removeEventListener("pointermove", finishDrag, true);
+      scrollRef.current = null;
+    };
   };
+
+  return { scrollRef, draggingTabId, getTabDragProps, beginNativeDrag };
 };

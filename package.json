@@ -1,6 +1,6 @@
 {
   "name": "snow-app",
-  "version": "0.6.3",
+  "version": "0.6.4",
   "description": "Snow App The best AI Agent client in the universe",
   "desktopName": "snow-app",
   "author": {
@@ -29,6 +29,11 @@
     "check": "npm run check:ts && cargo check --manifest-path native/Cargo.toml",
     "check:docs": "node scripts/check-docs.cjs",
     "check:ts": "tsc --noEmit",
+    "check:imagegen": "node scripts/check-imagegen-settings.mjs",
+    "check:imagegen-display": "node scripts/check-imagegen-display.mjs",
+    "check:drawing": "node scripts/check-drawing-workbench.mjs && node scripts/check-drawing-layout.mjs",
+    "check:comfyui": "npm run check:imagegen && npm run check:imagegen-display && npm run check:drawing && node --test src/main/native/comfyWorkbench.test.mjs && node scripts/check-comfy-profile-ui.mjs",
+    "check:comfyui-native": "node scripts/comfy-qa-native.mjs && node scripts/check-comfy-native-roundtrip.mjs",
     "check:packaged-runtime": "node scripts/check-packaged-runtime-deps.mjs",
     "preview": "electron-vite build && node scripts/preview.cjs"
   },

@@ -165,9 +165,8 @@ export const AiResponse = memo(
     const hasToolCalls = toolCalls.length > 0;
     const showFooterTime =
       !isStreaming && !hasToolCalls && showMessageTime && Boolean(timestamp);
-    // 底栏容器常驻、按 is-visible 过渡展开：操作栏在 run 收尾瞬间出现，
-    // 直接挂载会让消息高度硬切一截，视口随之跳一下。
-    const footerEligible = Boolean(conversationId && onFork) || showMessageTime;
+    // 底栏容器常驻（新会话的 conversationId 在收尾时才拿到，不能等它才挂载），
+    // 按 is-visible 过渡展开：否则操作栏在 run 收尾瞬间硬挂载，出现没有过渡。
     const footerVisible =
       showFooterTime || Boolean(showActions && conversationId && onFork);
     const incompleteVariantMessage =
@@ -480,31 +479,29 @@ export const AiResponse = memo(
 
         {footerContent}
         {/* 7. Actions */}
-        {footerEligible ? (
-          <div
-            className={`ai-message-footer${footerVisible ? " is-visible" : ""}`}
-          >
-            <div className="ai-message-footer-inner">
-              {showFooterTime ? (
-                <MessageTimestamp
-                  timestamp={timestamp}
-                  className="ai-message-time"
-                />
-              ) : null}
-              {showActions && conversationId && onFork ? (
-                <AiResponseActions
-                  content={normalizedSummary}
-                  conversationId={conversationId}
-                  responseId={responseId}
-                  showRawMarkdown={showRawMarkdown}
-                  onToggleRawMarkdown={() => setShowRawMarkdown((prev) => !prev)}
-                  onFork={onFork}
-                  runStats={runStats}
-                />
-              ) : null}
-            </div>
+        <div
+          className={`ai-message-footer${footerVisible ? " is-visible" : ""}`}
+        >
+          <div className="ai-message-footer-inner">
+            {showFooterTime ? (
+              <MessageTimestamp
+                timestamp={timestamp}
+                className="ai-message-time"
+              />
+            ) : null}
+            {showActions && conversationId && onFork ? (
+              <AiResponseActions
+                content={normalizedSummary}
+                conversationId={conversationId}
+                responseId={responseId}
+                showRawMarkdown={showRawMarkdown}
+                onToggleRawMarkdown={() => setShowRawMarkdown((prev) => !prev)}
+                onFork={onFork}
+                runStats={runStats}
+              />
+            ) : null}
           </div>
-        ) : null}
+        </div>
       </article>
     );
   },

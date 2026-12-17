@@ -1,25 +1,18 @@
 /**
- * Utilities for capturing a full-page screenshot from an Electron webview.
- *
- * `webview.capturePage()` only captures the visible viewport. To avoid
- * scrollbar clipping and capture the entire scrollable page, we:
- *   1. Inject CSS to hide all scrollbars (so they don't steal width/height).
- *   2. Read the page's full scroll dimensions.
- *   3. Temporarily resize the webview element to those dimensions so the
- *      full content is rendered and capturable.
- *   4. Wait for two animation frames so the page re-layouts.
- *   5. Call `capturePage()` and return the PNG data URL.
- *   6. Restore the webview's original style and remove the injected CSS.
+ * 整页截图工具：临时隐藏滚动条并把 webview 放大到页面全尺寸，
+ * capturePage 后再还原（样式 / 注入样式 / 滚动位置均在 finally 恢复）。
+ * 捕获超时同样触发还原，避免页面停留在无滚动条 / 被放大的状态。
  */
 
 const HIDE_SCROLLBAR_STYLE_ID = "__screenshot-hide-scrollbar";
+const CAPTURE_TIMEOUT_MS = 8000;
 
 /**
  * Injects a <style> element into the webview's page that hides every
  * scrollbar (WebKit + Firefox + IE/Edge) so they don't clip the content.
  */
 const injectScrollbarHider = async (
-  webview: Electron.WebviewTag
+  webview: Electron.WebviewTag,
 ): Promise<void> => {
   await webview.executeJavaScript(
     "(() => {" +
@@ -35,7 +28,7 @@ const injectScrollbarHider = async (
       "    '::-webkit-scrollbar{width:0!important;height:0!important;display:none!important}'" +
       "    + 'html{scrollbar-width:none!important;-ms-overflow-style:none!important}';" +
       "  document.head.appendChild(style);" +
-      "})();"
+      "})();",
   );
 };
 
@@ -43,29 +36,25 @@ const injectScrollbarHider = async (
  * Removes the scrollbar-hiding <style> element previously injected.
  */
 const removeScrollbarHider = async (
-  webview: Electron.WebviewTag
+  webview: Electron.WebviewTag,
 ): Promise<void> => {
   await webview.executeJavaScript(
-    "document.getElementById('" +
-      HIDE_SCROLLBAR_STYLE_ID +
-      "')?.remove();"
+    "document.getElementById('" + HIDE_SCROLLBAR_STYLE_ID + "')?.remove();",
   );
 };
 
-type PageDimensions = {
+type PageState = {
   scrollWidth: number;
   scrollHeight: number;
   clientWidth: number;
   clientHeight: number;
+  scrollX: number;
+  scrollY: number;
 };
 
-/**
- * Reads the full scrollable dimensions of the page plus the current
- * viewport dimensions.
- */
-const getPageDimensions = async (
-  webview: Electron.WebviewTag
-): Promise<PageDimensions> => {
+const readPageState = async (
+  webview: Electron.WebviewTag,
+): Promise<PageState> => {
   return webview.executeJavaScript(
     "(() => {" +
       "  const el = document.documentElement;" +
@@ -74,78 +63,110 @@ const getPageDimensions = async (
       "    scrollHeight: el.scrollHeight," +
       "    clientWidth: el.clientWidth," +
       "    clientHeight: el.clientHeight," +
+      "    scrollX: window.scrollX," +
+      "    scrollY: window.scrollY," +
       "  };" +
-      "})();"
+      "})();",
   );
 };
 
-/**
- * Waits for two animation frames so the webview has time to re-layout
- * after being resized.
- */
-const waitForRerender = async (
-  webview: Electron.WebviewTag
-): Promise<void> => {
+const waitForRerender = async (webview: Electron.WebviewTag): Promise<void> => {
   await webview.executeJavaScript(
-    "new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))"
+    "new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))",
   );
+};
+
+/** capturePage 加超时：挂起时也要让 finally 里的还原逻辑执行。 */
+const captureWithTimeout = <T>(promise: Promise<T>): Promise<T> =>
+  new Promise<T>((resolve, reject) => {
+    const timer = window.setTimeout(() => {
+      reject(new Error("Captured image timed out"));
+    }, CAPTURE_TIMEOUT_MS);
+    promise.then(
+      (value) => {
+        window.clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        window.clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+
+export type WebviewPageCapture = {
+  dataUrl: string;
+  /** 捕获时的页面 CSS 宽度（webview 临时放大的宽度，用于裁剪坐标换算） */
+  cssWidth: number;
 };
 
 /**
  * Captures the full page content of a webview as a PNG data URL.
- *
- * Temporarily hides scrollbars and resizes the webview to fit the entire
- * scrollable page so that `capturePage()` captures all content, not just
- * the visible viewport. The webview's original state is always restored
- * before the function returns (even on error).
  */
-export const captureWebviewPage = async (
-  webview: Electron.WebviewTag
-): Promise<string> => {
-  // Restoration tasks are collected and run in reverse order in `finally`.
+export const captureWebviewPageWithMetrics = async (
+  webview: Electron.WebviewTag,
+): Promise<WebviewPageCapture> => {
   const restoreTasks: Array<() => Promise<void> | void> = [];
 
   try {
-    // 1. Hide scrollbars so they don't clip or overlap the content.
     await injectScrollbarHider(webview);
     restoreTasks.push(() => removeScrollbarHider(webview));
 
-    // 2. Determine whether the page extends beyond the viewport.
-    const { scrollWidth, scrollHeight, clientWidth, clientHeight } =
-      await getPageDimensions(webview);
-
+    const state = await readPageState(webview);
+    const {
+      scrollWidth,
+      scrollHeight,
+      clientWidth,
+      clientHeight,
+      scrollX,
+      scrollY,
+    } = state;
     const needsResize =
       scrollHeight > clientHeight || scrollWidth > clientWidth;
 
-    // 3. Temporarily resize the webview to the full page dimensions so
-    //    that all content is rendered and capturable.
     if (needsResize) {
       const originalCssText = webview.style.cssText;
       webview.style.width = scrollWidth + "px";
       webview.style.height = scrollHeight + "px";
-      restoreTasks.unshift(() => {
+      restoreTasks.unshift(async () => {
         webview.style.cssText = originalCssText;
+        if (scrollX > 0 || scrollY > 0) {
+          try {
+            await waitForRerender(webview);
+            await webview.executeJavaScript(
+              `window.scrollTo(${scrollX}, ${scrollY});`,
+            );
+          } catch {
+            // 页面已销毁 / 已导航，无需恢复滚动位置
+          }
+        }
       });
-
       await waitForRerender(webview);
     }
 
-    // 4. Capture the full page.
-    const image = await webview.capturePage();
+    const image = await captureWithTimeout(webview.capturePage());
     const dataUrl = image.toDataURL();
     if (!dataUrl) {
       throw new Error("Captured image is empty");
     }
-
-    return dataUrl;
+    return { dataUrl, cssWidth: Math.max(1, scrollWidth) };
   } finally {
-    // Restore in reverse order of application.
     for (const task of restoreTasks) {
       try {
         await task();
       } catch {
-        // Ignore restoration errors.
+        // 忽略还原失败
       }
     }
   }
+};
+
+/**
+ * Captures the full page content of a webview as a PNG data URL.
+ */
+export const captureWebviewPage = async (
+  webview: Electron.WebviewTag,
+): Promise<string> => {
+  const { dataUrl } = await captureWebviewPageWithMetrics(webview);
+  return dataUrl;
 };

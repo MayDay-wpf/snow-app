@@ -63,7 +63,10 @@ import {
   initBrowserConsoleRecorder,
   queryConsoleRecords,
 } from "./browserConsoleRecorder";
-import { captureBrowserScreenshot } from "../../browser/browserScreenshot";
+import {
+  captureBrowserScreenshot,
+  saveBrowserScreenshotDataUrl,
+} from "../../browser/browserScreenshot";
 import {
   cancelDownload,
   listDownloads,
@@ -875,7 +878,7 @@ export const registerWindowHandlers = (_native: NativeBridge): void => {
       );
     },
   );
-  // 截图：CDP Page.captureScreenshot（格式/质量/元素 clip/整页/落盘）。
+  // 截图（CDP Page.captureScreenshot，仅视口）：格式/质量/落盘。
   ipcMain.handle(
     "browser:capture-screenshot",
     (_event, webContentsId: number, request: unknown) => {
@@ -885,34 +888,24 @@ export const registerWindowHandlers = (_native: NativeBridge): void => {
           : {};
       const format =
         raw.format === "jpeg" || raw.format === "webp" ? raw.format : "png";
-      const clip =
-        raw.clip !== null && typeof raw.clip === "object"
-          ? (raw.clip as Record<string, unknown>)
-          : null;
       return captureBrowserScreenshot(
         typeof webContentsId === "number" ? webContentsId : -1,
         {
           format,
           quality: typeof raw.quality === "number" ? raw.quality : undefined,
-          fullPage: raw.fullPage === true,
-          clip:
-            clip &&
-            typeof clip.x === "number" &&
-            typeof clip.y === "number" &&
-            typeof clip.width === "number" &&
-            typeof clip.height === "number"
-              ? {
-                  x: clip.x,
-                  y: clip.y,
-                  width: clip.width,
-                  height: clip.height,
-                  scale:
-                    typeof clip.scale === "number" ? clip.scale : undefined,
-                }
-              : undefined,
           filePath: typeof raw.filePath === "string" ? raw.filePath : undefined,
         },
       );
+    },
+  );
+  // 渲染端整页 / 元素截图数据 URL 落盘。
+  ipcMain.handle(
+    "browser:save-screenshot-data",
+    (_event, dataUrl: unknown, filePath: unknown) => {
+      if (typeof dataUrl !== "string" || typeof filePath !== "string") {
+        throw new Error("Screenshot data and file path are required");
+      }
+      return saveBrowserScreenshotDataUrl(dataUrl, filePath);
     },
   );
   // 控制台记录（CDP Runtime/Log）：查询（分页/过滤/preserved）与单条、清空。

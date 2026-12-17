@@ -92,6 +92,7 @@ const EMBEDDING_SPEC: ModelListSpec = ModelListSpec {
         "modelName",
         "baseUrl",
         "apiKey",
+        "requestOptions",
         "dimensions",
         "contextLength",
         "enabled",
@@ -109,6 +110,7 @@ const RERANKING_SPEC: ModelListSpec = ModelListSpec {
         "modelName",
         "baseUrl",
         "apiKey",
+        "requestOptions",
         "contextLength",
         "enabled",
     ],
@@ -149,20 +151,8 @@ fn read_models(db_path: &Path, spec: &ModelListSpec) -> Result<Vec<Map<String, V
 }
 
 fn masked_models(db_path: &Path, spec: &ModelListSpec) -> Result<Value> {
-    let models = read_models(db_path, spec)?
-        .into_iter()
-        .map(|mut model| {
-            let masked = model
-                .get("apiKey")
-                .and_then(Value::as_str)
-                .map(mask_secret);
-            if let Some(masked) = masked {
-                model.insert("apiKey".to_string(), masked);
-            }
-            Value::Object(model)
-        })
-        .collect::<Vec<_>>();
-    Ok(Value::Array(models))
+    let models = read_models(db_path, spec)?.into_iter().map(Value::Object).collect();
+    Ok(super::request_options::masked(Value::Array(models)))
 }
 
 /// 新建条目的默认值（随后由调用方字段覆盖）。
@@ -318,7 +308,11 @@ fn write_models(db_path: &Path, spec: &ModelListSpec, value: &Value) -> Result<(
                         }
                     }
                 }
-                target.insert(key.clone(), field_value.clone());
+                if key == "requestOptions" {
+                    super::request_options::apply(target, field_value)?;
+                } else {
+                    target.insert(key.clone(), field_value.clone());
+                }
             }
             let target_id = str_of(target, "id").to_string();
             let parsed = parse_model_entry(spec, target)?;
@@ -558,6 +552,7 @@ pub(crate) fn execute_codebase_scope(
                 },
             ],
             "modelsGuidance": MODELS_GUIDANCE,
+            "requestOptionsGuidance": super::request_options::GUIDANCE,
         })),
         (TOOL_GET, Some(project_id)) => {
             let key = args.get("key").and_then(Value::as_str).unwrap_or("");

@@ -119,6 +119,7 @@ const normalizeApiModelsConfig = (value: unknown): ApiModelsConfig => {
 
   const source = value as Partial<Record<keyof ApiModelsConfig, unknown>>;
   return {
+    requestOptions: source.requestOptions as ApiModelsConfig["requestOptions"],
     baseUrl: typeof source.baseUrl === "string" ? source.baseUrl : "",
     baseUrlMode:
       typeof source.baseUrlMode === "string" ? source.baseUrlMode : "auto",

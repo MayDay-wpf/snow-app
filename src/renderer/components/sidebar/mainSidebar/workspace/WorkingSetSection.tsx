@@ -22,6 +22,7 @@ import {
   ServerCog,
   Terminal,
   Trash2,
+  Unlink,
 } from "lucide-react";
 
 import type {
@@ -48,6 +49,7 @@ import { workspaceCommands } from "../../../../workspace/workspaceCommands";
 import { ContextMenu, type ContextMenuItem } from "../../../common/ContextMenu";
 import { CustomSelect } from "../../../common/CustomSelect";
 import { Tooltip } from "../../../common/Tooltip";
+import { AllProjectsIcon } from "../../../icons/allProjectsIcon";
 import { FileManagerIcon } from "../../../icons/fileManagerIcons";
 import { IdeIcon } from "../../../icons/ideIcons";
 import { requestOpenRepoWiki } from "../../../repoWiki/repoWikiNavigation";
@@ -683,7 +685,7 @@ export function WorkingSetSection({
             : t("sidebar.memberLink", {
                 defaultValue: "Link to the project group",
               }),
-          icon: linked ? undefined : <Link2 size={13} />,
+          icon: linked ? <Unlink size={13} /> : <Link2 size={13} />,
           onClick: () => {
             onToggleMemberLinked(
               currentCollection.collectionId,
@@ -985,6 +987,7 @@ export function WorkingSetSection({
         aria-label={t("sidebar.openAllProjects")}
         aria-current={isLibraryView ? "page" : undefined}
       >
+        <AllProjectsIcon size={16} />
         <span className="ws-all-projects-label">
           {t("sidebar.allProjects")}
         </span>

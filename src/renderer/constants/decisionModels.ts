@@ -7,6 +7,7 @@
  * 工具与敏感命令辅助只保存选中的模型 id；删除模型时 Rust 同步清空这些引用。
  */
 import type { DecisionModelEntry } from "../../preload";
+import type { AuxiliaryRequestOptions } from "../../shared/auxiliaryRequest";
 
 /** decision-evaluate 工具的默认决策模型（值为模型 id，空串表示未设置）。 */
 export const DECISION_TOOL_MODEL_SETTING_NAME = "Decision tool model";
@@ -67,6 +68,7 @@ export type DecisionModelConfig = {
   baseUrlMode: DecisionModelBaseUrlMode;
   model: string;
   apiKey: string;
+  requestOptions?: AuxiliaryRequestOptions;
   enabled: boolean;
 };
 
@@ -156,6 +158,7 @@ export const toDecisionModelConfig = (
   baseUrlMode: normalizeDecisionModelBaseUrlMode(entry.baseUrlMode),
   model: toText(entry.model),
   apiKey: entry.apiKey,
+  requestOptions: entry.requestOptions,
   enabled: entry.enabled,
 });
 
@@ -167,6 +170,9 @@ export const loadDecisionModels = async (): Promise<DecisionModelConfig[]> =>
 export const resolveDecisionModelEndpoint = (
   model: Pick<DecisionModelConfig, "provider" | "baseUrl" | "baseUrlMode">,
 ): string => {
+  if (model.baseUrlMode === DECISION_MODEL_BASE_URL_MODE_CUSTOM) {
+    return model.baseUrl.trim();
+  }
   const baseUrl = model.baseUrl.trim().replace(/\/+$/, "");
   const provider = normalizeDecisionModelProvider(model.provider);
 
@@ -181,10 +187,6 @@ export const resolveDecisionModelEndpoint = (
       return `${baseUrl}/decisions`;
     }
     return `${baseUrl}/v1/decisions`;
-  }
-
-  if (model.baseUrlMode === DECISION_MODEL_BASE_URL_MODE_CUSTOM) {
-    return baseUrl;
   }
 
   if (provider === DECISION_MODEL_PROVIDER_GEMINI) {

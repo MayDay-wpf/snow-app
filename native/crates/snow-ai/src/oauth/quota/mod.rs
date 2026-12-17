@@ -15,6 +15,7 @@ pub mod antigravity;
 mod chatgpt;
 pub mod claude;
 pub mod codex;
+pub mod deepseek;
 pub mod xai;
 
 const HTTP_TIMEOUT_SECS: u64 = 20;
@@ -35,10 +36,20 @@ pub struct QuotaGroup {
     pub buckets: Vec<QuotaBucket>,
 }
 
+#[derive(Clone)]
+pub struct QuotaBalance {
+    pub currency: String,
+    pub total: Option<String>,
+    pub granted: Option<String>,
+    pub topped_up: Option<String>,
+}
+
 pub struct QuotaSnapshot {
     pub provider: String,
     pub plan: Option<String>,
     pub groups: Vec<QuotaGroup>,
+    pub balances: Vec<QuotaBalance>,
+    pub available: Option<bool>,
     pub fetched_at_ms: f64,
 }
 
@@ -55,6 +66,9 @@ pub fn uses_local_cli(source: &str, config_json: &str) -> bool {
 pub async fn fetch_snapshot(config: &ApiConfigRecord) -> Result<QuotaSnapshot> {
     if let Some(snapshot) = super::plugin::fetch_quota(config).await? {
         return Ok(snapshot);
+    }
+    if let Some(origin) = deepseek::official_origin(&config.base_url) {
+        return deepseek::fetch_snapshot(config, &origin).await;
     }
     let metadata = OAuthProfileMetadata::from_config_json(&config.config_json)
         .ok_or_else(|| Error::from_reason("API profile is not an OAuth subscription login"))?;
@@ -99,6 +113,8 @@ pub async fn fetch_snapshot(config: &ApiConfigRecord) -> Result<QuotaSnapshot> {
         provider: provider.as_str().to_string(),
         plan,
         groups,
+        balances: Vec::new(),
+        available: None,
         fetched_at_ms: now_ms(),
     })
 }

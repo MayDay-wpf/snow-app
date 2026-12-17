@@ -43,9 +43,10 @@ pub use self::migrate::migrate_checkpoint_layout;
 /// （`objects/ab/abcdef...`），历史扁平对象仍可直接读取。
 const OBJECT_DIR_NAME: &str = "objects";
 const MANIFEST_VERSION: u32 = 2;
-/// 通用设置中的检查点启停开关编码（与前端 `constants/checkpointRetention.ts` 一致）。
-/// 关闭后不再创建新快照，回滚只能恢复会话消息。
-const ENABLED_SETTING_CODE: &str = "checkpoint_enabled";
+/// 项目级检查点启停开关编码前缀（与前端 `constants/checkpointRetention.ts` 一致）：
+/// 实际键为 `checkpoint_enabled_<directoryId>`；关闭后该项目不再创建新快照，
+/// 回滚只能恢复会话消息。
+const ENABLED_SETTING_CODE_PREFIX: &str = "checkpoint_enabled_";
 
 /// Prefix marking a manifest entry path as an absolute path outside the
 /// checkpoint's working directory. Entries whose path starts with this marker
@@ -1154,19 +1155,69 @@ fn validate_capture_work_dir(manifest: &CheckpointManifest, work_dir: &str) -> O
     }
 }
 
-/// 检查点是否启用：读取通用设置，设置缺失或读取失败时按启用处理，
+/// 解析工作目录所属项目 ID：先按工作区目录路径匹配，再按 Git 工作树路径匹配，
+/// 都未命中时按 directory_id 约定（local:<path> / ssh:<url>）回退。
+fn resolve_checkpoint_project_id(
+    connection: &rusqlite::Connection,
+    work_dir: &str,
+) -> Option<String> {
+    let target = snow_support::paths::normalize_project_path(work_dir);
+    if let Ok(mut statement) =
+        connection.prepare("SELECT directory_id, path FROM workspace_directories")
+    {
+        if let Ok(rows) = statement
+            .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))
+        {
+            if let Some((directory_id, _)) = rows.flatten().find(|(_, path)| {
+                snow_support::paths::normalize_project_path(path) == target
+            }) {
+                return Some(directory_id);
+            }
+        }
+    }
+    if let Ok(mut statement) =
+        connection.prepare("SELECT directory_id, worktree_path FROM git_worktrees")
+    {
+        if let Ok(rows) = statement
+            .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))
+        {
+            if let Some((directory_id, _)) = rows.flatten().find(|(_, path)| {
+                snow_support::paths::normalize_project_path(path) == target
+            }) {
+                return Some(directory_id);
+            }
+        }
+    }
+    let trimmed = work_dir.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if trimmed.starts_with("ssh://") {
+        Some(format!("ssh:{trimmed}"))
+    } else {
+        Some(format!("local:{trimmed}"))
+    }
+}
+
+/// 检查点是否启用：读取项目级设置，缺失或读取失败时按启用处理，
 /// 避免因数据库暂不可用而静默丢失回滚能力。
-pub fn is_checkpoint_enabled() -> bool {
-    let value = snow_storage_core::bootstrap::ensure_database_file()
+pub fn is_checkpoint_enabled(work_dir: &str) -> bool {
+    let Some(database_path) = snow_storage_core::bootstrap::ensure_database_file().ok() else {
+        return true;
+    };
+    let setting_code = snow_storage_core::database::open_connection(&database_path)
         .ok()
-        .and_then(|database_path| {
-            snow_storage_core::system_settings::get_system_setting_value(
-                &database_path,
-                ENABLED_SETTING_CODE,
-            )
-            .ok()
-            .flatten()
-        });
+        .and_then(|connection| resolve_checkpoint_project_id(&connection, work_dir))
+        .map(|project_id| format!("{ENABLED_SETTING_CODE_PREFIX}{project_id}"));
+    let Some(setting_code) = setting_code else {
+        return true;
+    };
+    let value = snow_storage_core::system_settings::get_system_setting_value(
+        &database_path,
+        &setting_code,
+    )
+    .ok()
+    .flatten();
     match value {
         Some(value) => {
             let value = value.trim();

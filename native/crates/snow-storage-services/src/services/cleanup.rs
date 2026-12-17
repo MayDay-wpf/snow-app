@@ -203,18 +203,25 @@ pub fn scan(categories: &[CleanupCategory], days_list: &[u32]) -> Result<Cleanup
             })
             .collect();
 
-        for root in category.roots()? {
-            walk_files(&root, *category, |size, modified| {
-                files += 1;
-                bytes = bytes.saturating_add(size as i64);
-                for (index, cutoff_time) in cutoffs.iter().enumerate() {
-                    if modified < *cutoff_time {
-                        buckets[index].files += 1;
-                        buckets[index].bytes =
-                            buckets[index].bytes.saturating_add(size as i64);
-                    }
+        let mut count_file = |size: u64, modified: SystemTime| {
+            files += 1;
+            bytes = bytes.saturating_add(size as i64);
+            for (index, cutoff_time) in cutoffs.iter().enumerate() {
+                if modified < *cutoff_time {
+                    buckets[index].files += 1;
+                    buckets[index].bytes = buckets[index].bytes.saturating_add(size as i64);
                 }
-            });
+            }
+        };
+        if *category == CleanupCategory::ImageLibrary {
+            let db = paths::database_file_path(&paths::app_storage_dir()?);
+            for (_, _, meta) in image_library::cleanup_files(&db, false)? {
+                count_file(meta.len(), meta.modified().unwrap_or(SystemTime::now()));
+            }
+        } else {
+            for root in category.roots()? {
+                walk_files(&root, *category, &mut count_file);
+            }
         }
 
         total_files += files;
@@ -361,6 +368,34 @@ pub fn delete(categories: &[CleanupCategory], max_age_days: u32) -> Result<Clean
     };
 
     for category in categories {
+        if *category == CleanupCategory::ImageLibrary {
+            let _guard = image_library::mutation_guard()?;
+            let db = paths::database_file_path(&paths::app_storage_dir()?);
+            let mut connection = crate::database::open_connection(&db)
+                .map_err(|e| crate::database::database_error(&db, "open library for cleanup", e))?;
+            for (path, relative, meta) in image_library::cleanup_files(&db, true)? {
+                if cutoff_time
+                    .is_some_and(|limit| meta.modified().map_or(true, |mtime| mtime >= limit))
+                {
+                    continue;
+                }
+                // 保留删除失败文件的索引；成功后清理关联行，避免后续迁移永远遇到缺失源。
+                match fs::remove_file(&path) {
+                    Ok(()) => {
+                        result.deleted_files += 1;
+                        result.removed_targets += 1;
+                        result.deleted_bytes =
+                            result.deleted_bytes.saturating_add(meta.len() as i64);
+                        connection.execute("DELETE FROM image_library WHERE relative_path = ?1", [&relative])
+                            .and_then(|_| connection.execute("UPDATE image_library SET poster_path = NULL WHERE poster_path = ?1", [&relative]))
+                            .map_err(|e| crate::database::database_error(&db, "remove cleaned image entry", e))?;
+                    }
+                    Err(e) => push_error(&mut result, &path, &e),
+                }
+            }
+            image_library::cleanup_snapshot_cache(&mut connection, &db);
+            continue;
+        }
         for root in category.roots()? {
             match cutoff_time {
                 Some(value) => delete_older_than(&root, *category, value, &mut result),

@@ -1,6 +1,6 @@
 [package]
 name = "snow_native"
-version = "0.6.3"
+version = "0.6.4"
 edition = "2021"
 license = "MIT"
 
@@ -14,17 +14,18 @@ members = ["crates/*"]
 resolver = "2"
 
 [workspace.package]
-version = "0.6.3"
+version = "0.6.4"
 edition = "2021"
 license = "MIT"
 
 [workspace.dependencies]
 serde_json = "1.0.120"
-napi = { version = "3.2.4", default-features = false, features = ["napi4", "async"] }
+napi = { version = "3.2.4", default-features = false, features = ["napi4", "async", "serde-json"] }
 tokio = { version = "1.39.2", features = ["io-util", "process", "rt", "rt-multi-thread", "sync", "time", "net", "fs"] }
 futures = "0.3.31"
 dirs-next = "2.0.0"
 chrono = "0.4.38"
+indexmap = { version = "2", features = ["serde"] }
 
 [dependencies]
 snow-exports = { path = "crates/snow-exports" }
@@ -54,6 +55,9 @@ tar = "0.4"
 rusqlite = { version = "0.32.1", features = ["bundled", "backup"] }
 serde = { version = "1.0.204", features = ["derive"] }
 serde_json = "1.0.120"
+# UI 格式工作流 → API 格式转换需要保留 object_info 里节点输入的声明顺序
+# （widget 值与输入名的对应关系依赖顺序，serde_json 默认的 BTreeMap 会排序丢失）。
+indexmap = { version = "2", features = ["serde"] }
 serde_yaml = "0.9"
 glob = "0.3"
 toml = "0.9"

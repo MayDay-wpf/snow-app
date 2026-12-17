@@ -13,6 +13,9 @@ export type ImageLibraryRecord = {
   createdAt: string;
   /** 所属相册 id；null = 未分类 */
   albumId: string | null;
+  profileLabel?: string | null;
+  profileRevision?: number | null;
+  hasWorkflowSnapshot?: boolean;
   /** 媒体类型：image | video | audio */
   mediaKind?: string;
   /** 来源类型：mcp_imagegen | native_imagegen | code_interpreter | imported | chat_upload */

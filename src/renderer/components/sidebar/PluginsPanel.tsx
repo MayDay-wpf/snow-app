@@ -190,7 +190,7 @@ export const PluginsPanel = ({
     "plugins" | "oauth" | "tools" | "scripts"
   >("plugins");
   const [marketCategory, setMarketCategory] = useState<MarketTab>(
-    initialNavigation?.category ?? "panel",
+    initialNavigation?.category ?? "all",
   );
   const [privacyTarget, setPrivacyTarget] =
     useState<PluginPrivacyTarget | null>(null);

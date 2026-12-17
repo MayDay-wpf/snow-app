@@ -1,3 +1,4 @@
+import type { AuxiliaryRequestOptions } from "../../shared/auxiliaryRequest";
 import type { ImageGenerationNativeApi } from "../../shared/imageGeneration";
 import type { HtmlPreviewDocument } from "../../shared/htmlPreview";
 import type { BackupR2Config, BackupTarget } from "../../shared/backupSchedule";
@@ -1279,6 +1280,7 @@ export type SensitiveCommandDecisionRecord = {
 
 /** 待检测的决策模型（字段与 decision_models 表条目一致）。 */
 export type DecisionModelTestInput = {
+  requestOptions?: AuxiliaryRequestOptions;
   id: string;
   baseUrl: string;
   baseUrlMode: string;
@@ -1290,6 +1292,7 @@ export type DecisionModelTestInput = {
 
 /** 待检测的嵌入模型配置（dimensions 为 0 表示不指定维度）。 */
 export type EmbeddingTestInput = {
+  requestOptions?: AuxiliaryRequestOptions;
   id: string;
   embeddingType: string;
   modelName: string;
@@ -1301,6 +1304,7 @@ export type EmbeddingTestInput = {
 
 /** 待检测的重排模型配置。 */
 export type RerankingTestInput = {
+  requestOptions?: AuxiliaryRequestOptions;
   id: string;
   modelName: string;
   baseUrl: string;
@@ -1335,6 +1339,7 @@ export type ModelHealthSnapshot = {
 
 /** 嵌入模型（embedding_models 表）。 */
 export type EmbeddingModelEntry = {
+  requestOptions?: AuxiliaryRequestOptions;
   id: string;
   name: string;
   embeddingType: string;
@@ -1348,6 +1353,7 @@ export type EmbeddingModelEntry = {
 
 /** 重排模型（reranking_models 表）。 */
 export type RerankingModelEntry = {
+  requestOptions?: AuxiliaryRequestOptions;
   id: string;
   name: string;
   modelName: string;
@@ -1359,6 +1365,7 @@ export type RerankingModelEntry = {
 
 /** 决策模型（decision_models 表）。 */
 export type DecisionModelEntry = {
+  requestOptions?: AuxiliaryRequestOptions;
   id: string;
   name: string;
   provider: string;
@@ -1394,6 +1401,7 @@ export type ModelLimits = {
   maxOutputTokens: number | null;
 };
 export type ApiModelsConfig = {
+  requestOptions?: AuxiliaryRequestOptions;
   baseUrl: string;
   baseUrlMode: string;
   apiKey: string;
@@ -1539,6 +1547,9 @@ export type ImageLibraryRecord = {
   createdAt: string;
   /** 所属相册 id；null = 未分类 */
   albumId: string | null;
+  profileLabel?: string | null;
+  profileRevision?: number | null;
+  hasWorkflowSnapshot?: boolean;
   /** 媒体类型：image | video | audio */
   mediaKind?: string;
   /** 来源类型：mcp_imagegen | native_imagegen | code_interpreter | imported | chat_upload */
@@ -2671,6 +2682,35 @@ export type AppLockTotpBinding = {
 export type NativeBridge = ImageGenerationNativeApi & {
   initializeAppStorage: () => Promise<AppStorageInfo>;
   subAgentRunCommand: (commandJson: string) => Promise<string>;
+
+  /** 仅可信工作台 IPC 使用；普通 MCP 不接受来源标志。 */
+  callComfyWorkbench: NativeBridge["callMcpTool"];
+  readComfySnapshot: (imageId: string) => Promise<string>;
+  readComfySnapshotReferences: (
+    imageId: string,
+    snapshotId: string,
+  ) => Promise<string[]>;
+  /** 路径只来自主进程的保存对话框，原始图不返回 JS。 */
+  exportComfySnapshot: (imageId: string, destination: string) => Promise<void>;
+  readComfyLayoutTemplate: (
+    channelId: string,
+    model: string,
+    workflowHash: string,
+  ) => Promise<string>;
+  /** ComfyUI 原生直连：列出 ComfyUI 自己保存的画布工作流（JSON 字符串数组）。 */
+  listComfyuiWorkflows: (baseUrl: string) => Promise<string>;
+  /** ComfyUI 服务探测：只请求 `/system_stats`，返回连接状态（JSON 字符串）。 */
+  checkComfyuiService: (baseUrl: string) => Promise<string>;
+  /** ComfyUI 原生直连：拉取并转换成 API 格式 + 自动推导 paramMap（JSON 字符串）。 */
+  convertComfyuiWorkflow: (baseUrl: string, name: string) => Promise<string>;
+  /** ComfyUI 原生直连：推导参数映射 + 完整输入契约（JSON 字符串）。 */
+  describeComfyuiWorkflow: (
+    path: string,
+    baseUrl?: string,
+    paramMapJson?: string,
+    agentControlsJson?: string,
+    taskContractJson?: string,
+  ) => Promise<string>;
 
   getSystemSettingValue: (settingCode: string) => Promise<string | null>;
   /** 通过指定代理探测出口 IP（Rust 侧发起异步请求，不阻塞主进程）。 */

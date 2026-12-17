@@ -243,7 +243,7 @@ export function useChatSelection({
 
   /** 分组内全部已选时取消该组，否则追加该组全部可选会话。 */
   const handleToggleGroupSelect = (group: TimeGroup): void => {
-    const groupIds = group.conversations
+    const groupIds = (group.memberConversations ?? group.conversations)
       .filter(isMultiSelectable)
       .map((conv) => conv.conversationId);
     if (groupIds.length === 0) {

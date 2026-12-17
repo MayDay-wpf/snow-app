@@ -9,6 +9,7 @@ use std::path::Path;
 
 use serde_json::{Map, Value};
 
+use crate::api::conversation::images::resolve_chat_asset_path;
 use crate::storage::services::chat_conversations::ChatContextMessage;
 
 use super::tool_messages::{has_image_tags, parse_tool_results_json};
@@ -50,7 +51,7 @@ pub(super) fn trim_history_for_request(messages: &mut [ChatContextMessage], data
         let aged = aged_messages.contains(&index);
         match message.role.trim() {
             "user" if aged => {
-                if let Some(content) = omit_image_tags(&message.content) {
+                if let Some(content) = omit_image_tags(&message.content, database_path) {
                     message.content = content;
                 }
             }
@@ -58,7 +59,7 @@ pub(super) fn trim_history_for_request(messages: &mut [ChatContextMessage], data
                 let Some(raw) = message.tool_results_json.as_deref() else {
                     continue;
                 };
-                if let Some(updated) = trim_tool_results(raw, aged) {
+                if let Some(updated) = trim_tool_results(raw, aged, database_path) {
                     message.tool_results_json = Some(updated);
                 }
             }
@@ -138,10 +139,7 @@ fn estimate_image_bytes(value: &str, database_path: &Path) -> u64 {
             metadata.starts_with("image/png") || metadata.starts_with("image/jpeg");
         return if optimizable { raw.min(OPTIMIZED_IMAGE_CAP_BYTES) } else { raw };
     }
-    let path = database_path
-        .parent()
-        .unwrap_or_else(|| Path::new("."))
-        .join(value);
+    let path = resolve_chat_asset_path(database_path, value);
     let Ok(metadata) = std::fs::metadata(&path) else {
         return 0;
     };
@@ -157,7 +155,7 @@ fn estimate_image_bytes(value: &str, database_path: &Path) -> u64 {
     }
 }
 
-fn trim_tool_results(raw: &str, aged: bool) -> Option<String> {
+fn trim_tool_results(raw: &str, aged: bool, database_path: &Path) -> Option<String> {
     // 廉价预检：绝大多数工具消息无需改写，避免解析。
     let may_todo = raw.contains(TODO_TOOL_NAME);
     let may_image = aged && raw.contains(IMAGE_TAG_PREFIX);
@@ -181,7 +179,7 @@ fn trim_tool_results(raw: &str, aged: bool) -> Option<String> {
         if aged {
             let current = updated.as_deref().unwrap_or(result);
             if has_image_tags(current) {
-                if let Some(next) = omit_image_tags(current) {
+                if let Some(next) = omit_image_tags(current, database_path) {
                     updated = Some(next);
                 }
             }
@@ -198,8 +196,8 @@ fn trim_tool_results(raw: &str, aged: bool) -> Option<String> {
     serde_json::to_string(&entries).ok()
 }
 
-/// 把 `@@image:...@@` 标签替换为文本占位；路径保留，便于模型按需重新读取。
-fn omit_image_tags(text: &str) -> Option<String> {
+/// 把 `@@image:...@@` 标签替换为文本占位；路径保留为绝对路径，便于模型按需重新读取。
+fn omit_image_tags(text: &str, database_path: &Path) -> Option<String> {
     if !text.contains(IMAGE_TAG_PREFIX) {
         return None;
     }
@@ -216,7 +214,12 @@ fn omit_image_tags(text: &str) -> Option<String> {
         if value.is_empty() || value.starts_with("data:") {
             output.push_str("[Earlier image omitted from context]");
         } else {
-            output.push_str(&format!("[Earlier image omitted from context: {value}]"));
+            let absolute = resolve_chat_asset_path(database_path, value)
+                .to_string_lossy()
+                .replace('\\', "/");
+            output.push_str(&format!(
+                "[Earlier image omitted from context: {absolute}]"
+            ));
         }
         changed = true;
         remaining = &remaining[value_start + end + 2..];

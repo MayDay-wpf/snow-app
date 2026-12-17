@@ -67,8 +67,6 @@ import {
   normalizeConversationCacheTtlMinutes,
 } from "../../constants/conversationCache";
 import {
-  CHECKPOINT_ENABLED_SETTING,
-  CHECKPOINT_ENABLED_SETTING_NAME,
   CHECKPOINT_ORPHAN_RETENTION_DEFAULT_DAYS,
   CHECKPOINT_ORPHAN_RETENTION_MAX_DAYS,
   CHECKPOINT_ORPHAN_RETENTION_MIN_DAYS,
@@ -79,7 +77,6 @@ import {
   CHECKPOINT_REMOTE_SCAN_TIMEOUT_MIN_SECS,
   CHECKPOINT_REMOTE_SCAN_TIMEOUT_SETTING,
   CHECKPOINT_REMOTE_SCAN_TIMEOUT_SETTING_NAME,
-  normalizeCheckpointEnabled,
   normalizeCheckpointOrphanRetentionDays,
   normalizeCheckpointRemoteScanTimeoutSecs,
 } from "../../constants/checkpointRetention";
@@ -548,11 +545,6 @@ export function GeneralSettingsPanel(): React.JSX.Element {
   // 远程检查点扫描超时（秒；超过该时长中止扫描并跳过本次快照）
   const [checkpointRemoteScanTimeoutSecs, setCheckpointRemoteScanTimeoutSecs] =
     useState<string>(String(CHECKPOINT_REMOTE_SCAN_TIMEOUT_DEFAULT_SECS));
-  // 检查点启停开关（默认启用；关闭后会话不再创建文件快照）
-  const [checkpointEnabled, setCheckpointEnabled] = useState(true);
-  /** 待确认关闭检查点（true 表示弹窗打开） */
-  const [pendingDisableCheckpoints, setPendingDisableCheckpoints] =
-    useState(false);
   const [sessionSettingsSaved, setSessionSettingsSaved] = useState(false);
 
   const busySend = useBusySendBehavior();
@@ -704,7 +696,6 @@ export function GeneralSettingsPanel(): React.JSX.Element {
         ttl,
         retention,
         scanTimeout,
-        enabled,
         sshIdle,
         memoryEntries,
         memoryChars,
@@ -716,7 +707,6 @@ export function GeneralSettingsPanel(): React.JSX.Element {
         window.snow.getSystemSettingValue(
           CHECKPOINT_REMOTE_SCAN_TIMEOUT_SETTING,
         ),
-        window.snow.getSystemSettingValue(CHECKPOINT_ENABLED_SETTING),
         window.snow.getSystemSettingValue(SSH_IDLE_TIMEOUT_SETTING),
         window.snow.getSystemSettingValue(MEMORY_GLOBAL_ENTRIES_SETTING),
         window.snow.getSystemSettingValue(MEMORY_GLOBAL_CHARS_SETTING),
@@ -736,7 +726,6 @@ export function GeneralSettingsPanel(): React.JSX.Element {
       setCheckpointRemoteScanTimeoutSecs(
         String(normalizeCheckpointRemoteScanTimeoutSecs(scanTimeout)),
       );
-      setCheckpointEnabled(normalizeCheckpointEnabled(enabled));
       setSshIdleTimeoutSecs(String(normalizeSshIdleTimeoutSecs(sshIdle)));
       setMemoryGlobalEntries(
         String(
@@ -945,28 +934,6 @@ export function GeneralSettingsPanel(): React.JSX.Element {
     writeCheckpointRemoteScanTimeout(
       normalizeCheckpointRemoteScanTimeoutSecs(String(parsed)),
     );
-  };
-
-  /** 写入检查点启停开关；Rust 侧在创建快照前读取该设置。 */
-  const writeCheckpointEnabled = (enabled: boolean): void => {
-    setCheckpointEnabled(enabled);
-    void window.snow
-      .setSystemSetting(
-        CHECKPOINT_ENABLED_SETTING_NAME,
-        CHECKPOINT_ENABLED_SETTING,
-        enabled ? "1" : "0",
-      )
-      .then(() => setSessionSettingsSaved(true))
-      .catch(() => undefined);
-  };
-
-  /** 切换检查点开关：关闭前先确认，明确告知回滚将失去文件复原能力。 */
-  const handleCheckpointEnabledChange = (checked: boolean): void => {
-    if (checked) {
-      writeCheckpointEnabled(true);
-      return;
-    }
-    setPendingDisableCheckpoints(true);
   };
 
   // 图片库存储位置（独立于 checkpoint / upload 的迁移流程）
@@ -3088,53 +3055,6 @@ export function GeneralSettingsPanel(): React.JSX.Element {
             <div className="api-settings-form-section">
               <div className="api-settings-form-section-header">
                 <span className="api-settings-form-section-title">
-                  {t("settings.checkpointEnabledTitle", {
-                    defaultValue: "检查点",
-                  })}
-                  <ApiSettingsHintIcon
-                    hint={t("settings.checkpointEnabledInfo", {
-                      defaultValue:
-                        "会话开始时为工作目录创建文件快照，回滚时可据此复原被 AI 修改的文件。默认启用。",
-                    })}
-                  />
-                </span>
-              </div>
-              <div className="settings-about-row">
-                <span className="settings-item-description">
-                  {t("settings.checkpointEnabledLabel", {
-                    defaultValue: "启用检查点",
-                  })}
-                </span>
-                <label className="toggle-switch">
-                  <input
-                    type="checkbox"
-                    checked={checkpointEnabled}
-                    onChange={(event) =>
-                      handleCheckpointEnabledChange(event.target.checked)
-                    }
-                    hidden
-                  />
-                  <span className="toggle-slider" aria-hidden="true" />
-                  <span>
-                    {checkpointEnabled
-                      ? t("settings.enabled", { defaultValue: "已启用" })
-                      : t("settings.disabled", { defaultValue: "已关闭" })}
-                  </span>
-                </label>
-              </div>
-              {!checkpointEnabled && (
-                <span className="settings-item-description">
-                  {t("settings.checkpointDisabledHint", {
-                    defaultValue:
-                      "检查点已关闭：新的会话不再创建文件快照，回滚时只能恢复会话消息，无法复原 AI 修改过的文件。",
-                  })}
-                </span>
-              )}
-            </div>
-
-            <div className="api-settings-form-section">
-              <div className="api-settings-form-section-header">
-                <span className="api-settings-form-section-title">
                   {t("settings.attachContextTitle", {
                     defaultValue: "会话上下文注入",
                   })}
@@ -3918,27 +3838,6 @@ export function GeneralSettingsPanel(): React.JSX.Element {
         isConfirming={isCleaningUp}
         onConfirm={() => void confirmCleanup()}
         onCancel={() => setPendingCleanup(false)}
-      />
-
-      <ConfirmDialog
-        open={pendingDisableCheckpoints}
-        variant="warning"
-        title={t("settings.checkpointDisableTitle", {
-          defaultValue: "关闭检查点？",
-        })}
-        message={t("settings.checkpointDisableMessage", {
-          defaultValue:
-            "关闭后将不再为新的会话创建文件快照。回滚时只能恢复会话消息，无法复原被 AI 修改过的文件；已有检查点仍可正常回滚。",
-        })}
-        confirmLabel={t("settings.checkpointDisableConfirm", {
-          defaultValue: "仍然关闭",
-        })}
-        cancelLabel={t("settings.cancel", { defaultValue: "取消" })}
-        onConfirm={() => {
-          setPendingDisableCheckpoints(false);
-          writeCheckpointEnabled(false);
-        }}
-        onCancel={() => setPendingDisableCheckpoints(false)}
       />
     </div>
   );

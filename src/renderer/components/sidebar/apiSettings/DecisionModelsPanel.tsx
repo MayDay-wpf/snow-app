@@ -11,6 +11,8 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { useI18n } from "../../../i18n";
+import { allowsEmptyKey } from "../../../../shared/auxiliaryRequest";
+import { AuxiliaryRequestFields } from "./AuxiliaryRequestFields";
 import {
   DECISION_MODEL_BASE_URL_MODE_AUTO,
   DECISION_MODEL_BASE_URL_MODE_CUSTOM,
@@ -76,6 +78,11 @@ export function DecisionModelsPanel(): React.JSX.Element {
   const [isSaving, setIsSaving] = useState(false);
   /** 编辑中的草稿（null = 编辑器关闭） */
   const [draft, setDraft] = useState<DecisionModelConfig | null>(null);
+  const [requestValid, setRequestValid] = useState(true);
+  const canSubmit =
+    requestValid &&
+    (draft?.baseUrlMode !== DECISION_MODEL_BASE_URL_MODE_CUSTOM ||
+      !!draft.baseUrl.trim());
   /** 编辑中的网络代理选择（空 = 跟随系统启用代理）。 */
   const [draftProxyId, setDraftProxyId] = useState("");
   /** 草稿是否为新建（决定编辑器标题与保存按钮文案） */
@@ -217,6 +224,7 @@ export function DecisionModelsPanel(): React.JSX.Element {
           baseUrlMode: model.baseUrlMode,
           provider: model.provider,
           apiKey: model.apiKey,
+          requestOptions: model.requestOptions,
           model: model.model,
           proxyId: proxyId || undefined,
         });
@@ -259,6 +267,7 @@ export function DecisionModelsPanel(): React.JSX.Element {
 
   const closeDraft = (): void => {
     if (!isSaving) {
+      setRequestValid(true);
       setDraft(null);
     }
   };
@@ -296,7 +305,8 @@ export function DecisionModelsPanel(): React.JSX.Element {
       const currentModel = previous.model.trim().toLowerCase();
       const currentName = previous.name.trim().toLowerCase();
       const keepBaseUrl =
-        currentBaseUrl !== "" && !defaultBaseUrls.includes(currentBaseUrl);
+        previous.baseUrlMode === DECISION_MODEL_BASE_URL_MODE_CUSTOM ||
+        (currentBaseUrl !== "" && !defaultBaseUrls.includes(currentBaseUrl));
       const keepModel =
         currentModel !== "" && !defaultModels.includes(currentModel);
       const keepName =
@@ -803,7 +813,7 @@ export function DecisionModelsPanel(): React.JSX.Element {
             {draft ? (
               <ModelTestButton
                 testing={testingId === draft.id}
-                disabled={isSaving || testingId !== null}
+                disabled={isSaving || testingId !== null || !canSubmit}
                 onClick={() => void runTest(draft, draftProxyId)}
               />
             ) : null}
@@ -820,7 +830,7 @@ export function DecisionModelsPanel(): React.JSX.Element {
               type="button"
               className="api-settings-form-btn primary"
               onClick={() => void saveDraft()}
-              disabled={isSaving}
+              disabled={isSaving || !requestValid}
             >
               {isSaving ? (
                 <Loader2 size={15} className="spin" />
@@ -985,12 +995,23 @@ export function DecisionModelsPanel(): React.JSX.Element {
                   {showApiKey ? <EyeOff size={14} /> : <Eye size={14} />}
                 </button>
               </div>
-              {draft.apiKey.trim() ? null : (
+              {draft.apiKey.trim() ||
+              allowsEmptyKey(draft.requestOptions) ? null : (
                 <small className="model-health-warning">
                   {t("modelHealth.decisionApiKeyEmpty")}
                 </small>
               )}
             </label>
+            <AuxiliaryRequestFields
+              value={draft.requestOptions}
+              hideEndpointMode
+              onValidityChange={setRequestValid}
+              onChange={(requestOptions) =>
+                setDraft((previous) =>
+                  previous ? { ...previous, requestOptions } : previous,
+                )
+              }
+            />
             {health[draft.id] ? (
               <div className="api-settings-field wide">
                 <ModelConnectionStatus result={health[draft.id]} />

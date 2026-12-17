@@ -91,6 +91,107 @@ pub(crate) fn read_path(
     Ok(format_numbered_lines(&content, start_line, end_line))
 }
 
+/// 远程二进制 Office 文档的抽取上限，与 snow-text 的 MAX_OFFICE_FILE_BYTES 一致。
+const MAX_REMOTE_BINARY_DOCUMENT_BYTES: usize = 200 * 1024 * 1024;
+
+/// 远程 read 返回的二进制文档占位：解出字节并在本机抽取 Office 文本。
+pub(crate) async fn expand_remote_binary_document(
+    mut result: Value,
+    start_line: Option<u64>,
+    end_line: Option<u64>,
+) -> napi::Result<Value> {
+    let document = result
+        .as_object_mut()
+        .and_then(|object| object.remove("binaryDocument"));
+    let Some(mut document) = document else {
+        return Ok(result);
+    };
+    let name = document
+        .get("name")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    let data = match document
+        .as_object_mut()
+        .and_then(|object| object.remove("dataBase64"))
+    {
+        Some(Value::String(text)) => text,
+        _ => {
+            return Err(Error::new(
+                Status::GenericFailure,
+                format!("Remote document payload is missing dataBase64 (path: {name})"),
+            ));
+        }
+    };
+
+    use base64::Engine as _;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(&data)
+        .map_err(|error| {
+            Error::new(
+                Status::GenericFailure,
+                format!("Failed to decode remote document: {error} (path: {name})"),
+            )
+        })?;
+    if bytes.len() > MAX_REMOTE_BINARY_DOCUMENT_BYTES {
+        return Err(Error::new(
+            Status::GenericFailure,
+            format!(
+                "Office document is too large to parse: {} bytes (limit: {} bytes, path: {})",
+                bytes.len(),
+                MAX_REMOTE_BINARY_DOCUMENT_BYTES,
+                name
+            ),
+        ));
+    }
+
+    let content =
+        tokio::task::spawn_blocking(move || extract_remote_office_document_text(&name, &bytes))
+            .await
+            .map_err(|error| {
+                Error::new(
+                    Status::GenericFailure,
+                    format!("Remote document extraction task failed: {error}"),
+                )
+            })??;
+
+    Ok(format_numbered_lines(&content, start_line, end_line))
+}
+
+/// 把远程文档字节落到临时文件再走现有 Office 提取管线（旧格式需要文件路径）。
+fn extract_remote_office_document_text(name: &str, bytes: &[u8]) -> napi::Result<String> {
+    let kind = office_document_kind(Path::new(name)).ok_or_else(|| {
+        Error::new(
+            Status::GenericFailure,
+            format!("Unsupported remote document type: {name}"),
+        )
+    })?;
+    let extension = Path::new(name)
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_else(|| "bin".to_string());
+    let unique = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_nanos())
+        .unwrap_or(0);
+    let temp_path = std::env::temp_dir().join(format!(
+        "snow_remote_doc_{}_{}.{}",
+        std::process::id(),
+        unique,
+        extension
+    ));
+    fs::write(&temp_path, bytes).map_err(|error| {
+        Error::new(
+            Status::GenericFailure,
+            format!("Failed to stage remote document \"{name}\": {error}"),
+        )
+    })?;
+    let extracted = extract_office_document_text(&temp_path, kind);
+    let _ = fs::remove_file(&temp_path);
+    extracted
+}
+
 fn is_image_file(path: &Path) -> bool {
     matches!(
         path.extension()

@@ -1,5 +1,6 @@
 import {
   BadgeCheck,
+  Boxes,
   Download,
   FileCode2,
   Globe,
@@ -56,7 +57,7 @@ type PluginMarketPanelProps = {
 };
 
 export const PluginMarketPanel = ({
-  initialCategory = "panel",
+  initialCategory = "all",
   onCategoryChange,
 }: PluginMarketPanelProps): React.JSX.Element => {
   const { t, locale } = useI18n();
@@ -117,7 +118,10 @@ export const PluginMarketPanel = ({
   );
 
   const categoryEntries = useMemo(
-    () => market.entries.filter((entry) => entry.category === category),
+    () =>
+      category === "all"
+        ? market.entries
+        : market.entries.filter((entry) => entry.category === category),
     [market.entries, category],
   );
 
@@ -132,7 +136,7 @@ export const PluginMarketPanel = ({
       }
       installed += 1;
       if (!hasMarketUpdate(current.version, entry.version)) {
-        hideableIds.add(entry.id);
+        hideableIds.add(`${entry.kind}:${entry.id}`);
       }
     }
     return { installed, hideableIds };
@@ -142,7 +146,8 @@ export const PluginMarketPanel = ({
     const keyword = query.trim().toLowerCase();
     const base = hideInstalled
       ? categoryEntries.filter(
-          (entry) => !installedStats.hideableIds.has(entry.id),
+          (entry) =>
+            !installedStats.hideableIds.has(`${entry.kind}:${entry.id}`),
         )
       : categoryEntries;
     if (!keyword) {
@@ -183,6 +188,16 @@ export const PluginMarketPanel = ({
     return counts;
   }, [market.entries]);
 
+  const categoryTotal = useMemo(
+    () =>
+      category === "all"
+        ? market.entries.length
+        : category === "community"
+          ? 0
+          : categoryCounts[category],
+    [category, categoryCounts, market.entries.length],
+  );
+
   // 与社区列表同口径：排除已收录官方索引的仓库
   const communityCount = useMemo(
     () =>
@@ -195,6 +210,39 @@ export const PluginMarketPanel = ({
     [community.searched, community.entries, market.entries],
   );
 
+  const renderKindBadge = (kind: MarketCategory): React.JSX.Element => {
+    const badges: Record<
+      MarketCategory,
+      { icon: React.JSX.Element; label: string }
+    > = {
+      panel: {
+        icon: <Puzzle size={11} strokeWidth={2} />,
+        label: t("plugins.market.kindPanel", { defaultValue: "Panel plugin" }),
+      },
+      oauth: {
+        icon: <KeyRound size={11} strokeWidth={2} />,
+        label: t("plugins.market.kindOauth", { defaultValue: "OAuth plugin" }),
+      },
+      tool: {
+        icon: <Wrench size={11} strokeWidth={2} />,
+        label: t("plugins.market.kindTool", { defaultValue: "Tool plugin" }),
+      },
+      script: {
+        icon: <FileCode2 size={11} strokeWidth={2} />,
+        label: t("plugins.market.kindScript", {
+          defaultValue: "Script plugin",
+        }),
+      },
+    };
+    const badge = badges[kind];
+    return (
+      <span className="plugin-market-badge kind">
+        {badge.icon}
+        {badge.label}
+      </span>
+    );
+  };
+
   const categoryTabs: {
     id: MarketTab;
     icon: React.JSX.Element;
@@ -203,6 +251,16 @@ export const PluginMarketPanel = ({
     /** 标签上的计数；社区通道未检索时不显示。 */
     count?: number;
   }[] = [
+    {
+      id: "all",
+      icon: <Boxes size={13} strokeWidth={1.8} />,
+      label: t("plugins.market.tabAll", { defaultValue: "All" }),
+      hint: t("plugins.market.tabAllHint", {
+        defaultValue:
+          "All plugins listed in the official plugin market: panel, OAuth, tool and script plugins (community repositories are not included).",
+      }),
+      count: market.entries.length,
+    },
     {
       id: "panel",
       icon: <Puzzle size={13} strokeWidth={1.8} />,
@@ -273,7 +331,7 @@ export const PluginMarketPanel = ({
     if (!pendingEntry) {
       return;
     }
-    setBusyId(pendingEntry.id);
+    setBusyId(`${pendingEntry.kind}:${pendingEntry.id}`);
     setInstallError(null);
     try {
       await pluginStore.installFromMarket(pendingEntry);
@@ -335,7 +393,7 @@ export const PluginMarketPanel = ({
             <span className="plugin-market-summary">
               {t("plugins.market.summary", {
                 values: {
-                  total: categoryCounts[category],
+                  total: categoryTotal,
                   installed: installedStats.installed,
                 },
                 defaultValue: "{{total}} plugins · {{installed}} installed",
@@ -433,7 +491,7 @@ export const PluginMarketPanel = ({
             <div className="plugins-empty">
               <Store size={22} strokeWidth={1.6} />
               <span>
-                {categoryCounts[category] === 0
+                {categoryTotal === 0
                   ? t("plugins.market.empty", {
                       defaultValue: "No plugins in the market yet",
                     })
@@ -450,6 +508,7 @@ export const PluginMarketPanel = ({
 
           <div className="plugins-list">
             {filteredEntries.map((entry) => {
+              const kindBadge = renderKindBadge(entry.category);
               const installed = findInstalled(entry);
               const downloadUrl = buildMarketDownloadUrl(entry);
               const tooNew = isMarketEntryTooNew(entry, market.appVersion);
@@ -457,10 +516,13 @@ export const PluginMarketPanel = ({
                 installed !== null &&
                 hasMarketUpdate(installed.version, entry.version);
               const isCurrent = installed !== null && !isUpdate;
-              const entryBusy = busyId === entry.id;
+              const entryBusy = busyId === `${entry.kind}:${entry.id}`;
               const downloads = market.stats[entry.id];
               return (
-                <div className="plugins-item plugin-market-item" key={entry.id}>
+                <div
+                  className="plugins-item plugin-market-item"
+                  key={`${entry.kind}:${entry.id}`}
+                >
                   <div className="plugins-item-head">
                     <span className="plugins-item-icon">
                       <PluginMarketIcon icon={entry.icon} />
@@ -470,6 +532,7 @@ export const PluginMarketPanel = ({
                         <span className="plugins-item-name">
                           {resolveLocalized(entry.name, locale) || entry.id}
                         </span>
+                        {kindBadge}
                         {entry.verified ? (
                           <Tooltip
                             content={t("plugins.market.badgeVerifiedHint", {
@@ -503,15 +566,6 @@ export const PluginMarketPanel = ({
                       <span className="plugins-item-meta">
                         v{entry.version}
                         {entry.author ? ` · ${entry.author}` : ""}
-                        {entry.category === "script"
-                          ? ` · ${t("plugins.market.kindScript", {
-                              defaultValue: "Script",
-                            })}`
-                          : entry.category === "tool"
-                            ? ` · ${t("plugins.market.kindTool", {
-                                defaultValue: "Tool plugin",
-                              })}`
-                            : ""}
                         {entry.tags.length > 0
                           ? ` · ${entry.tags.join(" / ")}`
                           : ""}

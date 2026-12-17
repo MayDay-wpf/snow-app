@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { quoteRemoteShellPath, shellQuote } from "./remoteShellPath";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { dirname } from "node:path/posix";
@@ -52,6 +53,30 @@ const COPY_REPORT_MAX_LINES = 800;
 const COPY_REPORT_EDGE_LINES = 30;
 // review 上下文块：粘贴区域前后各 COPY_REVIEW_CONTEXT_LINES 行。
 const COPY_REVIEW_CONTEXT_LINES = 5;
+// read 工具按扩展名转 data URL 的图片类型（与本地 filesystem-read 一致）。
+const REMOTE_READ_IMAGE_MIME_TYPES: Record<string, string> = {
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  gif: "image/gif",
+  webp: "image/webp",
+  bmp: "image/bmp",
+};
+// 交给 Rust 端 office 抽取的二进制文档（与 snow-text::office_document_kind 一致）。
+const REMOTE_READ_BINARY_DOCUMENT_EXTENSIONS = new Set([
+  "pdf",
+  "docx",
+  "doc",
+  "xlsx",
+  "xls",
+  "xlsb",
+  "xlsm",
+  "ods",
+  "pptx",
+  "ppt",
+]);
+// 与 Rust 侧 MAX_OFFICE_FILE_BYTES 保持一致。
+const MAX_REMOTE_OFFICE_DOCUMENT_BYTES = 200 * 1024 * 1024;
 
 export type RemoteWorkspaceCommand = {
   operation: string;
@@ -112,8 +137,7 @@ type RemoteWorkspaceSearchMatch = {
   content: string;
 };
 
-export const shellQuote = (value: string): string =>
-  `'${value.replace(/'/g, `'"'"'`)}'`;
+export { shellQuote } from "./remoteShellPath";
 
 export const normalizeRemotePath = (path: string): string => {
   const normalized = path.replace(/\/+$/, "");
@@ -155,7 +179,10 @@ export const buildRemoteWorkspaceUri = (
   remotePath: string,
   remoteRootPath: string,
 ): string => {
-  const relativePath = getRemoteRelativePath(remotePath, remoteRootPath);
+  const relativePath = getRemoteRelativePath(
+    stripDotSlash(remotePath),
+    remoteRootPath,
+  );
   const normalizedWorkspacePath = workspacePath.replace(/\/+$/, "");
 
   return relativePath === "."
@@ -258,7 +285,19 @@ const mapWithConcurrency = async <T, R>(
   return results;
 };
 
-const readTextFile = async (
+const getRemoteReadFileName = (remotePath: string): string =>
+  remotePath.slice(remotePath.lastIndexOf("/") + 1);
+
+const getRemoteReadExtension = (remotePath: string): string | undefined => {
+  const fileName = getRemoteReadFileName(remotePath);
+  const dotIndex = fileName.lastIndexOf(".");
+  if (dotIndex <= 0) {
+    return undefined;
+  }
+  return fileName.slice(dotIndex + 1).toLowerCase();
+};
+
+const readRemoteFile = async (
   workspacePath: string,
   startLine: number | undefined,
   endLine: number | undefined,
@@ -267,13 +306,44 @@ const readTextFile = async (
   return withSshSession(
     workspacePath,
     async (sessionId, remotePath) => {
-      const file = processFileContent(
-        remotePath,
-        await readSshFile(sessionId, remotePath, { signal }),
-      );
-      if (file.isBinary || file.isImage) {
+      const extension = getRemoteReadExtension(remotePath);
+      const imageMimeType = extension
+        ? REMOTE_READ_IMAGE_MIME_TYPES[extension]
+        : undefined;
+      if (imageMimeType) {
+        const raw = await readSshFile(sessionId, remotePath, { signal });
+        if (raw.length === 0) {
+          throw new Error(`Image file is empty: ${workspacePath}`);
+        }
+        return {
+          content: `@@image:data:${imageMimeType};base64,${raw.toString("base64")}@@`,
+          mediaType: imageMimeType,
+          isImage: true,
+        };
+      }
+
+      if (extension && REMOTE_READ_BINARY_DOCUMENT_EXTENSIONS.has(extension)) {
+        const stats = await statSshEntry(sessionId, remotePath);
+        if (stats && stats.size > MAX_REMOTE_OFFICE_DOCUMENT_BYTES) {
+          throw new Error(
+            `Office document is too large to parse: ${stats.size} bytes (limit: ${MAX_REMOTE_OFFICE_DOCUMENT_BYTES} bytes, path: ${workspacePath})`,
+          );
+        }
+        const raw = await readSshFile(sessionId, remotePath, { signal });
+        return {
+          binaryDocument: {
+            name: getRemoteReadFileName(remotePath),
+            dataBase64: raw.toString("base64"),
+          },
+        };
+      }
+
+      const raw = await readSshFile(sessionId, remotePath, { signal });
+      const file = processFileContent(remotePath, raw);
+      // SVG 走文本路径；其余图片与二进制文件仍按不可读文本拒绝。
+      if (file.isBinary || (file.isImage && !file.isSvg)) {
         throw new Error(
-          "Remote filesystem edit operations require a text file",
+          `Remote file is binary and cannot be read as text: ${workspacePath} (supported images: png, jpg, jpeg, gif, webp, bmp; supported documents: pdf, docx, doc, xlsx, xls, xlsb, xlsm, ods, pptx, ppt)`,
         );
       }
 
@@ -426,10 +496,10 @@ export const readRemoteRoleContext = async (
 };
 
 const buildRemoteMkdirCommand = (remotePath: string): string =>
-  `mkdir -p -- ${shellQuote(remotePath)}`;
+  `mkdir -p -- ${quoteRemoteShellPath(remotePath)}`;
 
 const buildRemoteStatCommand = (remotePath: string): string =>
-  `if [ -e ${shellQuote(remotePath)} ]; then printf present; fi`;
+  `if [ -e ${quoteRemoteShellPath(remotePath)} ]; then printf present; fi`;
 
 const ensureString = (value: unknown, fieldName: string): string => {
   if (typeof value !== "string") {
@@ -968,6 +1038,17 @@ const shellGlobExpression = (fileGlob: string | undefined): string => {
   return fileGlob;
 };
 
+// 盘符目录用相对结果，避免把 Shell 挂载点拼回 SFTP URI。
+const remoteSearchRoot = (path: string) => {
+  const root = normalizeRemotePath(path);
+  return /^\/?[A-Za-z]:(?:\/|$)/.test(root)
+    ? {
+        root: ".",
+        setup: `cd -- ${quoteRemoteShellPath(root)} || exit 1; root=.`,
+      }
+    : { root, setup: `root=${shellQuote(root)}` };
+};
+
 const buildRemoteGrepCommand = (
   remotePath: string,
   pattern: string,
@@ -988,9 +1069,9 @@ const buildRemoteGrepCommand = (
   // `-path` pattern into a double-slash glob (e.g. `/src//*.tsx`) that
   // matches nothing. grep then receives no file arguments and falls back to
   // reading the never-ending SSH exec channel stdin until the 30s timeout.
-  const root = normalizeRemotePath(remotePath);
+  const { setup } = remoteSearchRoot(remotePath);
   const script = [
-    `root=${shellQuote(root)}`,
+    setup,
     `pattern=${shellQuote(pattern)}`,
     `glob=${shellQuote(glob)}`,
     `limit=${Math.max(1, maxResults)}`,
@@ -1045,7 +1126,7 @@ const buildRemoteFindCommand = (
   maxResults: number,
   searchAll: boolean,
 ): string => {
-  const root = normalizeRemotePath(remotePath);
+  const { root, setup } = remoteSearchRoot(remotePath);
   const limit = Math.max(1, maxResults);
   const skipGlobs = REMOTE_FIND_SKIP_DIRS.map(
     (name) => `--glob ${shellQuote(`!${name}`)}`,
@@ -1062,7 +1143,7 @@ const buildRemoteFindCommand = (
     ? `find "$root" -type f ${matcher} -print 2>/dev/null | head -n "$limit"`
     : `find "$root" \\( ${prune} \\) -prune -o -type f ${matcher} -print 2>/dev/null | head -n "$limit"`;
   const script = [
-    `root=${shellQuote(root)}`,
+    setup,
     `pat=${shellQuote(pattern)}`,
     `limit=${limit}`,
     `if command -v rg >/dev/null 2>&1; then`,
@@ -1128,7 +1209,7 @@ const executeFilesystemRead = async (
         if (isSshOperationError(error)) {
           throw error;
         }
-        return readTextFile(workspacePath, startLine, endLine, signal);
+        return readRemoteFile(workspacePath, startLine, endLine, signal);
       }
     },
     { signal },
@@ -1860,7 +1941,7 @@ const executeBashCommand = async (
   return withSshSession(
     workspacePath,
     async (sessionId, remotePath) => {
-      const wrappedCommand = `cd -- ${shellQuote(remotePath)} && ${command}`;
+      const wrappedCommand = `cd -- ${quoteRemoteShellPath(remotePath)} && ${command}`;
       // The timeout lives inside executeSshCommand so a timed-out command also
       // closes the exec channel and signals the remote process instead of
       // merely racing the promise and leaking the underlying process.
@@ -1983,7 +2064,7 @@ const buildCheckpointTreeFindCommand = (
       ? `find . ${CHECKPOINT_SKIP_DIR_PRUNE} -o \\( -type f -printf '%T@\\t%s\\t%P\\0' \\)`
       : `find . ${CHECKPOINT_SKIP_DIR_PRUNE} -o \\( -type f -exec stat -f '%m\\t%z\\t%N' {} + \\)`;
   return [
-    `cd -- ${shellQuote(remotePath)}`,
+    `cd -- ${quoteRemoteShellPath(remotePath)}`,
     `&& ${listFiles}`,
     `&& printf '\\n${CHECKPOINT_GITIGNORE_MARKER}\\n'`,
     `&& find . ${CHECKPOINT_SKIP_DIR_PRUNE} -o \\( -type f -name .gitignore ${CHECKPOINT_GITIGNORE_DUMP_EXEC} \\)`,

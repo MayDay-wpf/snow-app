@@ -1,304 +1,346 @@
+//! 迁移协议：分批复制并逐文件记回执 → 锁内补拷、复核 → SQLite 设置切根。
+//! 只有最后一步是提交点。不要用目录是否存在、UI 进度或缓存猜测提交状态。
+//! 提交后保留原件：设置库使用 WAL/NORMAL，且外部盘可能在任意时刻离线。
+
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use napi::bindgen_prelude::*;
-use serde::{Deserialize, Serialize};
+use napi::{Error, Result};
 
-use super::super::super::database;
-use super::super::super::paths;
 use super::super::system_settings;
-use super::{image_library_root, library_file_path};
+use crate::{database, paths};
+use files::canonical_dir;
+use journal::Journal;
 
-// ============================================================================
-// 图库目录迁移（更换保存目录时把现有图片复制到新根目录，支持取消与崩溃恢复）
-//
-// 流程：prepare 写入迁移日志（存放于应用数据目录，独立于图库根目录，
-// 保证任何情况下可发现）→ chunk 逐批复制并更新日志 → commit 写入新目录
-// 设置（提交点）并清理旧文件。用户取消或复制出错时调用 rollback 删除新
-// 目录中的副本；进程中途被杀时，下次启动由 recover_interrupted_migration
-// 自动回滚（未提交）或完成清理（已提交）。
-// ============================================================================
+mod files;
+mod journal;
+#[cfg(test)]
+mod tests;
 
-/// 迁移日志文件名
-const MIGRATION_JOURNAL_FILE: &str = ".snow-image-migration.json";
+pub(crate) const IMAGE_LIBRARY_DIR_CODE: &str = "image_library_dir";
 
-/// 迁移日志：prepare 时写入，chunk 逐文件更新 copied，commit 成功后删除。
-#[derive(Debug, Serialize, Deserialize)]
-struct MigrationJournal {
-    version: u32,
-    old_root: String,
-    new_root: String,
-    /// commit 时写入 system_settings 的值（"" 表示重置为默认目录）
-    setting_value: String,
-    /// 计划迁移的图库相对路径（image/...）
-    files: Vec<String>,
-    /// 已完成复制的相对路径
-    copied: Vec<String>,
+// 仅在对外写入口取锁，顺序为图库锁 → 查根 → 文件/索引操作。内部函数
+// 不重复取锁，也不跨 chunk 持锁，允许两批之间继续入库。
+pub(crate) use snow_storage::media_library::mutation_guard;
+
+fn storage_dir(db: &Path) -> Result<&Path> {
+    db.parent()
+        .filter(|dir| !dir.as_os_str().is_empty())
+        .ok_or_else(|| Error::from_reason("无法定位图库数据库目录"))
 }
 
-fn migration_journal_path() -> Result<PathBuf> {
-    Ok(paths::app_storage_dir()?.join(MIGRATION_JOURNAL_FILE))
+fn app_database() -> Result<PathBuf> {
+    Ok(paths::database_file_path(&paths::app_storage_dir()?))
 }
 
-fn load_migration_journal() -> Result<Option<MigrationJournal>> {
-    let path = migration_journal_path()?;
-    if !path.exists() {
-        return Ok(None);
+fn root_for_setting(db: &Path, setting: &str) -> Result<PathBuf> {
+    if setting.is_empty() {
+        Ok(storage_dir(db)?.join("image"))
+    } else {
+        Ok(PathBuf::from(setting))
     }
-    let content = fs::read_to_string(&path).map_err(|error| {
-        Error::from_reason(format!("Failed to read migration journal: {error}"))
-    })?;
-    match serde_json::from_str(&content) {
-        Ok(journal) => Ok(Some(journal)),
-        Err(error) => {
-            // 日志损坏无法安全回滚：移除并记录，避免阻塞后续迁移
-            let _ = fs::remove_file(&path);
-            eprintln!("[image-library] discarded corrupt migration journal: {error}");
-            Ok(None)
+}
+
+/// 写操作和恢复直接读对应数据库。通用设置缓存只以 setting_code 为键，且
+/// 读失败或自定义盘不可用时，绝不能悄悄改向默认目录写入或回滚。
+pub(crate) fn configured_root(db: &Path) -> Result<PathBuf> {
+    snow_storage::media_library::configured_image_root(db)
+}
+
+/// upload/ 记录属于独立的聊天上传目录；图库视频的封面也可能独立存放。
+/// 兼容还没有 poster_path 列的旧表。其他未知路径和逐行解码错误均阻止切根。
+fn list_relative_paths(db: &Path) -> Result<BTreeSet<String>> {
+    let paths = database::open_connection(db)
+        .and_then(|connection| {
+            let has_poster: bool = connection.query_row(
+                "SELECT EXISTS(SELECT 1 FROM pragma_table_info('image_library') WHERE name='poster_path')",
+                [], |row| row.get(0),
+            )?;
+            let sql = if has_poster {
+                "SELECT relative_path FROM image_library UNION ALL
+                 SELECT poster_path FROM image_library WHERE poster_path IS NOT NULL AND poster_path <> ''"
+            } else {
+                "SELECT relative_path FROM image_library"
+            };
+            let mut statement = connection.prepare(sql)?;
+            let rows = statement.query_map([], |row| row.get::<_, String>(0))?;
+            rows.collect::<rusqlite::Result<Vec<_>>>()
+        })
+        .map_err(|error| database::database_error(db, "list image library paths", error))?;
+    let mut files = BTreeSet::new();
+    for raw in paths {
+        let path = raw.trim().replace('\\', "/");
+        if path.starts_with("upload/") {
+            continue;
         }
+        if !files::valid_path(&path) {
+            return Err(Error::from_reason(format!("无法迁移非法图库路径: {path}")));
+        }
+        files.insert(path);
     }
+    Ok(files)
 }
 
-fn save_migration_journal(journal: &MigrationJournal) -> Result<()> {
-    let path = migration_journal_path()?;
-    let content = serde_json::to_string_pretty(journal).map_err(|error| {
-        Error::from_reason(format!("Failed to serialize migration journal: {error}"))
-    })?;
-    fs::write(&path, content)
-        .map_err(|error| Error::from_reason(format!("Failed to write migration journal: {error}")))
-}
-
-/// 规范化路径用于比较（目录存在时优先 canonicalize，处理大小写与分隔符差异）。
-fn normalized_for_compare(path: &Path) -> PathBuf {
-    path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
-}
-
-/// 校验并规范化图库相对路径（白名单：image/ 前缀 + 防穿越）。
-fn validated_rel_path(relative_path: &str) -> Option<String> {
-    let normalized = relative_path.trim().replace('\\', "/");
-    if !normalized.starts_with("image/") || normalized.contains("..") {
-        return None;
+fn ensure_idle(db: &Path) -> Result<()> {
+    if journal::load(db)?.is_some() {
+        return Err(Error::from_reason("存在未完成的图库迁移，请先完成或回滚"));
     }
-    Some(normalized)
-}
-
-/// 从旧根复制一个图库文件到新根；源文件缺失视为已处理（跳过）。
-fn copy_library_file(old_root: &Path, new_root: &Path, relative_path: &str) -> std::io::Result<()> {
-    let source = library_file_path(old_root, relative_path);
-    if !source.exists() {
-        return Ok(());
-    }
-    let target = library_file_path(new_root, relative_path);
-    if let Some(parent) = target.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    fs::copy(&source, &target)?;
     Ok(())
 }
 
-/// 删除指定根目录下的图库文件（白名单校验防越界），失败不阻断。
-fn remove_library_file(root: &Path, relative_path: &str) {
-    let file_path = library_file_path(root, relative_path);
-    if let Ok(canonical_root) = root.canonicalize() {
-        if let Ok(canonical_file) = file_path.canonicalize() {
-            if canonical_file.starts_with(&canonical_root) {
-                let _ = fs::remove_file(&canonical_file);
-            }
+/// 只解析图库里已登记的生成图。回执始终保留逻辑路径，迁移后仍指向当前图库。
+pub fn generated_image_path(db: &Path, relative: &str) -> Result<PathBuf> {
+    let unavailable = || {
+        Error::new(
+            napi::Status::InvalidArg,
+            "Generated library image unavailable",
+        )
+    };
+    if !files::valid_path(relative) {
+        return Err(unavailable());
+    }
+    let _guard = mutation_guard()?;
+    let known: bool = database::open_connection(db)
+        .and_then(|connection| {
+            connection.query_row(
+                "SELECT EXISTS(SELECT 1 FROM image_library WHERE relative_path = ?1
+                    AND media_kind = 'image' AND source_kind IN ('mcp_imagegen','native_imagegen'))",
+                [relative], |row| row.get(0),
+            )
+        })
+        .map_err(|_| unavailable())?;
+    if !known {
+        return Err(unavailable());
+    }
+    let root = configured_root(db).map_err(|_| unavailable())?;
+    let (path, meta) = files::indexed_file(&root, relative).map_err(|_| unavailable())?;
+    if meta.len() == 0 || meta.len() > 20 * 1024 * 1024 {
+        return Err(unavailable());
+    }
+    Ok(path)
+}
+
+/// 扫描与清理使用同一份索引清单。清理不得递归删除用户目录内的无关文件。
+pub(crate) fn cleanup_files(
+    db: &Path,
+    deleting: bool,
+) -> Result<Vec<(PathBuf, String, fs::Metadata)>> {
+    if deleting {
+        ensure_idle(db)?;
+    }
+    let root = configured_root(db)?;
+    let mut entries = Vec::new();
+    for rel in list_relative_paths(db)? {
+        match files::indexed_file(&root, &rel) {
+            Ok((path, meta)) => entries.push((path, rel, meta)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(Error::from_reason(format!("无法检查图库文件 {rel}: {e}"))),
         }
     }
+    Ok(entries)
 }
 
-/// 列出图库索引中的全部相对路径。
-fn list_relative_paths(database_path: &Path) -> Result<Vec<String>> {
-    database::open_connection(database_path)
-        .and_then(|connection| {
-            let mut statement = connection.prepare("SELECT relative_path FROM image_library")?;
-            let rows = statement.query_map([], |row| row.get::<_, String>(0))?;
-            rows.collect()
-        })
-        .map_err(|error| database::database_error(database_path, "list image library paths", error))
+fn disjoint(old: &Path, new: &Path) -> Result<()> {
+    if new.starts_with(old) || old.starts_with(new) {
+        return Err(Error::from_reason("新旧图库目录不能相同或互相包含"));
+    }
+    Ok(())
 }
 
-/// 准备图库迁移：解析目标根目录、校验路径关系、按索引列出现有图片并写入迁移日志。
-/// 返回待迁移图片数量；0 表示无需迁移（目标与当前相同或图库为空）。
+/// 兼容旧 UI、插件、通用设置接口和 MCP。None 保留旧 API 的删除语义。
+/// 即使 prepare 返回 0，仍须在实际写入时重新检查两次调用之间是否有新图。
+pub fn set_image_library_dir_checked(db: &Path, dir: Option<&str>) -> Result<()> {
+    let _guard = mutation_guard()?;
+    let value = dir.unwrap_or("").trim();
+    let current = configured_root(db)?;
+    let wanted = root_for_setting(db, value)?;
+    let same = current == wanted
+        || matches!(
+            (current.canonicalize(), wanted.canonicalize()), (Ok(a), Ok(b)) if a == b
+        );
+    if !same {
+        ensure_idle(db)?;
+        if !list_relative_paths(db)?.is_empty() {
+            return Err(Error::from_reason(
+                "图库已有文件，请通过设置界面的图库目录迁移更改或重置保存目录。Use the image library migration UI.",
+            ));
+        }
+        fs::create_dir_all(&wanted).map_err(|error| {
+            Error::from_reason(format!(
+                "目标图片目录不可用 '{}': {error}",
+                wanted.display()
+            ))
+        })?;
+    }
+    match dir {
+        Some(_) => system_settings::set_image_library_dir(db, value),
+        None => system_settings::delete_system_setting(db, IMAGE_LIBRARY_DIR_CODE),
+    }
+}
+
+/// 0 仍由 UI 调用受保护的旧 setter 处理，不创建空日志。
 pub fn prepare_migration(database_path: &Path, target_dir: &str) -> Result<usize> {
-    let old_root = image_library_root()?;
-    let setting_value = target_dir.trim().to_string();
-    let new_root = if setting_value.is_empty() {
-        paths::app_storage_dir()?.join("image")
-    } else {
-        PathBuf::from(&setting_value)
-    };
-
-    fs::create_dir_all(&new_root).map_err(|error| {
+    let _guard = mutation_guard()?;
+    let db = database_path;
+    ensure_idle(db)?;
+    let old = configured_root(db)?;
+    let setting = target_dir.trim();
+    let target = root_for_setting(db, setting)?;
+    if old == target {
+        return Ok(0);
+    }
+    fs::create_dir_all(&target).map_err(|error| {
         Error::from_reason(format!(
             "目标图片目录不可用 '{}': {error}",
-            new_root.display()
+            target.display()
         ))
     })?;
-
-    let old_norm = normalized_for_compare(&old_root);
-    let new_norm = normalized_for_compare(&new_root);
-    if old_norm == new_norm {
-        return Ok(0); // 目标与当前相同，无需迁移
+    let new = canonical_dir(&target)?;
+    if old.canonicalize().is_ok_and(|path| path == new) {
+        return Ok(0);
     }
-    if new_norm.starts_with(&old_norm) {
-        return Err(Error::from_reason(
-            "目标目录不能位于当前图库目录内部".to_string(),
-        ));
-    }
-
-    let files: Vec<String> = list_relative_paths(database_path)?
-        .into_iter()
-        .filter_map(|path| validated_rel_path(&path))
-        .collect();
+    let files = list_relative_paths(db)?;
     if files.is_empty() {
         return Ok(0);
     }
-
-    save_migration_journal(&MigrationJournal {
-        version: 1,
-        old_root: old_root.to_string_lossy().into_owned(),
-        new_root: new_root.to_string_lossy().into_owned(),
-        setting_value,
-        copied: Vec::new(),
-        files: files.clone(),
-    })?;
-    eprintln!(
-        "[image-library] migration prepared: {} -> {} ({} file(s))",
-        old_root.display(),
-        new_root.display(),
-        files.len()
-    );
-    Ok(files.len())
+    let old = canonical_dir(&old)?;
+    disjoint(&old, &new)?;
+    let count = files.len();
+    journal::save(db, &Journal::new(old, new, setting.to_owned(), files))?;
+    Ok(count)
 }
 
-/// 复制下一批图库文件（最多 chunk_size 个），逐文件更新迁移日志。
-/// 返回 (已完成数, 总数, 是否完成)。
-pub fn migrate_chunk(chunk_size: usize) -> Result<(usize, usize, bool)> {
-    let Some(mut journal) = load_migration_journal()? else {
-        return Err(Error::from_reason("没有进行中的图片迁移".to_string()));
-    };
-    let old_root = PathBuf::from(&journal.old_root);
-    let new_root = PathBuf::from(&journal.new_root);
+fn check_roots(db: &Path, journal: &Journal) -> Result<()> {
+    let old = canonical_dir(&configured_root(db)?)?;
+    let new = canonical_dir(&root_for_setting(db, &journal.setting_value)?)?;
+    if old != journal.old_root || new != journal.new_root {
+        return Err(Error::from_reason(
+            "迁移期间图库目录已改变，已保留文件和日志",
+        ));
+    }
+    disjoint(&old, &new)
+}
 
-    let mut batch = 0usize;
-    for relative_path in &journal.files {
-        if batch >= chunk_size {
+fn pending(db: &Path) -> Result<Journal> {
+    let journal = journal::load(db)?.ok_or_else(|| Error::from_reason("没有进行中的图片迁移"))?;
+    if journal.legacy() {
+        return Err(Error::from_reason(
+            "旧版图库迁移须先恢复，不能继续复制或提交",
+        ));
+    }
+    check_roots(db, &journal)?;
+    Ok(journal)
+}
+
+fn copy_batch(db: &Path, journal: &mut Journal, limit: usize) -> Result<()> {
+    for path in &journal.files {
+        if journal.verified.len() >= limit {
             break;
         }
-        if journal.copied.contains(relative_path) {
+        if journal.verified.contains_key(path) {
             continue;
         }
-        copy_library_file(&old_root, &new_root, relative_path).map_err(|error| {
-            Error::from_reason(format!("迁移图片失败 '{relative_path}': {error}"))
-        })?;
-        journal.copied.push(relative_path.clone());
-        save_migration_journal(&journal)?;
-        batch += 1;
+        let receipt = files::copy_verified(&journal.old_root, &journal.new_root, path)
+            .map_err(|error| Error::from_reason(format!("迁移图库文件失败 '{path}': {error}")))?;
+        journal.verified.insert(path.clone(), receipt);
+        journal::save(db, journal)?;
     }
+    Ok(())
+}
 
+pub fn migrate_chunk(chunk_size: usize) -> Result<(usize, usize, bool)> {
+    migrate_chunk_for(&app_database()?, chunk_size)
+}
+
+fn migrate_chunk_for(db: &Path, chunk_size: usize) -> Result<(usize, usize, bool)> {
+    let _guard = mutation_guard()?;
+    let mut journal = pending(db)?;
+    let limit = journal.verified.len().saturating_add(chunk_size);
+    copy_batch(db, &mut journal, limit)?;
+    let copied = journal.verified.len();
     let total = journal.files.len();
-    let copied = journal.copied.len();
-    Ok((copied, total, copied >= total))
+    Ok((copied, total, copied == total))
 }
 
-/// 提交迁移：写入新目录设置（提交点）→ 删除日志 → 清理旧根目录文件。
-/// 迁移期间新生成的图片在此兜底补迁，避免索引指向新根却缺文件。
+/// 同一把锁覆盖最后一次枚举、补拷、双端校验，以及真正的设置写入。
 pub fn commit_migration(database_path: &Path) -> Result<()> {
-    let Some(mut journal) = load_migration_journal()? else {
-        return Err(Error::from_reason("没有进行中的图片迁移".to_string()));
-    };
-    let old_root = PathBuf::from(&journal.old_root);
-    let new_root = PathBuf::from(&journal.new_root);
-
-    // 兜底：迁移期间新增的图片一并复制（失败不阻断提交）
-    let current_paths = list_relative_paths(database_path).unwrap_or_default();
-    for relative_path in current_paths {
-        if let Some(rel) = validated_rel_path(&relative_path) {
-            if !journal.files.contains(&rel) {
-                if let Err(error) = copy_library_file(&old_root, &new_root, &rel) {
-                    eprintln!("[image-library] catch-up copy failed '{rel}': {error}");
-                }
-                journal.files.push(rel);
-            }
-        }
+    let _guard = mutation_guard()?;
+    let db = database_path;
+    let mut journal = pending(db)?;
+    if journal.verified.len() != journal.files.len() {
+        return Err(Error::from_reason("图库尚未复制完毕，不能提交"));
+    }
+    let current = list_relative_paths(db)?;
+    if !journal.files.is_subset(&current) {
+        return Err(Error::from_reason("迁移期间图库索引有删除，请回滚后重试"));
+    }
+    if current != journal.files {
+        journal.files = current;
+        journal::save(db, &journal)?;
+        copy_batch(db, &mut journal, usize::MAX)?;
+    }
+    for path in &journal.files {
+        let receipt = journal
+            .verified
+            .get(path)
+            .ok_or_else(|| Error::from_reason(format!("缺少图库复制回执: {path}")))?;
+        files::verify(&journal.old_root, path, receipt)?;
+        files::verify(&journal.new_root, path, receipt)?;
+    }
+    check_roots(db, &journal)?;
+    if list_relative_paths(db)? != journal.files {
+        return Err(Error::from_reason("校验期间图库索引发生变化，请重试"));
     }
 
-    // 提交点：写入目录设置（此刻起图库根切换为新目录）
-    system_settings::set_image_library_dir(database_path, &journal.setting_value).map_err(
-        |error| Error::from_reason(format!("Failed to save image library directory: {error}")),
-    )?;
-
-    let journal_path = migration_journal_path()?;
-    let _ = fs::remove_file(&journal_path);
-
-    // 清理旧根目录文件（失败仅残留孤儿文件，不阻断提交）
-    for relative_path in &journal.files {
-        remove_library_file(&old_root, relative_path);
+    // 唯一提交点。直接走底层 setter 以失效设置缓存，不重入受保护的外部入口。
+    system_settings::set_image_library_dir(db, &journal.setting_value)?;
+    // 提交后清理失败不能触发 UI 的自动回滚。保留日志供下次启动按真实设置收尾。
+    if let Err(error) = journal::finish(db, &journal) {
+        eprintln!("[image-library] migration committed; journal cleanup failed: {error}");
     }
-
-    eprintln!(
-        "[image-library] migration committed: {} -> {} ({} file(s))",
-        old_root.display(),
-        new_root.display(),
-        journal.files.len()
-    );
     Ok(())
 }
 
-/// 回滚迁移：删除新根目录下已复制的文件并移除日志（幂等）。
-/// 用户取消或迁移出错时调用；目录设置尚未写入，图库仍指向旧根目录。
+/// UI 出错时可能在提交后再次请求回滚。它与启动恢复必须采用相同的方向判断。
 pub fn rollback_migration() -> Result<()> {
-    let Some(journal) = load_migration_journal()? else {
-        return Ok(()); // 无进行中的迁移
-    };
-    let new_root = PathBuf::from(&journal.new_root);
-    for relative_path in &journal.copied {
-        remove_library_file(&new_root, relative_path);
-    }
-    let journal_path = migration_journal_path()?;
-    let _ = fs::remove_file(&journal_path);
-    eprintln!(
-        "[image-library] migration rolled back, removed {} copied file(s) from {}",
-        journal.copied.len(),
-        new_root.display()
-    );
-    Ok(())
+    recover_for(&app_database()?)
 }
 
-/// 启动时恢复中断的迁移（在 initialize_app_storage 中调用一次）：
-/// - 日志的 new_root 已是当前根目录 → 设置已提交，仅清理日志与旧根文件；
-/// - 否则 → 迁移未提交，回滚删除新根目录中的副本。
 pub fn recover_interrupted_migration() -> Result<()> {
-    let Some(journal) = load_migration_journal()? else {
+    recover_for(&app_database()?)
+}
+
+fn recover_for(db: &Path) -> Result<()> {
+    let _guard = mutation_guard()?;
+    let Some(journal) = journal::load(db)? else {
         return Ok(());
     };
-    let journal_root = PathBuf::from(&journal.new_root);
-    let current_root = image_library_root()?;
-    let committed = normalized_for_compare(&current_root) == normalized_for_compare(&journal_root);
-
-    if committed {
-        let old_root = PathBuf::from(&journal.old_root);
-        for relative_path in &journal.files {
-            remove_library_file(&old_root, relative_path);
-        }
-        eprintln!(
-            "[image-library] recovered committed migration, cleaned up {}",
-            old_root.display()
-        );
-    } else {
-        for relative_path in &journal.copied {
-            remove_library_file(&journal_root, relative_path);
-        }
-        eprintln!(
-            "[image-library] recovered interrupted migration, rolled back {} copied file(s) from {}",
-            journal.copied.len(),
-            journal_root.display()
-        );
+    let current = canonical_dir(&configured_root(db)?)?;
+    let new = canonical_dir(&root_for_setting(db, &journal.setting_value)?)?;
+    if canonical_dir(&journal.new_root)? != new {
+        return Err(Error::from_reason("迁移目标已变化，保留文件和日志待确认"));
     }
-
-    let journal_path = migration_journal_path()?;
-    let _ = fs::remove_file(&journal_path);
-    Ok(())
+    if journal.legacy() {
+        // 旧版日志没有内容校验或所有权信息。即使已提交也不能按 files 删原件。
+        if current != new && current != canonical_dir(&journal.old_root)? {
+            return Err(Error::from_reason("旧版图库迁移状态不明，保留原日志"));
+        }
+    } else if current == journal.new_root && current == new {
+        // 提交后可能有正常的增删，仅复核仍在索引中的迁移项，不要求旧盘在线。
+        let live = list_relative_paths(db)?;
+        for path in journal.files.intersection(&live) {
+            let receipt = journal
+                .verified
+                .get(path)
+                .ok_or_else(|| Error::from_reason(format!("缺少图库复制回执: {path}")))?;
+            files::verify(&current, path, receipt)?;
+        }
+    } else {
+        check_roots(db, &journal)?;
+        for (path, receipt) in &journal.verified {
+            files::undo_copy(&current, &new, path, receipt)?;
+        }
+    }
+    journal::finish(db, &journal)
 }

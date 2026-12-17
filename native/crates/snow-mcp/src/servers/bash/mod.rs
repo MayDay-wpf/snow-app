@@ -348,6 +348,10 @@ impl McpService for BashService {
                         "type": "number",
                         "description": "Timeout in milliseconds (default: 30000). Ignored when detach is true."
                     },
+                    "isolated": {
+                        "type": "boolean",
+                        "description": "Use a fresh local shell without warm session state. Adjacent independent foreground commands in one batch run isolated in parallel by default. Set false for sequential execution with warm PowerShell state."
+                    },
                     "isInteractive": {
                         "type": "boolean",
                         "description": "Set to true if the command requires user input (e.g., password prompts, y/n confirmations, interactive installers). Interactive commands bypass the timeout (24h limit) and show an input box in the UI. Default: false. Cannot be combined with detach."
@@ -638,7 +642,8 @@ impl BashService {
         // （本机实测 pwsh 7 ≈ 360ms，高压时段新建进程可被拖到十几秒），复用常驻
         // 会话把这份开销摊薄成一次。交互式命令需要 stdin、detach 要立刻返回、
         // cmd/Git Bash/WSL 冷启动本身极低，这三类继续走下面的一次性进程路径。
-        if !detach && !is_interactive && shell_family == "powershell" {
+        let isolated = args.get("isolated").and_then(Value::as_bool).unwrap_or(false);
+        if !isolated && !detach && !is_interactive && shell_family == "powershell" {
             let effective_timeout = Duration::from_millis(timeout);
             let tool_execution_id = Uuid::new_v4().to_string();
             let cancel_token = crate::api::cancel::register_tool_execution(&tool_execution_id);

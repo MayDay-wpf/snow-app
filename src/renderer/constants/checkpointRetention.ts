@@ -1,9 +1,13 @@
 // 检查点相关设置（与 Rust checkpoint/gc.rs、mcp/tools/mod.rs 保持一致）
 
-// 检查点启停开关：默认启用；关闭后会话不再创建文件快照，回滚只能恢复会话消息
-export const CHECKPOINT_ENABLED_SETTING = "checkpoint_enabled";
+// 检查点启停开关（按项目存储）：system_settings 键为 checkpoint_enabled_<projectId>；
+// 默认启用，关闭后该项目不再创建文件快照，回滚只能恢复会话消息。
+export const CHECKPOINT_ENABLED_SETTING_PREFIX = "checkpoint_enabled_";
 
 export const CHECKPOINT_ENABLED_SETTING_NAME = "检查点";
+
+export const checkpointEnabledSettingCode = (projectId: string): string =>
+  `${CHECKPOINT_ENABLED_SETTING_PREFIX}${projectId}`;
 
 export const normalizeCheckpointEnabled = (raw: string | null): boolean => {
   const value = (raw ?? "").trim().toLowerCase();

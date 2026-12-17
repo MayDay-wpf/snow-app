@@ -11,6 +11,7 @@ import {
 import { delimiter, dirname, isAbsolute, join } from "node:path";
 import { tmpdir } from "node:os";
 import type { IPty } from "node-pty";
+import { quoteRemoteShellPath } from "../ssh/remoteShellPath";
 
 import {
   connectSsh,
@@ -483,7 +484,11 @@ const buildSshSpawnConfig = async (
     config.args.push("-tt", destination, remoteCommand);
   } else if (remotePath && remotePath !== "/") {
     // After connecting, cd to the remote path and start a login shell.
-    config.args.push("-t", destination, `cd '${remotePath}' && exec $SHELL -l`);
+    config.args.push(
+      "-t",
+      destination,
+      `cd ${quoteRemoteShellPath(remotePath)} && exec $SHELL -l`,
+    );
   } else {
     config.args.push("-t", destination, `exec $SHELL -l`);
   }

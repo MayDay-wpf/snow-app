@@ -53,6 +53,19 @@ export const registerWorkspaceHandlers = (native: NativeBridge): void => {
       return directories;
     },
   );
+  // 目录激活串行写入：快速连续切换时只让最新请求落库并广播，
+  // 避免先发后到的旧请求覆盖最新目标。
+  let activationWriteTail: Promise<void> = Promise.resolve();
+  let latestActivationRequestId = 0;
+  const enqueueActivationWrite = <T>(task: () => Promise<T>): Promise<T> => {
+    const result = activationWriteTail.then(task, task);
+    activationWriteTail = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    return result;
+  };
+
   ipcMain.handle(
     "workspace-directories:activate",
     async (_event, directoryId: unknown) => {
@@ -61,9 +74,14 @@ export const registerWorkspaceHandlers = (native: NativeBridge): void => {
       }
 
       const normalizedDirectoryId = directoryId.trim();
+      const requestId = ++latestActivationRequestId;
       const report = await native.verifyWorkspaceDirectory(
         normalizedDirectoryId,
       );
+
+      if (requestId !== latestActivationRequestId) {
+        return native.listWorkspaceDirectories();
+      }
 
       if (report.state !== "ok" && report.state !== "remote") {
         throw new Error(
@@ -71,10 +89,18 @@ export const registerWorkspaceHandlers = (native: NativeBridge): void => {
         );
       }
 
-      await native.activateWorkspaceDirectory(normalizedDirectoryId);
-      const directories = await native.listWorkspaceDirectories();
-      broadcastDirectoryListChanged();
-      return directories;
+      return enqueueActivationWrite(async () => {
+        if (requestId !== latestActivationRequestId) {
+          return native.listWorkspaceDirectories();
+        }
+
+        await native.activateWorkspaceDirectory(normalizedDirectoryId);
+        const directories = await native.listWorkspaceDirectories();
+        if (requestId === latestActivationRequestId) {
+          broadcastDirectoryListChanged();
+        }
+        return directories;
+      });
     },
   );
   ipcMain.handle(

@@ -8,11 +8,7 @@ import type {
 import { useI18n } from "../../../i18n";
 import { AutoDismissNotice } from "../../AutoDismissNotice";
 import { useChatConversationContext } from "../../mainContent/chatMessages";
-import {
-  groupConversationsByTime,
-  isLastTimeGroupCollapsed,
-  type TimeGroup,
-} from "./chatTimeGroup";
+import { isLastTimeGroupCollapsed, type TimeGroup } from "./chatTimeGroup";
 import { ArchivedChatHeader } from "./chats/ArchivedChatHeader";
 import { ArchivedChatList } from "./chats/ArchivedChatList";
 import {
@@ -29,6 +25,19 @@ import { ChatImportProgress } from "./chats/ChatImportProgress";
 import { ChatsSectionDialogs } from "./chats/ChatsSectionDialogs";
 import { ChatsSectionHeader } from "./chats/ChatsSectionHeader";
 import { CrossProjectNotificationList } from "./chats/CrossProjectNotificationList";
+import {
+  EMPTY_FORK_ROW,
+  forkRowViewOf,
+  type ForkRowView,
+} from "./chats/forkRowView";
+import {
+  buildForkForest,
+  collectForkExpandedAncestorIds,
+  flattenForkConversations,
+  groupForkForestByTime,
+  type ForkForest,
+  type ForkNode,
+} from "./chats/forkTree";
 import { useArchivedConversations } from "./chats/useArchivedConversations";
 import { useChatConversationList } from "./chats/useChatConversationList";
 import { useChatImport } from "./chats/useChatImport";
@@ -136,7 +145,7 @@ export function ChatsSection({
       timeGroups
         .filter((group) => layout.collapsedGroupKeys[group.key] !== true)
         .flatMap((group) =>
-          group.conversations.map(
+          (group.memberConversations ?? group.conversations).map(
             (conversation) => conversation.conversationId,
           ),
         ),
@@ -213,18 +222,64 @@ export function ChatsSection({
     handleSelectChildConversation,
   } = interactions;
 
-  const timeGroups = groupConversationsByTime(
-    list.conversations,
-    new Date(),
-    tree.surfacedConversationIds,
+  const knownConversationIds = useMemo(
+    () =>
+      new Set([
+        ...pinned.pinnedConversations.map((c) => c.conversationId),
+        ...list.conversations.map((c) => c.conversationId),
+      ]),
+    [pinned.pinnedConversations, list.conversations],
   );
+  const contentForest = useMemo(
+    () =>
+      buildForkForest(list.conversations, {
+        runningIds: tree.surfacedConversationIds,
+        knownIds: knownConversationIds,
+        isComplete: !list.hasMore,
+      }),
+    [
+      list.conversations,
+      tree.surfacedConversationIds,
+      knownConversationIds,
+      list.hasMore,
+    ],
+  );
+  const pinnedForest = useMemo(
+    () =>
+      buildForkForest(pinned.pinnedConversations, {
+        knownIds: knownConversationIds,
+        isComplete: true,
+      }),
+    [pinned.pinnedConversations, knownConversationIds],
+  );
+  // 与子代理树一致：激活/运行中的分支自动展开其 origin
+  const forkAutoExpandIds = useMemo(
+    () =>
+      collectForkExpandedAncestorIds(
+        [contentForest, pinnedForest],
+        activeConversationId,
+      ),
+    [contentForest, pinnedForest, activeConversationId],
+  );
+  useEffect(() => {
+    if (forkAutoExpandIds.length > 0) {
+      tree.expandConversationTree(forkAutoExpandIds);
+    }
+  }, [forkAutoExpandIds, tree.expandConversationTree]);
+  const timeGroups = groupForkForestByTime(contentForest, new Date());
   // 运行中会话分组排在最前，随列表一起滚动（不再固定在列表头部）
   const runningGroup = timeGroups.find((group) => group.key === "running");
   const contentGroups = timeGroups.filter((group) => group.key !== "running");
   // 置顶会话在会话列表内单独成组（随列表滚动），行内以 Pin 图标标注
   const pinnedGroups: TimeGroup[] =
     pinned.pinnedConversations.length > 0
-      ? [{ key: "pinned", conversations: pinned.pinnedConversations }]
+      ? [
+          {
+            key: "pinned",
+            conversations: pinnedForest.roots.map((node) => node.conversation),
+            memberConversations: flattenForkConversations(pinnedForest.roots),
+          },
+        ]
       : [];
   // 尾部时间分组收起后不再续页：新分页全部落进隐藏分组，末尾哨兵始终可见。
   const isTailGroupCollapsed = isLastTimeGroupCollapsed(
@@ -248,12 +303,16 @@ export function ChatsSection({
   // 快捷键切换上一个/下一个会话：列表顺序 = 置顶 + 时间分组（排除运行中组）。
   const cycleOrderIds = useMemo(
     () => [
-      ...pinned.pinnedConversations.map((c) => c.conversationId),
+      ...flattenForkConversations(pinnedForest.roots).map(
+        (c) => c.conversationId,
+      ),
       ...contentGroups.flatMap((group) =>
-        group.conversations.map((c) => c.conversationId),
+        (group.memberConversations ?? group.conversations).map(
+          (c) => c.conversationId,
+        ),
       ),
     ],
-    [pinned.pinnedConversations, contentGroups],
+    [pinnedForest, contentGroups],
   );
   useConversationCycleShortcut({
     orderedConversationIds: cycleOrderIds,
@@ -319,8 +378,18 @@ export function ChatsSection({
     },
   ];
 
+  const renderConversationRowRef = useRef<
+    (conversation: ChatConversationRecord, fork: ForkRowView) => React.ReactNode
+  >(() => null);
+  // 稳定引用：分支行在父行展开面板内递归渲染，避免击穿 ChatConversationRow 的 memo
+  const renderForkChild = useCallback(
+    (node: ForkNode): React.ReactNode =>
+      renderConversationRowRef.current(node.conversation, forkRowViewOf(node)),
+    [],
+  );
   const renderConversationRow = (
     conversation: ChatConversationRecord,
+    fork: ForkRowView,
   ): React.JSX.Element => {
     const conversationId = conversation.conversationId;
     const conversationKey = list.getConversationKey(conversation);
@@ -345,6 +414,9 @@ export function ChatsSection({
         isMultiSelectMode={selection.isMultiSelectMode}
         isSelected={selection.selectedIds.has(conversationId)}
         isTreeExpanded={tree.isConversationTreeExpanded(conversationId)}
+        forkChildren={fork.children}
+        forkParentMissing={fork.parentMissing}
+        renderForkChild={renderForkChild}
         onArchive={actions.handleArchive}
         onDelete={actions.handleDelete}
         onEnterMultiSelect={selection.enterMultiSelect}
@@ -371,6 +443,19 @@ export function ChatsSection({
           tree.workflowNodeMap[conversationId] ?? EMPTY_CONVERSATION_LIST
         }
       />
+    );
+  };
+
+  renderConversationRowRef.current = renderConversationRow;
+
+  const renderForkRootRow = (
+    forest: ForkForest,
+    conversation: ChatConversationRecord,
+  ): React.JSX.Element => {
+    const node = forest.nodeById.get(conversation.conversationId);
+    return renderConversationRow(
+      conversation,
+      node ? forkRowViewOf(node) : EMPTY_FORK_ROW,
     );
   };
 
@@ -541,7 +626,9 @@ export function ChatsSection({
                   isMultiSelectMode={selection.isMultiSelectMode}
                   onToggleGroupCollapsed={layout.toggleGroupCollapsed}
                   onToggleGroupSelect={selection.handleToggleGroupSelect}
-                  renderRow={renderConversationRow}
+                  renderRow={(conversation) =>
+                    renderForkRootRow(contentForest, conversation)
+                  }
                   selectedIds={selection.selectedIds}
                 />
               </div>
@@ -565,7 +652,9 @@ export function ChatsSection({
                   isMultiSelectMode={selection.isMultiSelectMode}
                   onToggleGroupCollapsed={layout.toggleGroupCollapsed}
                   onToggleGroupSelect={selection.handleToggleGroupSelect}
-                  renderRow={renderConversationRow}
+                  renderRow={(conversation) =>
+                    renderForkRootRow(pinnedForest, conversation)
+                  }
                   selectedIds={selection.selectedIds}
                 />
               </div>
@@ -591,7 +680,9 @@ export function ChatsSection({
               isMultiSelectMode={selection.isMultiSelectMode}
               onToggleGroupCollapsed={layout.toggleGroupCollapsed}
               onToggleGroupSelect={selection.handleToggleGroupSelect}
-              renderRow={renderConversationRow}
+              renderRow={(conversation) =>
+                renderForkRootRow(contentForest, conversation)
+              }
               selectedIds={selection.selectedIds}
             />
             {isTailGroupCollapsed ? null : (

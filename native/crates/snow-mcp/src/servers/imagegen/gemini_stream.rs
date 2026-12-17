@@ -57,7 +57,7 @@ pub(crate) fn parse_interactions_images(response_body: &Value) -> Vec<Value> {
 /// 当成成品图。未知事件类型按官方建议「log and skip」静默忽略。
 pub(crate) async fn read_interactions_stream(
     response: reqwest::Response,
-    on_chunk: &BashStreamCallback,
+    on_chunk: Option<&BashStreamCallback>,
 ) -> napi::Result<Vec<Value>> {
     let mut stream = response.bytes_stream();
     let mut buffer: Vec<u8> = Vec::new();
@@ -114,7 +114,7 @@ fn process_interactions_stream_line(
     all_images: &mut Vec<Value>,
     partial_index: &mut usize,
     current_step_type: &mut Option<String>,
-    on_chunk: &BashStreamCallback,
+    on_chunk: Option<&BashStreamCallback>,
 ) {
     let trimmed = line.trim();
     if trimmed.is_empty() || trimmed == "data: [DONE]" || trimmed == "[DONE]" {
@@ -159,7 +159,9 @@ fn process_interactions_stream_line(
                 .and_then(Value::as_str)
                 .filter(|value| value.starts_with("image/"))
                 .unwrap_or("image/png");
-            emit_partial(on_chunk, *partial_index, mime_type, data);
+            if let Some(on_chunk) = on_chunk {
+                emit_partial(on_chunk, *partial_index, mime_type, data);
+            }
             *partial_index += 1;
             all_images.push(json!({
                 "type": "image",

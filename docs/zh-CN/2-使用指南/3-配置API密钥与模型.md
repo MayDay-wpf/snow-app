@@ -81,6 +81,15 @@ Snow App 通过 **API 档案（Profile）** 管理模型服务商的接入信息
 以上字段保存为该档案在应用数据库 `api_configs` 表中的一条记录；
 当前生效档案的副本同步到 `~/.snow/config.json` 的 `snowcfg` 字段，与 Snow CLI 共享。
 
+### 辅助模型的自定义请求
+
+编辑云端生图渠道、决策、嵌入或重排模型时，展开「自定义请求」。未修改的模型沿用原协议。决策模型的地址模式仍在 Base URL 旁。
+
+- **完整端点**：把整个请求 URL 填入 Base URL，保留路径、末尾斜线和查询参数。例如 Azure 嵌入可填写 `https://example.openai.azure.com/openai/deployments/my-embedding/embeddings?api-version=2024-10-21`，鉴权选择 `api-key`。生图的完整端点只指向一个操作，需手动填写模型 ID。
+- **自动模式**：OpenAI 生图只填主机时自动补 `/v1`。Cohere 重排填 `https://api.cohere.com/v2` 即可请求 `/v2/rerank`，支持 `results` 或 `data` 数组。
+- **请求方式与鉴权**：默认 POST，也可选 PUT、PATCH、GET。鉴权可选自动、Bearer、`x-api-key`、`api-key`、`x-goog-api-key` 或无。选择「无」时可留空密钥；手动添加的头仍会发送。显式选择已有请求头方案才会复用它，手动填写的同名头优先于方案和内置鉴权。
+- **高级参数覆盖**：复用下文 `paramOverride` 语法，如 `{"dimensions":null,"input_type":"search_document"}` 删除 `dimensions` 并设置 `input_type`。响应仍需兼容所选协议。修改嵌入模型的输出后请重建索引。
+
 ## 3. 多档案切换
 
 在 API 设置中切换 **Enable profile** 开关即可切换当前生效档案；
@@ -112,15 +121,15 @@ token、流式空闲超时、重试次数与延迟），其余参数可直接编
 
 API 档案与聊天输入框底部模型选择器（[ModelSelector.tsx](file:///d:/code/snow-app/src/renderer/components/mainContent/chatInput/ModelSelector.tsx)）均支持按协议配置**原生工具**，档案默认值保存于 `snowcfg.responsesNativeTools`（Responses）、`snowcfg.googleSearch`（Gemini）与 `snowcfg.anthropicWebSearch`（Anthropic），会话内覆盖仅对当前请求生效：
 
-| 协议 | 配置项 | 说明 |
-| ---- | ------ | ---- |
-| Responses | `webSearch` (`off` / `cached` / `live`) | 原生联网搜索（实时或缓存模式）；开启时自动过滤本地 `websearch-*` 工具，白名单显式指定除外 |
-| Responses | `imageGeneration` | 原生图像生成与编辑（`image_generation`），生成结果自动落库到媒体库 |
-| Responses | `videoRead` | 允许在请求中内联视频/音频附件（`input_video` / `input_audio` + `video_read`） |
-| Responses | `toolSearch` | 开启云端工具检索（`tool_search`）：自动为非核心工作区工具（如 `lsp-*`、`memory-*`、`html-render`、`browser-*`、外部 MCP 等）标记 `defer_loading: true`，保留 `filesystem-*` / `grep-*` / `bash-*` / `terminal-*` / `codebase-*` / `todo-*` / `toolSearch-*` 等高频核心工具常驻；若当前请求没有任何延迟工具，会自动裁剪 `tool_search` 避免 400 错误 |
-| Responses | `applyPatch` | 端点自适应结构化 Diff 补丁：官方 `api.openai.com` 发送原生 `{"type":"apply_patch"}`；Codex OAuth 与第三方中转（如 `sub2api`）自动回退为标准 `function` 工具 `filesystem-apply_patch`，并在多轮回放时按 `function_call` / `function_call_output` 透传，避免中转端报 `Unsupported tool type: apply_patch` |
-| Gemini | `googleSearch` | 启用 Gemini 原生 Google Search Grounding |
-| Anthropic | `anthropicWebSearch` | 启用 Anthropic 原生 `web_search_20250305` 服务端工具 |
+| 协议      | 配置项                                  | 说明                                                                                                                                                                                                                                                                                                                                               |
+| --------- | --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Responses | `webSearch` (`off` / `cached` / `live`) | 原生联网搜索（实时或缓存模式）；开启时自动过滤本地 `websearch-*` 工具，白名单显式指定除外                                                                                                                                                                                                                                                          |
+| Responses | `imageGeneration`                       | 原生图像生成与编辑（`image_generation`），生成结果自动落库到媒体库                                                                                                                                                                                                                                                                                 |
+| Responses | `videoRead`                             | 允许在请求中内联视频/音频附件（`input_video` / `input_audio` + `video_read`）                                                                                                                                                                                                                                                                      |
+| Responses | `toolSearch`                            | 开启云端工具检索（`tool_search`）：自动为非核心工作区工具（如 `lsp-*`、`memory-*`、`html-render`、`browser-*`、外部 MCP 等）标记 `defer_loading: true`，保留 `filesystem-*` / `grep-*` / `bash-*` / `terminal-*` / `codebase-*` / `todo-*` / `toolSearch-*` 等高频核心工具常驻；若当前请求没有任何延迟工具，会自动裁剪 `tool_search` 避免 400 错误 |
+| Responses | `applyPatch`                            | 端点自适应结构化 Diff 补丁：官方 `api.openai.com` 发送原生 `{"type":"apply_patch"}`；Codex OAuth 与第三方中转（如 `sub2api`）自动回退为标准 `function` 工具 `filesystem-apply_patch`，并在多轮回放时按 `function_call` / `function_call_output` 透传，避免中转端报 `Unsupported tool type: apply_patch`                                            |
+| Gemini    | `googleSearch`                          | 启用 Gemini 原生 Google Search Grounding                                                                                                                                                                                                                                                                                                           |
+| Anthropic | `anthropicWebSearch`                    | 启用 Anthropic 原生 `web_search_20250305` 服务端工具                                                                                                                                                                                                                                                                                               |
 
 实现锚点：`src/shared/nativeTools.ts`、`native/crates/snow-providers/src/native_tools.rs`、`src/renderer/components/sidebar/apiSettings/ApiSettingsFormFields.tsx`、`src/renderer/components/mainContent/chatInput/ModelSelector.tsx`。
 

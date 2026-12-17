@@ -13,14 +13,21 @@ use serde_json::Value;
 
 use super::super::database;
 use super::super::paths;
-use super::system_settings;
 use base64::Engine;
 
 mod crud;
+mod execution;
 mod migration;
+mod snapshot;
 
 pub use self::crud::*;
+pub use self::execution::save_execution_summary;
 pub use self::migration::*;
+pub use self::snapshot::{read_workflow_snapshot, save_workflow_snapshot};
+
+pub(crate) fn cleanup_snapshot_cache(connection: &mut rusqlite::Connection, db: &Path) {
+    snapshot::cleanup_cache(connection, db);
+}
 
 /// image_library 记录（服务层结构体，napi 结构体在 storage/mod.rs 门面层）
 #[derive(Debug, Clone)]
@@ -48,6 +55,10 @@ pub struct ImageLibraryRecord {
     pub poster_path: Option<String>,
     /// 关联会话 id
     pub conversation_id: Option<String>,
+    /// 生成时的预设快照；旧图、导入图及未选预设的图片为空。
+    pub profile_label: Option<String>,
+    pub profile_revision: Option<i64>,
+    pub has_workflow_snapshot: bool,
 }
 
 /// 相册记录（服务层结构体）。
@@ -71,6 +82,24 @@ pub struct ImageAlbumRecord {
 pub fn ensure_image_library_table(connection: &rusqlite::Connection) -> rusqlite::Result<()> {
     snow_storage::media_library::ensure_media_library_schema(connection)?;
 
+    // 旧图默认为 NULL。摘要与索引同行，单删、会话级联删除都不留独立记录。
+    for (column, kind) in [
+        ("profile_label", "TEXT"),
+        ("profile_revision", "INTEGER"),
+        ("workflow_hash", "TEXT"),
+    ] {
+        let exists: bool = connection.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('image_library') WHERE name = ?1)",
+            [column],
+            |row| row.get(0),
+        )?;
+        if !exists {
+            connection.execute_batch(&format!(
+                "ALTER TABLE image_library ADD COLUMN {column} {kind};"
+            ))?;
+        }
+    }
+
     // 幂等补列：image_albums.cover_image_id（手动封面）与 sort_order（拖拽排序）
     let has_cover_col: bool = connection
         .prepare("SELECT COUNT(*) FROM pragma_table_info('image_albums') WHERE name = 'cover_image_id'")?
@@ -89,32 +118,13 @@ pub fn ensure_image_library_table(connection: &rusqlite::Connection) -> rusqlite
         )?;
     }
 
-    Ok(())
+    snapshot::ensure_schema(connection)
 }
 
-/// 图片根目录：优先读取用户自定义路径（system_settings `image_library_dir`），
-/// 未设置或路径无效时回退到默认 `~/.snowapp/image`。跨平台一致
-/// （macOS / Windows / Linux 均解析到用户主目录），
-/// persist 时按 `root/YYYY-MM-DD/文件名` 落盘。
+/// 读取、写入和清理均以同一图库配置为准；自定义盘不可用时不回退到旧根。
 pub fn image_library_root() -> Result<PathBuf> {
-    let database_path = paths::database_file_path(&paths::app_storage_dir()?);
-    let custom_dir = system_settings::get_image_library_dir(&database_path).unwrap_or_default();
-    if !custom_dir.is_empty() {
-        let candidate = PathBuf::from(&custom_dir);
-        if fs::create_dir_all(&candidate).is_ok() {
-            return Ok(candidate);
-        }
-        // 自定义路径不可用，回退默认
-    }
-    let storage_dir = paths::app_storage_dir()?;
-    let image_dir = storage_dir.join("image");
-    fs::create_dir_all(&image_dir).map_err(|error| {
-        Error::from_reason(format!(
-            "Failed to create image library directory at '{}': {error}",
-            image_dir.display()
-        ))
-    })?;
-    Ok(image_dir)
+    let db = paths::database_file_path(&paths::app_storage_dir()?);
+    snow_storage::media_library::image_library_root_for(&db)
 }
 
 pub(crate) fn ext_for_mime(mime_type: &str) -> &'static str {
@@ -186,7 +196,15 @@ pub fn persist_generated_images(
     provider: &str,
     blocks: &mut [Value],
 ) -> Result<Vec<String>> {
-    let root = image_library_root()?;
+    // 即使目录初始化失败或块已有路径，也不信任输入携带的入库标记。
+    if provider == "comfyui" {
+        for object in blocks.iter_mut().filter_map(Value::as_object_mut) {
+            object.remove(execution::INSERTED_ID);
+        }
+    }
+    // 查根、落盘和索引必须在同一次持锁期间完成，不能先取旧根再等迁移提交。
+    let _guard = migration::mutation_guard()?;
+    let root = migration::configured_root(database_path)?;
     let date_dir = chrono::Local::now().format("%Y-%m-%d").to_string();
     let target_dir = root.join(&date_dir);
     fs::create_dir_all(&target_dir).map_err(|error| {
@@ -231,7 +249,16 @@ pub fn persist_generated_images(
             ext_for_mime(&mime_type)
         );
         let abs_path = target_dir.join(&file_name);
-        if let Err(error) = fs::write(&abs_path, &bytes) {
+        let write = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&abs_path)
+            .and_then(|mut file| {
+                use std::io::Write;
+                file.write_all(&bytes)?;
+                file.sync_all()
+            });
+        if let Err(error) = write {
             // 落盘失败：保留 base64 块，不阻断生成结果返回
             eprintln!(
                 "[image-library] failed to persist image '{}': {error}",
@@ -243,6 +270,7 @@ pub fn persist_generated_images(
         let relative_path = format!("image/{date_dir}/{file_name}");
         let (width, height) = probe_dimensions(&bytes, &mime_type);
 
+        let image_id = database::create_snowflake_id();
         let insert_result = database::open_connection(database_path).and_then(|connection| {
             connection.execute(
                 "INSERT INTO image_library (
@@ -250,7 +278,7 @@ pub fn persist_generated_images(
                    prompt, model, provider, media_kind, source_kind
                  ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 'image', 'mcp_imagegen')",
                 params![
-                    database::create_snowflake_id(),
+                    image_id,
                     relative_path,
                     file_name,
                     mime_type,
@@ -263,13 +291,20 @@ pub fn persist_generated_images(
                 ],
             )
         });
-        if let Err(error) = insert_result {
-            // 索引失败不影响展示（消息里 path 仍可读），仅记录
-            eprintln!("[image-library] failed to index image '{relative_path}': {error}");
-        }
-
         // 改写块：去掉 base64，保留图库相对路径，并附带磁盘绝对路径
         let mut rewritten = serde_json::Map::new();
+        match insert_result {
+            Ok(1) if provider == "comfyui" => {
+                // 只有本次新建成功的记录才可关联。由 save_execution_summary 消费。
+                rewritten.insert(execution::INSERTED_ID.to_string(), Value::String(image_id));
+            }
+            Ok(1) => {}
+            failed => {
+                // 迁移只枚举索引。若写库失败，不把仅存于旧根的孤儿路径写回消息。
+                eprintln!("[image-library] failed to index image '{relative_path}': {failed:?}");
+                continue;
+            }
+        }
         rewritten.insert("type".to_string(), Value::String("image".to_string()));
         rewritten.insert("path".to_string(), Value::String(relative_path.clone()));
         rewritten.insert(

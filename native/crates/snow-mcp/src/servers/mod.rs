@@ -3,6 +3,7 @@ pub use snow_tools::servers::app_logs;
 pub mod bash;
 pub mod browser;
 pub mod codebase;
+pub mod comfyui;
 pub mod computer_use;
 pub mod config;
 pub mod context_recall;

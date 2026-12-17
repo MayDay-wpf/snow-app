@@ -20,10 +20,10 @@ use std::path::Path;
 use napi::bindgen_prelude::*;
 use serde_json::{json, Map, Value};
 
+use crate::storage::services::image_library::set_image_library_dir_checked;
 use crate::storage::services::system_settings::{
     get_auto_format, get_image_library_dir, get_lite_mode, get_system_setting_value,
-    get_tool_correction, set_auto_format, set_image_library_dir, set_lite_mode,
-    set_system_setting, set_tool_correction,
+    get_tool_correction, set_auto_format, set_lite_mode, set_system_setting, set_tool_correction,
 };
 
 const TOOL_GET: &str = "get";
@@ -148,7 +148,8 @@ fn all_keys() -> Vec<Value> {
         json!({ "key": TERMINAL_KEY, "type": "object", "sensitive": false, "readOnly": false }),
         json!({ "key": PROXY_BROWSER_KEY, "type": "object", "sensitive": false, "readOnly": false }),
         json!({ "key": BLOCKED_PATTERNS_KEY, "type": "array", "sensitive": false, "readOnly": false }),
-        json!({ "key": IMAGE_LIBRARY_DIR_KEY, "type": "string", "sensitive": false, "readOnly": false }),
+        json!({ "key": IMAGE_LIBRARY_DIR_KEY, "type": "string", "sensitive": false, "readOnly": false,
+            "note": "Changing or resetting a nonempty library directory requires migration in the app UI." }),
         json!({ "key": YOLO_MODE_KEY, "type": "boolean", "sensitive": false, "readOnly": true }),
     ]
 }
@@ -214,7 +215,7 @@ fn write_setting(db_path: &Path, key: &str, value: &Value) -> Result<Value> {
                         .to_string(),
                 )
             })?;
-            set_image_library_dir(db_path, dir.trim())?;
+            set_image_library_dir_checked(db_path, Some(dir))?;
         }
         YOLO_MODE_KEY => {
             return Err(Error::new(Status::InvalidArg, YOLO_MODE_NOTE.to_string()));

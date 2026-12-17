@@ -102,6 +102,8 @@ pub struct EmbeddingModelEntry {
     pub model_name: String,
     pub base_url: String,
     pub api_key: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub request_options: Option<serde_json::Value>,
     /// 0 = 不传 dimensions 参数。
     pub dimensions: i32,
     /// 单块最大输入 token；分块按其 80% 切分。
@@ -118,6 +120,7 @@ impl Default for EmbeddingModelEntry {
             model_name: String::new(),
             base_url: String::new(),
             api_key: String::new(),
+            request_options: None,
             dimensions: 0,
             context_length: DEFAULT_EMBEDDING_CONTEXT_LENGTH,
             enabled: true,
@@ -133,6 +136,7 @@ impl EmbeddingModelEntry {
         self.name = non_empty_or(&self.name, &self.model_name);
         self.base_url = self.base_url.trim().to_string();
         self.api_key = self.api_key.trim().to_string();
+        self.request_options = self.request_options.filter(Value::is_object);
         self.dimensions = self.dimensions.max(0);
         self.context_length = positive_or(self.context_length, DEFAULT_EMBEDDING_CONTEXT_LENGTH);
         self
@@ -149,6 +153,8 @@ pub struct RerankingModelEntry {
     pub model_name: String,
     pub base_url: String,
     pub api_key: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub request_options: Option<serde_json::Value>,
     pub context_length: i32,
     pub enabled: bool,
 }
@@ -161,6 +167,7 @@ impl Default for RerankingModelEntry {
             model_name: String::new(),
             base_url: String::new(),
             api_key: String::new(),
+            request_options: None,
             context_length: DEFAULT_RERANKING_CONTEXT_LENGTH,
             enabled: true,
         }
@@ -174,6 +181,7 @@ impl RerankingModelEntry {
         self.name = non_empty_or(&self.name, &self.model_name);
         self.base_url = self.base_url.trim().to_string();
         self.api_key = self.api_key.trim().to_string();
+        self.request_options = self.request_options.filter(Value::is_object);
         self.context_length = positive_or(self.context_length, DEFAULT_RERANKING_CONTEXT_LENGTH);
         self
     }
@@ -193,6 +201,8 @@ pub struct DecisionModelEntry {
     pub base_url_mode: String,
     pub model: String,
     pub api_key: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub request_options: Option<serde_json::Value>,
     pub enabled: bool,
 }
 
@@ -206,6 +216,7 @@ impl Default for DecisionModelEntry {
             base_url_mode: BASE_URL_MODE_AUTO.to_string(),
             model: String::new(),
             api_key: String::new(),
+            request_options: None,
             enabled: true,
         }
     }
@@ -220,6 +231,10 @@ impl DecisionModelEntry {
             _ => DECISION_PROVIDER_TYPESAFE,
         }
         .to_string();
+        self.request_options = self.request_options.filter(Value::is_object);
+        if let Some(Value::Object(options)) = &mut self.request_options {
+            options.remove("baseUrlMode");
+        }
         self.base_url_mode = if self.base_url_mode.trim() == BASE_URL_MODE_CUSTOM {
             BASE_URL_MODE_CUSTOM.to_string()
         } else {
@@ -311,6 +326,7 @@ pub fn ensure_model_tables(connection: &Connection) -> rusqlite::Result<()> {
            context_length INTEGER NOT NULL DEFAULT 8192,
            enabled INTEGER NOT NULL DEFAULT 1,
            sort_order INTEGER NOT NULL DEFAULT 0,
+           request_options_json TEXT,
            {HEALTH_COLUMNS},
            created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
            updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
@@ -326,6 +342,7 @@ pub fn ensure_model_tables(connection: &Connection) -> rusqlite::Result<()> {
            context_length INTEGER NOT NULL DEFAULT 4096,
            enabled INTEGER NOT NULL DEFAULT 1,
            sort_order INTEGER NOT NULL DEFAULT 0,
+           request_options_json TEXT,
            {HEALTH_COLUMNS},
            created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
            updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
@@ -342,11 +359,13 @@ pub fn ensure_model_tables(connection: &Connection) -> rusqlite::Result<()> {
            api_key TEXT NOT NULL DEFAULT '',
            enabled INTEGER NOT NULL DEFAULT 1,
            sort_order INTEGER NOT NULL DEFAULT 0,
+           request_options_json TEXT,
            {HEALTH_COLUMNS},
            created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
            updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
          );"
-    ))
+    ))?;
+    migration::ensure_request_options(connection)
 }
 
 fn with_connection<T>(
@@ -365,6 +384,13 @@ fn with_connection<T>(
 
 const ORDER_BY: &str = "ORDER BY sort_order ASC, created_at ASC, id ASC";
 
+fn request_options_from_row(row: &Row<'_>) -> rusqlite::Result<Option<Value>> {
+    let raw = row.get_ref("request_options_json")?;
+    Ok(raw.as_str().ok()
+        .and_then(|text| serde_json::from_str::<Value>(text).ok())
+        .filter(Value::is_object))
+}
+
 fn embedding_from_row(row: &Row<'_>) -> rusqlite::Result<EmbeddingModelEntry> {
     Ok(EmbeddingModelEntry {
         id: row.get(0)?,
@@ -376,6 +402,7 @@ fn embedding_from_row(row: &Row<'_>) -> rusqlite::Result<EmbeddingModelEntry> {
         dimensions: row.get(6)?,
         context_length: row.get(7)?,
         enabled: row.get::<_, i64>(8)? != 0,
+        request_options: request_options_from_row(row)?,
     })
 }
 
@@ -388,6 +415,7 @@ fn reranking_from_row(row: &Row<'_>) -> rusqlite::Result<RerankingModelEntry> {
         api_key: row.get(4)?,
         context_length: row.get(5)?,
         enabled: row.get::<_, i64>(6)? != 0,
+        request_options: request_options_from_row(row)?,
     })
 }
 
@@ -401,6 +429,7 @@ fn decision_from_row(row: &Row<'_>) -> rusqlite::Result<DecisionModelEntry> {
         model: row.get(5)?,
         api_key: row.get(6)?,
         enabled: row.get::<_, i64>(7)? != 0,
+        request_options: request_options_from_row(row)?,
     })
 }
 
@@ -409,7 +438,7 @@ pub fn list_embedding_models_with_connection(
 ) -> rusqlite::Result<Vec<EmbeddingModelEntry>> {
     let mut statement = connection.prepare(&format!(
         "SELECT model_id, name, embedding_type, model_name, base_url, api_key, dimensions,
-                context_length, enabled
+                context_length, enabled, request_options_json
          FROM embedding_models {ORDER_BY}"
     ))?;
     let rows = statement.query_map([], embedding_from_row)?;
@@ -420,7 +449,8 @@ pub fn list_reranking_models_with_connection(
     connection: &Connection,
 ) -> rusqlite::Result<Vec<RerankingModelEntry>> {
     let mut statement = connection.prepare(&format!(
-        "SELECT model_id, name, model_name, base_url, api_key, context_length, enabled
+        "SELECT model_id, name, model_name, base_url, api_key, context_length, enabled,
+                request_options_json
          FROM reranking_models {ORDER_BY}"
     ))?;
     let rows = statement.query_map([], reranking_from_row)?;
@@ -431,7 +461,8 @@ pub fn list_decision_models_with_connection(
     connection: &Connection,
 ) -> rusqlite::Result<Vec<DecisionModelEntry>> {
     let mut statement = connection.prepare(&format!(
-        "SELECT model_id, name, provider, base_url, base_url_mode, model, api_key, enabled
+        "SELECT model_id, name, provider, base_url, base_url_mode, model, api_key, enabled,
+                request_options_json
          FROM decision_models {ORDER_BY}"
     ))?;
     let rows = statement.query_map([], decision_from_row)?;
@@ -562,9 +593,10 @@ pub fn upsert_embedding_model_with_connection(
     connection.execute(
         "INSERT INTO embedding_models (
            id, model_id, name, embedding_type, model_name, base_url, api_key, dimensions,
-           context_length, enabled, sort_order
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+           context_length, enabled, sort_order, request_options_json
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
          ON CONFLICT(model_id) DO UPDATE SET
+           request_options_json = excluded.request_options_json,
            name = excluded.name,
            embedding_type = excluded.embedding_type,
            model_name = excluded.model_name,
@@ -586,6 +618,7 @@ pub fn upsert_embedding_model_with_connection(
             model.context_length,
             i64::from(model.enabled),
             sort_order,
+            model.request_options.as_ref().map(Value::to_string),
         ],
     )?;
     Ok(model)
@@ -602,9 +635,11 @@ pub fn upsert_reranking_model_with_connection(
     let sort_order = next_sort_order(connection, RegisteredModelKind::Reranking)?;
     connection.execute(
         "INSERT INTO reranking_models (
-           id, model_id, name, model_name, base_url, api_key, context_length, enabled, sort_order
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+           id, model_id, name, model_name, base_url, api_key, context_length, enabled, sort_order,
+           request_options_json
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
          ON CONFLICT(model_id) DO UPDATE SET
+           request_options_json = excluded.request_options_json,
            name = excluded.name,
            model_name = excluded.model_name,
            base_url = excluded.base_url,
@@ -622,6 +657,7 @@ pub fn upsert_reranking_model_with_connection(
             model.context_length,
             i64::from(model.enabled),
             sort_order,
+            model.request_options.as_ref().map(Value::to_string),
         ],
     )?;
     Ok(model)
@@ -638,9 +674,11 @@ pub fn upsert_decision_model_with_connection(
     let sort_order = next_sort_order(connection, RegisteredModelKind::Decision)?;
     connection.execute(
         "INSERT INTO decision_models (
-           id, model_id, name, provider, base_url, base_url_mode, model, api_key, enabled, sort_order
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+           id, model_id, name, provider, base_url, base_url_mode, model, api_key, enabled, sort_order,
+           request_options_json
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
          ON CONFLICT(model_id) DO UPDATE SET
+           request_options_json = excluded.request_options_json,
            name = excluded.name,
            provider = excluded.provider,
            base_url = excluded.base_url,
@@ -660,6 +698,7 @@ pub fn upsert_decision_model_with_connection(
             model.api_key,
             i64::from(model.enabled),
             sort_order,
+            model.request_options.as_ref().map(Value::to_string),
         ],
     )?;
     Ok(model)

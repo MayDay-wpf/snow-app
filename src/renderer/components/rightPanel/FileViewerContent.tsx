@@ -51,6 +51,7 @@ import type {
   CodeSearchMarks,
 } from "./fileViewer/codeMirrorSupport";
 import type { EditorState } from "@codemirror/state";
+import { EditorView } from "@codemirror/view";
 import { rightPanelEvents } from "./rightPanelEvents";
 import {
   FileReviewPanel,
@@ -368,6 +369,42 @@ export function FileViewerContent({
 
   // 只读代码视图（查看模式）的命令式接口。
   const viewerRef = useRef<CodeViewerHandle | null>(null);
+  const zoomPercent = useRef(100);
+  const bindViewerZoom = useCallback((body: HTMLDivElement | null) => {
+    if (!body) return;
+    const applyZoom = () => {
+      body.style.setProperty(
+        "--file-viewer-zoom",
+        String(zoomPercent.current / 100),
+      );
+      // 字号改变后重新测量行高，避免选区错位。
+      const editor = body.querySelector<HTMLElement>(
+        ".file-viewer-cm .cm-editor",
+      );
+      if (editor) EditorView.findFromDOM(editor)?.requestMeasure();
+    };
+    applyZoom();
+    const onWheel = (event: WheelEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || !event.deltaY) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const unit =
+        event.deltaMode === WheelEvent.DOM_DELTA_LINE
+          ? 16
+          : event.deltaMode === WheelEvent.DOM_DELTA_PAGE
+            ? 100
+            : 1;
+      const next = Math.max(
+        50,
+        Math.min(300, zoomPercent.current - (event.deltaY * unit) / 10),
+      );
+      if (next === zoomPercent.current) return;
+      zoomPercent.current = next;
+      applyZoom();
+    };
+    body.addEventListener("wheel", onWheel, { capture: true, passive: false });
+    return () => body.removeEventListener("wheel", onWheel, true);
+  }, []);
 
   // ===== 文内搜索（Ctrl/Cmd+F）相关 =====
   // 文件区持有焦点时 openSearch 快捷键被接管为文内搜索（scoped 拦截），
@@ -2060,7 +2097,7 @@ export function FileViewerContent({
             </button>
           </div>
         ) : null}
-        <div className="file-viewer-body">
+        <div className="file-viewer-body" ref={bindViewerZoom}>
           {previewMode === "text" ? (
             textError && !textLoading ? (
               <PreviewUnavailable
@@ -2524,7 +2561,7 @@ export function FileViewerContent({
           } as React.CSSProperties
         }
       >
-        <div className="file-viewer-body">
+        <div className="file-viewer-body" ref={bindViewerZoom}>
           {isImage && !isSvg && (
             <div className="file-viewer-image-container">
               <img

@@ -19,6 +19,29 @@ const LEGACY_RERANKING_MODELS_CODE: &str = "reranking_models";
 const LEGACY_DECISION_MODELS_CODE: &str = "decision_models";
 const LEGACY_MODEL_HEALTH_CODE: &str = "model_health";
 
+/// 旧表原地补列，不改排序和自检结果。
+pub(super) fn ensure_request_options(connection: &Connection) -> rusqlite::Result<()> {
+    for kind in [
+        RegisteredModelKind::Embedding,
+        RegisteredModelKind::Reranking,
+        RegisteredModelKind::Decision,
+    ] {
+        let table = kind.table();
+        let exists: bool = connection.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info(?1) WHERE name = 'request_options_json')",
+            [table],
+            |row| row.get(0),
+        )?;
+        if !exists {
+            connection.execute(
+                &format!("ALTER TABLE {table} ADD COLUMN request_options_json TEXT"),
+                [],
+            )?;
+        }
+    }
+    Ok(())
+}
+
 fn delete_setting(connection: &Connection, setting_code: &str) -> rusqlite::Result<()> {
     connection.execute(
         "DELETE FROM system_settings WHERE setting_code = ?1",

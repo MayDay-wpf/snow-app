@@ -62,6 +62,10 @@ const trackPointerMove = (): void => {
   );
 };
 
+/** 去掉历史数据里冗余的 (fork) 后缀（分支图标已表达从属关系） */
+const stripForkTitleSuffix = (name: string): string =>
+  name.replace(/\s*[（(]\s*fork\s*[)）]\s*$/i, "").trim();
+
 type ChatItemProps = {
   conversation: ChatConversationRecord;
   /** 会话绑定的 Git 工作树（仅非主工作树展示分支标识）。 */
@@ -75,6 +79,10 @@ type ChatItemProps = {
   /** 运行中（流式/待确认）：多选模式下不参与选择，不渲染复选框 */
   isRunning?: boolean;
   showPinBadge?: boolean;
+  /** 直接 fork 分支数（>0 时与子代理/Workflow 共用展开按钮） */
+  forkBranchCount?: number;
+  /** 父会话已不存在：降级顶层展示并标注 */
+  forkParentMissing?: boolean;
   subAgentConversations?: ChatConversationRecord[];
   /** 子代理中待用户确认（提问/工具授权）的会话 id 集合 */
   subAgentAttentionRequiredIds?: Set<string>;
@@ -115,6 +123,8 @@ export function ChatItem({
   isCompleted = false,
   isRunning = false,
   showPinBadge = false,
+  forkBranchCount = 0,
+  forkParentMissing = false,
   subAgentConversations = [],
   subAgentAttentionRequiredIds = new Set<string>(),
   isWorkflow = false,
@@ -163,8 +173,19 @@ export function ChatItem({
 
   const hasSubAgents = subAgentConversations.length > 0;
 
+  const isPinned = conversation.status === "pin";
+  const isForked = conversation.forkedFromConversationId !== "";
+  const rawDisplayName =
+    conversation.summary ||
+    conversation.title ||
+    t("sidebar.untitledChat", { defaultValue: "Untitled" });
+  // 分支图标已表达从属关系，历史标题里的 (fork) 后缀在展示层去掉
+  const displayName = isForked
+    ? stripForkTitleSuffix(rawDisplayName) || rawDisplayName
+    : rawDisplayName;
+
   const handleRenameStart = (): void => {
-    setEditingValue(conversation.summary || conversation.title || "");
+    setEditingValue(displayName);
     isSubmittingRef.current = false;
     cancelledRef.current = false;
     setIsEditing(true);
@@ -177,7 +198,7 @@ export function ChatItem({
     isSubmittingRef.current = true;
 
     const trimmed = editingValue.trim();
-    const original = conversation.summary || conversation.title || "";
+    const original = displayName;
 
     if (!trimmed) {
       setEditingValue(original);
@@ -221,15 +242,9 @@ export function ChatItem({
     }
   };
 
-  const isPinned = conversation.status === "pin";
   const hasAttentionRequiredSubAgent = subAgentConversations.some((sub) =>
     subAgentAttentionRequiredIds.has(sub.conversationId),
   );
-  const isForked = conversation.forkedFromConversationId !== "";
-  const displayName =
-    conversation.summary ||
-    conversation.title ||
-    t("sidebar.untitledChat", { defaultValue: "Untitled" });
   // 只标识非主工作树：主工作树等价于在项目根目录开发，逐行标注没有信息量。
   const worktreeBadge =
     worktree &&
@@ -268,6 +283,17 @@ export function ChatItem({
     locale,
     t,
   );
+  const forkCreatedLabel = isForked
+    ? formatTooltipTimeLabel(
+        parseDbTimestamp(conversation.createdAt),
+        locale,
+        t,
+      )
+    : "";
+  const showForkMeta =
+    !isEditing &&
+    isForked &&
+    (conversation.forkMessageCount > 0 || forkParentMissing);
   // 拖拽、编辑、多选、弹窗和菜单打开期间不显示悬浮详情，避免遮挡操作
   const showHoverTooltip =
     isHovered &&
@@ -411,7 +437,7 @@ export function ChatItem({
     onToggleTree?.();
   };
 
-  const hasTreeChildren = hasSubAgents || isWorkflow;
+  const hasTreeChildren = hasSubAgents || isWorkflow || forkBranchCount > 0;
 
   const handleOpenInNewWindow = (): void => {
     openConversationInNewWindow(conversation, displayName).catch(
@@ -635,6 +661,25 @@ export function ChatItem({
                 </span>
               ) : null}
             </div>
+            {showForkMeta ? (
+              <div className="chat-item-fork-meta">
+                {conversation.forkMessageCount > 0 ? (
+                  <span className="chat-item-fork-point">
+                    {t("sidebar.forkPointFrom", {
+                      defaultValue: "Forked from message {{count}}",
+                      values: { count: conversation.forkMessageCount },
+                    })}
+                  </span>
+                ) : null}
+                {forkParentMissing ? (
+                  <span className="chat-item-fork-missing">
+                    {t("sidebar.forkOriginDeleted", {
+                      defaultValue: "Original conversation deleted",
+                    })}
+                  </span>
+                ) : null}
+              </div>
+            ) : null}
           </>
         )}
       </div>
@@ -738,6 +783,47 @@ export function ChatItem({
                     {t("sidebar.chatMessagesCount", {
                       defaultValue: "{{count}} message(s)",
                       values: { count: conversation.messageCount },
+                    })}
+                  </span>
+                </div>
+              ) : null}
+              {isForked ? (
+                <div className="chat-item-tooltip-fork">
+                  <span className="chat-item-tooltip-kind forked">
+                    <GitFork size={11} aria-hidden="true" />
+                    {conversation.forkMessageCount > 0
+                      ? t("sidebar.forkPointFrom", {
+                          defaultValue: "Forked from message {{count}}",
+                          values: { count: conversation.forkMessageCount },
+                        })
+                      : t("sidebar.forkBranch", {
+                          defaultValue: "Branch conversation",
+                        })}
+                  </span>
+                  {forkParentMissing ? (
+                    <span className="chat-item-tooltip-fork-missing">
+                      {t("sidebar.forkOriginDeleted", {
+                        defaultValue: "Original conversation deleted",
+                      })}
+                    </span>
+                  ) : null}
+                  {forkCreatedLabel ? (
+                    <span className="chat-item-tooltip-fork-time">
+                      {t("sidebar.forkedAt", {
+                        defaultValue: "Forked {{time}}",
+                        values: { time: forkCreatedLabel },
+                      })}
+                    </span>
+                  ) : null}
+                </div>
+              ) : null}
+              {forkBranchCount > 0 ? (
+                <div className="chat-item-tooltip-kinds">
+                  <span className="chat-item-tooltip-kind forked">
+                    <GitFork size={11} aria-hidden="true" />
+                    {t("sidebar.forkBranchesCount", {
+                      defaultValue: "{{count}} branch conversation(s)",
+                      values: { count: forkBranchCount },
                     })}
                   </span>
                 </div>

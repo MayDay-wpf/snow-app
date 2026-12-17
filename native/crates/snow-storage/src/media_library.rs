@@ -11,8 +11,7 @@ use base64::Engine;
 use napi::bindgen_prelude::*;
 use rusqlite::params;
 
-use snow_storage_core::{database, system_settings};
-use snow_support::app_paths;
+use snow_storage_core::database;
 
 /// Metadata attached when persisting a media asset to `image_library`.
 pub struct PersistMediaMeta<'a> {
@@ -103,28 +102,32 @@ pub fn ensure_media_library_schema(connection: &rusqlite::Connection) -> rusqlit
     Ok(())
 }
 
-/// Resolve the image library root directory for a given `database_path`.
-///
-/// Prefers the configured `image_library_dir` system setting if non-empty and writable,
-/// otherwise uses `<database_path.parent()>/image` (so production `~/.snowapp/snowapp.db`
-/// maps to `~/.snowapp/image` while isolated test DBs stay in their temp directories),
-/// falling back to `app_storage_dir()/image`.
-pub fn image_library_root_for(database_path: &Path) -> Result<PathBuf> {
-    if let Ok(custom_dir) = system_settings::get_image_library_dir(database_path) {
-        let trimmed = custom_dir.trim();
-        if !trimmed.is_empty() {
-            let candidate = PathBuf::from(trimmed);
-            if fs::create_dir_all(&candidate).is_ok() {
-                return Ok(candidate);
-            }
-        }
+/// All image writers acquire this before resolving a directory or starting a transaction.
+pub fn mutation_guard() -> Result<std::sync::MutexGuard<'static, ()>> {
+    static MUTATION: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    MUTATION
+        .lock()
+        .map_err(|_| Error::from_reason("Image library lock unavailable; restart and retry"))
+}
+
+/// Never redirect writes or migration recovery to a different root if settings
+/// are unreadable. Only an absent row in an initialized database means default.
+pub fn configured_image_root(db: &Path) -> Result<PathBuf> {
+    use rusqlite::OptionalExtension;
+    let custom: Option<String> = database::open_connection(db).and_then(|connection| {
+        connection.query_row("SELECT setting_value FROM system_settings WHERE setting_code = 'image_library_dir'", [], |row| row.get(0)).optional()
+    }).map_err(|error| database::database_error(db, "read image library root", error))?;
+    if let Some(path) = custom.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        return Ok(PathBuf::from(path));
     }
+    db.parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .map(|p| p.join("image"))
+        .ok_or_else(|| Error::from_reason("Missing image library database directory"))
+}
 
-    let image_dir = match database_path.parent().filter(|p| !p.as_os_str().is_empty()) {
-        Some(parent) => parent.join("image"),
-        None => app_paths::app_storage_dir()?.join("image"),
-    };
-
+pub fn image_library_root_for(database_path: &Path) -> Result<PathBuf> {
+    let image_dir = configured_image_root(database_path)?;
     fs::create_dir_all(&image_dir).map_err(|error| {
         Error::from_reason(format!(
             "Failed to create image library directory at '{}': {error}",
@@ -227,6 +230,7 @@ pub fn persist_data_url_to_library(
         return Ok(None);
     };
 
+    let _guard = mutation_guard()?;
     let root = image_library_root_for(database_path)?;
     let date_dir = chrono::Local::now().format("%Y-%m-%d").to_string();
     let target_dir = root.join(&date_dir);
@@ -377,6 +381,9 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("snow-media-lib-{name}-{nanos}"));
         fs::create_dir_all(&dir).unwrap();
         let db = dir.join("snowapp.db");
+        database::open_connection(&db).unwrap().execute_batch(
+            "CREATE TABLE system_settings(setting_code TEXT PRIMARY KEY, setting_value TEXT NOT NULL);"
+        ).unwrap();
         (dir, db)
     }
 

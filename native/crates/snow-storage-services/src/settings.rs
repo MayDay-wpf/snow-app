@@ -18,6 +18,13 @@ pub fn set_system_setting(
     setting_value: String,
 ) -> Result<()> {
     let database_path = ensure_database_file()?;
+    // 旧版通用设置 API 也可写入图库根；和专用 setter 共用迁移检查。
+    if setting_code == services::image_library::IMAGE_LIBRARY_DIR_CODE {
+        return services::image_library::set_image_library_dir_checked(
+            &database_path,
+            Some(&setting_value),
+        );
+    }
     services::system_settings::set_system_setting(
         &database_path,
         &setting_name,
@@ -28,6 +35,9 @@ pub fn set_system_setting(
 
 pub fn delete_system_setting(setting_code: String) -> Result<()> {
     let database_path = ensure_database_file()?;
+    if setting_code == services::image_library::IMAGE_LIBRARY_DIR_CODE {
+        return services::image_library::set_image_library_dir_checked(&database_path, None);
+    }
     services::system_settings::delete_system_setting(&database_path, &setting_code)
 }
 
@@ -300,10 +310,10 @@ pub fn get_image_library_dir() -> Result<String> {
     services::system_settings::get_image_library_dir(&database_path)
 }
 
-/// 设置图库自定义保存目录（传入空字符串重置为默认目录）。
+/// 空库或同路径可直接设置（空字符串重置为默认目录）；有数据时须走迁移。
 pub fn set_image_library_dir(dir: String) -> Result<()> {
     let database_path = ensure_database_file()?;
-    services::system_settings::set_image_library_dir(&database_path, &dir)
+    services::image_library::set_image_library_dir_checked(&database_path, Some(&dir))
 }
 
 // ===== Keyboard shortcuts =====

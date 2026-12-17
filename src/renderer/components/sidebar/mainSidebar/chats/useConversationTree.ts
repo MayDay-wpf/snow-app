@@ -3,6 +3,11 @@ import type { RefObject } from "react";
 
 import type { ChatConversationRecord } from "../../../../../preload";
 import type { SubAgentSessionEvent } from "../../../mainContent/chatMessages/utils/conversationTypes";
+import {
+  expandForkGroups,
+  setForkGroupExpanded,
+  useForkGroupExpansion,
+} from "./useForkGroupExpansion";
 
 type SubAgentMap = Record<string, ChatConversationRecord[]>;
 
@@ -79,6 +84,8 @@ export function useConversationTree({
     expandedWorkflowNodeConversationIds,
     setExpandedWorkflowNodeConversationIds,
   ] = useState<Set<string>>(() => new Set());
+  // fork 分支组与子代理/Workflow 节点共用同一套会话树展开状态（展开按钮一致）
+  const { expandedIds: expandedForkConversationIds } = useForkGroupExpansion();
 
   // workflow 节点会话 id 集合的稳定 key：节点创建/更新时触发子代理重查
   const workflowNodeIdsKey = useMemo(() => {
@@ -462,15 +469,20 @@ export function useConversationTree({
     }
   }, [subAgentMap, workflowNodeMap]);
 
-  /** 会话树（Workflow 节点 + 子代理）是否已展开：两者共用单一展开按钮 */
+  /** 会话树（Workflow 节点 + 子代理 + fork 分支）是否已展开：共用单一展开按钮 */
   const isConversationTreeExpanded = useCallback(
     (conversationId: string): boolean =>
       expandedWorkflowConversationIds.has(conversationId) ||
-      expandedSubAgentConversationIds.has(conversationId),
-    [expandedSubAgentConversationIds, expandedWorkflowConversationIds],
+      expandedSubAgentConversationIds.has(conversationId) ||
+      expandedForkConversationIds.has(conversationId),
+    [
+      expandedSubAgentConversationIds,
+      expandedForkConversationIds,
+      expandedWorkflowConversationIds,
+    ],
   );
 
-  /** 展开/收起会话树：Workflow 节点面板与子代理面板同时切换 */
+  /** 展开/收起会话树：Workflow 节点、子代理面板与 fork 分支组同时切换 */
   const handleToggleConversationTree = useCallback(
     (conversationId: string): void => {
       const isExpanded = isConversationTreeExpanded(conversationId);
@@ -492,8 +504,27 @@ export function useConversationTree({
         }
         return next;
       });
+      setForkGroupExpanded(conversationId, !isExpanded);
     },
     [isConversationTreeExpanded],
+  );
+
+  /** 自动展开指定会话树（激活/运行中的子会话提升父级时使用） */
+  const expandConversationTree = useCallback(
+    (conversationIds: string[]): void => {
+      if (conversationIds.length === 0) {
+        return;
+      }
+      const ids = new Set(conversationIds);
+      setExpandedWorkflowConversationIds((prev) =>
+        mergeConversationIds(prev, ids),
+      );
+      setExpandedSubAgentConversationIds((prev) =>
+        mergeConversationIds(prev, ids),
+      );
+      expandForkGroups(conversationIds);
+    },
+    [],
   );
 
   /** 展开/收起 Workflow 节点会话的子代理列表 */
@@ -520,6 +551,7 @@ export function useConversationTree({
     expandedWorkflowNodeConversationIds,
     isConversationTreeExpanded,
     handleToggleConversationTree,
+    expandConversationTree,
     handleToggleWorkflowNode,
   };
 }

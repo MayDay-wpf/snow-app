@@ -4,8 +4,8 @@ import type { PluginLocalizedMap } from "./types";
 /** 市场分类：面板插件 / 工具插件 / 脚本插件 / OAuth 登录插件。 */
 export type MarketCategory = "panel" | "tool" | "script" | "oauth";
 
-/** 市场标签页：四个官方分类 + 社区通道（GitHub `snow-plugins` 主题检索）。 */
-export type MarketTab = MarketCategory | "community";
+/** 市场标签页：全部（四个官方分类合集，不含社区）+ 四个官方分类 + 社区通道（GitHub `snow-plugins` 主题检索）。 */
+export type MarketTab = "all" | MarketCategory | "community";
 
 /** 市场条目的结构化字段（与市场索引仓库 registry.json 对应）。 */
 export type MarketPluginEntry = {

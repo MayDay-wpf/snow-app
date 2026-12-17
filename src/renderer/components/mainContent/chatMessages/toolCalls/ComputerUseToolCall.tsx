@@ -169,6 +169,7 @@ const buildArgsSummary = (
     typeof args[key] === "string" ? (args[key] as string) : "";
 
   const point = (xKey: string, yKey: string): string | null => {
+    if (xKey === "x" && str("ref")) return `ref ${str("ref")}`;
     const x = num(xKey);
     const y = num(yKey);
     return x !== undefined || y !== undefined
@@ -178,7 +179,13 @@ const buildArgsSummary = (
 
   const action = str("action");
 
+  const windowId = str("windowId");
+  if (windowId) {
+    const target = str("ref");
+    return `${action} · ${windowId}${target ? ` · ref ${target}` : ""}`;
+  }
   if (toolName === "computer-use-screen") {
+    if (action === "windows") return action;
     if (action === "screenshot") {
       const display = num("display");
       const hasRegion = isRecord(args.region);

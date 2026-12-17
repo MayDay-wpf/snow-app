@@ -1,5 +1,5 @@
 import { Loader2 } from "lucide-react";
-import { useCallback, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 
 import type {
   ChatConversationRecord,
@@ -8,11 +8,7 @@ import type {
 import { useI18n } from "../../../i18n";
 import { AutoDismissNotice } from "../../AutoDismissNotice";
 import { useChatConversationContext } from "../../mainContent/chatMessages";
-import {
-  groupConversationsByTime,
-  isLastTimeGroupCollapsed,
-  type TimeGroup,
-} from "./chatTimeGroup";
+import { isLastTimeGroupCollapsed, type TimeGroup } from "./chatTimeGroup";
 import { ArchivedChatHeader } from "./chats/ArchivedChatHeader";
 import { ArchivedChatList } from "./chats/ArchivedChatList";
 import {
@@ -28,6 +24,19 @@ import { ChatTimeGroupList } from "./chats/ChatTimeGroupList";
 import { ChatImportProgress } from "./chats/ChatImportProgress";
 import { ChatsSectionDialogs } from "./chats/ChatsSectionDialogs";
 import { ChatsSectionHeader } from "./chats/ChatsSectionHeader";
+import {
+  EMPTY_FORK_ROW,
+  forkRowViewOf,
+  type ForkRowView,
+} from "./chats/forkRowView";
+import {
+  buildForkForest,
+  collectForkExpandedAncestorIds,
+  flattenForkConversations,
+  groupForkForestByTime,
+  type ForkForest,
+  type ForkNode,
+} from "./chats/forkTree";
 import { useArchivedConversations } from "./chats/useArchivedConversations";
 import { useChatConversationList } from "./chats/useChatConversationList";
 import { useChatImport } from "./chats/useChatImport";
@@ -130,7 +139,7 @@ export function WorkspaceChatsSection({
       orderedGroups
         .filter((group) => layout.collapsedGroupKeys[group.key] !== true)
         .flatMap((group) =>
-          group.conversations.map(
+          (group.memberConversations ?? group.conversations).map(
             (conversation) => conversation.conversationId,
           ),
         ),
@@ -206,30 +215,89 @@ export function WorkspaceChatsSection({
     handleSelectChildConversation,
   } = interactions;
 
+  const knownConversationIds = useMemo(
+    () =>
+      new Set([
+        ...pinned.pinnedConversations.map((c) => c.conversationId),
+        ...list.conversations.map((c) => c.conversationId),
+      ]),
+    [pinned.pinnedConversations, list.conversations],
+  );
+  const contentForest = useMemo(
+    () =>
+      buildForkForest(list.conversations, {
+        runningIds: runningConversationIds,
+        knownIds: knownConversationIds,
+        isComplete: !list.hasMore,
+      }),
+    [
+      list.conversations,
+      runningConversationIds,
+      knownConversationIds,
+      list.hasMore,
+    ],
+  );
+  const pinnedForest = useMemo(
+    () =>
+      buildForkForest(pinned.pinnedConversations, {
+        knownIds: knownConversationIds,
+        isComplete: true,
+      }),
+    [pinned.pinnedConversations, knownConversationIds],
+  );
+  // 与子代理树一致：激活/运行中的分支自动展开其 origin
+  const forkAutoExpandIds = useMemo(
+    () =>
+      collectForkExpandedAncestorIds(
+        [contentForest, pinnedForest],
+        activeConversationId,
+      ),
+    [contentForest, pinnedForest, activeConversationId],
+  );
+  useEffect(() => {
+    if (forkAutoExpandIds.length > 0) {
+      tree.expandConversationTree(forkAutoExpandIds);
+    }
+  }, [forkAutoExpandIds, tree.expandConversationTree]);
+
   // 运行中分组由顶部「运行中」区块（GlobalRunningSection）承载，这里只按
   // 真实流式/需关注状态取 running 分组并排除，避免重复渲染。注意不能用
   // surfacedConversationIds（含仅有子代理在跑的父会话）：那会把父会话从
   // 时间分组里吞掉，工作台左侧就再也看不到它的子代理 / 节点树。
-  const timeGroups = groupConversationsByTime(
-    list.conversations,
-    new Date(),
-    runningConversationIds,
-  );
+  const timeGroups = groupForkForestByTime(contentForest, new Date(), {
+    rootRunningIds: runningConversationIds,
+  });
   const rawContentGroups = timeGroups.filter(
     (group) => group.key !== "running",
   );
-  const todayConversations = rawContentGroups
-    .filter((group) => group.key === "today")
-    .flatMap((group) => group.conversations);
-  const earlierConversations = rawContentGroups
-    .filter((group) => group.key !== "today")
-    .flatMap((group) => group.conversations);
+  const todayGroups = rawContentGroups.filter((group) => group.key === "today");
+  const earlierGroups = rawContentGroups.filter(
+    (group) => group.key !== "today",
+  );
+  const todayConversations = todayGroups.flatMap(
+    (group) => group.conversations,
+  );
+  const earlierConversations = earlierGroups.flatMap(
+    (group) => group.conversations,
+  );
   const contentGroups: TimeGroup[] = [];
   if (todayConversations.length > 0) {
-    contentGroups.push({ key: "today", conversations: todayConversations });
+    contentGroups.push({
+      key: "today",
+      conversations: todayConversations,
+      memberConversations: todayGroups.flatMap(
+        (group) => group.memberConversations ?? group.conversations,
+      ),
+    });
   }
   if (earlierConversations.length > 0) {
-    contentGroups.push({ key: "earlier", conversations: earlierConversations });
+    contentGroups.push({
+      key: "earlier",
+      conversations: earlierConversations,
+      memberConversations: earlierGroups.flatMap(
+        (group) => group.memberConversations ?? group.conversations,
+      ),
+    });
   }
   const orderedGroups: TimeGroup[] = contentGroups;
   // 尾部时间分组收起后不再续页：新分页全部落进隐藏分组，末尾哨兵始终可见。
@@ -240,7 +308,13 @@ export function WorkspaceChatsSection({
   // 置顶会话在会话列表内单独成组（随列表滚动），行内以 Pin 图标标注
   const pinnedGroups: TimeGroup[] =
     pinned.pinnedConversations.length > 0
-      ? [{ key: "pinned", conversations: pinned.pinnedConversations }]
+      ? [
+          {
+            key: "pinned",
+            conversations: pinnedForest.roots.map((node) => node.conversation),
+            memberConversations: flattenForkConversations(pinnedForest.roots),
+          },
+        ]
       : [];
 
   const worktreeConversationIds = useMemo(
@@ -259,12 +333,16 @@ export function WorkspaceChatsSection({
   // 快捷键切换上一个/下一个会话：列表顺序 = 置顶 + 时间分组（排除运行中组）。
   const cycleOrderIds = useMemo(
     () => [
-      ...pinned.pinnedConversations.map((c) => c.conversationId),
+      ...flattenForkConversations(pinnedForest.roots).map(
+        (c) => c.conversationId,
+      ),
       ...contentGroups.flatMap((group) =>
-        group.conversations.map((c) => c.conversationId),
+        (group.memberConversations ?? group.conversations).map(
+          (c) => c.conversationId,
+        ),
       ),
     ],
-    [pinned.pinnedConversations, contentGroups],
+    [pinnedForest, contentGroups],
   );
   useConversationCycleShortcut({
     orderedConversationIds: cycleOrderIds,
@@ -330,8 +408,18 @@ export function WorkspaceChatsSection({
     },
   ];
 
+  const renderConversationRowRef = useRef<
+    (conversation: ChatConversationRecord, fork: ForkRowView) => React.ReactNode
+  >(() => null);
+  // 稳定引用：分支行在父行展开面板内递归渲染，避免击穿 ChatConversationRow 的 memo
+  const renderForkChild = useCallback(
+    (node: ForkNode): React.ReactNode =>
+      renderConversationRowRef.current(node.conversation, forkRowViewOf(node)),
+    [],
+  );
   const renderConversationRow = (
     conversation: ChatConversationRecord,
+    fork: ForkRowView,
   ): React.JSX.Element => {
     const conversationId = conversation.conversationId;
     const conversationKey = list.getConversationKey(conversation);
@@ -356,6 +444,9 @@ export function WorkspaceChatsSection({
         isMultiSelectMode={selection.isMultiSelectMode}
         isSelected={selection.selectedIds.has(conversationId)}
         isTreeExpanded={tree.isConversationTreeExpanded(conversationId)}
+        forkChildren={fork.children}
+        forkParentMissing={fork.parentMissing}
+        renderForkChild={renderForkChild}
         onArchive={actions.handleArchive}
         onDelete={actions.handleDelete}
         onEnterMultiSelect={selection.enterMultiSelect}
@@ -382,6 +473,19 @@ export function WorkspaceChatsSection({
           tree.workflowNodeMap[conversationId] ?? EMPTY_CONVERSATION_LIST
         }
       />
+    );
+  };
+
+  renderConversationRowRef.current = renderConversationRow;
+
+  const renderForkRootRow = (
+    forest: ForkForest,
+    conversation: ChatConversationRecord,
+  ): React.JSX.Element => {
+    const node = forest.nodeById.get(conversation.conversationId);
+    return renderConversationRow(
+      conversation,
+      node ? forkRowViewOf(node) : EMPTY_FORK_ROW,
     );
   };
 
@@ -557,7 +661,9 @@ export function WorkspaceChatsSection({
                   isMultiSelectMode={selection.isMultiSelectMode}
                   onToggleGroupCollapsed={layout.toggleGroupCollapsed}
                   onToggleGroupSelect={selection.handleToggleGroupSelect}
-                  renderRow={renderConversationRow}
+                  renderRow={(conversation) =>
+                    renderForkRootRow(pinnedForest, conversation)
+                  }
                   selectedIds={selection.selectedIds}
                 />
               </div>
@@ -571,7 +677,9 @@ export function WorkspaceChatsSection({
               isMultiSelectMode={selection.isMultiSelectMode}
               onToggleGroupCollapsed={layout.toggleGroupCollapsed}
               onToggleGroupSelect={selection.handleToggleGroupSelect}
-              renderRow={renderConversationRow}
+              renderRow={(conversation) =>
+                renderForkRootRow(contentForest, conversation)
+              }
               selectedIds={selection.selectedIds}
             />
             {isTailGroupCollapsed ? null : (

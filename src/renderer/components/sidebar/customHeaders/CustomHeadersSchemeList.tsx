@@ -76,7 +76,18 @@ export function CustomHeadersSchemeList({
                     <span>{activeStateLabel}</span>
                   </label>
                   <div className="system-prompt-item-info">
-                    <strong>{scheme.name}</strong>
+                    <button
+                      className="system-prompt-item-name-button"
+                      onClick={() => onEdit(scheme)}
+                      type="button"
+                      title={t("settings.edit", { defaultValue: "Edit" })}
+                      aria-label={t("settings.apiEditProfile", {
+                        defaultValue: "Edit {name}",
+                      }).replace("{name}", scheme.name)}
+                      disabled={isBusy}
+                    >
+                      <strong>{scheme.name}</strong>
+                    </button>
                     <span>
                       {preview ||
                         t("settings.customHeadersNoHeaders", {

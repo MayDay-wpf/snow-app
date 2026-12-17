@@ -28,9 +28,9 @@ export const dispatchDrawingReference = (
   }
   const mimeType = payload.mimeType || "image/png";
   if (mountedDrawingListeners === 0) {
-    if (!pendingDrawingRefs.some((item) => item.path === payload.path)) {
-      pendingDrawingRefs.push({ path: payload.path, mimeType });
-    }
+    // Keep selection order and repeated paths: one image may fill multiple
+    // workflow roles. The mounted workbench owns provider-specific limits and deduplication.
+    pendingDrawingRefs.push({ path: payload.path, mimeType });
   }
   if (typeof window !== "undefined" && typeof CustomEvent === "function") {
     window.dispatchEvent(

@@ -482,6 +482,23 @@ const finalizeWorkspace = (
   return { tabs, layout: workspace.layout, activePaneId };
 };
 
+/** 组内换位不切换激活项。 */
+export const reorderTabInWorkspace = (
+  workspace: RightPanelWorkspace,
+  tabId: string,
+  targetId: string,
+): RightPanelWorkspace => {
+  const source = findLeafByTab(workspace.layout, tabId);
+  const index = source?.tabIds.indexOf(targetId) ?? -1;
+  if (!source || index < 0 || tabId === targetId) return workspace;
+  const layout = updateLeaf(workspace.layout, source.id, (leaf) => {
+    const tabIds = leaf.tabIds.filter((id) => id !== tabId);
+    tabIds.splice(index, 0, tabId);
+    return { ...leaf, tabIds };
+  });
+  return finalizeWorkspace({ ...workspace, layout });
+};
+
 export const workspaceActiveTabId = (
   workspace: RightPanelWorkspace,
 ): string => {
