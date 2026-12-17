@@ -28,6 +28,7 @@ import {
   touchProject,
   updateProjectTab,
 } from "./projectWorkspaceStore";
+import { beginExplicitSessionOpen } from "./explicitSessionNavigation";
 import type { CloseTabsScope, OpenProjectRequest } from "./workspaceCommands";
 import { workspaceCommands } from "./workspaceCommands";
 import {
@@ -207,84 +208,93 @@ export const ProjectWorkspaceBridge = ({
   ): Promise<void> => {
     const isCurrent = (): boolean => navigationRef.current === requestId;
     navigationDirectoryRef.current = tab.projectId;
-    const activated = await activateDirectory(tab.projectId, isCurrent);
-    if (!activated || !isCurrent()) {
-      return;
-    }
-    touchProject(tab.projectId);
-    if (tab.sessionId) {
-      if (isPendingSessionKey(tab.sessionId)) {
-        const pendingSession = sessionsForListRef.current[tab.sessionId];
-        onSelectMainViewRef.current("chat");
-        if (!pendingSession) {
+    // 打开指定会话属于显式导航：期间登记目标项目，让项目切换自动选中跳过，
+    // 避免它并发执行并把刚打开的会话覆盖成新建会话或其它运行中会话。
+    const releaseExplicitOpen = tab.sessionId
+      ? beginExplicitSessionOpen(tab.projectId)
+      : null;
+    try {
+      const activated = await activateDirectory(tab.projectId, isCurrent);
+      if (!activated || !isCurrent()) {
+        return;
+      }
+      touchProject(tab.projectId);
+      if (tab.sessionId) {
+        if (isPendingSessionKey(tab.sessionId)) {
+          const pendingSession = sessionsForListRef.current[tab.sessionId];
+          onSelectMainViewRef.current("chat");
+          if (!pendingSession) {
+            handleNewChatRef.current();
+            return;
+          }
+          try {
+            // Tab 切换＝打开最新内容：忽略该会话的滚动记忆并请求沉底。
+            requestScrollToBottomOnOpen(tab.sessionId);
+            await handleSelectConversationRef.current(
+              tab.sessionId,
+              tab.sessionTitle || pendingSession.summary,
+              undefined,
+              tab.projectId,
+            );
+            if (!isCurrent()) {
+              return;
+            }
+            requestChatScrollToBottom(tab.sessionId);
+          } catch (error) {
+            console.warn(
+              "Failed to open pending workspace tab conversation",
+              error,
+            );
+          }
+          return;
+        }
+        let record = null;
+        try {
+          record = await window.snow.getChatConversation(tab.sessionId);
+        } catch (error) {
+          console.warn("Failed to resolve workspace tab conversation", error);
+        }
+        if (!isCurrent()) {
+          return;
+        }
+        if (!record || record.directoryId !== tab.projectId) {
+          onSelectMainViewRef.current("chat");
           handleNewChatRef.current();
           return;
         }
+        onSelectMainViewRef.current("chat");
         try {
           // Tab 切换＝打开最新内容：忽略该会话的滚动记忆并请求沉底。
-          requestScrollToBottomOnOpen(tab.sessionId);
+          requestScrollToBottomOnOpen(record.conversationId);
           await handleSelectConversationRef.current(
-            tab.sessionId,
-            tab.sessionTitle || pendingSession.summary,
-            undefined,
+            record.conversationId,
+            record.summary || record.title || tab.sessionTitle,
+            {
+              inputTokens: record.inputTokens,
+              outputTokens: record.outputTokens,
+              cacheCreationInputTokens: record.cacheCreationInputTokens,
+              cacheReadInputTokens: record.cacheReadInputTokens,
+            },
             tab.projectId,
           );
           if (!isCurrent()) {
             return;
           }
-          requestChatScrollToBottom(tab.sessionId);
+          requestChatScrollToBottom(record.conversationId);
         } catch (error) {
-          console.warn(
-            "Failed to open pending workspace tab conversation",
-            error,
-          );
+          console.warn("Failed to open workspace tab conversation", error);
         }
-        return;
-      }
-      let record = null;
-      try {
-        record = await window.snow.getChatConversation(tab.sessionId);
-      } catch (error) {
-        console.warn("Failed to resolve workspace tab conversation", error);
-      }
-      if (!isCurrent()) {
-        return;
-      }
-      if (!record || record.directoryId !== tab.projectId) {
-        onSelectMainViewRef.current("chat");
-        handleNewChatRef.current();
         return;
       }
       onSelectMainViewRef.current("chat");
-      try {
-        // Tab 切换＝打开最新内容：忽略该会话的滚动记忆并请求沉底。
-        requestScrollToBottomOnOpen(record.conversationId);
-        await handleSelectConversationRef.current(
-          record.conversationId,
-          record.summary || record.title || tab.sessionTitle,
-          {
-            inputTokens: record.inputTokens,
-            outputTokens: record.outputTokens,
-            cacheCreationInputTokens: record.cacheCreationInputTokens,
-            cacheReadInputTokens: record.cacheReadInputTokens,
-          },
-          tab.projectId,
-        );
-        if (!isCurrent()) {
-          return;
-        }
-        requestChatScrollToBottom(record.conversationId);
-      } catch (error) {
-        console.warn("Failed to open workspace tab conversation", error);
+      if (
+        activeConversationIdRef.current !== undefined ||
+        newChatRequestedRef.current
+      ) {
+        handleNewChatRef.current();
       }
-      return;
-    }
-    onSelectMainViewRef.current("chat");
-    if (
-      activeConversationIdRef.current !== undefined ||
-      newChatRequestedRef.current
-    ) {
-      handleNewChatRef.current();
+    } finally {
+      releaseExplicitOpen?.();
     }
   };
 

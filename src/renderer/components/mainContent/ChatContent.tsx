@@ -151,6 +151,7 @@ const ChatContentBody = ({
     attentionRequiredConversationIds,
     handleSelectConversation,
     handleNewChat,
+    selectionRequestIdRef,
     upsertedConversation,
   } = useChatConversationContext();
   const { t } = useI18n();
@@ -249,6 +250,7 @@ const ChatContentBody = ({
     attentionRequiredConversationIds,
     handleSelectConversation,
     handleNewChat,
+    selectionRequestIdRef,
     // 项目切换自动选中只属于主视图：会话面板绑定的会话不随主视图项目切换。
     enabled: isMainSurface,
   });
@@ -1171,12 +1173,14 @@ export const ChatContent = ({
   activeDirectory,
   isFloating,
   onNavigateToView,
+  surface,
 }: ChatContentProps): React.JSX.Element => {
   return (
     <ChatContentBody
       activeDirectory={activeDirectory}
       isFloating={isFloating}
       onNavigateToView={onNavigateToView}
+      surface={surface}
     />
   );
 };
