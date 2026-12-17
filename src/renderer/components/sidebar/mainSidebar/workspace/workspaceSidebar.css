@@ -327,6 +327,18 @@
   color: var(--text-muted);
 }
 
+/* 全部项目九点阵图标：沿用当前项目文件夹的三阶蓝 */
+.all-projects-icon {
+  --ap-deep: color-mix(in srgb, var(--accent-blue) 58%, #0d2b5c);
+  --ap-main: color-mix(in srgb, var(--accent-blue) 92%, #4c8dff);
+  --ap-light: color-mix(in srgb, var(--accent-blue) 34%, #fff);
+}
+
+:root[data-theme="dark"] .all-projects-icon {
+  --ap-deep: color-mix(in srgb, var(--accent-blue) 40%, #08203f);
+  --ap-light: color-mix(in srgb, var(--accent-blue) 52%, #fff);
+}
+
 .ws-running {
   display: flex;
   flex-direction: column;

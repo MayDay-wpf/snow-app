@@ -10,14 +10,6 @@ export type BrowserScreenshotFormat = "png" | "jpeg" | "webp";
 export type BrowserScreenshotRequest = {
   format: BrowserScreenshotFormat;
   quality?: number;
-  fullPage: boolean;
-  clip?: {
-    x: number;
-    y: number;
-    width: number;
-    height: number;
-    scale?: number;
-  };
   filePath?: string;
 };
 
@@ -29,7 +21,8 @@ export type BrowserScreenshotResult = {
 };
 
 const MAX_SCREENSHOT_BYTES = 20 * 1024 * 1024;
-
+const SCREENSHOT_DATA_URL_PATTERN =
+  /^data:(image\/(?:png|jpeg|webp));base64,(.+)$/;
 const MIME_TYPES: Record<BrowserScreenshotFormat, string> = {
   png: "image/png",
   jpeg: "image/jpeg",
@@ -42,9 +35,9 @@ const MIME_TYPES: Record<BrowserScreenshotFormat, string> = {
 // 被遮挡窗口下连续截图全部成功，主窗口与 webview guest 均同）。窗口被真正隐藏
 // （win.hide）时 Chromium 不建输出面，任何手段都取不到帧，只能报错。
 //
-// 视口截图单次超时先等 1.5s 就重试，避免整次截图卡住十几秒；整页/元素裁剪
-// 需要 rasterize 整片内容，给足首轮时间，避免把正常的慢截图判成挂起。
-const CROP_TIMEOUT_STEPS_MS = [4_000, 8_000];
+// 仅做视口截图：captureBeyondViewport / clip 会让 Chromium 临时改写
+// hide_scrollbars 等 WebPreferences，命令挂起时无法恢复，滚动条会永久消失。
+// 整页 / 元素截图走渲染端 captureWebviewPage（finally 还原，无残留）。
 const VIEWPORT_TIMEOUT_STEPS_MS = [1_500, 2_500];
 const CAPTURE_RETRY_DELAY_MS = 150;
 
@@ -155,26 +148,8 @@ export const captureBrowserScreenshot = async (
   if (request.quality !== undefined && request.format !== "png") {
     params.quality = request.quality;
   }
-  if (request.fullPage || request.clip) {
-    params.captureBeyondViewport = true;
-  }
-  if (request.clip) {
-    params.clip = {
-      x: request.clip.x,
-      y: request.clip.y,
-      width: request.clip.width,
-      height: request.clip.height,
-      scale: request.clip.scale ?? 1,
-    };
-  }
   const result = await withFrameSubscription(contents, () =>
-    captureWithRetry(
-      contents,
-      params,
-      request.fullPage || request.clip
-        ? CROP_TIMEOUT_STEPS_MS
-        : VIEWPORT_TIMEOUT_STEPS_MS,
-    ),
+    captureWithRetry(contents, params, VIEWPORT_TIMEOUT_STEPS_MS),
   );
   if (typeof result.data !== "string" || result.data.length === 0) {
     throw new Error("Browser screenshot did not return image data");
@@ -199,5 +174,24 @@ export const captureBrowserScreenshot = async (
     bytes: buffer.byteLength,
     savedTo: null,
     data: result.data,
+  };
+};
+
+/** 渲染端整页 / 元素截图的数据 URL 落盘。 */
+export const saveBrowserScreenshotDataUrl = async (
+  dataUrl: string,
+  filePath: string,
+): Promise<BrowserScreenshotResult> => {
+  const match = SCREENSHOT_DATA_URL_PATTERN.exec(dataUrl);
+  if (!match || !filePath.trim()) {
+    throw new Error("Invalid browser screenshot data URL");
+  }
+  const buffer = Buffer.from(match[2], "base64");
+  await mkdir(dirname(filePath), { recursive: true });
+  await writeFile(filePath, buffer);
+  return {
+    mimeType: match[1],
+    bytes: buffer.byteLength,
+    savedTo: filePath,
   };
 };

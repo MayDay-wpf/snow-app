@@ -53,6 +53,30 @@ const COPY_REPORT_MAX_LINES = 800;
 const COPY_REPORT_EDGE_LINES = 30;
 // review 上下文块：粘贴区域前后各 COPY_REVIEW_CONTEXT_LINES 行。
 const COPY_REVIEW_CONTEXT_LINES = 5;
+// read 工具按扩展名转 data URL 的图片类型（与本地 filesystem-read 一致）。
+const REMOTE_READ_IMAGE_MIME_TYPES: Record<string, string> = {
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  gif: "image/gif",
+  webp: "image/webp",
+  bmp: "image/bmp",
+};
+// 交给 Rust 端 office 抽取的二进制文档（与 snow-text::office_document_kind 一致）。
+const REMOTE_READ_BINARY_DOCUMENT_EXTENSIONS = new Set([
+  "pdf",
+  "docx",
+  "doc",
+  "xlsx",
+  "xls",
+  "xlsb",
+  "xlsm",
+  "ods",
+  "pptx",
+  "ppt",
+]);
+// 与 Rust 侧 MAX_OFFICE_FILE_BYTES 保持一致。
+const MAX_REMOTE_OFFICE_DOCUMENT_BYTES = 200 * 1024 * 1024;
 
 export type RemoteWorkspaceCommand = {
   operation: string;
@@ -261,7 +285,19 @@ const mapWithConcurrency = async <T, R>(
   return results;
 };
 
-const readTextFile = async (
+const getRemoteReadFileName = (remotePath: string): string =>
+  remotePath.slice(remotePath.lastIndexOf("/") + 1);
+
+const getRemoteReadExtension = (remotePath: string): string | undefined => {
+  const fileName = getRemoteReadFileName(remotePath);
+  const dotIndex = fileName.lastIndexOf(".");
+  if (dotIndex <= 0) {
+    return undefined;
+  }
+  return fileName.slice(dotIndex + 1).toLowerCase();
+};
+
+const readRemoteFile = async (
   workspacePath: string,
   startLine: number | undefined,
   endLine: number | undefined,
@@ -270,13 +306,44 @@ const readTextFile = async (
   return withSshSession(
     workspacePath,
     async (sessionId, remotePath) => {
-      const file = processFileContent(
-        remotePath,
-        await readSshFile(sessionId, remotePath, { signal }),
-      );
-      if (file.isBinary || file.isImage) {
+      const extension = getRemoteReadExtension(remotePath);
+      const imageMimeType = extension
+        ? REMOTE_READ_IMAGE_MIME_TYPES[extension]
+        : undefined;
+      if (imageMimeType) {
+        const raw = await readSshFile(sessionId, remotePath, { signal });
+        if (raw.length === 0) {
+          throw new Error(`Image file is empty: ${workspacePath}`);
+        }
+        return {
+          content: `@@image:data:${imageMimeType};base64,${raw.toString("base64")}@@`,
+          mediaType: imageMimeType,
+          isImage: true,
+        };
+      }
+
+      if (extension && REMOTE_READ_BINARY_DOCUMENT_EXTENSIONS.has(extension)) {
+        const stats = await statSshEntry(sessionId, remotePath);
+        if (stats && stats.size > MAX_REMOTE_OFFICE_DOCUMENT_BYTES) {
+          throw new Error(
+            `Office document is too large to parse: ${stats.size} bytes (limit: ${MAX_REMOTE_OFFICE_DOCUMENT_BYTES} bytes, path: ${workspacePath})`,
+          );
+        }
+        const raw = await readSshFile(sessionId, remotePath, { signal });
+        return {
+          binaryDocument: {
+            name: getRemoteReadFileName(remotePath),
+            dataBase64: raw.toString("base64"),
+          },
+        };
+      }
+
+      const raw = await readSshFile(sessionId, remotePath, { signal });
+      const file = processFileContent(remotePath, raw);
+      // SVG 走文本路径；其余图片与二进制文件仍按不可读文本拒绝。
+      if (file.isBinary || (file.isImage && !file.isSvg)) {
         throw new Error(
-          "Remote filesystem edit operations require a text file",
+          `Remote file is binary and cannot be read as text: ${workspacePath} (supported images: png, jpg, jpeg, gif, webp, bmp; supported documents: pdf, docx, doc, xlsx, xls, xlsb, xlsm, ods, pptx, ppt)`,
         );
       }
 
@@ -1142,7 +1209,7 @@ const executeFilesystemRead = async (
         if (isSshOperationError(error)) {
           throw error;
         }
-        return readTextFile(workspacePath, startLine, endLine, signal);
+        return readRemoteFile(workspacePath, startLine, endLine, signal);
       }
     },
     { signal },

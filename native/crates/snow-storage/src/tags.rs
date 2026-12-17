@@ -6,8 +6,8 @@ use napi::bindgen_prelude::*;
 
 use crate::media::{
     is_oversized_inline_image_value, media_type_for_upload_path, parse_image_tag_value,
-    parse_media_tag_outcome, try_extract_svg_source, ChatImage, ChatMedia, ChatMediaKind,
-    ParsedMediaTag, OMITTED_IMAGE_MARKER,
+    parse_media_tag_outcome, resolve_chat_asset_path, try_extract_svg_source, ChatImage, ChatMedia,
+    ChatMediaKind, ParsedMediaTag, OMITTED_IMAGE_MARKER,
 };
 
 #[derive(Clone, Debug, Default)]
@@ -188,6 +188,8 @@ pub fn parse_chat_message_content(
         } else if is_oversized_inline_image_value(value) {
             // 落盘/解码失败的超大内联图片：不能把 base64 写进正文。
             parsed.text.push_str(OMITTED_IMAGE_MARKER);
+        } else if let Some(reference) = unresolved_image_placeholder(value, database_path) {
+            parsed.text.push_str(&reference);
         } else {
             parsed.text.push_str(&remaining[tag_start..full_tag_end]);
         }
@@ -200,17 +202,39 @@ pub fn parse_chat_message_content(
     Ok(parsed)
 }
 
+/// 图片文件不可读时的回退占位：把相对 upload/image 路径转成绝对路径文本，
+/// 避免模型按工作目录去猜相对路径。
+fn unresolved_image_placeholder(value: &str, database_path: &Path) -> Option<String> {
+    let trimmed = value.trim();
+    if trimmed.is_empty()
+        || trimmed.starts_with("data:")
+        || trimmed.contains('{')
+        || trimmed.contains("..")
+    {
+        return None;
+    }
+    if !(trimmed.starts_with("upload/") || trimmed.starts_with("image/")) {
+        return None;
+    }
+    let absolute = resolve_chat_asset_path(database_path, trimmed)
+        .to_string_lossy()
+        .replace('\\', "/");
+    match media_type_for_upload_path(&absolute) {
+        Some(media_type) => Some(format!("[Image {absolute} ({media_type})]")),
+        None => Some(format!("[Image {absolute}]")),
+    }
+}
+
 /// 图片占位符：已落盘图片带绝对路径与 MIME，未落盘的内联图片只给序号。
 fn image_placeholder(index: usize, image: &ChatImage, database_path: &Path) -> String {
     let Some(source) = image.source.as_deref() else {
         return format!("[Image #{index}]");
     };
-    let absolute = database_path
-        .parent()
-        .unwrap_or_else(|| Path::new("."))
-        .join(source)
-        .to_string_lossy()
-        .replace('\\', "/");
+    let absolute = image.absolute_path.clone().unwrap_or_else(|| {
+        resolve_chat_asset_path(database_path, source)
+            .to_string_lossy()
+            .replace('\\', "/")
+    });
     // 落盘扩展名来自内容嗅探，请求副本可能已降采样转码，按原图扩展名还原 MIME。
     let media_type = media_type_for_upload_path(&absolute)
         .map(str::to_string)
@@ -226,16 +250,11 @@ fn media_placeholder(index: usize, media: &ChatMedia, database_path: &Path) -> S
     let Some(source) = media.source.as_deref() else {
         return format!("[{label} #{index} ({})]", media.media_type);
     };
-    let path_display = if Path::new(source).is_absolute() {
-        source.replace('\\', "/")
-    } else {
-        database_path
-            .parent()
-            .unwrap_or_else(|| Path::new("."))
-            .join(source)
+    let path_display = media.absolute_path.clone().unwrap_or_else(|| {
+        resolve_chat_asset_path(database_path, source)
             .to_string_lossy()
             .replace('\\', "/")
-    };
+    });
     format!("[{label} #{index} {path_display} ({})]", media.media_type)
 }
 

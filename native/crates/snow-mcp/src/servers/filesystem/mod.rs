@@ -224,13 +224,19 @@ impl FilesystemService {
             .and_then(Value::as_str)
             .map(io::normalize_path);
         if file_path.as_deref().is_some_and(is_ssh_path) {
-            return execute_remote_workspace_command(
+            let result = execute_remote_workspace_command(
                 on_remote_workspace_command,
                 &format!("filesystem-{tool_name}"),
                 args,
                 cancel_token,
             )
-            .await;
+            .await?;
+            if tool_name == "read" {
+                let start_line = args.get("startLine").and_then(Value::as_u64);
+                let end_line = args.get("endLine").and_then(Value::as_u64);
+                return io::expand_remote_binary_document(result, start_line, end_line).await;
+            }
+            return Ok(result);
         }
 
         // 观察点：读取前先把该文件的待格式化落盘，保证模型读到的就是磁盘

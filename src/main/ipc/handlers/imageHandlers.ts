@@ -35,11 +35,10 @@ export const registerImageHandlers = (native: NativeBridge): void => {
         if (isAbsolute) {
           filePath = normalize(normalized);
         } else {
-          // normalized 已带 upload/ 前缀（如 upload/2026-08-05/xxx.jpg），
-          // 直接基于上传根目录拼接（根目录已含用户自定义或默认位置，不能再拼
-          // 一次 uploadRoot，否则会出现 uploadRoot\upload\... 双重前缀导致
-          // 文件读不到（历史 bug）。
-          filePath = normalize(join(uploadRoot, normalized));
+          // uploadRoot 就是实际的上传根目录（可能已被用户改到自定义路径），
+          // normalized 带 `upload/` 逻辑前缀，拼前先剥掉，避免双重前缀。
+          const inner = normalized.slice("upload/".length);
+          filePath = normalize(join(uploadRoot, inner));
           // 二次校验：解析后的路径必须仍在 upload 目录内
           const rootPrefix = uploadRoot.endsWith(sep)
             ? uploadRoot
@@ -57,19 +56,19 @@ export const registerImageHandlers = (native: NativeBridge): void => {
           ext === "png"
             ? "image/png"
             : ext === "jpg" || ext === "jpeg"
-            ? "image/jpeg"
-            : ext === "webp"
-            ? "image/webp"
-            : ext === "gif"
-            ? "image/gif"
-            : ext === "bmp"
-            ? "image/bmp"
-            : "image/png";
+              ? "image/jpeg"
+              : ext === "webp"
+                ? "image/webp"
+                : ext === "gif"
+                  ? "image/gif"
+                  : ext === "bmp"
+                    ? "image/bmp"
+                    : "image/png";
         return `data:${mimeType};base64,${bytes.toString("base64")}`;
       } catch {
         // 文件不存在/读取失败等一律返回 null，渲染端回退到占位展示
         return null;
       }
-    }
+    },
   );
 };

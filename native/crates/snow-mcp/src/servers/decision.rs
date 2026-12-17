@@ -562,12 +562,14 @@ struct ImageScope {
 
 fn build_image_scope(workspace_roots: &[String]) -> ImageScope {
     let app_storage_dir = crate::storage::paths::app_storage_dir().ok();
+    let upload_root = snow_storage::storage_locations::upload_root().ok();
     let mut candidates: Vec<PathBuf> = workspace_roots
         .iter()
         .filter(|root| !is_ssh_path(root))
         .map(PathBuf::from)
         .collect();
     candidates.extend(app_storage_dir.clone());
+    candidates.extend(upload_root.clone());
     if let Ok(root) = crate::storage::services::image_library::image_library_root() {
         candidates.push(root);
     }
@@ -588,7 +590,7 @@ fn build_image_scope(workspace_roots: &[String]) -> ImageScope {
             .iter()
             .find(|root| !is_ssh_path(root))
             .map(PathBuf::from),
-        upload_dir: app_storage_dir,
+        upload_dir: upload_root.or_else(|| app_storage_dir.map(|dir| dir.join("upload"))),
         allowed_roots,
     }
 }
@@ -610,11 +612,14 @@ fn resolve_image_path(raw: &str, scope: &ImageScope) -> napi::Result<PathBuf> {
     let candidate = PathBuf::from(&expanded);
     let path = if candidate.is_absolute() {
         candidate
-    } else if expanded.starts_with("upload/") || expanded.starts_with("upload\\") {
+    } else if let Some(inner) = expanded
+        .strip_prefix("upload/")
+        .or_else(|| expanded.strip_prefix("upload\\"))
+    {
         scope
             .upload_dir
             .as_ref()
-            .map(|dir| dir.join(&expanded))
+            .map(|dir| dir.join(inner.replace('\\', "/")))
             .ok_or_else(|| image_error(raw, "the Snow App data directory is unavailable"))?
     } else {
         scope.base_dir.as_ref().map(|dir| dir.join(&expanded)).ok_or_else(|| {

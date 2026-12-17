@@ -7423,8 +7423,10 @@ export const zhCN = {
   "repoWiki.expandSidebar": "显示目录",
   "plugins.tabList": "插件列表",
   "plugins.market.tab": "插件市场",
-  "plugins.market.kindScript": "脚本",
+  "plugins.market.kindScript": "脚本插件",
   "plugins.market.kindTool": "工具插件",
+  "plugins.market.kindPanel": "面板插件",
+  "plugins.market.kindOauth": "OAuth 插件",
   "plugins.market.searchPlaceholder": "搜索插件…",
   "plugins.market.install": "安装",
   "plugins.market.installing": "安装中…",
@@ -7453,6 +7455,9 @@ export const zhCN = {
   "plugins.market.badgeVerified": "官方认证",
   "plugins.market.badgeVerifiedHint":
     "已由维护者人工审核并合并进官方插件商店 snow-plugin-store；安装前仍建议核对隐私声明。",
+  "plugins.market.tabAll": "全部",
+  "plugins.market.tabAllHint":
+    "官方插件市场的全部插件：面板插件、OAuth 插件、工具插件与脚本插件（不含社区插件）。",
   "plugins.market.tabCommunity": "社区插件",
   "plugins.market.tabCommunityHint":
     "GitHub 上打了 snow-plugins 主题的第三方插件仓库：作者自行发布，未提交到官方插件市场，未经审核。",

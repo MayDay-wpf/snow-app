@@ -19,6 +19,7 @@ import {
   withCaptureRenderMode,
   type CaptureRenderLease,
 } from "./captureRenderMode";
+import { captureWebviewPageWithMetrics } from "./captureWebviewPage";
 
 const TEXT_PREVIEW_LENGTH = 160;
 
@@ -1643,6 +1644,78 @@ const captureScreenshot = (
 ): Promise<BrowserCaptureResult> =>
   window.snow.browserCaptureScreenshot(webContentsId, request);
 
+const MAX_INLINE_SCREENSHOT_BYTES = 20 * 1024 * 1024;
+const SCREENSHOT_MIME_TYPES = {
+  png: "image/png",
+  jpeg: "image/jpeg",
+  webp: "image/webp",
+} as const;
+
+const decodeImage = (dataUrl: string): Promise<HTMLImageElement> =>
+  new Promise((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => resolve(image);
+    image.onerror = () => reject(new Error("Failed to decode screenshot"));
+    image.src = dataUrl;
+  });
+
+type CapturedScreenshot = {
+  dataUrl: string;
+  mimeType: string;
+  base64: string;
+  bytes: number;
+};
+
+/**
+ * 整页 / 元素区域截图：走渲染端 captureWebviewPage（放大 webview 捕获整页，
+ * finally 还原）。不走 CDP captureBeyondViewport——那条路超时后 Chromium 的
+ * hide_scrollbars 偏好不会恢复，滚动条会永久消失。
+ */
+const captureFullPageScreenshot = async (
+  webview: Electron.WebviewTag,
+  format: "png" | "jpeg" | "webp",
+  quality: number | undefined,
+  clip: { x: number; y: number; width: number; height: number } | null,
+): Promise<CapturedScreenshot> => {
+  const { dataUrl: fullPageDataUrl, cssWidth } =
+    await captureWebviewPageWithMetrics(webview);
+  const mimeType = SCREENSHOT_MIME_TYPES[format];
+  let output = fullPageDataUrl;
+  if (clip || format !== "png") {
+    const image = await decodeImage(fullPageDataUrl);
+    const scale = cssWidth > 0 ? image.naturalWidth / cssWidth : 1;
+    const rawX = clip ? Math.round(clip.x * scale) : 0;
+    const rawY = clip ? Math.round(clip.y * scale) : 0;
+    const rawWidth = clip ? Math.round(clip.width * scale) : image.naturalWidth;
+    const rawHeight = clip
+      ? Math.round(clip.height * scale)
+      : image.naturalHeight;
+    const x = Math.min(Math.max(0, rawX), Math.max(0, image.naturalWidth - 1));
+    const y = Math.min(Math.max(0, rawY), Math.max(0, image.naturalHeight - 1));
+    const width = Math.max(1, Math.min(rawWidth, image.naturalWidth - x));
+    const height = Math.max(1, Math.min(rawHeight, image.naturalHeight - y));
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) {
+      throw new Error("Failed to create screenshot canvas");
+    }
+    ctx.drawImage(image, x, y, width, height, 0, 0, width, height);
+    output = canvas.toDataURL(
+      mimeType,
+      quality === undefined
+        ? undefined
+        : Math.min(Math.max(quality, 0), 100) / 100,
+    );
+  }
+  const comma = output.indexOf(",");
+  const base64 = comma >= 0 ? output.slice(comma + 1) : output;
+  const padding = base64.endsWith("==") ? 2 : base64.endsWith("=") ? 1 : 0;
+  const bytes = Math.max(0, Math.floor((base64.length * 3) / 4) - padding);
+  return { dataUrl: output, mimeType, base64, bytes };
+};
+
 const screenshotInRenderMode = async (
   webview: Electron.WebviewTag,
   instanceId: string,
@@ -1747,13 +1820,44 @@ const screenshotInRenderMode = async (
     elementInfo = target.element;
   }
 
-  const result = await captureScreenshot(webContentsId, {
-    format,
-    quality,
-    fullPage,
-    clip: clip ?? undefined,
-    filePath,
-  });
+  let result: BrowserCaptureResult;
+  if (fullPage || clip) {
+    const captured = await captureFullPageScreenshot(
+      webview,
+      format,
+      quality,
+      clip,
+    );
+    if (filePath) {
+      const saved = await window.snow.saveBrowserScreenshotData(
+        captured.dataUrl,
+        filePath,
+      );
+      result = {
+        mimeType: saved.mimeType,
+        bytes: saved.bytes,
+        savedTo: saved.savedTo,
+      };
+    } else {
+      if (captured.bytes > MAX_INLINE_SCREENSHOT_BYTES) {
+        throw new Error(
+          `Browser screenshot is too large to return inline (${captured.bytes} bytes, maximum ${MAX_INLINE_SCREENSHOT_BYTES}); pass filePath to save it to a file instead`,
+        );
+      }
+      result = {
+        mimeType: captured.mimeType,
+        bytes: captured.bytes,
+        savedTo: null,
+        data: captured.base64,
+      };
+    }
+  } else {
+    result = await captureScreenshot(webContentsId, {
+      format,
+      quality,
+      filePath,
+    });
+  }
   const metadata = await currentPageMetadata(webview, instanceId);
   if (result.savedTo) {
     return {

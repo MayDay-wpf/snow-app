@@ -1731,20 +1731,12 @@ export const windowApi = {
       requestId,
       options,
     ),
-  /** 截图（CDP Page.captureScreenshot）：格式/质量/元素裁剪/整页/落盘。 */
+  /** 截图（CDP Page.captureScreenshot，仅视口）：格式/质量/落盘。 */
   browserCaptureScreenshot: (
     webContentsId: number,
     request: {
       format?: "png" | "jpeg" | "webp";
       quality?: number;
-      fullPage?: boolean;
-      clip?: {
-        x: number;
-        y: number;
-        width: number;
-        height: number;
-        scale?: number;
-      };
       filePath?: string;
     },
   ): Promise<{
@@ -1754,6 +1746,15 @@ export const windowApi = {
     data?: string;
   }> =>
     ipcRenderer.invoke("browser:capture-screenshot", webContentsId, request),
+  /** 渲染端整页 / 元素截图数据 URL 落盘。 */
+  saveBrowserScreenshotData: (
+    dataUrl: string,
+    filePath: string,
+  ): Promise<{
+    mimeType: string;
+    bytes: number;
+    savedTo: string;
+  }> => ipcRenderer.invoke("browser:save-screenshot-data", dataUrl, filePath),
   /** 控制台记录（CDP Runtime/Log）：查询（分页/过滤/preserved）。 */
   browserConsoleRecords: (
     webContentsId: number,

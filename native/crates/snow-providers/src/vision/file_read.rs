@@ -36,10 +36,7 @@ pub async fn describe_image_file(
             )));
         }
         let database_path = snow_storage_core::bootstrap::ensure_database_file()?;
-        database_path
-            .parent()
-            .unwrap_or_else(|| std::path::Path::new("."))
-            .join(&trimmed)
+        crate::api::conversation::images::resolve_chat_asset_path(&database_path, &trimmed)
     };
 
     // 2. 大小与类型校验
@@ -108,6 +105,7 @@ pub async fn describe_image_file(
             media_type: optimized.media_type.to_string(),
             data: optimized.data,
             source: None,
+            absolute_path: None,
         },
         None => {
             let data = base64::engine::general_purpose::STANDARD.encode(&bytes);
@@ -116,6 +114,7 @@ pub async fn describe_image_file(
                 media_type: mime_type,
                 data,
                 source: None,
+                absolute_path: None,
             }
         }
     };

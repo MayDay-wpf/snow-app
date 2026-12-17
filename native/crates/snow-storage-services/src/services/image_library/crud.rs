@@ -300,7 +300,7 @@ pub fn read_image_file(relative_path: &str) -> Result<Option<String>> {
         return Ok(None);
     }
     let (root, file_path) = if let Some(inner) = normalized.strip_prefix("upload/") {
-        let upload_root = super::super::super::paths::app_storage_dir()?.join("upload");
+        let upload_root = snow_storage::storage_locations::upload_root()?;
         (upload_root.clone(), upload_root.join(inner))
     } else if normalized.starts_with("image/") {
         let root = image_library_root()?;
@@ -396,10 +396,10 @@ pub fn delete_image(database_path: &Path, id: &str) -> Result<()> {
     super::snapshot::cleanup_cache(&mut connection, database_path);
     // 4) 物理删除文件（索引已删，失败仅产生孤儿文件，不阻断）
     let (root, file_path) = if let Some(inner) = relative_path.strip_prefix("upload/") {
-        let upload_root = match database_path.parent().filter(|p| !p.as_os_str().is_empty()) {
-            Some(parent) => parent.join("upload"),
-            None => super::super::super::paths::app_storage_dir()?.join("upload"),
-        };
+        let upload_root = snow_storage::storage_locations::root(
+            database_path,
+            &snow_storage::storage_locations::StorageLocationKind::Upload,
+        )?;
         (upload_root.clone(), upload_root.join(inner))
     } else {
         let root = super::migration::configured_root(database_path)?;

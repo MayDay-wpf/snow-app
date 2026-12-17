@@ -67268,6 +67268,14 @@ img.plugin-icon {
   color: var(--text-secondary);
 }
 
+/* 市场条目类型标注：与官方市场徽章并列，需清晰可辨 */
+.plugin-market-badge.kind {
+  border: 1px solid var(--border-color);
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
 .plugin-market-notice {
   display: flex;
   align-items: flex-start;

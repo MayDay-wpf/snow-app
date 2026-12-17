@@ -222,10 +222,7 @@ fn load_reference_image_from_path(
                 ),
             ));
         }
-        database_path
-            .parent()
-            .unwrap_or_else(|| Path::new("."))
-            .join(&normalized)
+        snow_storage::media::resolve_chat_asset_path(database_path, &normalized)
     };
     let bytes = std::fs::read(&file_path).map_err(|_| {
         Error::new(

@@ -12,7 +12,6 @@ import {
   FolderInput,
   FolderMinus,
   FolderSymlink,
-  LayoutGrid,
   Library,
   Link2,
   Loader2,
@@ -50,6 +49,7 @@ import { workspaceCommands } from "../../../../workspace/workspaceCommands";
 import { ContextMenu, type ContextMenuItem } from "../../../common/ContextMenu";
 import { CustomSelect } from "../../../common/CustomSelect";
 import { Tooltip } from "../../../common/Tooltip";
+import { AllProjectsIcon } from "../../../icons/allProjectsIcon";
 import { FileManagerIcon } from "../../../icons/fileManagerIcons";
 import { IdeIcon } from "../../../icons/ideIcons";
 import { requestOpenRepoWiki } from "../../../repoWiki/repoWikiNavigation";
@@ -987,7 +987,7 @@ export function WorkingSetSection({
         aria-label={t("sidebar.openAllProjects")}
         aria-current={isLibraryView ? "page" : undefined}
       >
-        <LayoutGrid size={16} aria-hidden="true" />
+        <AllProjectsIcon size={16} />
         <span className="ws-all-projects-label">
           {t("sidebar.allProjects")}
         </span>

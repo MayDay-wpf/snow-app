@@ -7,7 +7,11 @@ export { useWebviewElementPicker } from "./useWebviewElementPicker";
 export type { PickedElement } from "./useWebviewElementPicker";
 export { BrowserElementPicker } from "./BrowserElementPicker";
 export type { BrowserElementPickerProps } from "./BrowserElementPicker";
-export { captureWebviewPage } from "./captureWebviewPage";
+export {
+  captureWebviewPage,
+  captureWebviewPageWithMetrics,
+} from "./captureWebviewPage";
+export type { WebviewPageCapture } from "./captureWebviewPage";
 export { BrowserMenu } from "./BrowserMenu";
 export type { BrowserMenuProps } from "./BrowserMenu";
 export { BrowserFindBar } from "./BrowserFindBar";
