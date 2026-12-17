@@ -6019,6 +6019,7 @@ export const en = {
   "chatInput.chipDetailsStaged": "Staged",
   "chatInput.chipDetailsUnstaged": "Unstaged",
   "chatInput.conversationPreviewBadge": "Referenced context",
+  "chatInput.quoteBadge": "Quote",
   "chatInput.conversationPreviewUntitled": "Untitled conversation",
   "chatInput.conversationPreviewLoading": "Loading conversation content…",
   "chatInput.conversationPreviewFailed": "Failed to load conversation content",

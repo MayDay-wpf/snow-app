@@ -5569,6 +5569,7 @@ export const zhTW = {
   "chatInput.chipDetailsStaged": "已暫存",
   "chatInput.chipDetailsUnstaged": "未暫存",
   "chatInput.conversationPreviewBadge": "引用上下文",
+  "chatInput.quoteBadge": "引用",
   "chatInput.conversationPreviewUntitled": "未命名會話",
   "chatInput.conversationPreviewLoading": "正在載入會話內容…",
   "chatInput.conversationPreviewFailed": "會話內容載入失敗",

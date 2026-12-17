@@ -24,6 +24,7 @@ import {
   Workflow,
 } from "lucide-react";
 import { UserMessageActions } from "./UserMessageActions";
+import { QuoteChipBadge } from "../../chatInput/ContentChips";
 import { HoverCopyButton } from "../../../common/HoverCopyButton";
 import { HookExecutionUI } from "../toolCalls/HookExecutionUI";
 import type { UserMessageProps } from "../utils/types";
@@ -425,6 +426,7 @@ export const UserMessage = memo(
                       className="user-message-file-chip-icon"
                       style={{ color: "#6c757d" }}
                     />
+                    <QuoteChipBadge />
                     <span className="user-message-file-chip-name">
                       {segment.tag.summary}
                     </span>
@@ -449,6 +451,7 @@ export const UserMessage = memo(
                       className="user-message-file-chip-icon"
                       style={{ color: "var(--accent-color, #4a9eff)" }}
                     />
+                    <QuoteChipBadge />
                     <span className="user-message-file-chip-name">
                       {segment.tag.summary}
                     </span>
@@ -666,6 +669,7 @@ export const UserMessage = memo(
                       size: 12,
                       className: "user-message-file-chip-icon",
                     })}
+                    <QuoteChipBadge />
                     <span className="user-message-file-chip-name">
                       {selectionLabel}
                     </span>
@@ -718,6 +722,7 @@ export const UserMessage = memo(
                       size: 12,
                       className: "user-message-file-chip-icon",
                     })}
+                    <QuoteChipBadge />
                     <span className="user-message-file-chip-name">
                       {formatSelectionLabel(segment.tag)}
                     </span>

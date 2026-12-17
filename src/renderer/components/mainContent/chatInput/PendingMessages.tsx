@@ -30,6 +30,7 @@ import {
 import { getFileTypeIcon } from "../../../utils/fileIcons";
 import { getSkillIcon } from "../../../utils/skillIcons";
 import { PluginMentionChip } from "../../common/PluginMentionChip";
+import { QuoteChipBadge } from "./ContentChips";
 
 type PendingMessagesProps = {
   messages: string[];
@@ -159,6 +160,7 @@ const renderSegments = (
             className="user-message-file-chip-icon"
             style={{ color: "#6c757d" }}
           />
+          <QuoteChipBadge />
           <span className="user-message-file-chip-name">{tag.summary}</span>
         </span>
       );
@@ -178,6 +180,7 @@ const renderSegments = (
             className="user-message-file-chip-icon"
             style={{ color: "var(--accent-color, #4a9eff)" }}
           />
+          <QuoteChipBadge />
           <span className="user-message-file-chip-name">{tag.summary}</span>
         </span>
       );
@@ -337,6 +340,7 @@ const renderSegments = (
             size: 12,
             className: "user-message-file-chip-icon",
           })}
+          <QuoteChipBadge />
           <span className="user-message-file-chip-name">
             {formatFileLinesLabel(
               segment.tag.path,
@@ -369,6 +373,7 @@ const renderSegments = (
             size: 12,
             className: "user-message-file-chip-icon",
           })}
+          <QuoteChipBadge />
           <span className="user-message-file-chip-name">
             {formatSelectionLabel(segment.tag)}
           </span>

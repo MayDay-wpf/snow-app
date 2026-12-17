@@ -32064,6 +32064,19 @@ button.user-message-source:hover {
   flex: 0 1 auto;
 }
 
+/* 引用类 chip 的「引用」前缀徽标：标示引用内容，与用户补充正文区分开 */
+.chip-quote-badge {
+  flex-shrink: 0;
+  font-size: 10px;
+  line-height: 1.5;
+  padding: 0 4px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-color);
+  background: var(--bg-secondary);
+  color: var(--text-tertiary);
+  white-space: nowrap;
+}
+
 /* WorkFlow 编排标签的节点/连线计数 */
 .user-message-file-chip-meta {
   flex-shrink: 0;

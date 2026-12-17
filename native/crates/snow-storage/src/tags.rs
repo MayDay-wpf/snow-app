@@ -4,6 +4,7 @@ use std::path::Path;
 use base64::Engine;
 use napi::bindgen_prelude::*;
 
+use crate::i18n::AppLocale;
 use crate::media::{
     is_oversized_inline_image_value, media_type_for_upload_path, parse_image_tag_value,
     parse_media_tag_outcome, resolve_chat_asset_path, try_extract_svg_source, ChatImage, ChatMedia,
@@ -40,9 +41,11 @@ pub fn parse_chat_message_content(
     const ANNOTATION_TAG_PREFIX: &str = "@@annotation:";
     const SELECTION_TAG_PREFIX: &str = "@@selection:";
     const FILE_SELECTION_TAG_PREFIX: &str = "@@file-selection:";
+    const TEXT_SNIPPET_TAG_PREFIX: &str = "@@text-snippet:";
+    const QUOTE_TAG_PREFIX: &str = "@@quote:";
     const FILE_TAG_PREFIX: &str = "@@file:";
     const WORKFLOW_TAG_PREFIX: &str = "@@workflow:";
-    const TAG_PREFIXES: [&str; 11] = [
+    const TAG_PREFIXES: [&str; 13] = [
         IMAGE_TAG_PREFIX,
         MEDIA_TAG_PREFIX,
         REVIEW_TAG_PREFIX,
@@ -52,6 +55,8 @@ pub fn parse_chat_message_content(
         ANNOTATION_TAG_PREFIX,
         SELECTION_TAG_PREFIX,
         FILE_SELECTION_TAG_PREFIX,
+        TEXT_SNIPPET_TAG_PREFIX,
+        QUOTE_TAG_PREFIX,
         FILE_TAG_PREFIX,
         WORKFLOW_TAG_PREFIX,
     ];
@@ -144,6 +149,14 @@ pub fn parse_chat_message_content(
             // file-selection 标签：将文件选区引用展开为「文件:行号 + 选中原文」
             // 的可读文本，使 AI 直接看到用户选中的内容，而不是自行读取整行。
             if let Some(text) = try_expand_file_selection_tag(value) {
+                parsed.text.push_str(&text);
+            } else {
+                parsed.text.push_str(&remaining[tag_start..full_tag_end]);
+            }
+        } else if prefix == TEXT_SNIPPET_TAG_PREFIX || prefix == QUOTE_TAG_PREFIX {
+            // text-snippet / quote 标签：终端选区、划词引用等「添加到输入框」的
+            // 原文展开为带「引用」开头的引用块，与用户补充正文区分开。
+            if let Some(text) = try_expand_quoted_content_tag(value) {
                 parsed.text.push_str(&text);
             } else {
                 parsed.text.push_str(&remaining[tag_start..full_tag_end]);
@@ -379,22 +392,20 @@ fn try_expand_annotation_tag(value: &str) -> Option<String> {
     if file_path.trim().is_empty() {
         return None;
     }
+    let locale = crate::i18n::app_locale_blocking();
     let start_line = json_u64(&parsed, "startLine");
     let end_line = json_u64(&parsed, "endLine");
     let quote = json_base64_text(&parsed, "quote");
     let content = json_base64_text(&parsed, "content");
-    let location = anchor_location(start_line, end_line);
-    let representation = anchor_representation(&parsed);
-    let mut text =
-        format!("请审阅文件 {file_path} 的以下 Snow 侧标注：\n{location} · {representation}");
+    let detail = format!(
+        "{} · {}",
+        locale.line_range_text(start_line, end_line),
+        anchor_representation(&parsed, locale)
+    );
+    let mut text = locale.annotation_header(&file_path, &detail);
     if !quote.trim().is_empty() {
-        let quoted = quote
-            .lines()
-            .map(|line| format!("> {line}"))
-            .collect::<Vec<_>>()
-            .join("\n");
         text.push('\n');
-        text.push_str(&quoted);
+        text.push_str(&blockquote_text(&quote));
     }
     if !content.trim().is_empty() {
         text.push('\n');
@@ -403,24 +414,17 @@ fn try_expand_annotation_tag(value: &str) -> Option<String> {
     Some(text)
 }
 
-/// 锚点位置描述：`第 9–13 行` / `第 9 行` / `位置未知`（行号 0 表示未知）。
-fn anchor_location(start_line: u64, end_line: u64) -> String {
-    if start_line == 0 {
-        "位置未知".to_string()
-    } else if end_line > start_line {
-        format!("第 {start_line}–{end_line} 行")
-    } else {
-        format!("第 {start_line} 行")
-    }
+/// 逐行加 `>` 的引用块：把引用原文与用户补充正文区分开。
+fn blockquote_text(text: &str) -> String {
+    text.lines()
+        .map(|line| format!("> {line}"))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
-/// 行号口径：源码文件文本 / 文档提取正文。
-fn anchor_representation(parsed: &serde_json::Value) -> &'static str {
-    if json_text(parsed, "representation") == "extracted-text" {
-        "提取正文"
-    } else {
-        "文件文本"
-    }
+/// 行号口径：源码文件文本 / 文档提取正文（按应用语言）。
+fn anchor_representation(parsed: &serde_json::Value, locale: AppLocale) -> &'static str {
+    locale.representation_text(json_text(parsed, "representation") == "extracted-text")
 }
 
 /// 尝试将 `@@file-selection:{"path":"...","name":"...","startLine":9,"endLine":13,
@@ -436,22 +440,19 @@ fn try_expand_file_selection_tag(value: &str) -> Option<String> {
     if path.trim().is_empty() {
         return None;
     }
+    let locale = crate::i18n::app_locale_blocking();
     let start_line = json_u64(&parsed, "startLine");
     let end_line = json_u64(&parsed, "endLine");
     let content = json_base64_text(&parsed, "content");
-    let mut text = format!(
-        "用户选中了文件 {path} 的以下内容（{} · {}）：",
-        anchor_location(start_line, end_line),
-        anchor_representation(&parsed)
+    let detail = format!(
+        "{} · {}",
+        locale.line_range_text(start_line, end_line),
+        anchor_representation(&parsed, locale)
     );
+    let mut text = locale.quote_file_header(&path, &detail);
     if !content.trim().is_empty() {
-        let quoted = content
-            .lines()
-            .map(|line| format!("> {line}"))
-            .collect::<Vec<_>>()
-            .join("\n");
         text.push('\n');
-        text.push_str(&quoted);
+        text.push_str(&blockquote_text(&content));
     }
     Some(text)
 }
@@ -470,26 +471,31 @@ fn try_expand_selection_tag(value: &str) -> Option<String> {
     if file_name.trim().is_empty() && content.trim().is_empty() {
         return None;
     }
+    let locale = crate::i18n::app_locale_blocking();
     let location = json_base64_text(&parsed, "location");
-    let document = if file_name.trim().is_empty() {
-        "Office 文档".to_string()
-    } else {
-        format!("Office 文档「{}」", file_name.trim())
-    };
-    let mut text = if location.trim().is_empty() {
-        format!("用户选中了{document}的以下内容：")
-    } else {
-        format!("用户选中了{document}的以下内容（{}）：", location.trim())
-    };
+    let mut text = locale.quote_office_header(&file_name, &location);
     if !content.trim().is_empty() {
-        let quoted = content
-            .lines()
-            .map(|line| format!("> {line}"))
-            .collect::<Vec<_>>()
-            .join("\n");
         text.push('\n');
-        text.push_str(&quoted);
+        text.push_str(&blockquote_text(&content));
     }
+    Some(text)
+}
+
+/// 尝试将 `@@quote:` / `@@text-snippet:` 标签展开为带「引用」开头的引用块。
+///
+/// content 为自由文本（前端以 JSON 明文承载，可能含 `@@` 破坏标签终止符时
+/// 保持原样）；content 为空或 JSON 非法时返回 None，调用方保留原始标签、
+/// 不破坏消息内容。
+fn try_expand_quoted_content_tag(value: &str) -> Option<String> {
+    let parsed: serde_json::Value = serde_json::from_str(value).ok()?;
+    let content = json_text(&parsed, "content");
+    if content.trim().is_empty() {
+        return None;
+    }
+    let locale = crate::i18n::app_locale_blocking();
+    let mut text = locale.quote_content_header().to_string();
+    text.push('\n');
+    text.push_str(&blockquote_text(&content));
     Some(text)
 }
 
@@ -574,13 +580,13 @@ fn try_expand_file_reference_tag(value: &str) -> Option<String> {
         return None;
     }
 
-    let mut text = format!(
-        "用户引用了文件 {path} 的以下内容（{}）：\n\n{}",
-        describe_line_references(&lines),
-        quoted.trim_end()
-    );
+    let locale = crate::i18n::app_locale_blocking();
+    let mut text = locale.quote_file_lines_header(path, &describe_line_references(locale, &lines));
+    text.push_str("\n\n");
+    text.push_str(quoted.trim_end());
     if truncated {
-        text.push_str("\n（内容过长，已截断）");
+        text.push('\n');
+        text.push_str(locale.truncated_note());
     }
     Some(text)
 }
@@ -619,7 +625,7 @@ fn parse_line_segment(segment: &str) -> Option<u64> {
         .filter(|line| *line > 0)
 }
 
-fn describe_line_references(lines: &[u64]) -> String {
+fn describe_line_references(locale: AppLocale, lines: &[u64]) -> String {
     let mut parts: Vec<String> = Vec::new();
     let mut iter = lines.iter().copied().peekable();
 
@@ -640,7 +646,8 @@ fn describe_line_references(lines: &[u64]) -> String {
         });
     }
 
-    format!("第 {} 行", parts.join("、"))
+    let separator = if locale == AppLocale::En { ", " } else { "、" };
+    locale.line_references_text(&parts.join(separator))
 }
 
 fn truncate_line(text: &str, max_chars: usize) -> String {

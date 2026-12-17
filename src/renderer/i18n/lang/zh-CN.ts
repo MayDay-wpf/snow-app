@@ -5627,6 +5627,7 @@ export const zhCN = {
   "chatInput.chipDetailsStaged": "已暂存",
   "chatInput.chipDetailsUnstaged": "未暂存",
   "chatInput.conversationPreviewBadge": "引用上下文",
+  "chatInput.quoteBadge": "引用",
   "chatInput.conversationPreviewUntitled": "未命名会话",
   "chatInput.conversationPreviewLoading": "正在加载会话内容…",
   "chatInput.conversationPreviewFailed": "会话内容加载失败",

@@ -2,7 +2,7 @@ import {
   classifyMediaKindFromPath,
   getMediaMimeTypeFromPath,
 } from "../../../../shared/nativeTools";
-import { getActiveLocale } from "../../../i18n";
+import { getActiveLocale, tGlobal } from "../../../i18n";
 import { getPluginChipIconHtml } from "../../../plugins/pluginChipIcon";
 import {
   encodePluginTag,
@@ -837,7 +837,9 @@ export const parseContentSegments = (content: string): ContentSegment[] => {
                 typeof data.charCount === "number"
                   ? data.charCount
                   : prompt.length,
-              ...(data.kind === "image-edit" ? { kind: "image-edit" as const } : {}),
+              ...(data.kind === "image-edit"
+                ? { kind: "image-edit" as const }
+                : {}),
             },
           });
         }
@@ -961,8 +963,7 @@ export const parseContentSegments = (content: string): ContentSegment[] => {
         const data = JSON.parse(value) as Partial<
           Record<keyof SelectionTag, unknown>
         >;
-        const fileName =
-          typeof data.fileName === "string" ? data.fileName : "";
+        const fileName = typeof data.fileName === "string" ? data.fileName : "";
         const content =
           typeof data.content === "string" ? base64ToUtf8(data.content) : "";
         if (!fileName.trim() && !content.trim()) {
@@ -1331,6 +1332,12 @@ const escapeHtml = (s: string): string =>
 const CLOSE_ICON_SVG =
   '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>';
 
+/** 引用类 chip 的「引用」前缀徽标：避免引用内容与用户补充正文混淆。 */
+const quoteChipBadgeHtml = (): string =>
+  `<span class="chip-quote-badge">${escapeHtml(
+    tGlobal("chatInput.quoteBadge", { defaultValue: "Quote" }),
+  )}</span>`;
+
 export const createChipHtml = (tag: FileTag): string => {
   const icon = getFileTypeIconHtml(tag.name, tag.isDirectory, false, 12);
   const linesStr =
@@ -1377,9 +1384,7 @@ export const createMediaChipHtml = (tag: MediaTag): string => {
     : "";
   return `<span class="file-chip media-chip" contenteditable="false" data-media-tag="true" data-media-kind="${escapeHtml(
     tag.kind,
-  )}" data-media-name="${escapeHtml(
-    tag.name,
-  )}" data-media-source="${escapeHtml(
+  )}" data-media-name="${escapeHtml(tag.name)}" data-media-source="${escapeHtml(
     tag.source,
   )}"${mimeAttr} title="${escapeHtml(
     `${tag.name} (${tag.kind})`,
@@ -1436,7 +1441,7 @@ export const createTextSnippetChipHtml = (tag: TextSnippetTag): string => {
   const displayName = `${tag.summary} (${tag.charCount} chars)`;
   return `<span class="file-chip text-snippet-chip" contenteditable="false" data-text-snippet-tag="true" data-text-snippet-data="${snippetData}" title="${escapeHtml(
     displayName,
-  )}"><span class="file-chip-icon"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V9Z"/><path d="M15 3v6h6"/><path d="M8 13h8"/><path d="M8 17h5"/></svg></span><span class="file-chip-name">${escapeHtml(
+  )}"><span class="file-chip-icon"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V9Z"/><path d="M15 3v6h6"/><path d="M8 13h8"/><path d="M8 17h5"/></svg></span>${quoteChipBadgeHtml()}<span class="file-chip-name">${escapeHtml(
     tag.summary,
   )}</span><span class="file-chip-remove" data-chip-remove="true">${CLOSE_ICON_SVG}</span></span>`;
 };
@@ -1608,7 +1613,7 @@ export const createQuoteChipHtml = (tag: QuoteTag): string => {
   );
   return `<span class="file-chip quote-chip" contenteditable="false" data-quote-tag="true" data-quote-data="${quoteData}" title="${escapeHtml(
     `${tag.summary} (${tag.charCount} chars)`,
-  )}"><span class="file-chip-icon"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z"/><path d="M5 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z"/></svg></span><span class="file-chip-name">${escapeHtml(
+  )}"><span class="file-chip-icon"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z"/><path d="M5 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z"/></svg></span>${quoteChipBadgeHtml()}<span class="file-chip-name">${escapeHtml(
     tag.summary,
   )}</span><span class="file-chip-remove" data-chip-remove="true">${CLOSE_ICON_SVG}</span></span>`;
 };
@@ -1661,7 +1666,7 @@ export const createFileSelectionChipHtml = (tag: FileSelectionTag): string => {
   const icon = getFileTypeIconHtml(tag.name, false, false, 12);
   return `<span class="file-chip file-selection-chip" contenteditable="false" data-file-selection-tag="true" data-file-selection-data="${selectionData}" title="${escapeHtml(
     `${label} · ${summary}`,
-  )}"><span class="file-chip-icon">${icon}</span><span class="file-chip-name">${escapeHtml(
+  )}"><span class="file-chip-icon">${icon}</span>${quoteChipBadgeHtml()}<span class="file-chip-name">${escapeHtml(
     label,
   )}</span><span class="file-chip-remove" data-chip-remove="true">${CLOSE_ICON_SVG}</span></span>`;
 };
@@ -1685,7 +1690,7 @@ export const createSelectionChipHtml = (tag: SelectionTag): string => {
   const icon = getFileTypeIconHtml(tag.fileName, false, false, 12);
   return `<span class="file-chip selection-chip" contenteditable="false" data-selection-tag="true" data-selection-data="${selectionData}" title="${escapeHtml(
     `${label} · ${tag.summary}`,
-  )}"><span class="file-chip-icon">${icon}</span><span class="file-chip-name">${escapeHtml(
+  )}"><span class="file-chip-icon">${icon}</span>${quoteChipBadgeHtml()}<span class="file-chip-name">${escapeHtml(
     label,
   )}</span><span class="file-chip-remove" data-chip-remove="true">${CLOSE_ICON_SVG}</span></span>`;
 };
@@ -1976,7 +1981,9 @@ const readEditableContentWith = (
                 typeof data.charCount === "number"
                   ? data.charCount
                   : prompt.length,
-              ...(data.kind === "image-edit" ? { kind: "image-edit" as const } : {}),
+              ...(data.kind === "image-edit"
+                ? { kind: "image-edit" as const }
+                : {}),
             });
           }
         } catch {
@@ -2066,9 +2073,7 @@ const readEditableContentWith = (
         try {
           const data = JSON.parse(
             elem.dataset.selectionData || "{}",
-          ) as Partial<
-            Record<keyof SelectionTag, unknown>
-          >;
+          ) as Partial<Record<keyof SelectionTag, unknown>>;
           const fileName =
             typeof data.fileName === "string" ? data.fileName : "";
           const content =
@@ -2331,7 +2336,9 @@ export const renumberImageChips = (el: HTMLElement): void => {
     chip.dataset.imageIndex = String(index);
   });
 
-  const mediaChips = el.querySelectorAll<HTMLElement>("[data-media-tag='true']");
+  const mediaChips = el.querySelectorAll<HTMLElement>(
+    "[data-media-tag='true']",
+  );
   mediaChips.forEach((chip, i) => {
     const index = i + 1;
     const name = chip.dataset.mediaName || "";
