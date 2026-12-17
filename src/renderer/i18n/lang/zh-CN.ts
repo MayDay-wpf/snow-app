@@ -870,6 +870,12 @@ export const zhCN = {
   "sidebar.archivedChatDeleteMatchedConfirm":
     "确定永久删除与「{{keyword}}」匹配的全部 {{count}} 个归档会话吗？此操作不可恢复。",
   "sidebar.subAgent": "子代理",
+  "sidebar.subAgentList.showMore": "展开其余 {{count}} 个",
+  "sidebar.subAgentList.showFewer": "收起",
+  "sidebar.subAgentList.total": "共 {{count}} 个子代理",
+  "sidebar.toggleConversationTree": "展开/收起子代理与 Workflow 节点",
+  "sidebar.toggleConversationTreeWithCount":
+    "展开/收起子代理与 Workflow 节点（{{count}} 个子代理）",
   "sidebar.workflowNode": "Workflow 节点",
   "sidebar.workflowMode": "Workflow 模式",
   "chat.greetingWithProject": "想在 {{name}} 中做些什么？",

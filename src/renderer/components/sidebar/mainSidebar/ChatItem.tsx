@@ -438,6 +438,16 @@ export function ChatItem({
   };
 
   const hasTreeChildren = hasSubAgents || isWorkflow || forkBranchCount > 0;
+  // 折叠状态下也能从展开按钮的提示看到子代理总数
+  const treeToggleLabel = hasSubAgents
+    ? t("sidebar.toggleConversationTreeWithCount", {
+        defaultValue:
+          "Toggle sub-agents and workflow nodes ({{count}} sub-agents)",
+        values: { count: subAgentConversations.length },
+      })
+    : t("sidebar.toggleConversationTree", {
+        defaultValue: "Toggle sub-agents and workflow nodes",
+      });
 
   const handleOpenInNewWindow = (): void => {
     openConversationInNewWindow(conversation, displayName).catch(
@@ -564,6 +574,8 @@ export function ChatItem({
                   role="button"
                   tabIndex={-1}
                   aria-expanded={isTreeExpanded}
+                  aria-label={treeToggleLabel}
+                  title={treeToggleLabel}
                 >
                   <ChevronRight
                     size={12}
