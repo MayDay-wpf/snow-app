@@ -1101,6 +1101,8 @@ export type UseChatConversationResult = {
   /** 当前视图会话 key（真实 id 或新会话槽位 key；随 setActiveId 更新）。
    *  远控通道用它定位“所见 pending 队列”的真实归属（含槽位迁移解析）。 */
   activeSessionKeyRef: RefValue<string | undefined>;
+  /** 显式选择/新建会话的请求序号：自动选中据此识别期间是否发生过显式选择。 */
+  selectionRequestIdRef: RefValue<number>;
   /** 待发送队列存储（会话 key -> 队列）：远控通道在操作失败时据此输出
    *  现场摘要（诊断用）。 */
   pendingQueueRef: RefValue<Map<string, PendingQueueItem[]>>;
