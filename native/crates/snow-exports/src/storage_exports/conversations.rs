@@ -18,6 +18,80 @@ pub struct ConversationModesResult {
     /// Per-conversation Goal Mode token budget override (null → follow the
     /// global default budget).
     pub goal_mode_token_budget: Option<i64>,
+    /// Whether Swarm Mode is enabled for this conversation.
+    pub swarm_mode: Option<bool>,
+}
+
+#[napi(object)]
+pub struct SwarmBoardPost {
+    pub id: i64,
+    pub author_kind: String,
+    pub author_conversation_id: String,
+    pub author_label: String,
+    pub topic: String,
+    pub content: String,
+    pub created_at: i64,
+}
+
+impl From<snow_storage::swarm::SwarmPost> for SwarmBoardPost {
+    fn from(post: snow_storage::swarm::SwarmPost) -> Self {
+        SwarmBoardPost {
+            id: post.id,
+            author_kind: post.author_kind,
+            author_conversation_id: post.author_conversation_id,
+            author_label: post.author_label,
+            topic: post.topic,
+            content: post.content,
+            created_at: post.created_at,
+        }
+    }
+}
+
+/// 用户向会话所属蜂群看板发布帖子（子代理会话自动归到其主会话）。
+#[napi]
+pub async fn publish_swarm_board_post(
+    conversation_id: String,
+    content: String,
+    topic: Option<String>,
+) -> napi::Result<SwarmBoardPost> {
+    tokio::task::spawn_blocking(move || {
+        let database_path = crate::storage::ensure_database_file()?;
+        let scope = snow_storage::swarm::resolve_scope(&database_path, &conversation_id)?;
+        snow_storage::swarm::publish_post(
+            &database_path,
+            &scope.root_conversation_id,
+            snow_storage::swarm::AUTHOR_USER,
+            "",
+            "",
+            topic.as_deref().unwrap_or(""),
+            &content,
+        )
+        .map(SwarmBoardPost::from)
+    })
+    .await
+    .map_err(map_spawn_error)?
+}
+
+/// 列出蜂群看板帖子（升序）；afterId 用于增量刷新。
+#[napi]
+pub async fn list_swarm_board_posts(
+    conversation_id: String,
+    after_id: Option<i64>,
+    limit: Option<i64>,
+) -> napi::Result<Vec<SwarmBoardPost>> {
+    tokio::task::spawn_blocking(move || {
+        let database_path = crate::storage::ensure_database_file()?;
+        let scope = snow_storage::swarm::resolve_scope(&database_path, &conversation_id)?;
+        snow_storage::swarm::list_posts(
+            &database_path,
+            &scope.root_conversation_id,
+            after_id.unwrap_or(0),
+            limit.unwrap_or(50),
+        )
+        .map(|posts| posts.into_iter().map(SwarmBoardPost::from).collect())
+    })
+    .await
+    .map_err(map_spawn_error)?
 }
 
 #[napi(object)]
@@ -37,6 +111,7 @@ pub async fn get_conversation_modes(
                 worktree_mode: modes.worktree_mode,
                 workflow_mode: modes.workflow_mode,
                 goal_mode_token_budget: modes.goal_mode_token_budget,
+                swarm_mode: modes.swarm_mode,
             }
         })
     })
@@ -51,6 +126,7 @@ pub async fn set_conversation_modes(
     worktree_mode: Option<bool>,
     workflow_mode: Option<bool>,
     goal_mode_token_budget: Option<i64>,
+    swarm_mode: Option<bool>,
 ) -> napi::Result<()> {
     tokio::task::spawn_blocking(move || {
         crate::storage::set_conversation_modes(
@@ -59,6 +135,7 @@ pub async fn set_conversation_modes(
             worktree_mode,
             workflow_mode,
             goal_mode_token_budget,
+            swarm_mode,
         )
     })
     .await

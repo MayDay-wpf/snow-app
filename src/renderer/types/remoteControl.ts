@@ -481,12 +481,13 @@ export type SnowRemoteChatInputState = {
  * 敏感命令仍需桌面端独立确认；YOLO 与远控鉴权无关。
  */
 export type SnowRemoteModeId =
-  "goal" | "worktree" | "workflow" | "yolo" | "lite";
+  "goal" | "worktree" | "workflow" | "swarm" | "yolo" | "lite";
 
 export type SnowRemoteModesState = {
   goal: boolean;
   worktree: boolean;
   workflow: boolean;
+  swarm: boolean;
   yolo: boolean;
   lite: boolean;
   /**

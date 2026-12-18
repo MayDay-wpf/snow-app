@@ -317,6 +317,10 @@ fn builtin_tool_visible(
     if visibility.allowed_names.is_some_and(|names| !names.contains(&tool.full_name())) {
         return false;
     }
+    // 蜂群看板由请求作用域单独追加（swarm_tools_for_project），常规收集一律排除。
+    if tool.server_id == "swarm" {
+        return false;
+    }
     // The WorkFlow graph tool is request-scoped: it only exists while the
     // current request is in WorkFlow Mode.
     if tool.server_id == "workflow" {

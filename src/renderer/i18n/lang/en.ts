@@ -5385,6 +5385,20 @@ export const en = {
   "plusMenu.workflowModeDescription":
     "Visually orchestrate multi-node workflows",
   "plusMenu.workflowModeActive": "WorkFlow Mode active",
+  "plusMenu.swarmMode": "Swarm Mode",
+  "plusMenu.swarmModeDescription":
+    "Delegates work to parallel sub-agents with a shared live board",
+  "plusMenu.swarmModeActive": "Swarm Mode active",
+  "swarmBoard.placeholder":
+    "Post to the swarm board; every agent receives it on its next turn",
+  "swarmBoard.placeholderDisabled":
+    "Send the first message to start posting to the swarm board",
+  "swarmBoard.publish": "Publish",
+  "swarmBoard.expand": "Expand board",
+  "swarmBoard.collapse": "Collapse board",
+  "swarmBoard.authorUser": "Me",
+  "swarmBoard.authorMain": "Orchestrator",
+  "swarmBoard.authorSubAgent": "Sub-agent",
   "plusMenu.goalMode": "Goal Mode",
   "plusMenu.goalModeDescription": "Persistent goal-driven loop",
   "plusMenu.goalBudgetTitle": "Token Budget",

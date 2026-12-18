@@ -300,6 +300,7 @@ pub(crate) async fn build_builtin_system_prompt(
     let character_card_section = if request.goal_mode
         || request.workflow_mode
         || request.worktree_mode
+        || request.swarm_mode
         || request.is_sub_agent
     {
         String::new()
@@ -666,6 +667,20 @@ pub async fn prepare_context_request(
         role.as_ref(),
     )
     .await;
+    // 蜂群模式：主会话追加编排章节，所属子代理追加成员章节。
+    let swarm_scope = super::swarm::resolve_request_swarm(
+        request.database_path,
+        &conversation_id,
+        request.is_sub_agent,
+        request.swarm_mode,
+    );
+    let system_prompt = match swarm_scope.as_ref() {
+        Some(scope) if scope.is_sub_agent => {
+            format!("{system_prompt}\n\n{}", super::swarm::SUB_AGENT_SWARM_SECTION)
+        }
+        Some(_) => format!("{system_prompt}\n\n{}", super::swarm::MAIN_SWARM_SECTION),
+        None => system_prompt,
+    };
     // Rebuilt for every actual request (including post-compaction/restart); it is
     // injected as host facts with the request, never an acknowledgement or a task
     // authorization.
@@ -742,6 +757,14 @@ pub async fn prepare_context_request(
     let host_facts_persisted = !request.context_compaction && !request.retry_failed_response;
     if host_facts_persisted {
         let mut host_facts: Vec<String> = ledger.into_iter().collect();
+        // 蜂群看板推送：读取并推进本会话的未读游标。
+        if let Some(scope) = swarm_scope.as_ref() {
+            host_facts.extend(super::swarm::take_updates_section(
+                request.database_path,
+                &conversation_id,
+                scope,
+            ));
+        }
         host_facts.extend(tail_instructions);
         if !host_facts.is_empty() {
             let content = format!("{HOST_FACTS_MARKER}\n\n{}", host_facts.join("\n\n"));

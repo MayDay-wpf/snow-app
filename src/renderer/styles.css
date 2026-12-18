@@ -28485,6 +28485,129 @@ button.user-message-source:hover {
   outline-offset: 1px;
 }
 
+/* 蜂群看板发布栏（蜂群模式下位于输入框上方） */
+.swarm-board-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background: var(--surface-island-strong);
+  font-size: 12px;
+  position: relative;
+  z-index: 1;
+}
+
+.swarm-board-posts {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 72px;
+  overflow-y: auto;
+}
+
+.swarm-board-posts.is-expanded {
+  max-height: 240px;
+}
+
+.swarm-board-post {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.swarm-board-post-author {
+  flex-shrink: 0;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.swarm-board-post.is-user .swarm-board-post-author {
+  color: var(--accent-color);
+}
+
+.swarm-board-post-topic {
+  flex-shrink: 0;
+  padding: 0 4px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-island);
+  color: var(--text-secondary);
+}
+
+.swarm-board-post-content {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.swarm-board-posts.is-expanded .swarm-board-post-content {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.swarm-board-input-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.swarm-board-icon {
+  flex-shrink: 0;
+  color: var(--text-secondary);
+}
+
+.swarm-board-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 12px;
+  outline: none;
+}
+
+.swarm-board-input:focus {
+  border-color: var(--accent-color);
+}
+
+.swarm-board-btn {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.swarm-board-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.swarm-board-btn:focus-visible {
+  outline: 1px solid var(--accent-color);
+}
+
+.swarm-board-error {
+  color: var(--accent-red, var(--text-secondary));
+}
+
 /* 未配置 API 时的引导条（初次安装引导） */
 .api-config-empty-banner {
   display: flex;

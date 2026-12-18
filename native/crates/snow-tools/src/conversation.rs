@@ -31,6 +31,8 @@ pub struct ConversationContextRequest<'a> {
     pub goal_mode: bool,
     pub worktree_mode: bool,
     pub workflow_mode: bool,
+    /// Swarm Mode flag carried by a main-conversation request.
+    pub swarm_mode: bool,
     /// True when the request belongs to a sub-agent runtime snapshot.
     pub is_sub_agent: bool,
     pub sub_agent_system_prompt: Option<&'a str>,

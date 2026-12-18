@@ -6,6 +6,7 @@ pub use snow_storage::media as images;
 pub mod stream;
 pub mod sub_agent;
 mod sub_agent_ledger;
+mod swarm;
 pub use snow_storage::tags;
 pub use snow_providers::tail_guard;
 pub use snow_storage::tool_messages;

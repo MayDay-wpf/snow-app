@@ -308,6 +308,15 @@ pub async fn call_mcp_tool(
             format!("Tool is reserved for the main conversation and unavailable to sub-agents: {tool_full_name}"),
         ));
     }
+    // 蜂群看板：成员身份由会话作用域在执行器内校验，不经白名单与项目开关。
+    if super::super::servers::swarm::is_swarm_tool(&tool_full_name) {
+        let tool_name = tool_full_name.trim_start_matches("swarm-");
+        let result = super::super::servers::swarm::SwarmService::new()
+            .execute_async(tool_name, &args, conversation_id.as_deref())
+            .await
+            .tool_feedback(is_sub_agent_call)?;
+        return serialize_tool_result(&result);
+    }
     if let Some(ref allowed_tools) = sub_agent_allowed_tools {
         let explicitly_allowed = allowed_tools.iter().any(|name| name == &tool_full_name);
         // Communication requires the explicit runtime token produced by the

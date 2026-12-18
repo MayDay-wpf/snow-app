@@ -33,6 +33,7 @@ const MODE_BADGES: ReadonlyArray<{
   { id: "goal", icon: "target" },
   { id: "worktree", icon: "git-branch" },
   { id: "workflow", icon: "workflow" },
+  { id: "swarm", icon: "hexagon" },
   { id: "yolo", icon: "shield-alert" },
   { id: "lite", icon: "feather" },
 ];
@@ -42,6 +43,7 @@ const MODE_DESCRIPTION_KEYS: Record<SnowRemoteModeId, string> = {
   goal: "remote.modes.goalDescription",
   worktree: "remote.modes.worktreeDescription",
   workflow: "remote.modes.workflowDescription",
+  swarm: "remote.modes.swarmDescription",
   yolo: "remote.modes.yoloDescription",
   lite: "remote.modes.liteDescription",
 };

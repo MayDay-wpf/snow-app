@@ -26,6 +26,7 @@ import {
 import { createPortal } from "react-dom";
 import { useI18n } from "../../../i18n";
 import { Tooltip } from "../../common/Tooltip";
+import { BeeIcon } from "../../icons/beeIcon";
 import { useReplyPredictionPreference } from "../../../hooks/useReplyPredictionPreference";
 import { useDropdownDirection } from "./useDropdownDirection";
 
@@ -65,6 +66,10 @@ export type PlusMenuProps = {
   isUpdatingWorkflowMode: boolean;
   onWorkflowModeChange?: (enabled: boolean) => void;
   onRefreshWorkflowMode?: () => void | Promise<boolean | void>;
+  swarmMode: boolean;
+  isUpdatingSwarmMode: boolean;
+  onSwarmModeChange?: (enabled: boolean) => void;
+  onRefreshSwarmMode?: () => void | Promise<boolean | void>;
   modesLocked?: boolean;
   goalModeTokenBudget: number;
   onGoalModeTokenBudgetChange?: (budget: number) => void;
@@ -165,6 +170,10 @@ export const PlusMenu = ({
   isUpdatingWorkflowMode,
   onWorkflowModeChange,
   onRefreshWorkflowMode,
+  swarmMode,
+  isUpdatingSwarmMode,
+  onSwarmModeChange,
+  onRefreshSwarmMode,
   modesLocked = false,
   goalModeTokenBudget,
   onGoalModeTokenBudgetChange,
@@ -234,6 +243,7 @@ export const PlusMenu = ({
         void onRefreshGoalMode?.();
         void onRefreshWorktreeMode?.();
         void onRefreshWorkflowMode?.();
+        void onRefreshSwarmMode?.();
         void onRefreshAutoFormat?.();
         void onRefreshToolCorrection?.();
         void onRefreshContextFold?.();
@@ -247,6 +257,7 @@ export const PlusMenu = ({
     onRefreshGoalMode,
     onRefreshWorktreeMode,
     onRefreshWorkflowMode,
+    onRefreshSwarmMode,
     onRefreshAutoFormat,
     onRefreshToolCorrection,
     onRefreshContextFold,
@@ -340,6 +351,7 @@ export const PlusMenu = ({
     liteMode ? t("plusMenu.liteMode") : null,
     worktreeMode ? t("plusMenu.worktreeMode") : null,
     workflowMode ? t("plusMenu.workflowMode") : null,
+    swarmMode ? t("plusMenu.swarmMode") : null,
     goalMode ? t("plusMenu.goalMode") : null,
   ].filter((label): label is string => Boolean(label));
   const activeModeSummary =
@@ -574,6 +586,20 @@ export const PlusMenu = ({
                     lockedTitle={modeItemTitle}
                     onChange={() => {
                       void onWorkflowModeChange?.(!workflowMode);
+                    }}
+                  />
+                  <PlusToggleRow
+                    icon={BeeIcon}
+                    label={t("plusMenu.swarmMode")}
+                    description={t("plusMenu.swarmModeDescription")}
+                    checked={swarmMode}
+                    disabled={
+                      modesLocked || isUpdatingSwarmMode || !onSwarmModeChange
+                    }
+                    locked={modesLocked}
+                    lockedTitle={modeItemTitle}
+                    onChange={() => {
+                      void onSwarmModeChange?.(!swarmMode);
                     }}
                   />
                   <PlusToggleRow

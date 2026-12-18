@@ -111,6 +111,7 @@ pub const BUILTIN_SERVER_IDS: &[&str] = &[
     "browser",
     "config",
     "skills",
+    "swarm",
     "bash",
     "todo",
     "grep",

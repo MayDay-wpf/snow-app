@@ -202,6 +202,7 @@ export const useToolAuthorization = (ctx: ConversationContextValue) => {
   ctx.goalModeRef.current = ctx.goalMode;
   ctx.worktreeModeRef.current = ctx.worktreeMode;
   ctx.workflowModeRef.current = ctx.workflowMode;
+  ctx.swarmModeRef.current = ctx.swarmMode;
 
   const approveAllPendingToolAuthorizations = useCallback((): void => {
     const pendingEntries = ctx.pendingToolAuthorizationRef.current;
@@ -393,6 +394,35 @@ export const useToolAuthorization = (ctx: ConversationContextValue) => {
     },
     [
       applyWorkflowMode,
+      isActiveSessionKey,
+      ctx.globalModeDefaultsRef,
+      ctx.sessionsRefData,
+    ],
+  );
+
+  const applySwarmMode = useCallback(
+    (enabled: boolean, syncDisplay = true): void => {
+      if (!syncDisplay) {
+        return;
+      }
+      ctx.swarmModeRef.current = enabled;
+      ctx.setSwarmModeState(enabled);
+    },
+    [ctx.swarmModeRef, ctx.setSwarmModeState],
+  );
+
+  const refreshSwarmMode = useCallback(
+    async (sessionKey?: string): Promise<boolean> => {
+      const key =
+        sessionKey ?? ctx.activeSessionKeyRef.current ?? PENDING_SESSION_KEY;
+      const ref = ctx.sessionsRefData.current.get(key);
+      const effective =
+        ref?.swarmMode ?? ctx.globalModeDefaultsRef.current.swarmMode;
+      applySwarmMode(effective, isActiveSessionKey(key));
+      return effective;
+    },
+    [
+      applySwarmMode,
       isActiveSessionKey,
       ctx.globalModeDefaultsRef,
       ctx.sessionsRefData,
@@ -607,8 +637,10 @@ export const useToolAuthorization = (ctx: ConversationContextValue) => {
           if (enabled) {
             ref.worktreeMode = false;
             ref.workflowMode = false;
+            ref.swarmMode = false;
             applyWorktreeMode(false, syncDisplay);
             applyWorkflowMode(false, syncDisplay);
+            applySwarmMode(false, syncDisplay);
           }
         }
       } finally {
@@ -619,6 +651,7 @@ export const useToolAuthorization = (ctx: ConversationContextValue) => {
       applyGoalMode,
       applyWorktreeMode,
       applyWorkflowMode,
+      applySwarmMode,
       isActiveSessionKey,
       ctx.isUpdatingGoalMode,
       ctx.setIsUpdatingGoalMode,
@@ -714,12 +747,14 @@ export const useToolAuthorization = (ctx: ConversationContextValue) => {
         }
         if (ref) {
           ref.workflowMode = enabled;
-          // WorkFlow Mode is mutually exclusive with Goal / WorkTree.
+          // WorkFlow Mode is mutually exclusive with Goal / WorkTree / Swarm.
           if (enabled) {
             ref.goalMode = false;
             ref.worktreeMode = false;
+            ref.swarmMode = false;
             applyGoalMode(false, syncDisplay);
             applyWorktreeMode(false, syncDisplay);
+            applySwarmMode(false, syncDisplay);
           }
         }
       } finally {
@@ -730,9 +765,54 @@ export const useToolAuthorization = (ctx: ConversationContextValue) => {
       applyWorkflowMode,
       applyGoalMode,
       applyWorktreeMode,
+      applySwarmMode,
       isActiveSessionKey,
       ctx.isUpdatingWorkflowMode,
       ctx.setIsUpdatingWorkflowMode,
+      ctx.ensureSession,
+      ctx.directoryId,
+      ctx.sessionsRefData,
+    ],
+  );
+
+  // 蜂群模式：与 Goal / WorkFlow 互斥，可与 WorkTree 共存。
+  const setSwarmMode = useCallback(
+    async (enabled: boolean, sessionKey?: string): Promise<void> => {
+      if (ctx.isUpdatingSwarmMode) {
+        return;
+      }
+
+      const key =
+        sessionKey ?? ctx.activeSessionKeyRef.current ?? PENDING_SESSION_KEY;
+      const syncDisplay = isActiveSessionKey(key);
+      ctx.setIsUpdatingSwarmMode(true);
+      try {
+        applySwarmMode(enabled, syncDisplay);
+        let ref = ctx.sessionsRefData.current.get(key);
+        if (!ref) {
+          ctx.ensureSession(key, ctx.directoryId);
+          ref = ctx.sessionsRefData.current.get(key);
+        }
+        if (ref) {
+          ref.swarmMode = enabled;
+          if (enabled) {
+            ref.goalMode = false;
+            ref.workflowMode = false;
+            applyGoalMode(false, syncDisplay);
+            applyWorkflowMode(false, syncDisplay);
+          }
+        }
+      } finally {
+        ctx.setIsUpdatingSwarmMode(false);
+      }
+    },
+    [
+      applySwarmMode,
+      applyGoalMode,
+      applyWorkflowMode,
+      isActiveSessionKey,
+      ctx.isUpdatingSwarmMode,
+      ctx.setIsUpdatingSwarmMode,
       ctx.ensureSession,
       ctx.directoryId,
       ctx.sessionsRefData,
@@ -954,7 +1034,9 @@ export const useToolAuthorization = (ctx: ConversationContextValue) => {
       if (
         toolCall.name === "user-interaction-askUserQuestion" ||
         toolCall.name === "sub-agents-sendMessage" ||
-        toolCall.name === "sub-agents-continue"
+        toolCall.name === "sub-agents-continue" ||
+        toolCall.name === "swarm-publish" ||
+        toolCall.name === "swarm-read"
       ) {
         // Internal sub-agent communication tools are always auto-approved:
         // they are pure message-passing between teammates of the same
@@ -1483,13 +1565,15 @@ export const useToolAuthorization = (ctx: ConversationContextValue) => {
         void setGoalMode(detail.enabled);
       } else if (detail.mode === "worktree") {
         void setWorktreeMode(detail.enabled);
+      } else if (detail.mode === "swarm") {
+        void setSwarmMode(detail.enabled);
       }
     };
     window.addEventListener(APP_CONTROL_MODE_CHANGED_EVENT, onModeChanged);
     return () => {
       window.removeEventListener(APP_CONTROL_MODE_CHANGED_EVENT, onModeChanged);
     };
-  }, [setGoalMode, setWorktreeMode]);
+  }, [setGoalMode, setWorktreeMode, setSwarmMode]);
 
   return {
     approveAllPendingToolAuthorizations,
@@ -1508,6 +1592,9 @@ export const useToolAuthorization = (ctx: ConversationContextValue) => {
     applyWorkflowMode,
     refreshWorkflowMode,
     setWorkflowMode,
+    applySwarmMode,
+    refreshSwarmMode,
+    setSwarmMode,
     applyGoalModeTokenBudget,
     refreshGoalModeTokenBudget,
     setGoalModeTokenBudget,

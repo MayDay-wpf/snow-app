@@ -503,6 +503,7 @@ class ImageGenerationRuntime {
           ref.goalMode = modes.goalMode ?? ref.goalMode;
           ref.worktreeMode = modes.worktreeMode ?? ref.worktreeMode;
           ref.workflowMode = modes.workflowMode ?? ref.workflowMode;
+          ref.swarmMode = modes.swarmMode ?? ref.swarmMode;
           ref.goalModeTokenBudget =
             modes.goalModeTokenBudget ?? ref.goalModeTokenBudget;
         }

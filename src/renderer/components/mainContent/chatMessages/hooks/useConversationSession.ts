@@ -104,6 +104,7 @@ export const useConversationSession = (ctx: ConversationContextValue) => {
           worktreeMode: defaults.worktreeMode,
           goalMode: defaults.goalMode,
           workflowMode: defaults.workflowMode,
+          swarmMode: defaults.swarmMode,
           goalModeTokenBudget: defaults.goalModeTokenBudget,
           runTokenUsage: null,
           lastRunDurationMs: 0,

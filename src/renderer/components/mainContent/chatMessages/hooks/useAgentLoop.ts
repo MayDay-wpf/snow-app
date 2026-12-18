@@ -203,6 +203,7 @@ const persistConversationSelection = async (
         sessionRef.worktreeMode,
         sessionRef.workflowMode,
         sessionRef.goalModeTokenBudget,
+        sessionRef.swarmMode,
       );
       if (sessionRef.worktreeId) {
         await window.snow.setConversationWorktree(
@@ -1142,6 +1143,9 @@ export const useAgentLoop = (params: UseAgentLoopParams) => {
                 goalMode: iterRef?.goalMode ?? ctx.goalModeRef.current,
                 worktreeMode: effectiveWorktreeMode,
                 workflowMode: effectiveWorkflowMode,
+                swarmMode: effectiveWorkflowMode
+                  ? false
+                  : (iterRef?.swarmMode ?? ctx.swarmModeRef.current),
                 executionWorkspaceRoot: effectiveExecutionWorkspaceRoot,
                 worktreeId: effectiveWorktreeId ?? undefined,
               },

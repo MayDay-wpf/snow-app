@@ -175,6 +175,7 @@ export const useConversationManagement = (
             ref.goalMode = storedModes.goalMode ?? ref.goalMode;
             ref.worktreeMode = storedModes.worktreeMode ?? ref.worktreeMode;
             ref.workflowMode = storedModes.workflowMode ?? ref.workflowMode;
+            ref.swarmMode = storedModes.swarmMode ?? ref.swarmMode;
             ref.goalModeTokenBudget =
               storedModes.goalModeTokenBudget ?? ref.goalModeTokenBudget;
           } else if (ref) {
@@ -316,6 +317,7 @@ export const useConversationManagement = (
       let targetWorktreeMode = cachedRef?.worktreeMode ?? defaults.worktreeMode;
       let targetGoalMode = cachedRef?.goalMode ?? defaults.goalMode;
       let targetWorkflowMode = cachedRef?.workflowMode ?? defaults.workflowMode;
+      let targetSwarmMode = cachedRef?.swarmMode ?? defaults.swarmMode;
       const targetBudget =
         cachedRef?.goalModeTokenBudget ?? defaults.goalModeTokenBudget;
       if (targetWorkflowMode) {
@@ -324,10 +326,15 @@ export const useConversationManagement = (
       } else if (targetWorktreeMode) {
         targetGoalMode = false;
       }
+      // 蜂群与 Goal / WorkFlow 互斥，冲突时关闭蜂群。
+      if (targetSwarmMode && (targetWorkflowMode || targetGoalMode)) {
+        targetSwarmMode = false;
+      }
       if (cachedRef) {
         cachedRef.worktreeMode = targetWorktreeMode;
         cachedRef.goalMode = targetGoalMode;
         cachedRef.workflowMode = targetWorkflowMode;
+        cachedRef.swarmMode = targetSwarmMode;
       }
       if (ctx.worktreeModeRef.current !== targetWorktreeMode) {
         ctx.worktreeModeRef.current = targetWorktreeMode;
@@ -341,6 +348,10 @@ export const useConversationManagement = (
       if (ctx.workflowModeRef.current !== targetWorkflowMode) {
         ctx.workflowModeRef.current = targetWorkflowMode;
         ctx.setWorkflowModeState(targetWorkflowMode);
+      }
+      if (ctx.swarmModeRef.current !== targetSwarmMode) {
+        ctx.swarmModeRef.current = targetSwarmMode;
+        ctx.setSwarmModeState(targetSwarmMode);
       }
       if (ctx.goalModeTokenBudget !== targetBudget) {
         ctx.setGoalModeTokenBudgetState(targetBudget);
@@ -400,14 +411,20 @@ export const useConversationManagement = (
               storedModes?.workflowMode ?? defaults.workflowMode;
             let storedBudget =
               storedModes?.goalModeTokenBudget ?? defaults.goalModeTokenBudget;
+            let storedSwarmMode = storedModes?.swarmMode ?? defaults.swarmMode;
             const hasModeConflict =
               (storedWorkflowMode && (storedWorktreeMode || storedGoalMode)) ||
-              (storedWorktreeMode && storedGoalMode);
+              (storedWorktreeMode && storedGoalMode) ||
+              (storedSwarmMode && (storedWorkflowMode || storedGoalMode));
             if (storedWorkflowMode) {
               storedWorktreeMode = false;
               storedGoalMode = false;
             } else if (storedWorktreeMode) {
               storedGoalMode = false;
+            }
+            // 蜂群与 Goal / WorkFlow 冲突时关闭蜂群（可与 WorkTree 共存）。
+            if (storedSwarmMode && (storedWorkflowMode || storedGoalMode)) {
+              storedSwarmMode = false;
             }
             if (hasModeConflict) {
               void window.snow.setConversationModes(
@@ -416,6 +433,7 @@ export const useConversationManagement = (
                 storedWorktreeMode,
                 storedWorkflowMode,
                 storedBudget,
+                storedSwarmMode,
               );
             }
 
@@ -572,6 +590,7 @@ export const useConversationManagement = (
                   worktreeMode: storedWorktreeMode,
                   goalMode: storedGoalMode,
                   workflowMode: storedWorkflowMode,
+                  swarmMode: storedSwarmMode,
                   goalModeTokenBudget: storedBudget,
                   subAgentTerminated: isTerminatedSubAgent || undefined,
                   runTokenUsage: null,
@@ -685,6 +704,10 @@ export const useConversationManagement = (
           if (ctx.workflowModeRef.current !== settledRef.workflowMode) {
             ctx.workflowModeRef.current = settledRef.workflowMode;
             ctx.setWorkflowModeState(settledRef.workflowMode);
+          }
+          if (ctx.swarmModeRef.current !== settledRef.swarmMode) {
+            ctx.swarmModeRef.current = settledRef.swarmMode;
+            ctx.setSwarmModeState(settledRef.swarmMode);
           }
           if (ctx.goalModeTokenBudget !== settledRef.goalModeTokenBudget) {
             ctx.setGoalModeTokenBudgetState(settledRef.goalModeTokenBudget);
@@ -973,6 +996,10 @@ export const useConversationManagement = (
       if (ctx.workflowModeRef.current !== defaults.workflowMode) {
         ctx.workflowModeRef.current = defaults.workflowMode;
         ctx.setWorkflowModeState(defaults.workflowMode);
+      }
+      if (ctx.swarmModeRef.current !== defaults.swarmMode) {
+        ctx.swarmModeRef.current = defaults.swarmMode;
+        ctx.setSwarmModeState(defaults.swarmMode);
       }
       if (ctx.goalModeTokenBudget !== defaults.goalModeTokenBudget) {
         ctx.setGoalModeTokenBudgetState(defaults.goalModeTokenBudget);
@@ -1296,6 +1323,10 @@ export const useConversationManagement = (
         if (ctx.workflowModeRef.current !== defaults.workflowMode) {
           ctx.workflowModeRef.current = defaults.workflowMode;
           ctx.setWorkflowModeState(defaults.workflowMode);
+        }
+        if (ctx.swarmModeRef.current !== defaults.swarmMode) {
+          ctx.swarmModeRef.current = defaults.swarmMode;
+          ctx.setSwarmModeState(defaults.swarmMode);
         }
         if (ctx.goalModeTokenBudget !== defaults.goalModeTokenBudget) {
           ctx.setGoalModeTokenBudgetState(defaults.goalModeTokenBudget);

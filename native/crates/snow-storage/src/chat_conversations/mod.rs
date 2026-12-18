@@ -1401,6 +1401,7 @@ pub struct ConversationModes {
     pub worktree_mode: Option<bool>,
     pub workflow_mode: Option<bool>,
     pub goal_mode_token_budget: Option<i64>,
+    pub swarm_mode: Option<bool>,
 }
 
 /// Read a conversation's Goal/WorkTree/WorkFlow Mode overrides. Returns an
@@ -1419,7 +1420,7 @@ pub fn get_conversation_modes(
         .and_then(|connection| {
             connection
                 .query_row(
-                    "SELECT goal_mode, worktree_mode, workflow_mode, goal_mode_token_budget
+                    "SELECT goal_mode, worktree_mode, workflow_mode, goal_mode_token_budget, swarm_mode
                        FROM chat_conversations
                       WHERE conversation_id = ?1
                       LIMIT 1",
@@ -1442,6 +1443,11 @@ pub fn get_conversation_modes(
                                     .unwrap_or(false),
                             ),
                             goal_mode_token_budget: row.get::<_, Option<i64>>(3)?,
+                            swarm_mode: Some(
+                                row.get::<_, Option<i64>>(4)?
+                                    .map(|v| v != 0)
+                                    .unwrap_or(false),
+                            ),
                         })
                     },
                 )
@@ -1468,15 +1474,16 @@ pub fn set_conversation_modes(
     worktree_mode: Option<bool>,
     workflow_mode: Option<bool>,
     goal_mode_token_budget: Option<i64>,
+    swarm_mode: Option<bool>,
 ) -> Result<()> {
     database::open_connection(database_path)
         .and_then(|connection| {
             // 已删除 / 归档的会话（存在墓碑）不再按 upsert 重建会话行。
             connection.execute(
                 "INSERT INTO chat_conversations (
-                   id, conversation_id, goal_mode, worktree_mode, workflow_mode, goal_mode_token_budget
+                   id, conversation_id, goal_mode, worktree_mode, workflow_mode, goal_mode_token_budget, swarm_mode
                  )
-                 SELECT ?1, ?2, ?3, ?4, ?5, ?6
+                 SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7
                   WHERE NOT EXISTS (
                     SELECT 1 FROM deleted_conversations WHERE conversation_id = ?2
                   )
@@ -1484,7 +1491,8 @@ pub fn set_conversation_modes(
                    goal_mode = COALESCE(excluded.goal_mode, chat_conversations.goal_mode),
                    worktree_mode = COALESCE(excluded.worktree_mode, chat_conversations.worktree_mode),
                    workflow_mode = COALESCE(excluded.workflow_mode, chat_conversations.workflow_mode),
-                   goal_mode_token_budget = COALESCE(excluded.goal_mode_token_budget, chat_conversations.goal_mode_token_budget)",
+                   goal_mode_token_budget = COALESCE(excluded.goal_mode_token_budget, chat_conversations.goal_mode_token_budget),
+                   swarm_mode = COALESCE(excluded.swarm_mode, chat_conversations.swarm_mode)",
                 params![
                     database::create_snowflake_id(),
                     conversation_id,
@@ -1492,6 +1500,7 @@ pub fn set_conversation_modes(
                     worktree_mode.map(|v| if v { 1 } else { 0 }),
                     workflow_mode.map(|v| if v { 1 } else { 0 }),
                     goal_mode_token_budget,
+                    swarm_mode.map(|v| if v { 1 } else { 0 }),
                 ],
             )?;
             Ok(())

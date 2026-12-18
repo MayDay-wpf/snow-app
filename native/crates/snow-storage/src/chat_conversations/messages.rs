@@ -300,6 +300,8 @@ pub fn delete_conversation(database_path: &Path, conversation_id: &str, delete_m
         .map_err(|error| {
             database::database_error(database_path, "delete system prompt snapshots", error)
         })?;
+    crate::swarm::delete_for_conversations(&transaction, &conversation_ids)
+        .map_err(|error| database::database_error(database_path, "delete swarm board", error))?;
 
     // 清理子代理与 workflow 节点 bookkeeping 行：覆盖全部级联目标
     // （父会话、直接子代理、workflow 节点、节点派生的子代理）。
@@ -591,6 +593,8 @@ pub fn delete_conversations_with_progress(
         .map_err(|error| {
             database::database_error(database_path, "delete system prompt snapshots", error)
         })?;
+    crate::swarm::delete_for_conversations(&transaction, &all_target_ids)
+        .map_err(|error| database::database_error(database_path, "delete swarm board", error))?;
     progress.advance(all_target_ids.len());
 
     // 删除子代理会话关联行：覆盖全部级联目标（父会话、子代理、

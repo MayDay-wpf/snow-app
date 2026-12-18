@@ -20,6 +20,7 @@ use super::servers::imagegen::ImageGenService;
 use super::servers::lsp::LspService;
 use super::servers::memory::MemoryService;
 use super::servers::sub_agents::SubAgentsService;
+use super::servers::swarm::SwarmService;
 use super::servers::terminal::TerminalService;
 use super::servers::todo::TodoService;
 use super::servers::tool_search::ToolSearchService;
@@ -67,6 +68,8 @@ fn builtin_services_in_order() -> Vec<Arc<dyn McpService>> {
         // 上下文回溯：分层增量压缩开启时才进入请求（collect.rs 按开关过滤），
         // 读回被折叠的原始消息。
         Arc::new(ContextRecallService::new()),
+        // 蜂群看板：仅蜂群模式请求注入（collect.rs 默认隐藏，sub_agent.rs 按作用域追加）。
+        Arc::new(SwarmService::new()),
         // Snow App logs are read through config-manage (action=logs); no separate MCP server.
         // NOTE: new services must be appended to the END of this list to keep
         // the tool order stable (prompt cache); never insert in the middle.
@@ -139,6 +142,7 @@ pub const READONLY_TOOL_NAMES: &[&str] = &[
     "comfyui-validate",
     "comfyui-history",
     "context-recall",
+    "swarm-read",
 ];
 
 /// 返回仍注册在案的只读工具全名（过滤掉已删除/改名工具的过期条目）。

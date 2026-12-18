@@ -21,7 +21,14 @@ pub(super) const MAX_TODO_CONTENT_LENGTH: usize = 500;
 /// WorkFlow 反馈内容长度上限（与 Renderer 桥、移动端输入框 maxlength 保持一致）。
 pub(super) const MAX_WORKFLOW_REPLY_LENGTH: usize = 2_000;
 /// 可远程切换的代理行为模式白名单（必须与 renderer/types/remoteControl.ts 一致）。
-pub(super) const REMOTE_MODES: [&str; 5] = ["goal", "worktree", "workflow", "yolo", "lite"];
+pub(super) const REMOTE_MODES: [&str; 6] = [
+    "goal",
+    "worktree",
+    "workflow",
+    "swarm",
+    "yolo",
+    "lite",
+];
 /// 目标模式 Token 预算上限（0 = 无上限；与 Renderer 桥的校验一致）。
 pub(super) const MAX_GOAL_TOKEN_BUDGET: i64 = 1_000_000_000;
 /// 已完成 send 请求的去重缓存容量。

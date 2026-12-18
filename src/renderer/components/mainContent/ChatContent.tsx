@@ -143,6 +143,10 @@ const ChatContentBody = ({
     isUpdatingWorkflowMode,
     setWorkflowMode,
     refreshWorkflowMode,
+    swarmMode,
+    isUpdatingSwarmMode,
+    setSwarmMode,
+    refreshSwarmMode,
     goalModeTokenBudget,
     setGoalModeTokenBudget,
     conversationListVersion,
@@ -895,6 +899,10 @@ const ChatContentBody = ({
                 isUpdatingWorkflowMode={isUpdatingWorkflowMode}
                 onWorkflowModeChange={setWorkflowMode}
                 onRefreshWorkflowMode={refreshWorkflowMode}
+                swarmMode={swarmMode}
+                isUpdatingSwarmMode={isUpdatingSwarmMode}
+                onSwarmModeChange={setSwarmMode}
+                onRefreshSwarmMode={refreshSwarmMode}
                 goalModeTokenBudget={goalModeTokenBudget}
                 onGoalModeTokenBudgetChange={setGoalModeTokenBudget}
                 autoFormatEnabled={autoFormatEnabled}

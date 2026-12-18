@@ -165,6 +165,7 @@ export const zhTW: Record<string, string> = {
   "remote.modes.lite": "精簡",
   "remote.modes.worktree": "WorkTree",
   "remote.modes.workflow": "WorkFlow",
+  "remote.modes.swarm": "蜂群",
   "remote.modes.goal": "目標",
   "remote.modes.goalBudget": "Token 預算",
   "remote.modes.goalBudgetUnlimited": "無上限",
@@ -176,6 +177,7 @@ export const zhTW: Record<string, string> = {
     "WorkTree 模式已啟用，在隔離的 git 分支中開發",
   "remote.modes.workflowDescription":
     "WorkFlow 模式已啟用，視覺化編排多節點工作流程",
+  "remote.modes.swarmDescription": "蜂群模式已啟用，多個子代理分工並行協作",
   "remote.modes.goalDescription": "Goal 模式已啟用，持續追求目標",
   "remote.appSettings.sectionTitle": "應用",
   "remote.appSettings.toolCorrection": "自動糾錯",
@@ -428,7 +430,8 @@ export const zhTW: Record<string, string> = {
   "remote.settings.title": "設定",
   "remote.settings.open": "開啟設定",
   "remote.settings.transcript": "工作階段記錄",
-  "remote.settings.transcriptHint": "控制工具呼叫與思考在工作階段中的呈現方式。",
+  "remote.settings.transcriptHint":
+    "控制工具呼叫與思考在工作階段中的呈現方式。",
   "remote.settings.transcriptClassic": "經典",
   "remote.settings.transcriptClassicHint": "完整工具卡",
   "remote.settings.transcriptChips": "簡潔",

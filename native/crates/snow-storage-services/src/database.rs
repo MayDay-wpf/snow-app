@@ -703,6 +703,7 @@ CREATE TABLE IF NOT EXISTS app_plugins (
               worktree_mode INTEGER,
               workflow_mode INTEGER,
               goal_mode_token_budget INTEGER,
+              swarm_mode INTEGER,
             created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
             updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
           );

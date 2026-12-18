@@ -36,6 +36,7 @@ import { useRollbackPicker } from "./useRollbackPicker";
 import { useReplyPrediction } from "./useReplyPrediction";
 import { PendingMessages } from "./PendingMessages";
 import { StreamMetrics } from "./StreamMetrics";
+import { SwarmBoardBar } from "./SwarmBoardBar";
 import { useChatConversationContext } from "../chatMessages";
 import { useEscapeClose } from "../../../hooks/useEscapeClose";
 import { disarmEscapeAbort, requestEscapeAbort } from "./escapeAbortGuard";
@@ -151,6 +152,10 @@ export const ChatInputView = ({
   isUpdatingWorkflowMode,
   onWorkflowModeChange,
   onRefreshWorkflowMode,
+  swarmMode,
+  isUpdatingSwarmMode,
+  onSwarmModeChange,
+  onRefreshSwarmMode,
   goalModeTokenBudget,
   onGoalModeTokenBudgetChange,
   autoFormatEnabled,
@@ -996,6 +1001,12 @@ export const ChatInputView = ({
         onCloseCustomCommands={() => setIsCustomCommandsOpen(false)}
       />
       <div className="input-content" ref={mentionAnchorRef}>
+        {swarmMode && !isSubAgentConversation && (
+          <SwarmBoardBar
+            conversationId={activeConversationId ?? null}
+            isStreaming={isStreaming}
+          />
+        )}
         {isStreaming && (
           <div className="stream-metrics-bar">
             <StreamMetrics
@@ -1305,6 +1316,10 @@ export const ChatInputView = ({
               isUpdatingWorkflowMode={isUpdatingWorkflowMode}
               onWorkflowModeChange={onWorkflowModeChange}
               onRefreshWorkflowMode={onRefreshWorkflowMode}
+              swarmMode={swarmMode}
+              isUpdatingSwarmMode={isUpdatingSwarmMode}
+              onSwarmModeChange={onSwarmModeChange}
+              onRefreshSwarmMode={onRefreshSwarmMode}
               goalModeTokenBudget={goalModeTokenBudget}
               onGoalModeTokenBudgetChange={onGoalModeTokenBudgetChange}
               autoFormatEnabled={autoFormatEnabled}

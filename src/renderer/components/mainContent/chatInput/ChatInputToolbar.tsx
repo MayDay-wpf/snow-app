@@ -10,6 +10,7 @@ import type { ComponentProps, RefObject } from "react";
 import { useI18n } from "../../../i18n";
 import { resolveModelParams } from "../../../../shared/modelParamOverrides";
 import { Tooltip } from "../../common/Tooltip";
+import { BeeIcon } from "../../icons/beeIcon";
 import { ChatInputPluginButtons } from "./ChatInputPluginButtons";
 import { splitDraftText } from "./fileTagUtils";
 import { ModelSelector } from "./ModelSelector";
@@ -52,6 +53,10 @@ type ChatInputToolbarProps = ComponentProps<typeof ModelSelector> &
     | "isUpdatingWorkflowMode"
     | "onWorkflowModeChange"
     | "onRefreshWorkflowMode"
+    | "swarmMode"
+    | "isUpdatingSwarmMode"
+    | "onSwarmModeChange"
+    | "onRefreshSwarmMode"
     | "goalModeTokenBudget"
     | "onGoalModeTokenBudgetChange"
     | "autoFormatEnabled"
@@ -118,6 +123,10 @@ export const ChatInputToolbar = ({
     isUpdatingWorkflowMode,
     onWorkflowModeChange,
     onRefreshWorkflowMode,
+    swarmMode,
+    isUpdatingSwarmMode,
+    onSwarmModeChange,
+    onRefreshSwarmMode,
     goalModeTokenBudget,
     onGoalModeTokenBudgetChange,
     autoFormatEnabled,
@@ -185,6 +194,12 @@ export const ChatInputToolbar = ({
             isSubAgentConversation ? undefined : onWorkflowModeChange
           }
           onRefreshWorkflowMode={onRefreshWorkflowMode}
+          swarmMode={swarmMode}
+          isUpdatingSwarmMode={isUpdatingSwarmMode}
+          onSwarmModeChange={
+            isSubAgentConversation ? undefined : onSwarmModeChange
+          }
+          onRefreshSwarmMode={onRefreshSwarmMode}
           goalModeTokenBudget={goalModeTokenBudget}
           onGoalModeTokenBudgetChange={
             isSubAgentConversation ? undefined : onGoalModeTokenBudgetChange
@@ -216,9 +231,12 @@ export const ChatInputToolbar = ({
         >
           <Command size={15} />
         </button>
-        {(goalMode || worktreeMode || yoloMode || liteMode || workflowMode) && (
-          <span className="toolbar-divider" aria-hidden="true" />
-        )}
+        {(goalMode ||
+          worktreeMode ||
+          yoloMode ||
+          liteMode ||
+          workflowMode ||
+          swarmMode) && <span className="toolbar-divider" aria-hidden="true" />}
         {goalMode && (
           <Tooltip content={t("plusMenu.goalModeDescription")}>
             <span
@@ -252,6 +270,16 @@ export const ChatInputToolbar = ({
             >
               <Workflow size={15} />
             </button>
+          </Tooltip>
+        )}
+        {swarmMode && (
+          <Tooltip content={t("plusMenu.swarmModeActive")}>
+            <span
+              className="mode-badge"
+              aria-label={t("plusMenu.swarmModeActive")}
+            >
+              <BeeIcon size={14} />
+            </span>
           </Tooltip>
         )}
         {yoloMode && (

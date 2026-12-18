@@ -168,6 +168,12 @@ pub async fn create_response_stream(
         request.goal_mode = Some(false);
         request.worktree_mode = Some(false);
         request.workflow_mode = Some(false);
+        // 子代理是否属于蜂群由其主会话落库的开关决定，不信任请求字段。
+        request.swarm_mode = Some(false);
+    }
+    // 蜂群与 Goal / WorkFlow 互斥，后者优先。
+    if request.goal_mode.unwrap_or(false) || request.workflow_mode.unwrap_or(false) {
+        request.swarm_mode = Some(false);
     }
     let deprecated_sub_agent_profile =
         normalize_non_empty(request.sub_agent_config_profile.as_deref()).map(str::to_owned);

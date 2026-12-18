@@ -183,6 +183,7 @@ const MODE_IDS: SnowRemoteModeId[] = [
   "lite",
   "worktree",
   "workflow",
+  "swarm",
   "goal",
 ];
 
@@ -200,6 +201,7 @@ const LOCKED_MODE_IDS: readonly SnowRemoteModeId[] = [
   "lite",
   "worktree",
   "workflow",
+  "swarm",
   "goal",
 ];
 
@@ -221,6 +223,8 @@ const modeLabel = (mode: SnowRemoteModeId): string => {
       return t("remote.modes.worktree");
     case "workflow":
       return t("remote.modes.workflow");
+    case "swarm":
+      return t("remote.modes.swarm");
     case "lite":
       return t("remote.modes.lite");
     case "yolo":

@@ -436,6 +436,7 @@ export const registerNativeHandlers = (native: NativeBridge): void => {
       worktreeMode: boolean | null,
       workflowMode: boolean | null,
       goalModeTokenBudget: number | null,
+      swarmMode: boolean | null,
     ) =>
       native.setConversationModes(
         conversationId,
@@ -443,7 +444,18 @@ export const registerNativeHandlers = (native: NativeBridge): void => {
         worktreeMode,
         workflowMode,
         goalModeTokenBudget,
+        swarmMode ?? null,
       ),
+  );
+  ipcMain.handle(
+    "swarm:publish-post",
+    (_event, conversationId: string, content: string, topic?: string) =>
+      native.publishSwarmBoardPost(conversationId, content, topic || undefined),
+  );
+  ipcMain.handle(
+    "swarm:list-posts",
+    (_event, conversationId: string, afterId?: number, limit?: number) =>
+      native.listSwarmBoardPosts(conversationId, afterId, limit),
   );
   ipcMain.handle(
     "settings:get-conversation-runtime-config",

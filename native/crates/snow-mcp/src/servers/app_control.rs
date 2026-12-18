@@ -100,14 +100,14 @@ impl McpService for AppControlService {
             McpTool {
                 server_id: SERVER_ID.to_string(),
                 name: TOOL_SET_MODE.to_string(),
-                description: "Enable or disable WorkTree Mode or Goal Mode in the Snow App. WorkTree Mode isolates implementation on a local Git branch or worktree. Goal Mode enables autonomous long-running execution with a token budget. The two modes are mutually exclusive.".to_string(),
+                description: "Enable or disable Goal Mode, WorkTree Mode or Swarm Mode in the Snow App. Goal Mode enables autonomous long-running execution with a token budget. WorkTree Mode isolates implementation on a local Git branch or worktree. Swarm Mode makes the main agent delegate to parallel sub-agents that coordinate through a shared board; it can be combined with WorkTree Mode, but is mutually exclusive with Goal Mode and WorkFlow Mode.".to_string(),
                 input_schema: json!({
                     "type": "object",
                     "properties": {
                         "mode": {
                             "type": "string",
-                            "enum": ["goal", "worktree"],
-                            "description": "Which mode to toggle: \"goal\" for Goal Mode or \"worktree\" for WorkTree Mode. The two modes are mutually exclusive."
+                            "enum": ["goal", "worktree", "swarm"],
+                            "description": "Which mode to toggle: \"goal\", \"worktree\" or \"swarm\"."
                         },
                         "enabled": {
                             "type": "boolean",
@@ -304,14 +304,14 @@ fn validate_set_mode_args(args: &Value) -> napi::Result<(String, Value)> {
         .ok_or_else(|| {
             Error::new(
                 Status::InvalidArg,
-                "mode is required for setMode (\"goal\" or \"worktree\")".to_string(),
+                "mode is required for setMode (\"goal\", \"worktree\" or \"swarm\")".to_string(),
             )
         })?;
 
-    if mode != "goal" && mode != "worktree" {
+    if mode != "goal" && mode != "worktree" && mode != "swarm" {
         return Err(Error::new(
             Status::InvalidArg,
-            format!("mode must be \"goal\" or \"worktree\", received \"{mode}\""),
+            format!("mode must be \"goal\", \"worktree\" or \"swarm\", received \"{mode}\""),
         ));
     }
 

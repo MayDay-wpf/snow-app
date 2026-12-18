@@ -209,6 +209,7 @@ export const inheritConversationWorktreeBinding = async (
       true,
       false,
       null,
+      false,
     );
   }
   return Boolean(worktreeMode);

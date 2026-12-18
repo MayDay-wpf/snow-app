@@ -186,6 +186,7 @@ export const en: Record<string, string> = {
   "remote.modes.lite": "Lite",
   "remote.modes.worktree": "WorkTree",
   "remote.modes.workflow": "WorkFlow",
+  "remote.modes.swarm": "Swarm",
   "remote.modes.goal": "Goal",
   "remote.modes.goalBudget": "Token Budget",
   "remote.modes.goalBudgetUnlimited": "Unlimited",
@@ -198,6 +199,8 @@ export const en: Record<string, string> = {
     "WorkTree mode active — works in an isolated git branch",
   "remote.modes.workflowDescription":
     "WorkFlow mode active — visually orchestrate multi-node workflows",
+  "remote.modes.swarmDescription":
+    "Swarm mode active — sub-agents split the work and collaborate",
   "remote.modes.goalDescription": "Goal mode active — keeps pursuing the goal",
   "remote.appSettings.sectionTitle": "App",
   "remote.appSettings.toolCorrection": "Auto tool correction",

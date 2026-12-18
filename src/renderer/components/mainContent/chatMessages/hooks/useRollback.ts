@@ -189,6 +189,8 @@ export const useRollback = (ctx: ConversationContextValue) => {
       let capturedGoalMode = capturedSessionRef?.goalMode ?? defaults.goalMode;
       const capturedWorkflowMode =
         capturedSessionRef?.workflowMode ?? defaults.workflowMode;
+      let capturedSwarmMode =
+        capturedSessionRef?.swarmMode ?? defaults.swarmMode;
       const capturedGoalModeTokenBudget =
         capturedSessionRef?.goalModeTokenBudget ?? defaults.goalModeTokenBudget;
       if (capturedWorkflowMode) {
@@ -196,6 +198,9 @@ export const useRollback = (ctx: ConversationContextValue) => {
         capturedGoalMode = false;
       } else if (capturedWorktreeMode) {
         capturedGoalMode = false;
+      }
+      if (capturedSwarmMode && (capturedWorkflowMode || capturedGoalMode)) {
+        capturedSwarmMode = false;
       }
 
       // Delete the entire conversation only when this is the true first user
@@ -332,6 +337,7 @@ export const useRollback = (ctx: ConversationContextValue) => {
             goalMode: capturedGoalMode,
             worktreeMode: capturedWorktreeMode,
             workflowMode: capturedWorkflowMode,
+            swarmMode: capturedSwarmMode,
             goalModeTokenBudget: capturedGoalModeTokenBudget,
           };
           let checkpointIds = initialCheckpointIds;
@@ -922,6 +928,7 @@ export const useRollback = (ctx: ConversationContextValue) => {
               pendingRef.goalMode = rollbackState.goalMode;
               pendingRef.worktreeMode = rollbackState.worktreeMode;
               pendingRef.workflowMode = rollbackState.workflowMode;
+              pendingRef.swarmMode = rollbackState.swarmMode;
               pendingRef.goalModeTokenBudget =
                 rollbackState.goalModeTokenBudget;
             }
@@ -934,9 +941,11 @@ export const useRollback = (ctx: ConversationContextValue) => {
             ctx.goalModeRef.current = rollbackState.goalMode;
             ctx.worktreeModeRef.current = rollbackState.worktreeMode;
             ctx.workflowModeRef.current = rollbackState.workflowMode;
+            ctx.swarmModeRef.current = rollbackState.swarmMode;
             ctx.setGoalModeState(rollbackState.goalMode);
             ctx.setWorktreeModeState(rollbackState.worktreeMode);
             ctx.setWorkflowModeState(rollbackState.workflowMode);
+            ctx.setSwarmModeState(rollbackState.swarmMode);
             ctx.setGoalModeTokenBudgetState(rollbackState.goalModeTokenBudget);
             ctx.setRollbackNewChatState(rollbackState);
           }

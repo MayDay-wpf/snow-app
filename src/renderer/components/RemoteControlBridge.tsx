@@ -404,8 +404,7 @@ const toRemoteContentBlocks = (
       return [
         {
           type: "reference",
-          kind:
-            segment.type === "selection" ? "file-selection" : segment.type,
+          kind: segment.type === "selection" ? "file-selection" : segment.type,
           label: truncateTo(label, 240) ?? "附件",
           detail: truncateTo(detail, 500),
           // 文件片段带原始文件名：移动端据扩展名取文件类型图标。
@@ -2329,6 +2328,7 @@ export const RemoteControlBridge = ({
             goal: current.conversation.goalMode,
             worktree: current.conversation.worktreeMode,
             workflow: current.conversation.workflowMode,
+            swarm: current.conversation.swarmMode,
             yolo: current.conversation.yoloMode,
             lite: current.conversation.liteMode,
             // Goal 模式的 Token 预算（0 = 无上限）：与桌面 PlusMenu 的预算
@@ -2627,6 +2627,9 @@ export const RemoteControlBridge = ({
             break;
           case "workflow":
             await current.setWorkflowMode(enabled);
+            break;
+          case "swarm":
+            await current.setSwarmMode(enabled);
             break;
           case "yolo":
             await current.setYoloMode(enabled);

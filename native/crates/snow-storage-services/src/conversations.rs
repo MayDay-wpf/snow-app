@@ -41,6 +41,7 @@ pub fn set_conversation_modes(
     worktree_mode: Option<bool>,
     workflow_mode: Option<bool>,
     goal_mode_token_budget: Option<i64>,
+    swarm_mode: Option<bool>,
 ) -> Result<()> {
     let database_path = ensure_database_file()?;
     services::chat_conversations::set_conversation_modes(
@@ -50,6 +51,7 @@ pub fn set_conversation_modes(
         worktree_mode,
         workflow_mode,
         goal_mode_token_budget,
+        swarm_mode,
     )
 }
 

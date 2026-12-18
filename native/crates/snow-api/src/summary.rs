@@ -130,6 +130,7 @@ pub async fn generate_conversation_summary(
         goal_mode: None,
         worktree_mode: None,
         workflow_mode: None,
+        swarm_mode: None,
         thinking_strength: Some("none".to_string()),
         responses_fast_mode: None,
         remote_role_content: None,
