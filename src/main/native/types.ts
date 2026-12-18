@@ -2786,6 +2786,10 @@ export type NativeBridge = ImageGenerationNativeApi & {
     afterId: number | undefined,
     limit: number | undefined,
   ) => Promise<SwarmBoardPost[]>;
+  deleteSwarmBoardPost: (
+    conversationId: string,
+    postId: number,
+  ) => Promise<void>;
   createWorkflowNodeSession: (
     conversationId: string,
     parentConversationId: string,

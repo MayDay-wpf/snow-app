@@ -189,7 +189,6 @@ pub fn store_manual_tool_exchange(
                         ),
                         model = CASE WHEN ?4 <> '' THEN ?4 ELSE model END,
                         last_response_id = ?5,
-                        status = 'active',
                         directory_id = CASE WHEN directory_id = '' THEN ?6 ELSE directory_id END,
                         updated_at = datetime('now', 'localtime')
                   WHERE conversation_id = ?1",

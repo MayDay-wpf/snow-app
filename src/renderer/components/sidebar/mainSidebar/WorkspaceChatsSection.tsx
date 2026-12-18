@@ -260,12 +260,16 @@ export function WorkspaceChatsSection({
     }
   }, [forkAutoExpandIds, tree.expandConversationTree]);
 
-  // 运行中分组由顶部「运行中」区块（GlobalRunningSection）承载，这里只按
-  // 真实流式/需关注状态取 running 分组并排除，避免重复渲染。注意不能用
+  // 运行中与后台刚完成的会话由顶部「运行中」区块（GlobalRunningSection）
+  // 承载，这里同样从时间分组排除，避免同一会话在侧栏出现两遍。注意不能用
   // surfacedConversationIds（含仅有子代理在跑的父会话）：那会把父会话从
   // 时间分组里吞掉，工作台左侧就再也看不到它的子代理 / 节点树。
+  const sidebarHiddenIds = useMemo(
+    () => new Set([...runningConversationIds, ...completedConversationIds]),
+    [runningConversationIds, completedConversationIds],
+  );
   const timeGroups = groupForkForestByTime(contentForest, new Date(), {
-    rootRunningIds: runningConversationIds,
+    rootRunningIds: sidebarHiddenIds,
   });
   const rawContentGroups = timeGroups.filter(
     (group) => group.key !== "running",

@@ -458,6 +458,11 @@ export const registerNativeHandlers = (native: NativeBridge): void => {
       native.listSwarmBoardPosts(conversationId, afterId, limit),
   );
   ipcMain.handle(
+    "swarm:delete-post",
+    (_event, conversationId: string, postId: number) =>
+      native.deleteSwarmBoardPost(conversationId, postId),
+  );
+  ipcMain.handle(
     "settings:get-conversation-runtime-config",
     (_event, conversationId: string) =>
       native.getConversationRuntimeConfig(conversationId),

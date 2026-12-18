@@ -72,6 +72,18 @@ pub async fn publish_swarm_board_post(
     .map_err(map_spawn_error)?
 }
 
+/// 删除会话所属蜂群看板中的单条帖子。
+#[napi]
+pub async fn delete_swarm_board_post(conversation_id: String, post_id: i64) -> napi::Result<()> {
+    tokio::task::spawn_blocking(move || {
+        let database_path = crate::storage::ensure_database_file()?;
+        let scope = snow_storage::swarm::resolve_scope(&database_path, &conversation_id)?;
+        snow_storage::swarm::delete_post(&database_path, &scope.root_conversation_id, post_id)
+    })
+    .await
+    .map_err(map_spawn_error)?
+}
+
 /// 列出蜂群看板帖子（升序）；afterId 用于增量刷新。
 #[napi]
 pub async fn list_swarm_board_posts(

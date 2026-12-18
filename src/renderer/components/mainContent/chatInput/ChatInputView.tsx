@@ -1001,12 +1001,6 @@ export const ChatInputView = ({
         onCloseCustomCommands={() => setIsCustomCommandsOpen(false)}
       />
       <div className="input-content" ref={mentionAnchorRef}>
-        {swarmMode && !isSubAgentConversation && (
-          <SwarmBoardBar
-            conversationId={activeConversationId ?? null}
-            isStreaming={isStreaming}
-          />
-        )}
         {isStreaming && (
           <div className="stream-metrics-bar">
             <StreamMetrics
@@ -1111,6 +1105,12 @@ export const ChatInputView = ({
           onWithdraw={handleWithdrawPending}
           onSendNow={handleSendPendingNow}
         />
+        {swarmMode && !isSubAgentConversation && (
+          <SwarmBoardBar
+            conversationId={activeConversationId ?? null}
+            isStreaming={isStreaming}
+          />
+        )}
         {/* 插件按钮层：压在输入框上沿、位于 Pending 之下 */}
         <div
           className="snow-client-slot chat-input-slot"

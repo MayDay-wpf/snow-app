@@ -192,6 +192,11 @@ export const apiConfigApi = {
     limit?: number,
   ): Promise<SwarmBoardPost[]> =>
     ipcRenderer.invoke("swarm:list-posts", conversationId, afterId, limit),
+  deleteSwarmBoardPost: (
+    conversationId: string,
+    postId: number,
+  ): Promise<void> =>
+    ipcRenderer.invoke("swarm:delete-post", conversationId, postId),
   getConversationRuntimeConfig: (
     conversationId: string,
   ): Promise<ConversationRuntimeConfig> =>

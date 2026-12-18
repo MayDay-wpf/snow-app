@@ -826,7 +826,6 @@ pub fn store_chat_exchange(
                           WHEN ?5 <> '' THEN ?5
                           ELSE last_response_id
                         END,
-                        status = 'active',
                         directory_id = CASE WHEN directory_id = '' THEN ?10 ELSE directory_id END,
                         input_tokens = COALESCE(?6, input_tokens),
                         output_tokens = COALESCE(?7, output_tokens),

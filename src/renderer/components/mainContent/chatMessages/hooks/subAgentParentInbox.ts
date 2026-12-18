@@ -473,17 +473,19 @@ export const flushSubAgentToolBoundary = async (
   assertCurrent();
   return true;
 };
+/** 返回 true 表示父任务已确认空闲并关闭；false 表示仍有活跃子代理或待唤醒事件；null 表示无法判断。 */
 export const closeSubAgentParentIfIdle = async (
   parentId: string,
   parentTaskId: string,
-): Promise<void> => {
+): Promise<boolean | null> => {
   const group = groups.get(parentId);
-  if (!group || group.state !== "open" || group.taskId !== parentTaskId) return;
+  if (!group || group.state !== "open" || group.taskId !== parentTaskId)
+    return null;
   await group.ready;
-  if (groups.get(parentId) !== group || group.state !== "open") return;
+  if (groups.get(parentId) !== group || group.state !== "open") return null;
   if (!group.scope) {
     group.state = "closed";
-    return;
+    return true;
   }
   const receipt = await command({
     op: "close_if_idle",
@@ -499,6 +501,7 @@ export const closeSubAgentParentIfIdle = async (
     group.state === "open"
   )
     group.state = "closed";
+  return receipt.closed;
 };
 
 export const scheduleSubAgentParent = (

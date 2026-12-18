@@ -186,6 +186,28 @@ pub fn publish_post(
         .map_err(|error| database::database_error(database_path, "publish swarm board post", error))
 }
 
+/// 删除看板作用域内的单条帖子；不存在时无操作。
+pub fn delete_post(
+    database_path: &Path,
+    root_conversation_id: &str,
+    post_id: i64,
+) -> Result<()> {
+    database::open_connection(database_path)
+        .and_then(|connection| {
+            database::with_write_retry(
+                || {
+                    connection.execute(
+                        "DELETE FROM swarm_board_posts WHERE id = ?1 AND root_conversation_id = ?2",
+                        params![post_id, root_conversation_id],
+                    )?;
+                    Ok(())
+                },
+                "delete swarm board post",
+            )
+        })
+        .map_err(|error| database::database_error(database_path, "delete swarm board post", error))
+}
+
 /// 取出读者的未读帖子（排除自己发布的）并推进游标。
 pub fn take_unread(
     database_path: &Path,
