@@ -14,6 +14,15 @@ import { createPortal } from "react-dom";
 import type { WorkspaceDirectoryRecord } from "../../../preload";
 import { useI18n } from "../../i18n";
 import { useShortcutLabel } from "../../hooks/useShortcutLabel";
+import {
+  refreshAutoFormatPreference,
+  refreshContextFoldPreference,
+  refreshToolCorrectionToggle,
+  setAutoFormatPreference,
+  setContextFoldPreference,
+  setToolCorrectionToggle,
+  useAppTogglePreferences,
+} from "../../hooks/useAppTogglePreferences";
 import { shortcutEvents } from "../shortcutEvents";
 import { ChatFloatIsland } from "./ChatFloatIsland";
 import { ChatFloatHeaderStatus } from "./ChatFloatHeaderStatus";
@@ -45,10 +54,6 @@ import {
   checkpointEnabledSettingCode,
   normalizeCheckpointEnabled,
 } from "../../constants/checkpointRetention";
-import {
-  refreshToolCorrectionPreference,
-  setToolCorrectionPreference,
-} from "./chatMessages/utils/toolCorrectionPreference";
 import { registerChatViewport } from "./chatMessages/utils/chatViewportStore";
 import { registerSessionDraftSaver } from "./chatInput/chatInputDraftBridge";
 
@@ -164,32 +169,11 @@ const ChatContentBody = ({
     [activeConversationId, updateRuntimeInputState],
   );
 
-  const [autoFormatEnabled, setAutoFormatEnabled] = useState(false);
-  const refreshAutoFormat = useCallback(async (): Promise<boolean> => {
-    try {
-      const enabled = await window.snow.getAutoFormat();
-      setAutoFormatEnabled(enabled);
-      return enabled;
-    } catch {
-      return false;
-    }
-  }, []);
-  const [toolCorrectionEnabled, setToolCorrectionEnabled] = useState(true);
-  const refreshToolCorrection = useCallback(async (): Promise<boolean> => {
-    const enabled = await refreshToolCorrectionPreference();
-    setToolCorrectionEnabled(enabled);
-    return enabled;
-  }, []);
-  const [contextFoldEnabled, setContextFoldEnabled] = useState(false);
-  const refreshContextFold = useCallback(async (): Promise<boolean> => {
-    try {
-      const enabled = await window.snow.getContextFold();
-      setContextFoldEnabled(enabled);
-      return enabled;
-    } catch {
-      return false;
-    }
-  }, []);
+  const {
+    autoFormat: autoFormatEnabled,
+    toolCorrection: toolCorrectionEnabled,
+    contextFold: contextFoldEnabled,
+  } = useAppTogglePreferences();
   // 检查点开关按项目存储（默认启用）；切换项目或会话时重新读取。
   const checkpointProjectId =
     conversationDirectoryId ?? activeDirectory?.directoryId ?? "";
@@ -699,35 +683,9 @@ const ChatContentBody = ({
     };
   }, [scrollRef, markUserScrollIntent, handleScrollToBottom, messages]);
 
-  // 切换自动格式化：乐观更新 UI，写入失败时回读真实状态。
-  const handleAutoFormatChange = useCallback(
-    (enabled: boolean): void => {
-      setAutoFormatEnabled(enabled);
-      void window.snow.setAutoFormat(enabled).catch(() => {
-        void refreshAutoFormat();
-      });
-    },
-    [refreshAutoFormat],
-  );
-
-  // 切换自动纠错：乐观更新 UI，写入失败时回读真实状态。
   const handleToolCorrectionChange = useCallback((enabled: boolean): void => {
-    setToolCorrectionEnabled(enabled);
-    void setToolCorrectionPreference(enabled).then((actual) => {
-      setToolCorrectionEnabled(actual);
-    });
+    void setToolCorrectionToggle(enabled);
   }, []);
-
-  // 切换分层增量压缩：乐观更新 UI，写入失败时回读真实状态。
-  const handleContextFoldChange = useCallback(
-    (enabled: boolean): void => {
-      setContextFoldEnabled(enabled);
-      void window.snow.setContextFold(enabled).catch(() => {
-        void refreshContextFold();
-      });
-    },
-    [refreshContextFold],
-  );
 
   const handleConfirmRollback = useCallback(
     async (mode: RollbackMode, deleteMemories?: boolean): Promise<void> => {
@@ -940,14 +898,14 @@ const ChatContentBody = ({
                 goalModeTokenBudget={goalModeTokenBudget}
                 onGoalModeTokenBudgetChange={setGoalModeTokenBudget}
                 autoFormatEnabled={autoFormatEnabled}
-                onAutoFormatChange={handleAutoFormatChange}
-                onRefreshAutoFormat={refreshAutoFormat}
+                onAutoFormatChange={setAutoFormatPreference}
+                onRefreshAutoFormat={refreshAutoFormatPreference}
                 toolCorrectionEnabled={toolCorrectionEnabled}
                 onToolCorrectionChange={handleToolCorrectionChange}
-                onRefreshToolCorrection={refreshToolCorrection}
+                onRefreshToolCorrection={refreshToolCorrectionToggle}
                 contextFoldEnabled={contextFoldEnabled}
-                onContextFoldChange={handleContextFoldChange}
-                onRefreshContextFold={refreshContextFold}
+                onContextFoldChange={setContextFoldPreference}
+                onRefreshContextFold={refreshContextFoldPreference}
                 checkpointEnabled={checkpointEnabled}
                 onCheckpointChange={handleCheckpointEnabledChange}
                 onRefreshCheckpoint={refreshCheckpointEnabled}

@@ -14663,6 +14663,11 @@ body.is-panel-resizing * {
   color: inherit;
 }
 
+/* 与 26px 操作按钮垂直居中对齐 */
+.ai-message-time {
+  height: 26px;
+}
+
 /* 底栏常驻、高度用 grid 行过渡展开：操作栏在 run 收尾瞬间出现，直接挂载
    会让消息高度硬切。隐藏时负 margin 抵消 .ai-message 的 12px 行间距，
    不留空档。内容随展开渐显并从顶部逐行露出，避免中缝裁剪。 */

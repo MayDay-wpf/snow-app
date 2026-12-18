@@ -35,6 +35,7 @@ import { I18nProvider, useI18n } from "./i18n";
 import { useTheme } from "./hooks/useTheme";
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
 import { applyThemeCacheToDocument } from "./components/sidebar/themeSettings/themeSettingsUtils";
+import { initAppTogglePreferences } from "./hooks/useAppTogglePreferences";
 import {
   KeyboardShortcutsProvider,
   useKeyboardShortcutsSettings,
@@ -65,6 +66,8 @@ installDragPreviewOffset();
 
 // 与主窗口 main.tsx 一致：React 渲染前同步应用缓存的主题快照，避免首屏白闪。
 applyThemeCacheToDocument();
+// 会话面板同样可能承载 PlusMenu，启动即载入应用级开关。
+initAppTogglePreferences();
 
 function DetachedPanelWindowApp(): React.JSX.Element | null {
   const { t } = useI18n();

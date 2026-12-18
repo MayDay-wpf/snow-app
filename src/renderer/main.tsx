@@ -37,6 +37,7 @@ import "./themes/layout-flush.css";
 import "./themes/tool-card-chips.css";
 import "./themes/tool-card-minimal.css";
 import { initToolCardStyle } from "./utils/toolCardStyle";
+import { initAppTogglePreferences } from "./hooks/useAppTogglePreferences";
 import { installImeKeyboardGuard } from "../shared/imeKeyboard";
 import { installDragPreviewOffset } from "./utils/dragPreview";
 
@@ -51,6 +52,8 @@ installDragPreviewOffset();
 applyThemeCacheToDocument();
 // 工具卡风格（经典 / chips）同样在首屏同步应用，避免切换闪烁。
 initToolCardStyle();
+// 启动即载入 PlusMenu 的应用级开关，避免首次打开菜单时开关归位。
+initAppTogglePreferences();
 
 const describeRejection = (reason: unknown): string => {
   if (reason instanceof Error) {
