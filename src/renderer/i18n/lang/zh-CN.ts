@@ -1816,6 +1816,11 @@ export const zhCN = {
   "toolCall.appControl.blockedPatternsOperation.add": "添加规则",
   "toolCall.appControl.blockedPatternsOperation.remove": "移除规则",
   "toolCall.appControl.blockedPatternsOperation.replace": "替换规则",
+  "toolCall.swarm.published": "已发布",
+  "toolCall.swarm.publishedPost": "已发布为帖子 #{{id}}",
+  "toolCall.swarm.error.noConversation": "蜂群看板需要已保存的会话",
+  "toolCall.swarm.error.permissionDenied":
+    "当前子代理不属于蜂群模式会话，无法使用蜂群看板",
   "toolCall.codebase.name": "代码库",
   "toolCall.codebase.query": "查询",
   "toolCall.codebase.topN": "返回数量",
@@ -2121,6 +2126,8 @@ export const zhCN = {
   "toolCall.decision.type.score": "评分",
   "toolNames.workflow-workflow-generate": "生成工作流",
   "toolNames.workflow-workflow-resume": "恢复工作流",
+  "toolNames.swarm-publish": "发布蜂群看板",
+  "toolNames.swarm-read": "读取蜂群看板",
   "toolCall.common.fromCache": "已复用",
   "toolCall.common.fromCacheHint":
     "已复用此前相同调用的读取结果，未重复读取物理文件",

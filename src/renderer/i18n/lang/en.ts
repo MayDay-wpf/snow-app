@@ -1936,6 +1936,12 @@ export const en = {
   "toolCall.appControl.blockedPatternsOperation.add": "Add rules",
   "toolCall.appControl.blockedPatternsOperation.remove": "Remove rules",
   "toolCall.appControl.blockedPatternsOperation.replace": "Replace rules",
+  "toolCall.swarm.published": "Published",
+  "toolCall.swarm.publishedPost": "Published as post #{{id}}",
+  "toolCall.swarm.error.noConversation":
+    "The swarm board needs a saved conversation",
+  "toolCall.swarm.error.permissionDenied":
+    "This sub-agent does not belong to a swarm-mode conversation",
   "toolCall.codebase.name": "codebase",
   "toolCall.codebase.query": "Query",
   "toolCall.codebase.topN": "Top N",
@@ -2249,6 +2255,8 @@ export const en = {
   "toolCall.decision.type.score": "score",
   "toolNames.workflow-workflow-generate": "Generate workflow",
   "toolNames.workflow-workflow-resume": "Resume workflow",
+  "toolNames.swarm-publish": "Post to swarm board",
+  "toolNames.swarm-read": "Read swarm board",
   "toolCall.common.fromCache": "Reused",
   "toolCall.common.fromCacheHint":
     "Reused prior result for identical call without re-reading physical file",

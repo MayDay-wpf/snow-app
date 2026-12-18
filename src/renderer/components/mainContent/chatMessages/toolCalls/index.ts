@@ -7,6 +7,7 @@ export { FilesystemCreateToolCall } from "./FilesystemCreateToolCall";
 export { FilesystemCopyToolCall } from "./FilesystemCopyToolCall";
 export { FilesystemApplyPatchToolCall } from "./FilesystemApplyPatchToolCall";
 export { MemoryToolCall } from "./MemoryToolCall";
+export { SwarmPublishToolCall } from "./SwarmPublishToolCall";
 export { TodoToolCall } from "./TodoToolCall";
 export { GrepToolCall } from "./GrepToolCall";
 export { FindToolCall } from "./FindToolCall";

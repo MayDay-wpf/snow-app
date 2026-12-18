@@ -1817,6 +1817,11 @@ export const zhTW = {
   "toolCall.appControl.blockedPatternsOperation.add": "新增規則",
   "toolCall.appControl.blockedPatternsOperation.remove": "移除規則",
   "toolCall.appControl.blockedPatternsOperation.replace": "替換規則",
+  "toolCall.swarm.published": "已發布",
+  "toolCall.swarm.publishedPost": "已發布為貼文 #{{id}}",
+  "toolCall.swarm.error.noConversation": "蜂群看板需要已儲存的工作階段",
+  "toolCall.swarm.error.permissionDenied":
+    "目前子代理不屬於蜂群模式工作階段，無法使用蜂群看板",
   "toolCall.codebase.name": "程式碼庫",
   "toolCall.codebase.query": "查詢",
   "toolCall.codebase.topN": "回傳數量",
@@ -2122,6 +2127,8 @@ export const zhTW = {
   "toolCall.decision.type.score": "評分",
   "toolNames.workflow-workflow-generate": "產生工作流程",
   "toolNames.workflow-workflow-resume": "恢復工作流程",
+  "toolNames.swarm-publish": "發布蜂群看板",
+  "toolNames.swarm-read": "讀取蜂群看板",
   "toolCall.common.fromCache": "已復用",
   "toolCall.common.fromCacheHint":
     "已復用先前相同調用的讀取結果，未重複讀取實體檔案",

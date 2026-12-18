@@ -10,6 +10,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
 import { useI18n } from "../../../i18n";
 import type { SwarmBoardPost } from "../../../../preload/types";
+import { stripTopicEcho, topicToneClass } from "../../../utils/swarmPost";
 import { BeeIcon } from "../../icons/beeIcon";
 
 type SwarmBoardBarProps = {
@@ -21,24 +22,6 @@ type SwarmBoardBarProps = {
 const POLL_INTERVAL_MS = 3000;
 const PREVIEW_COUNT = 3;
 const MAX_KEPT_POSTS = 100;
-const SUCCESS_TOPICS = new Set(["done", "completed", "finished", "完成"]);
-const DANGER_TOPICS = new Set(["blocker", "blocked", "error", "阻塞"]);
-
-const topicToneClass = (topic: string): string => {
-  const normalized = topic.trim().toLowerCase();
-  if (SUCCESS_TOPICS.has(normalized)) return " is-success";
-  if (DANGER_TOPICS.has(normalized)) return " is-danger";
-  return "";
-};
-
-const stripTopicEcho = (content: string, topic: string): string => {
-  const trimmedTopic = topic.trim();
-  if (!trimmedTopic) return content;
-  const text = content.trimStart();
-  const tag = `[${trimmedTopic}]`;
-  if (!text.toLowerCase().startsWith(tag.toLowerCase())) return content;
-  return text.slice(tag.length).trimStart() || content;
-};
 
 export const SwarmBoardBar = ({
   conversationId,
