@@ -2478,6 +2478,37 @@ body.is-panel-resizing * {
   font-weight: 500;
 }
 
+/* 子代理列表折叠行：默认显示 5 条，活跃 / 待确认 / 当前项必显 */
+.sub-agent-list-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  align-self: flex-start;
+  margin-top: 1px;
+  padding: 4px 8px;
+  border: none;
+  border-radius: var(--radius-sm, 6px);
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 11.5px;
+  line-height: 1.4;
+  cursor: pointer;
+  transition:
+    color 0.12s ease,
+    background 0.12s ease;
+}
+
+.sub-agent-list-more:hover {
+  color: var(--text-primary);
+  background: var(--bg-hover);
+}
+
+.sub-agent-list-more:focus-visible {
+  outline: 2px solid var(--accent, #3b82f6);
+  outline-offset: 1px;
+}
+
 .chat-item-sub-agent-count {
   display: inline-flex;
   align-items: center;
@@ -68316,6 +68347,10 @@ img.plugin-icon {
 .tree-project-chats .sub-agent-list-item,
 .tree-project-chats .workflow-node-list-item {
   gap: 6px;
+  padding: 4px 6px;
+}
+
+.tree-project-chats .sub-agent-list-more {
   padding: 4px 6px;
 }
 

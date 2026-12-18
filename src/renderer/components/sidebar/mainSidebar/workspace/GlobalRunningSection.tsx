@@ -203,6 +203,16 @@ export function GlobalRunningSection({
               : formatTimeLabel(parsedDate, now, t)
             : "";
           const openTitle = `${group.directoryName} · ${displayName}`;
+          const treeToggleLabel =
+            subAgents.length > 0
+              ? t("sidebar.toggleConversationTreeWithCount", {
+                  defaultValue:
+                    "Toggle sub-agents and workflow nodes ({{count}} sub-agents)",
+                  values: { count: subAgents.length },
+                })
+              : t("sidebar.toggleConversationTree", {
+                  defaultValue: "Toggle sub-agents and workflow nodes",
+                });
 
           return (
             <div
@@ -227,9 +237,8 @@ export function GlobalRunningSection({
                     role="button"
                     tabIndex={-1}
                     aria-expanded={isTreeExpanded}
-                    aria-label={t("sidebar.toggleConversationTree", {
-                      defaultValue: "Toggle sub-agents and workflow nodes",
-                    })}
+                    aria-label={treeToggleLabel}
+                    title={treeToggleLabel}
                     onClick={(event) => {
                       event.stopPropagation();
                       tree.handleToggleConversationTree(conversationId);

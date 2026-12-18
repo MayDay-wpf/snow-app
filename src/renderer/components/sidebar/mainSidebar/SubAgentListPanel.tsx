@@ -1,4 +1,5 @@
-import { Bot, CircleAlert } from "lucide-react";
+import { Bot, ChevronDown, ChevronUp, CircleAlert } from "lucide-react";
+import { useMemo, useState } from "react";
 
 import { useI18n } from "../../../i18n";
 import type { ChatConversationRecord } from "../../../../preload";
@@ -7,6 +8,35 @@ import {
   ConversationLoadingIndicator,
   isRunningConversationStatus,
 } from "./ConversationLoadingIndicator";
+
+/** 未展开时默认可见条数；活跃 / 待确认 / 当前项优先占用，超出时全部显示。 */
+const DEFAULT_VISIBLE_COUNT = 5;
+
+/** 活跃子代理状态：排队、运行、等待输入、收尾、取消中。 */
+const ACTIVE_SUB_AGENT_STATUSES = new Set([
+  "queued",
+  "running",
+  "waiting_input",
+  "finalizing",
+  "cancelling",
+]);
+
+const createdAtTime = (record: ChatConversationRecord): number => {
+  const time = Date.parse(record.createdAt);
+  return Number.isNaN(time) ? 0 : time;
+};
+
+/** 按创建时间倒序（最新在前）；时间相同或无效时保持原顺序。 */
+const sortNewestFirst = (
+  records: ChatConversationRecord[],
+): ChatConversationRecord[] =>
+  records
+    .map((record, index) => ({ record, index }))
+    .sort((left, right) => {
+      const delta = createdAtTime(right.record) - createdAtTime(left.record);
+      return delta !== 0 ? delta : left.index - right.index;
+    })
+    .map(({ record }) => record);
 
 type SubAgentListPanelProps = {
   conversations: ChatConversationRecord[];
@@ -45,6 +75,10 @@ export function renderStatusIcon(
  *
  * 注意：子代理会话不允许单独删除（随父会话级联删除），
  * 因此不参与多选批量删除，列表项仅支持点击打开会话。
+ *
+ * 列表按创建时间倒序（最新在前）展示；默认最多显示 5 条，活跃 / 待确认的
+ * 子代理与当前打开的会话强制可见（活跃超过 5 条时全部显示），其余折叠到
+ * 底部「展开其余 N 个」按钮后。
  */
 export function SubAgentListPanel({
   conversations,
@@ -55,6 +89,60 @@ export function SubAgentListPanel({
   // 活动会话 id 直接从会话上下文读取（而不是由每个会话项透传）：它变化时只让
   // 这些正在渲染的面板重渲染，不会波及整张侧边栏列表的每一行。
   const { activeConversationId } = useChatConversationContext();
+  const [showAll, setShowAll] = useState(false);
+
+  const ordered = useMemo(
+    () => sortNewestFirst(conversations),
+    [conversations],
+  );
+
+  const visible = useMemo(() => {
+    if (showAll || ordered.length <= DEFAULT_VISIBLE_COUNT) {
+      return ordered;
+    }
+    // 必显集合：活跃 / 待确认 / 当前项，全部保留，不占 5 条上限的名额。
+    const mustShowIds = new Set<string>();
+    for (const subAgent of ordered) {
+      const isAttentionRequired =
+        subAgent.subAgentStatus === "waiting_input" ||
+        (attentionRequiredConversationIds?.has(subAgent.conversationId) ??
+          false);
+      if (
+        subAgent.conversationId === activeConversationId ||
+        ACTIVE_SUB_AGENT_STATUSES.has(subAgent.subAgentStatus) ||
+        isAttentionRequired
+      ) {
+        mustShowIds.add(subAgent.conversationId);
+      }
+    }
+    // 必显不足 5 条时，用最新的非必显项补足到 5 条；必显已满 5 条时不再补充。
+    const visibleIds = new Set(mustShowIds);
+    let remainingSlots = DEFAULT_VISIBLE_COUNT - visibleIds.size;
+    for (const subAgent of ordered) {
+      if (remainingSlots <= 0) {
+        break;
+      }
+      if (visibleIds.has(subAgent.conversationId)) {
+        continue;
+      }
+      visibleIds.add(subAgent.conversationId);
+      remainingSlots -= 1;
+    }
+    return ordered.filter((subAgent) =>
+      visibleIds.has(subAgent.conversationId),
+    );
+  }, [
+    ordered,
+    showAll,
+    activeConversationId,
+    attentionRequiredConversationIds,
+  ]);
+
+  const hiddenCount = ordered.length - visible.length;
+  const totalLabel = t("sidebar.subAgentList.total", {
+    defaultValue: "{{count}} sub-agents in total",
+    values: { count: ordered.length },
+  });
 
   const handleItemClick = (
     event: React.MouseEvent,
@@ -74,7 +162,7 @@ export function SubAgentListPanel({
 
   return (
     <div className="sub-agent-list-panel">
-      {conversations.map((subAgent) => {
+      {visible.map((subAgent) => {
         const isAttentionRequired =
           subAgent.subAgentStatus === "waiting_input" ||
           (attentionRequiredConversationIds?.has(subAgent.conversationId) ??
@@ -126,6 +214,32 @@ export function SubAgentListPanel({
           </div>
         );
       })}
+      {hiddenCount > 0 ? (
+        <button
+          type="button"
+          className="sub-agent-list-more"
+          title={totalLabel}
+          onClick={() => setShowAll(true)}
+        >
+          <ChevronDown size={11} aria-hidden="true" />
+          {t("sidebar.subAgentList.showMore", {
+            defaultValue: "Show {{count}} more",
+            values: { count: hiddenCount },
+          })}
+        </button>
+      ) : showAll && ordered.length > DEFAULT_VISIBLE_COUNT ? (
+        <button
+          type="button"
+          className="sub-agent-list-more"
+          title={totalLabel}
+          onClick={() => setShowAll(false)}
+        >
+          <ChevronUp size={11} aria-hidden="true" />
+          {t("sidebar.subAgentList.showFewer", {
+            defaultValue: "Show fewer",
+          })}
+        </button>
+      ) : null}
     </div>
   );
 }

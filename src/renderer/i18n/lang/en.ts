@@ -924,6 +924,12 @@ export const en = {
   "sidebar.archivedChatDeleteMatchedConfirm":
     'Permanently delete all {{count}} archived conversations matching "{{keyword}}"? This cannot be undone.',
   "sidebar.subAgent": "Sub-agent",
+  "sidebar.subAgentList.showMore": "Show {{count}} more",
+  "sidebar.subAgentList.showFewer": "Show fewer",
+  "sidebar.subAgentList.total": "{{count}} sub-agents in total",
+  "sidebar.toggleConversationTree": "Toggle sub-agents and workflow nodes",
+  "sidebar.toggleConversationTreeWithCount":
+    "Toggle sub-agents and workflow nodes ({{count}} sub-agents)",
   "sidebar.workflowNode": "Workflow node",
   "sidebar.workflowMode": "Workflow mode",
   "chat.greetingWithProject": "What would you like to work on in {{name}}?",

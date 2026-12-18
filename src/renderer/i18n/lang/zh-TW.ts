@@ -871,6 +871,12 @@ export const zhTW = {
   "sidebar.archivedChatDeleteMatchedConfirm":
     "確定永久刪除與「{{keyword}}」相符的全部 {{count}} 個歸檔對話嗎？此操作不可復原。",
   "sidebar.subAgent": "子代理",
+  "sidebar.subAgentList.showMore": "展開其餘 {{count}} 個",
+  "sidebar.subAgentList.showFewer": "收起",
+  "sidebar.subAgentList.total": "共 {{count}} 個子代理",
+  "sidebar.toggleConversationTree": "展開/收起子代理與 Workflow 節點",
+  "sidebar.toggleConversationTreeWithCount":
+    "展開/收起子代理與 Workflow 節點（{{count}} 個子代理）",
   "sidebar.workflowNode": "Workflow 節點",
   "sidebar.workflowMode": "Workflow 模式",
   "chat.greetingWithProject": "想在 {{name}} 中做些什麼？",
