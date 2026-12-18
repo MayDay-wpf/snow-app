@@ -16,6 +16,8 @@ pub(super) const MESSAGE_IMAGE_TYPES: [&str; 4] =
     ["image/png", "image/jpeg", "image/gif", "image/webp"];
 /// 标识符类字段（模型 id / Profile 名 / 指令 id / 思考强度）的长度上限。
 pub(super) const MAX_IDENTIFIER_LENGTH: usize = 200;
+/// 会话标题长度上限（按 UTF-16 代码单元计，与移动端输入框 maxlength 一致）。
+pub(super) const MAX_CONVERSATION_TITLE_UTF16_UNITS: usize = 500;
 /// 待办内容长度上限（与 Renderer 桥、移动端输入框 maxlength 保持一致）。
 pub(super) const MAX_TODO_CONTENT_LENGTH: usize = 500;
 /// WorkFlow 反馈内容长度上限（与 Renderer 桥、移动端输入框 maxlength 保持一致）。

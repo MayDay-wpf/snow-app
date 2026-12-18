@@ -18,6 +18,7 @@ import {
   hideOverlays,
   rememberOverlayTrigger,
 } from "./overlays";
+import { canManageThread, initThreadActions } from "./threadActions";
 import type { AppContext } from "./types";
 
 /**
@@ -30,8 +31,8 @@ import type { AppContext } from "./types";
  * - 工作区分组可收起：默认只展开当前使用的工作区（未使用的项目默认收起）。
  *
  * 分页模型：
- * - state 每轮提供每个工作区的最新一页（conversationTotals 里带总数）；
- * - 「加载更多」按 offset = 该组已加载条目数向前翻页，结果累积在
+ * - state 下发每个工作区的置顶项和普通会话首页（conversationTotals 仅含普通项）；
+ * - 「加载更多」按 offset = 该组已加载普通会话数向前翻页，结果累积在
  *   extraByDirectory，与会话内记录一样不受 state 窗口滑动影响；
  * - 列表渲染带签名比较：数据未变化时完全不触碰 DOM（每轮轮询零成本），
  *   只有内容/加载状态/展开状态（含分组收起）变化才重建。
@@ -51,6 +52,10 @@ let renderedKey = "";
 const expandedIds = new Set<string>();
 /** 分组（工作区）展开状态的手动覆盖：true = 展开，false = 收起；未覆盖走默认。 */
 const groupOverrides = new Map<string, boolean>();
+/** 搜索结果默认全部展开；搜索中的折叠只对当前关键词生效。 */
+let searchQuery = "";
+const searchCollapsedIds = new Set<string>();
+const searchGroupOverrides = new Map<string, boolean>();
 /**
  * 乐观选中的目标会话：点击会话后立即按它高亮条目（不等服务端响应），
  * 快照的 activeConversationId 追上目标后自动解除。
@@ -65,12 +70,13 @@ type ThreadGroup = {
   name: string;
   directoryId: string;
   items: SnowRemoteConversation[];
+  activeCount: number;
   total: number;
 };
 
 /**
  * 排序规则与桌面侧边栏一致（renderer/components/sidebar/mainSidebar/chats/
- * conversationSort.ts）：运行中 / 需关注的会话永远置顶，置顶组内与其余条目都
+ * conversationSort.ts）：先展示手动置顶项，其次是运行中 / 需关注的会话，各组
  * 按 updatedAt 倒序。
  *
  * 必须比较时间戳而不是字符串字典序：占位会话的 updatedAt 是 ISO 格式（带 T
@@ -93,9 +99,11 @@ const compareConversations = (
   conversationTime(right) - conversationTime(left) ||
   right.conversationId.localeCompare(left.conversationId);
 
-/** 运行中或需关注（与桌面 runningConversationIds 同义）：这类会话永远置顶。 */
-const isRunningConversation = (conversation: SnowRemoteConversation): boolean =>
-  conversation.isStreaming || conversation.attentionRequired;
+/** 状态字段缺失时按普通会话展示，避免将 undefined 转成 NaN 破坏排序。 */
+const threadRank = (item: SnowRemoteConversation): number => {
+  if (item.status === "pin") return 0;
+  return item.isStreaming || item.attentionRequired ? 1 : 2;
+};
 
 /** state 首页 + 本地加载的更多页，按工作区合并去重并排序。 */
 const buildGroups = (next: SnowRemoteState): ThreadGroup[] => {
@@ -103,7 +111,10 @@ const buildGroups = (next: SnowRemoteState): ThreadGroup[] => {
   const stateIds = new Set(
     next.conversations.map((conversation) => conversation.conversationId),
   );
-  const add = (conversation: SnowRemoteConversation): void => {
+  const add = (
+    conversation: SnowRemoteConversation,
+    countForPaging = true,
+  ): void => {
     const name =
       conversation.workspaceName || t("remote.threads.otherWorkspace");
     let group = groups.get(conversation.directoryId);
@@ -112,11 +123,13 @@ const buildGroups = (next: SnowRemoteState): ThreadGroup[] => {
         name,
         directoryId: conversation.directoryId,
         items: [],
+        activeCount: 0,
         total: 0,
       };
       groups.set(conversation.directoryId, group);
     }
     group.items.push(conversation);
+    if (conversation.status !== "pin" && countForPaging) group.activeCount += 1;
   };
 
   for (const conversation of next.conversations) add(conversation);
@@ -125,23 +138,35 @@ const buildGroups = (next: SnowRemoteState): ThreadGroup[] => {
       if (!stateIds.has(conversation.conversationId)) add(conversation);
     }
   }
+  // 快照中的活动会话是首页以外的保底：即使刚取消置顶把它挤出普通会话首屏，
+  // 仍保留在列表中可见（并与首页和加载过的后续页去重）。
+  const knownIds = new Set(
+    Array.from(groups.values()).flatMap((group) =>
+      group.items.map((item) => item.conversationId),
+    ),
+  );
+  const active = next.activeConversation;
+  if (
+    active &&
+    active.conversationId === next.activeConversationId &&
+    !knownIds.has(active.conversationId)
+  ) {
+    // 非连续分页窗口里的活动项不能计入「加载更多」的偏移量，否则会跳过一条会话。
+    add(active, false);
+  }
 
   for (const group of groups.values()) {
-    group.total = Math.max(
-      group.items.length,
+    // total 永远表示普通项分页总数，不能把首页外单独保底的活动项混入；
+    // activeCount 只按普通项计数，以免保底不会多出虚假的「加载更多」。
+    group.total =
       totalOverrides.get(group.directoryId) ??
-        next.conversationTotals[group.directoryId] ??
-        group.items.length,
+      next.conversationTotals[group.directoryId] ??
+      group.activeCount;
+    group.items.sort(
+      (left, right) =>
+        threadRank(left) - threadRank(right) ||
+        compareConversations(left, right),
     );
-    // 运行中 / 需关注的会话置顶（同桌面侧边栏）：否则多个会话同时运行时，
-    // 每个会话一收到消息就会被顶到最前，整列条目跟着位移。
-    const running = group.items.filter(isRunningConversation);
-    const rest = group.items.filter(
-      (conversation) => !isRunningConversation(conversation),
-    );
-    running.sort(compareConversations);
-    rest.sort(compareConversations);
-    group.items = [...running, ...rest];
   }
   return Array.from(groups.values());
 };
@@ -179,7 +204,10 @@ const threadsSignature = (
     activeConversationId ?? "",
     loadingDirectory ?? "",
     // 展开状态参与签名：点击箭头后无需等待下一轮快照即可重绘。
-    Array.from(expandedIds).sort().join(","),
+    searchQuery,
+    Array.from(searchQuery ? searchCollapsedIds : expandedIds)
+      .sort()
+      .join(","),
     // 分组（项目）收起状态同理参与签名。
     groupState,
     groups
@@ -310,6 +338,27 @@ const isChildrenExpanded = (
         ),
     ));
 
+/**
+ * 只为命中项和它的父链建立索引，不改动原始子树（类型徽标仍取完整子树）。
+ * 摘要可能遮住命中的标题或子代理名，搜索时优先展示实际匹配的字段。
+ */
+const searchThreads = (group: ThreadGroup) => {
+  if (!searchQuery || group.name.toLowerCase().includes(searchQuery))
+    return null;
+  const matches = new Map<SnowRemoteConversation, string>();
+  const visit = (item: SnowRemoteConversation): void => {
+    item.children.forEach(visit);
+    const name = [item.summary, item.subAgentName, item.title].find((field) =>
+      field?.toLowerCase().includes(searchQuery),
+    );
+    if (name || item.children.some((child) => matches.has(child))) {
+      matches.set(item, name || "");
+    }
+  };
+  group.items.forEach(visit);
+  return matches;
+};
+
 /** 圆形徽标标记：运行状态与会话类型图标共用同一外观（桌面 .chat-item-icon）。 */
 const badgeMarkup = (
   icon: MobileIconName,
@@ -395,16 +444,28 @@ const conversationHtml = (
   conversation: SnowRemoteConversation,
   activeConversationId: string | null,
   depth: number,
+  matches: ReadonlyMap<SnowRemoteConversation, string> | null,
 ): string => {
   const isChild = depth > 0;
   const active = conversation.conversationId === activeConversationId;
-  const children = conversation.children;
-  const expanded = isChildrenExpanded(conversation, activeConversationId);
+  const children = matches
+    ? conversation.children.filter((child) => matches.has(child))
+    : conversation.children;
+  const expanded = searchQuery
+    ? !searchCollapsedIds.has(conversation.conversationId)
+    : isChildrenExpanded(conversation, activeConversationId);
   const toggleHtml =
     children.length > 0
       ? `<span class="thread-item-toggle" data-toggle-children="${escapeHtml(conversation.conversationId)}" role="button" tabindex="-1" aria-expanded="${expanded}" aria-label="${escapeHtml(t(expanded ? "remote.threads.collapseChildren" : "remote.threads.expandChildren"))}"><span class="thread-item-chevron${expanded ? " expanded" : ""}">${iconMarkup("chevron-right")}</span></span>`
       : "";
-  const nameHtml = `<span class="thread-item-title">${escapeHtml(isChild ? childName(conversation) : conversationName(conversation))}</span>`;
+  const name =
+    matches?.get(conversation) ||
+    (isChild ? childName(conversation) : conversationName(conversation));
+  const pinned = !isChild && conversation.status === "pin";
+  const pinMark = pinned
+    ? `<span class="thread-pin-mark" role="img" aria-label="${escapeHtml(t("remote.threads.pinned"))}">${iconMarkup("pin")}</span>`
+    : "";
+  const nameHtml = `${pinMark}<span class="thread-item-title">${escapeHtml(name)}</span>`;
   const status = isChild
     ? childStatus(conversation)
     : conversationStatus(conversation);
@@ -417,12 +478,18 @@ const conversationHtml = (
   const nestedHtml = expanded
     ? children
         .map((child) =>
-          conversationHtml(child, activeConversationId, depth + 1),
+          conversationHtml(child, activeConversationId, depth + 1, matches),
         )
         .join("")
     : "";
 
-  return `<button class="thread-item${active ? " active" : ""}" data-conversation="${escapeHtml(conversation.conversationId)}" data-directory="${escapeHtml(conversation.directoryId)}" data-depth="${depth}"><span class="thread-item-head">${toggleHtml}${badgeHtml}${nameHtml}${pillHtml}</span>${previewHtml}<span class="thread-item-time">${escapeHtml(relativeTime(conversation.updatedAt))}</span></button>${nestedHtml}`;
+  const id = escapeHtml(conversation.conversationId);
+  const row = `<button type="button" class="thread-item${active ? " active" : ""}" data-conversation="${id}" data-directory="${escapeHtml(conversation.directoryId)}" data-depth="${depth}"><span class="thread-item-head">${toggleHtml}${badgeHtml}${nameHtml}${pillHtml}</span>${previewHtml}<span class="thread-item-time">${escapeHtml(relativeTime(conversation.updatedAt))}</span></button>`;
+  if (isChild) return row + nestedHtml;
+  const actions = canManageThread(conversation)
+    ? `<button type="button" class="thread-manage" data-thread-actions="${id}" aria-label="${escapeHtml(t("remote.threads.manage", { name }))}" aria-haspopup="dialog" aria-controls="threadActions">${iconMarkup("ellipsis")}</button>`
+    : "";
+  return `<div class="thread-row">${row}${actions}</div>${nestedHtml}`;
 };
 
 /**
@@ -440,20 +507,26 @@ const defaultOpenDirectory = (
   return groups[0]?.directoryId ?? "";
 };
 
-/** 分组是否展开：手动覆盖优先，否则只展开默认分组（未使用的项目默认收起）。 */
+/** 搜索时展示所有匹配分组，普通模式下默认只展开当前工作区。 */
 const isGroupExpanded = (directoryId: string, defaultOpen: string): boolean =>
-  groupOverrides.get(directoryId) ?? directoryId === defaultOpen;
+  searchQuery
+    ? (searchGroupOverrides.get(directoryId) ?? true)
+    : (groupOverrides.get(directoryId) ?? directoryId === defaultOpen);
 
 /** 分组头（项目名 + 收起/展开箭头 + 条目数）：整行可点，收起后不渲染条目。 */
-const groupHeaderHtml = (group: ThreadGroup, expanded: boolean): string => {
+const groupHeaderHtml = (
+  group: ThreadGroup,
+  expanded: boolean,
+  count: number,
+): string => {
   const toggleLabel = t(
     expanded ? "remote.threads.collapseGroup" : "remote.threads.expandGroup",
   );
   return (
-    `<button class="workspace-toggle" type="button" data-toggle-group="${escapeHtml(group.directoryId)}" aria-expanded="${expanded}" aria-label="${escapeHtml(toggleLabel)}">` +
+    `<button class="workspace-toggle" type="button" data-toggle-group="${escapeHtml(group.directoryId)}" aria-expanded="${expanded}" aria-label="${escapeHtml(toggleLabel)}: ${escapeHtml(group.name)}">` +
     `<span class="thread-item-chevron${expanded ? " expanded" : ""}">${iconMarkup("chevron-right")}</span>` +
     `<span class="workspace-name">${escapeHtml(group.name)}</span>` +
-    `<span class="workspace-count">${group.items.length}</span>` +
+    `<span class="workspace-count">${count}</span>` +
     `</button>`
   );
 };
@@ -463,19 +536,25 @@ const groupHtml = (
   activeConversationId: string | null,
   expanded: boolean,
 ): string => {
-  const header = groupHeaderHtml(group, expanded);
+  // 仅过滤展示项；加载更多的判断和 offset 始终使用完整分组。
+  const matches = searchThreads(group);
+  const visible = matches
+    ? group.items.filter((item) => matches.has(item))
+    : group.items;
+  if (!visible.length) return "";
+  const header = groupHeaderHtml(group, expanded, visible.length);
   if (!expanded) {
     return `<section class="workspace-group collapsed">${header}</section>`;
   }
 
-  const items = group.items
+  const items = visible
     .map((conversation) =>
-      conversationHtml(conversation, activeConversationId, 0),
+      conversationHtml(conversation, activeConversationId, 0, matches),
     )
     .join("");
 
   let footer = "";
-  if (group.items.length < group.total) {
+  if (group.activeCount < group.total) {
     const loading = loadingDirectory === group.directoryId;
     const label = loading
       ? t("remote.threads.loading")
@@ -487,14 +566,127 @@ const groupHtml = (
   return `<section class="workspace-group">${header}${items}${footer}</section>`;
 };
 
+/** 重命名或取消置顶使普通首页发生位移时，将被挤出的会话移入已加载的后续页。 */
+const syncLoadedPages = (
+  previous: SnowRemoteState,
+  next: SnowRemoteState,
+): void => {
+  // 不能只遍历 extraByDirectory：用户可能从未点过「加载更多」，
+  // 此时取消置顶仍会把活动会话挤出首页，需要为首次加载的分组也保留被挤出的行。
+  const directories = new Set<string>([
+    ...Object.keys(previous.conversationTotals),
+    ...Object.keys(next.conversationTotals),
+    ...extraByDirectory.keys(),
+    ...previous.conversations.map((row) => row.directoryId),
+    ...next.conversations.map((row) => row.directoryId),
+  ]);
+  for (const directoryId of directories) {
+    const extra = extraByDirectory.get(directoryId) ?? [];
+    const total = next.conversationTotals[directoryId];
+    if (previous.conversationTotals[directoryId] !== total)
+      totalOverrides.delete(directoryId);
+    if (previous.conversations === next.conversations) continue;
+    const head = next.conversations.filter(
+      (row) => row.directoryId === directoryId,
+    );
+    if (!head.length) {
+      extraByDirectory.delete(directoryId);
+      totalOverrides.delete(directoryId);
+      continue;
+    }
+    const ids = new Set(head.map((row) => row.conversationId));
+    const remaining = extra.filter((row) => !ids.has(row.conversationId));
+    const activeCount = head.filter((row) => row.status !== "pin").length;
+    const room = (total ?? 0) - activeCount - remaining.length;
+    if (room > 0 && total >= previous.conversationTotals[directoryId]) {
+      const loadedIds = new Set(remaining.map((row) => row.conversationId));
+      const displaced = previous.conversations.filter(
+        (row) =>
+          row.directoryId === directoryId &&
+          row.status === "active" &&
+          !ids.has(row.conversationId) &&
+          !loadedIds.has(row.conversationId),
+      );
+      remaining.unshift(...displaced.slice(0, room));
+    }
+    if (remaining.length) extraByDirectory.set(directoryId, remaining);
+    else extraByDirectory.delete(directoryId);
+  }
+};
+
+/** 仅合并服务端确认的字段，保留运行态和子树，不能直接修改 WebSocket 补丁基准。 */
+const applySavedThread = (
+  saved: SnowRemoteConversation,
+  focus = true,
+): void => {
+  if (!lastState) return;
+  const {
+    conversationId,
+    directoryId,
+    title,
+    summary,
+    status,
+    updatedAt,
+    nameRevision,
+    statusRevision,
+  } = saved;
+  const prior = findConversation(lastState, conversationId);
+  if (!prior || prior.directoryId !== directoryId) return;
+  const updated = {
+    ...prior,
+    title,
+    summary,
+    status,
+    updatedAt,
+    nameRevision,
+    statusRevision,
+  };
+  const change =
+    Number(status === "active") - Number(prior.status === "active");
+  const total =
+    totalOverrides.get(directoryId) ??
+    lastState.conversationTotals[directoryId] ??
+    0;
+  totalOverrides.delete(directoryId);
+  renderThreads({
+    ...lastState,
+    conversations: [
+      updated,
+      ...lastState.conversations.filter(
+        (row) => row.conversationId !== conversationId,
+      ),
+    ],
+    conversationTotals: {
+      ...lastState.conversationTotals,
+      [directoryId]: Math.max(0, total + change),
+    },
+  });
+  if (lastState.activeConversationId === conversationId)
+    $("threadTitle").textContent = conversationName(updated);
+  if (!focus) return;
+  const button = Array.from(
+    $("threadList").querySelectorAll<HTMLButtonElement>(
+      "[data-thread-actions]",
+    ),
+  ).find((row) => row.dataset.threadActions === conversationId);
+  (button ?? $("closeSheet")).focus({ preventScroll: true });
+  button?.scrollIntoView({ block: "nearest" });
+};
+
 /** 会话选择列表渲染（由 main.ts 每轮快照调用）。 */
 export const renderThreads = (next: SnowRemoteState): void => {
+  if (lastState && next !== lastState) syncLoadedPages(lastState, next);
+  // 选中目标在服务端快照追上后清除；该状态也可能让上一轮列表中的活动项消失，
+  // 因此必须把选中状态纳入 renderedKey，而不仅是分组签名。
   lastState = next;
   // 快照已追上乐观选中：解除覆盖，之后一律以快照为准。
+  const wasPending = pendingConversationId;
   if (pendingConversationId === next.activeConversationId) {
     pendingConversationId = null;
   }
   const activeConversationId = activeConversationIdOf(next);
+  // activeConversation 独立快照变化也必须触发顶层标题等重绘，哪怕分组未变。
+  if (wasPending !== pendingConversationId) renderedKey = "";
   const groups = buildGroups(next);
   const defaultOpen = defaultOpenDirectory(groups, next);
   const expandedByDirectory = new Map(
@@ -524,11 +716,34 @@ export const renderThreads = (next: SnowRemoteState): void => {
     )
     .join("");
   $("threadList").innerHTML =
-    html || `<div class="empty">${t("remote.threads.empty")}</div>`;
+    html ||
+    `<div class="empty" role="status">${escapeHtml(t(searchQuery ? "remote.threads.noResults" : "remote.threads.empty"))}</div>`;
+};
+
+/** 配对失效时同时作废分页缓存和在途请求，重新解锁后只展示新快照。 */
+let pairingGeneration = 0;
+export const clearThreads = (): void => {
+  pairingGeneration += 1;
+  loadingDirectory = null;
+  lastState = null;
+  pendingConversationId = null;
+  renderedKey = "";
+  extraByDirectory.clear();
+  totalOverrides.clear();
+  expandedIds.clear();
+  groupOverrides.clear();
+  searchQuery = "";
+  searchCollapsedIds.clear();
+  searchGroupOverrides.clear();
+  $<HTMLInputElement>("threadSearch").value = "";
+  $("threadSearchClear").hidden = true;
+  $("threadFeedback").textContent = "";
+  $("threadList").replaceChildren();
 };
 
 const loadMoreConversations = async (directoryId: string): Promise<void> => {
   if (loadingDirectory || !lastState) return;
+  const generation = pairingGeneration;
   const group = buildGroups(lastState).find(
     (item) => item.directoryId === directoryId,
   );
@@ -539,9 +754,20 @@ const loadMoreConversations = async (directoryId: string): Promise<void> => {
   try {
     const page = await fetchMoreConversations(
       directoryId,
-      group.items.length,
+      group.activeCount,
       THREADS_PAGE_SIZE,
     );
+    if (generation !== pairingGeneration || !lastState) return;
+    // 翻页期间若置顶状态改变，旧偏移量已失效，不能再用旧页覆盖新的总数。
+    const current = buildGroups(lastState).find(
+      (item) => item.directoryId === directoryId,
+    );
+    if (
+      !current ||
+      current.activeCount !== group.activeCount ||
+      current.total !== group.total
+    )
+      return;
     const known = new Set([
       ...lastState.conversations.map(
         (conversation) => conversation.conversationId,
@@ -559,13 +785,16 @@ const loadMoreConversations = async (directoryId: string): Promise<void> => {
     extraByDirectory.set(directoryId, extra);
     totalOverrides.set(directoryId, page.total);
   } catch (error) {
+    if (generation !== pairingGeneration) return;
     showNotice(
       (error as Error).message || t("remote.threads.loadMoreFailed"),
       true,
     );
   } finally {
-    loadingDirectory = null;
-    if (lastState) renderThreads(lastState);
+    if (generation === pairingGeneration) {
+      loadingDirectory = null;
+      if (lastState) renderThreads(lastState);
+    }
   }
 };
 
@@ -620,6 +849,8 @@ const openThreadSheet = (): void => {
   beginOverlay();
   $("scrim").classList.add("open");
   $("threadSheet").classList.add("open");
+  // 将键盘焦点移入抽屉，但不主动唤起手机软键盘。
+  $("closeSheet").focus({ preventScroll: true });
 };
 
 /**
@@ -641,10 +872,60 @@ export const findConversation = (
     }
     return null;
   };
-  return search(state.conversations);
+  const match = search(state.conversations);
+  if (match) return match;
+  for (const extra of extraByDirectory.values()) {
+    const loaded = search(extra);
+    if (loaded) return loaded;
+  }
+  // 当前活动会话可能被分页挤出首页：优先保留快照单独下发的身份，顶栏不退回「新对话」。
+  const active = state.activeConversation;
+  if (active?.conversationId === conversationId) return active;
+  if (active?.children.length) {
+    const found = search(active.children);
+    if (found) return found;
+  }
+  return null;
 };
 
 export const initThreads = (ctx: AppContext): void => {
+  const search = $<HTMLInputElement>("threadSearch");
+  const clear = $("threadSearchClear");
+  const list = $("threadList");
+  const openActions = initThreadActions(
+    ctx,
+    (id) => findConversation(lastState, id),
+    applySavedThread,
+  );
+  let savedScrollTop = 0;
+  const updateSearch = (): void => {
+    clear.hidden = !search.value;
+    const query = search.value.trim().toLowerCase();
+    if (query === searchQuery) return;
+    if (!searchQuery) savedScrollTop = list.scrollTop;
+    searchQuery = query;
+    searchCollapsedIds.clear();
+    searchGroupOverrides.clear();
+    if (lastState) renderThreads(lastState);
+    list.scrollTop = query ? 0 : savedScrollTop;
+  };
+  const clearSearch = (): void => {
+    search.value = "";
+    updateSearch();
+    search.focus({ preventScroll: true });
+  };
+  search.oninput = updateSearch;
+  clear.onclick = clearSearch;
+  search.onkeydown = (event) => {
+    if (event.isComposing) return;
+    if (event.key === "Escape" && search.value) {
+      event.preventDefault();
+      event.stopPropagation();
+      clearSearch();
+    } else if (event.key === "Enter") {
+      search.blur();
+    }
+  };
   $("historyButton").onclick = openThreadSheet;
   $("closeSheet").onclick = () => {
     closeOverlays(false);
@@ -652,8 +933,13 @@ export const initThreads = (ctx: AppContext): void => {
   $("scrim").onclick = () => {
     closeOverlays(false);
   };
-  $("threadList").onclick = async (event) => {
+  list.onclick = async (event) => {
     const target = event.target as HTMLElement;
+    const manage = target.closest<HTMLButtonElement>("[data-thread-actions]");
+    if (manage) {
+      openActions(manage.dataset.threadActions ?? "");
+      return;
+    }
     const loadMoreButton = target.closest<HTMLElement>("[data-load-more]");
     if (loadMoreButton) {
       const directoryId = loadMoreButton.dataset.loadMore ?? "";
@@ -665,11 +951,8 @@ export const initThreads = (ctx: AppContext): void => {
     if (toggle) {
       const conversationId = toggle.dataset.toggleChildren ?? "";
       if (conversationId) {
-        if (expandedIds.has(conversationId)) {
-          expandedIds.delete(conversationId);
-        } else {
-          expandedIds.add(conversationId);
-        }
+        const toggled = searchQuery ? searchCollapsedIds : expandedIds;
+        if (!toggled.delete(conversationId)) toggled.add(conversationId);
         if (lastState) renderThreads(lastState);
       }
       return;
@@ -679,11 +962,9 @@ export const initThreads = (ctx: AppContext): void => {
     if (groupToggle) {
       const directoryId = groupToggle.dataset.toggleGroup ?? "";
       if (directoryId && lastState) {
-        const expanded =
-          groupOverrides.get(directoryId) ??
-          directoryId ===
-            defaultOpenDirectory(buildGroups(lastState), lastState);
-        groupOverrides.set(directoryId, !expanded);
+        const overrides = searchQuery ? searchGroupOverrides : groupOverrides;
+        const expanded = groupToggle.getAttribute("aria-expanded") === "true";
+        overrides.set(directoryId, !expanded);
         renderThreads(lastState);
       }
       return;

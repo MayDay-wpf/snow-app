@@ -191,7 +191,27 @@ export type SnowRemoteConversation = {
   isCompleted: boolean;
   /** 树形子层：Workflow 节点会话 + 直接派生的子代理会话（节点下再挂其子代理）。 */
   children: SnowRemoteConversation[];
+  /** 标题/摘要的不透明版本摘要，用于和桌面端并发重命名比对。 */
+  nameRevision: string;
+  /** 管理状态的不透明版本摘要，用于和桌面端并发置顶/取消置顶比对。 */
+  statusRevision: string;
 };
+
+/** 会话名上限与 toRemotePreview、远控 JSON 校验及手机输入框一致。 */
+export const REMOTE_CONVERSATION_TITLE_LIMIT = 500;
+
+/**
+ * 可选 expectedRevision 是手机打开编辑时看到的版本：
+ * rename 对应 nameRevision，pin 对应 statusRevision。旧调用方缺省时保持原有语义。
+ */
+export type SnowRemoteConversationChange =
+  | { action: "rename"; title: string; expectedRevision?: string }
+  | { action: "pin"; pinned: boolean; expectedRevision?: string };
+
+/** 条件修改的结果：版本过期时返回冲突与最新条目，客户端据此保留草稿并允许重试。 */
+export type SnowRemoteConversationMutationResult =
+  | { ok: true; item: SnowRemoteConversation }
+  | { ok: false; conflict: true; item: SnowRemoteConversation | null };
 
 export type SnowRemoteTokenUsage = {
   inputTokens: number;
@@ -516,6 +536,8 @@ export type SnowRemoteState = {
     path: string;
   } | null;
   activeConversationId: string | null;
+  /** 当前活动会话的展示快照：即使被分页挤出首页或暂未加载，顶栏与标题也能显示。 */
+  activeConversation?: SnowRemoteConversation | null;
   isStreaming: boolean;
   isAborting: boolean;
   isCompacting: boolean;
@@ -544,7 +566,7 @@ export type SnowRemoteState = {
     options: string[];
   }>;
   conversations: SnowRemoteConversation[];
-  /** directoryId → 该工作区会话总数；移动端会话列表「加载更多」用。 */
+  /** directoryId → 普通主会话总数；置顶项单独下发，不计入分页偏移。 */
   conversationTotals: Record<string, number>;
   /**
    * 当前会话是否还有更早的持久化记录（来自桌面会话的 hasMoreMessages，
@@ -617,6 +639,12 @@ export type SnowRemoteControlApi = {
     total: number;
     items: SnowRemoteConversation[];
   }>;
+  /** 修改指定工作区的主会话，不切换桌面当前项目或会话。 */
+  mutateConversation: (
+    conversationId: string,
+    directoryId: string,
+    change: SnowRemoteConversationChange,
+  ) => Promise<SnowRemoteConversationMutationResult>;
   getSkills: () => Promise<{
     directoryId: string | null;
     skills: SnowRemoteSkill[];

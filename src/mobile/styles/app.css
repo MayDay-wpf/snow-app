@@ -19,6 +19,7 @@
 @import "./tools/agents.css";
 @import "./tools/ops.css";
 @import "./git.css";
+@import "./threadActions.css";
 
 /* ── 1. 基础层 ─────────────────────────────────────────────────────────── */
 :root {
@@ -150,7 +151,10 @@ textarea:focus-visible {
   /* 单一轨道固定为容器宽度：顶栏等含 nowrap 文本的项不能再把轨道撑得比视口宽
    * （否则整页会比手机屏幕宽，右侧内容被裁切）。 */
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: calc(var(--top) + env(safe-area-inset-top)) minmax(0, 1fr);
+  grid-template-rows: calc(var(--top) + env(safe-area-inset-top)) auto minmax(
+      0,
+      1fr
+    );
   background:
     radial-gradient(
       900px 420px at 50% -180px,
@@ -352,6 +356,7 @@ textarea:focus-visible {
   padding: 0;
 }
 .stage {
+  grid-row: 3;
   position: relative;
   min-width: 0;
   min-height: 0;
@@ -1684,7 +1689,46 @@ textarea:focus-visible {
   letter-spacing: -0.015em;
 }
 .thread-subtitle {
+  padding-left: 15px;
+  font-size: 11px;
+  line-height: 1.3;
+}
+.thread-subtitle:empty {
   display: none;
+}
+/* 连接提示单独一行，不覆盖消息、交互卡片或输入区。 */
+.connection-bar:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 12px;
+  background: var(--amber-dim);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.connection-bar > .icn-slot {
+  color: var(--amber);
+}
+.connection-bar button {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 5px;
+  min-height: 36px;
+  margin-left: auto;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  font-weight: 600;
+  cursor: pointer;
+}
+.connection-bar button:disabled,
+.topbar [inert],
+.stage [inert] {
+  opacity: 0.55;
+  pointer-events: none;
 }
 .icon-button {
   width: 34px;
@@ -4979,7 +5023,67 @@ html[data-theme="light"] .interaction-more {
 
 /* ── 设置页（入口固定在会话列表底部；正文按分组堆叠，后续设置项直接追加） ── */
 .thread-sheet {
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  bottom: var(--keyboard-offset, 0px);
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+}
+.thread-sheet:not(.open) {
+  visibility: hidden;
+}
+.thread-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin: 10px 12px 2px;
+  padding-left: 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel2);
+  color: var(--muted);
+}
+.thread-search:focus-within {
+  border-color: var(--blue);
+}
+.thread-search input {
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 16px;
+  appearance: none;
+}
+.thread-search input::placeholder {
+  font-size: 13px;
+  color: var(--muted);
+}
+.thread-search input::-webkit-search-cancel-button {
+  display: none;
+}
+.thread-search button:not([hidden]) {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 11px;
+  background: transparent;
+}
+.thread-search button:active {
+  background: var(--accent-color-dim);
+}
+.thread-scroll .empty {
+  min-height: 0;
+  padding: 28px 12px;
+  font-size: 13px;
+  line-height: 1.6;
 }
 .sheet-footer {
   display: grid;
@@ -5104,7 +5208,9 @@ html[data-theme="light"] .settings-option {
   background: rgba(255, 255, 255, 0.04);
   font-size: 12px;
 }
-:root[data-tool-card-style="chips"] details.tool.tcn[open] > summary.tc-summary {
+:root[data-tool-card-style="chips"]
+  details.tool.tcn[open]
+  > summary.tc-summary {
   border-radius: 10px;
   background: rgba(255, 255, 255, 0.07);
 }

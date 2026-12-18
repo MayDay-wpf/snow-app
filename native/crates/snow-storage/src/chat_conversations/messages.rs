@@ -152,6 +152,73 @@ pub fn rename_conversation(database_path: &Path, conversation_id: &str, title: &
         .map(|_| ())
 }
 
+/// 仅当会话仍处于可管理状态，且标题/摘要与调用方读取时一致才重命名。
+/// 返回 true 表示已写入；false 表示记录已被删除、归档或在其他设备改过，调用方需重新读取。
+pub fn rename_conversation_checked(
+    database_path: &Path,
+    conversation_id: &str,
+    expected_title: &str,
+    expected_summary: &str,
+    title: &str,
+) -> Result<bool> {
+    let trimmed_title = title.trim();
+    if trimmed_title.is_empty() {
+        return Ok(false);
+    }
+
+    database::open_connection(database_path)
+        .and_then(|connection| {
+            let changed = connection.execute(
+                "UPDATE chat_conversations
+                    SET title = ?4,
+                        summary = ?4,
+                        updated_at = datetime('now', 'localtime')
+                  WHERE conversation_id = ?1
+                    AND COALESCE(title, '') = ?2
+                    AND COALESCE(summary, '') = ?3
+                    AND status IN ('active', 'pin')",
+                params![conversation_id, expected_title, expected_summary, trimmed_title],
+            )?;
+            Ok(changed == 1)
+        })
+        .map_err(|error| database::database_error(database_path, "rename conversation", error))
+}
+
+/// 仅当状态仍与调用方读取时一致，且记录仍可管理时才更新置顶状态。
+/// 返回 false 表示记录已被删除、归档或在其他设备改过，避免覆盖刚发生的状态变化。
+pub fn update_conversation_status_checked(
+    database_path: &Path,
+    conversation_id: &str,
+    expected_status: &str,
+    status: &str,
+) -> Result<bool> {
+    let normalized_status = match status.trim() {
+        "pin" => "pin",
+        "active" => "active",
+        _ => return Ok(false),
+    };
+    if expected_status != "active" && expected_status != "pin" {
+        return Ok(false);
+    }
+
+    database::open_connection(database_path)
+        .and_then(|connection| {
+            let changed = connection.execute(
+                "UPDATE chat_conversations
+                    SET status = ?3,
+                        updated_at = datetime('now', 'localtime')
+                  WHERE conversation_id = ?1
+                    AND status = ?2
+                    AND status IN ('active', 'pin')",
+                params![conversation_id, expected_status, normalized_status],
+            )?;
+            Ok(changed == 1)
+        })
+        .map_err(|error| {
+            database::database_error(database_path, "update conversation status", error)
+        })
+}
+
 pub fn delete_conversation(database_path: &Path, conversation_id: &str, delete_memories: bool) -> Result<()> {
     let mut connection = database::open_connection(database_path)
         .map_err(|error| database::database_error(database_path, "delete conversation", error))?;
@@ -1597,6 +1664,84 @@ pub fn cleanup_orphan_checkpoint_files_with(
     for checkpoint_id in checkpoint_ids {
         let _ = crate::checkpoint::delete_checkpoint(checkpoint_id.clone());
         on_step();
+    }
+}
+
+#[cfg(test)]
+mod conversation_mutation_tests {
+    use super::*;
+
+    fn open_test_database() -> (std::path::PathBuf, std::path::PathBuf) {
+        let dir = std::env::temp_dir().join(format!("snow-conversation-mutation-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = dir.join("snow.db");
+        let connection = rusqlite::Connection::open(&db).unwrap();
+        connection
+            .execute_batch(
+                "CREATE TABLE chat_conversations (
+                    conversation_id TEXT PRIMARY KEY,
+                    title TEXT NOT NULL,
+                    summary TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );",
+            )
+            .unwrap();
+        connection
+            .execute(
+                "INSERT INTO chat_conversations (conversation_id, title, summary, status, updated_at)
+                 VALUES ('c1', 'Original', 'Original', 'active', '2026-01-01 09:00:00')",
+                [],
+            )
+            .unwrap();
+        (dir, db)
+    }
+
+    fn row(connection: &rusqlite::Connection) -> (String, String, String) {
+        connection
+            .query_row(
+                "SELECT title, summary, status FROM chat_conversations WHERE conversation_id = 'c1'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .unwrap()
+    }
+
+    #[test]
+    fn checked_rename_rejects_stale_archive_and_missing_rows() {
+        let (dir, db) = open_test_database();
+        assert!(!rename_conversation_checked(&db, "c1", "Other", "Original", "Stale").unwrap());
+        assert_eq!(row(&rusqlite::Connection::open(&db).unwrap()).0, "Original");
+
+        let connection = rusqlite::Connection::open(&db).unwrap();
+        connection
+            .execute("UPDATE chat_conversations SET status = 'archived' WHERE conversation_id = 'c1'", [])
+            .unwrap();
+        assert!(!rename_conversation_checked(&db, "c1", "Original", "Original", "After archive").unwrap());
+        connection
+            .execute("UPDATE chat_conversations SET status = 'pin' WHERE conversation_id = 'c1'", [])
+            .unwrap();
+        assert!(rename_conversation_checked(&db, "c1", "Original", "Original", "  Pinned name  ").unwrap());
+        assert_eq!(row(&connection), ("Pinned name".to_string(), "Pinned name".to_string(), "pin".to_string()));
+        assert!(!rename_conversation_checked(&db, "missing", "Pinned name", "Pinned name", "Other").unwrap());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn checked_status_only_changes_named_state_and_never_revives_archived_rows() {
+        let (dir, db) = open_test_database();
+        assert!(update_conversation_status_checked(&db, "c1", "active", "pin").unwrap());
+        assert!(!update_conversation_status_checked(&db, "c1", "active", "active").unwrap());
+        let connection = rusqlite::Connection::open(&db).unwrap();
+        assert_eq!(row(&connection).2, "pin");
+        assert!(update_conversation_status_checked(&db, "c1", "pin", "active").unwrap());
+        connection
+            .execute("UPDATE chat_conversations SET status = 'archived' WHERE conversation_id = 'c1'", [])
+            .unwrap();
+        assert!(!update_conversation_status_checked(&db, "c1", "archived", "pin").unwrap());
+        assert_eq!(row(&connection).2, "archived");
+        assert!(!update_conversation_status_checked(&db, "missing", "active", "pin").unwrap());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 

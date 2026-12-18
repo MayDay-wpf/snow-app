@@ -1,6 +1,7 @@
 import type { SnowRemoteState } from "../renderer/types/remoteControl";
-import { fetchState, isUnauthorizedError } from "./api";
+import { setRemoteActionsEnabled } from "./api";
 import { initComposer, renderComposer, syncSessionContext } from "./composer";
+import { createConnection } from "./connection";
 import { initControls, renderControls } from "./controls";
 import { $, escapeHtml } from "./dom";
 import { sessionContextKey } from "./format";
@@ -8,15 +9,6 @@ import { initGit, renderGit } from "./git";
 import { initI18n, t } from "./i18n";
 import { hydrateIcons, iconMarkup } from "./icons";
 import { initInteractions, renderInteractions } from "./interactions";
-import {
-  initLive,
-  isLiveReady,
-  setLivePaused,
-  startLive,
-  stopLive,
-  syncLive,
-  wakeLive,
-} from "./live";
 import { runStatsDigest } from "./messageActions";
 import { showNotice } from "./notice";
 import { initOverlays } from "./overlays";
@@ -26,10 +18,11 @@ import { initRollback } from "./rollback";
 import { initSettings } from "./settings";
 import { applyStreamCursorConfig, streamCursorDigest } from "./streamCursor";
 import { applyAccentColor, applyUiFontFamily, initTheme } from "./theme";
-import { initThreads, renderThreads } from "./threads";
+import { clearThreads, initThreads, renderThreads } from "./threads";
 import {
   beginConversationSwitch,
   cancelConversationSwitch,
+  clearTimeline,
   initTimeline,
   renderTimeline,
   stickToBottomIfNear,
@@ -55,12 +48,10 @@ installImeKeyboardGuard();
  * 渲染策略：
  * - 每轮快照都刷新廉价区域（顶栏、chips、面板列表、会话列表、交互卡片）；
  * - 消息区通过签名比较跳过无变化的整段重建，并维护自动跟随与「回到底部」按钮；
- * - 失败时展示离线占位，401 提示重新配对。
+ * - 短暂离线保留最后一次同步的会话；配对失效才清空历史并请求解锁。
  */
 let currentState: SnowRemoteState | null = null;
 let lastSignature = "";
-let requestGeneration = 0;
-let pollTimer: ReturnType<typeof setTimeout> | null = null;
 
 const buildSignature = (next: SnowRemoteState): string =>
   next.activeConversationId +
@@ -125,10 +116,12 @@ const buildSignature = (next: SnowRemoteState): string =>
     )
     .join("|");
 
-const render = (next: SnowRemoteState): void => {
+const render = (next: SnowRemoteState, recovered: boolean): void => {
   applyAccentColor(next.theme?.accentColor);
   applyUiFontFamily(next.theme?.fontFamily);
   applyStreamCursorConfig(next.theme?.streamCursor);
+  // 先合并分页缓存，避免置顶变更把当前会话挤出首页时顶栏退回「新对话」。
+  renderThreads(next);
   renderTopbar(next);
   renderControls(next);
   renderGit(next);
@@ -136,80 +129,109 @@ const render = (next: SnowRemoteState): void => {
   renderPending(next);
   renderTodos(next);
   renderPanels(next);
-  renderThreads(next);
   renderInteractions(next);
   const signature = buildSignature(next);
-  if (signature !== lastSignature) {
+  if (recovered || signature !== lastSignature) {
     const isFirstRender = lastSignature === "";
     lastSignature = signature;
     renderTimeline(next, isFirstRender);
   }
 };
 
-const offlineHtml = (message: string): string =>
-  `<div class="empty"><div><div class="empty-mark">${iconMarkup("wifi-off")}</div><strong>${escapeHtml(message)}</strong><span>${t("remote.empty.offline.hint")}</span><button class="empty-action" type="button" data-unlock-open>${t("remote.unlock.open")}</button></div></div>`;
+const setActionsAvailable = (enabled: boolean): void => {
+  setRemoteActionsEnabled(enabled);
+  for (const id of [
+    "historyButton",
+    "topActions",
+    "remoteToolbar",
+    "plusButton",
+    "interactions",
+    "pendingMessages",
+    "readonlyBar",
+    "loadEarlier",
+  ]) {
+    $(id).inert = !enabled;
+  }
+};
 
 const showState = (next: SnowRemoteState): void => {
+  const recovered = !$("connectionBar").hidden;
+  if (recovered || !currentState) {
+    $("connectionBar").hidden = true;
+    setActionsAvailable(true);
+  }
   syncSessionContext(sessionContextKey(next));
   currentState = next;
   hideUnlock();
-  render(next);
+  render(next, recovered);
+  if (recovered) showNotice(t("remote.connection.restored"));
+};
+
+const clearPairedSession = (): void => {
+  if (currentState) {
+    renderInteractions({
+      ...currentState,
+      pendingAuthorizations: [],
+      pendingQuestions: [],
+    });
+  }
+  currentState = null;
+  lastSignature = "";
+  clearTimeline();
+  clearThreads();
+  renderPending(null);
+  renderControls(null);
+  renderTodos(null);
+  renderGit(null);
 };
 
 const showOffline = (
   message: string,
   unauthorized: boolean,
-  silent?: boolean,
+  silent: boolean,
 ): void => {
-  closeRemotePanels();
-  // 消息区被占位替换，恢复后必须整段重建。
-  lastSignature = "";
-  $("statusDot").className = "status-dot offline";
-  $("threadTitle").textContent = unauthorized
-    ? t("remote.empty.unauthorized.title")
-    : t("remote.empty.failed.title");
-  $("messages").innerHTML = offlineHtml(message);
-  if (unauthorized) showUnlock("");
-  if (!silent) showNotice(message, true);
-};
-
-const refresh = async (silent?: boolean): Promise<void> => {
-  // 实时通道在线：请求服务端立即采集并推送增量，无需整份拉取。
-  if (isLiveReady() && (await syncLive())) return;
-  const generation = ++requestGeneration;
-  try {
-    const next = await fetchState();
-    if (generation !== requestGeneration) return;
-    showState(next);
-    startLive();
-  } catch (error) {
-    if (generation !== requestGeneration) return;
-    const unauthorized = isUnauthorizedError(error);
-    if (unauthorized) stopLive();
-    const message = unauthorized
-      ? t("remote.error.unauthorized")
-      : (error as Error).message || t("remote.error.offline");
-    showOffline(message, unauthorized, silent);
+  const bar = $("connectionBar");
+  if (bar.hidden || unauthorized) {
+    closeRemotePanels();
+    setActionsAvailable(false);
+    $("usagePopover").hidden = true;
+    $("usageRing").setAttribute("aria-expanded", "false");
+    if (unauthorized) clearPairedSession();
+    renderComposer(currentState);
   }
+  $("statusDot").className = "status-dot offline";
+  bar.hidden = unauthorized;
+  if (!unauthorized) {
+    const label = t(
+      navigator.onLine
+        ? "remote.connection.offline"
+        : "remote.connection.noNetwork",
+    );
+    if ($("connectionMessage").textContent !== label)
+      $("connectionMessage").textContent = label;
+  }
+  if (currentState) {
+    $("threadSubtitle").textContent = t("remote.connection.stale");
+  } else {
+    $("threadTitle").textContent = t(
+      unauthorized
+        ? "remote.empty.unauthorized.title"
+        : "remote.empty.failed.title",
+    );
+    $("threadSubtitle").textContent = "";
+    const action = unauthorized
+      ? `<button class="empty-action" type="button" data-unlock-open>${t("remote.unlock.open")}</button>`
+      : "";
+    $("messages").innerHTML =
+      `<div class="empty"><div><div class="empty-mark">${iconMarkup("wifi-off")}</div><strong>${escapeHtml(message)}</strong><span>${t("remote.empty.offline.hint")}</span>${action}</div></div>`;
+  }
+  if (unauthorized) showUnlock("");
+  else if (!silent) showNotice(message, true);
 };
 
-/** HTTP 轮询仅在实时通道不可用时兜底。 */
-const schedule = (): void => {
-  if (pollTimer !== null) clearTimeout(pollTimer);
-  pollTimer = null;
-  if (isLiveReady()) return;
-  pollTimer = setTimeout(
-    async () => {
-      pollTimer = null;
-      if (!isLiveReady()) await refresh(true);
-      schedule();
-    },
-    document.hidden ? 5000 : 1000,
-  );
-};
-
+const connection = createConnection(showState, showOffline);
 const ctx: AppContext = {
-  refresh,
+  refresh: connection.refresh,
   getState: () => currentState,
   invalidateTimeline: () => {
     lastSignature = "";
@@ -240,46 +262,24 @@ initComposer(ctx);
 initPending(ctx);
 initTodos(ctx);
 initControls(ctx);
-initUnlock(() => refresh(false));
-initLive({
-  onState: (next) => {
-    // 作废在途的 HTTP 拉取，避免旧快照覆盖推送结果。
-    requestGeneration += 1;
-    showState(next);
-  },
-  onError: (_status, message) => {
-    requestGeneration += 1;
-    showOffline(message || t("remote.error.offline"), false, true);
-  },
-  onOpen: () => {
-    schedule();
-  },
-  onClose: (unauthorized) => {
-    if (unauthorized) {
-      showOffline(t("remote.error.unauthorized"), true, true);
-    } else {
-      void refresh(true);
-    }
-    schedule();
-  },
-});
+initUnlock(connection.unlock);
+setActionsAvailable(false);
 renderControls(null);
 renderComposer(null);
 
-document.addEventListener("visibilitychange", () => {
-  setLivePaused(document.hidden);
-  if (!document.hidden) {
-    wakeLive();
-    void refresh(true);
+const retry = $<HTMLButtonElement>("retryConnection");
+retry.onclick = async () => {
+  if (retry.disabled) return;
+  retry.disabled = true;
+  $("retryLabel").textContent = t("remote.connection.retrying");
+  try {
+    await connection.retry();
+  } finally {
+    retry.disabled = false;
+    $("retryLabel").textContent = t("remote.connection.retry");
   }
-  schedule();
-});
-window.addEventListener("pageshow", () => {
-  void refresh(true);
-});
-window.addEventListener("focus", () => {
-  void refresh(true);
-});
+};
+
 const viewport = window.visualViewport;
 if (viewport) {
   /**
@@ -305,6 +305,4 @@ if (viewport) {
 if (location.search) {
   history.replaceState(null, "", location.pathname + location.hash);
 }
-setLivePaused(document.hidden);
-startLive();
-schedule();
+connection.start();

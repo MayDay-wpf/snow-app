@@ -3361,6 +3361,17 @@ export type NativeBridge = ImageGenerationNativeApi & {
     status: string,
   ) => Promise<void>;
   renameConversation: (conversationId: string, title: string) => Promise<void>;
+  renameConversationIfUnchanged: (
+    conversationId: string,
+    title: string,
+    expectedTitle: string,
+    expectedSummary: string,
+  ) => Promise<boolean>;
+  updateConversationStatusIfUnchanged: (
+    conversationId: string,
+    status: string,
+    expectedStatus: string,
+  ) => Promise<boolean>;
   updateConversationApiProfile: (
     conversationId: string,
     profileName: string,

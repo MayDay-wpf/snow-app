@@ -358,6 +358,36 @@ pub fn rename_conversation(conversation_id: String, title: String) -> Result<()>
     services::chat_conversations::rename_conversation(&database_path, &conversation_id, &title)
 }
 
+pub fn rename_conversation_checked(
+    conversation_id: String,
+    title: String,
+    expected_title: String,
+    expected_summary: String,
+) -> Result<bool> {
+    let database_path = ensure_database_file()?;
+    services::chat_conversations::rename_conversation_checked(
+        &database_path,
+        &conversation_id,
+        &expected_title,
+        &expected_summary,
+        &title,
+    )
+}
+
+pub fn update_conversation_status_checked(
+    conversation_id: String,
+    status: String,
+    expected_status: String,
+) -> Result<bool> {
+    let database_path = ensure_database_file()?;
+    services::chat_conversations::update_conversation_status_checked(
+        &database_path,
+        &conversation_id,
+        &expected_status,
+        &status,
+    )
+}
+
 pub fn update_conversation_api_profile(
     conversation_id: String,
     profile_name: String,
