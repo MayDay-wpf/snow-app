@@ -9,7 +9,15 @@ import { toolsZhCN } from "./tools";
 export const zhCN: Record<string, string> = {
   // 顶栏 / 连接状态
   "remote.topbar.connecting": "正在连接 Snow…",
-  "remote.topbar.secureLan": "安全局域网连接",
+  "remote.connection.live": "实时同步",
+  "remote.connection.polling": "定时同步",
+  "remote.connection.stale": "上次同步的内容",
+  "remote.connection.offline": "连接中断，正在自动重连",
+  "remote.connection.noNetwork": "网络已断开，联网后自动重连",
+  "remote.connection.retry": "立即重试",
+  "remote.connection.retrying": "重试中…",
+  "remote.connection.restored": "已恢复连接",
+  "remote.connection.wait": "请等待连接恢复后再操作",
   "remote.topbar.history": "会话历史",
 
   // 空态与断线
@@ -407,6 +415,27 @@ export const zhCN: Record<string, string> = {
   // 会话选择
   "remote.threads.title": "选择会话",
   "remote.threads.close": "关闭",
+  "remote.threads.manage": "管理会话：{{name}}",
+  "remote.threads.rename": "重命名",
+  "remote.threads.name": "会话名称",
+  "remote.threads.pin": "置顶",
+  "remote.threads.unpin": "取消置顶",
+  "remote.threads.pinned": "已置顶",
+  "remote.threads.unpinned": "已取消置顶",
+  "remote.threads.renamed": "会话已重命名",
+  "remote.threads.cancel": "取消",
+  "remote.threads.save": "保存",
+  "remote.threads.saving": "正在保存…",
+  "remote.threads.invalidName": "请输入有效的会话名称，最多 {{limit}} 个字符。",
+  "remote.threads.unavailable": "会话状态已变化，请刷新后重试。",
+  "remote.threads.saveFailed": "保存失败，请稍后重试。",
+  "remote.threads.conflictTitle":
+    "这个会话刚在另一台设备上被修改，现在叫“{{name}}”。你输入的内容还在，再点保存就会使用你的名称。",
+  "remote.threads.conflictPin":
+    "这个会话刚在另一台设备上被修改，现在{{state}}。如果仍要修改，请再点一次。",
+  "remote.threads.search": "搜索已加载的会话",
+  "remote.threads.clearSearch": "清除搜索",
+  "remote.threads.noResults": "已加载的会话中没有匹配结果",
   "remote.threads.empty": "暂无会话",
   "remote.threads.otherWorkspace": "其他工作区",
   "remote.threads.untitled": "未命名会话",

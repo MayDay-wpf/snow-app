@@ -1,6 +1,7 @@
 import type { SnowRemoteState } from "../renderer/types/remoteControl";
 import { $ } from "./dom";
 import { t } from "./i18n";
+import { isLiveReady } from "./live";
 import { showNotice } from "./notice";
 import { createNewChat, findConversation } from "./threads";
 import type { AppContext } from "./types";
@@ -15,9 +16,11 @@ export const renderTopbar = (next: SnowRemoteState): void => {
     ? active.summary || active.subAgentName || active.title
     : t("remote.threads.newConversation");
   $("threadTitle").textContent = title || t("remote.threads.untitled");
-  $("threadSubtitle").textContent = next.workspace
-    ? next.workspace.name
-    : t("remote.threads.noWorkspace");
+  const workspace = next.workspace?.name || t("remote.threads.noWorkspace");
+  const status = t(
+    isLiveReady() ? "remote.connection.live" : "remote.connection.polling",
+  );
+  $("threadSubtitle").textContent = `${status} · ${workspace}`;
   $("statusDot").className =
     "status-dot" + (next.isStreaming ? " running" : "");
 };

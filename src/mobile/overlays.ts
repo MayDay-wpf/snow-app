@@ -35,6 +35,8 @@ export const hideOverlays = (): void => {
     .querySelectorAll(".remote-panel")
     .forEach((panel) => panel.classList.remove("open"));
   $("scrim").classList.remove("open");
+  const actions = $<HTMLDialogElement>("threadActions");
+  if (actions.open) actions.close();
   $("threadSheet").classList.remove("open");
   $("imageLightbox").classList.remove("open");
   $("lightboxImage").removeAttribute("src");

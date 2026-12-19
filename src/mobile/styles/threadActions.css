@@ -1,0 +1,164 @@
+/* 操作按钮与会话选择按钮并列，时间移到预览行，为窄屏标题留出空间。 */
+.thread-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+.thread-row .thread-item-head {
+  grid-column: 1 / -1;
+}
+.thread-row .thread-item-time {
+  grid-row: 2;
+}
+.thread-row .thread-item {
+  min-width: 0;
+}
+.thread-pin-mark {
+  display: inline-flex;
+  flex: none;
+  color: var(--blue);
+}
+.thread-pin-mark .icn {
+  width: 13px;
+  height: 13px;
+}
+.thread-manage {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  color: var(--muted);
+  background: transparent;
+  cursor: pointer;
+}
+.thread-manage:active,
+.thread-manage:focus-visible {
+  background: var(--panel2);
+  color: var(--text);
+}
+.thread-manage .icn {
+  width: 18px;
+  height: 18px;
+}
+.thread-feedback:not(:empty) {
+  padding: 6px 12px;
+  color: var(--green);
+  font-size: 12px;
+  text-align: center;
+}
+
+/* 原生 dialog 的焦点和遮罩独立于抽屉；软键盘弹出后在剩余视口内居中。 */
+.thread-actions {
+  position: fixed;
+  inset: env(safe-area-inset-top) 0
+    calc(var(--keyboard-offset, 0px) + env(safe-area-inset-bottom));
+  margin: auto;
+  width: min(340px, calc(100vw - 32px));
+  max-height: calc(100vh - var(--keyboard-offset, 0px) - 32px);
+  max-height: calc(100dvh - var(--keyboard-offset, 0px) - 32px);
+  padding: 0;
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.26);
+  overscroll-behavior: contain;
+}
+.thread-actions::backdrop {
+  background: rgba(8, 10, 14, 0.52);
+}
+.thread-action-body {
+  padding: 14px;
+}
+.thread-actions header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: -4px -4px 10px 3px;
+}
+.thread-actions h2 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 15px;
+}
+.thread-actions button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 0 14px;
+  color: var(--text);
+  background: var(--panel2);
+  border: none;
+  border-radius: 11px;
+  font-size: 14px;
+  cursor: pointer;
+}
+.thread-actions button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.thread-actions button:active {
+  opacity: 0.7;
+}
+.thread-actions header button {
+  background: none;
+  color: var(--muted);
+  padding: 0 12px;
+  min-height: 40px;
+}
+#threadActionMenu:not([hidden]) {
+  display: grid;
+  gap: 6px;
+}
+#threadActionMenu .icn {
+  color: var(--muted);
+}
+#threadName {
+  width: 100%;
+  padding: 12px;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font: inherit;
+  font-size: 16px;
+}
+#threadName:focus {
+  outline: 2px solid var(--blue);
+  outline-offset: 1px;
+}
+.thread-rename-buttons {
+  display: flex;
+  gap: 8px;
+  margin-top: 16px;
+}
+.thread-rename-buttons button {
+  flex: 1;
+  justify-content: center;
+}
+#threadSave {
+  background: var(--text);
+  color: var(--bg);
+  font-weight: 600;
+}
+.thread-actions p {
+  margin: 10px 2px 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+#threadActionError {
+  color: var(--red);
+}
+#threadActionError:empty {
+  display: none;
+}

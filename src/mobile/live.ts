@@ -1,3 +1,4 @@
+import { isStateSnapshot } from "./api";
 import type {
   SnowRemoteRollbackState,
   SnowRemoteState,
@@ -28,7 +29,6 @@ type ServerFrame =
 export type LiveHandlers = {
   onState: (state: SnowRemoteState) => void;
   onError: (status: number, message: string) => void;
-  onOpen: () => void;
   /** unauthorized：凭据失效，需要重新解锁。 */
   onClose: (unauthorized: boolean) => void;
 };
@@ -80,7 +80,8 @@ let syncSeq = 0;
 const syncWaiters = new Map<number, (ok: boolean) => void>();
 
 const send = (payload: Record<string, unknown>): void => {
-  if (ready && socket) socket.send(JSON.stringify(payload));
+  if (ready && socket?.readyState === WebSocket.OPEN)
+    socket.send(JSON.stringify(payload));
 };
 
 const settleSyncs = (ok: boolean): void => {
@@ -105,6 +106,11 @@ const handleFrame = (frame: ServerFrame): void => {
     return;
   }
   if (frame.t === "full") {
+    if (!isStateSnapshot(frame.state)) {
+      state = null;
+      handlers?.onError(0, "");
+      return;
+    }
     state = frame.state;
     rollback = frame.rollback;
     handlers?.onState(state);
@@ -117,7 +123,10 @@ const handleFrame = (frame: ServerFrame): void => {
   }
   try {
     if (frame.state) {
-      state = applyPatch(state, frame.state) as SnowRemoteState;
+      const next = applyPatch(state, frame.state);
+      if (!isStateSnapshot(next))
+        throw new Error("live patch: invalid snapshot");
+      state = next;
       handlers?.onState(state);
     }
     if (frame.rollback) {
@@ -130,6 +139,7 @@ const handleFrame = (frame: ServerFrame): void => {
   } catch {
     state = null;
     send({ t: "resync" });
+    handlers?.onError(0, "");
   }
 };
 
@@ -159,7 +169,6 @@ const connect = (): void => {
     reconnectDelay = RECONNECT_MIN_MS;
     if (paused) send({ t: "pause" });
     if (rollbackListener) send({ t: "watch", rollback: true });
-    handlers?.onOpen();
   };
   next.onmessage = (event) => {
     if (socket !== next || typeof event.data !== "string") return;
@@ -171,7 +180,7 @@ const connect = (): void => {
   };
   next.onclose = (event) => {
     if (socket !== next) return;
-    const wasReady = ready;
+    const wasReady = isLiveReady();
     socket = null;
     ready = false;
     state = null;
@@ -212,7 +221,8 @@ export const stopLive = (): void => {
   current?.close();
 };
 
-export const isLiveReady = (): boolean => ready;
+/** 握手成功不代表已取得快照。首帧未到、增量失效或桥接报错时保留 HTTP 兜底。 */
+export const isLiveReady = (): boolean => ready && state !== null;
 
 /** 页面回到前台：若正在退避等待则立即重连（已停止时不处理）。 */
 export const wakeLive = (): void => {
@@ -234,7 +244,7 @@ export const setLivePaused = (value: boolean): void => {
 
 /** 等待服务端完成一次全新采集并推送；失败（未连接 / 超时）返回 false。 */
 export const syncLive = (): Promise<boolean> => {
-  if (!ready) return Promise.resolve(false);
+  if (!isLiveReady()) return Promise.resolve(false);
   const id = ++syncSeq;
   return new Promise((resolve) => {
     const timer = setTimeout(() => {

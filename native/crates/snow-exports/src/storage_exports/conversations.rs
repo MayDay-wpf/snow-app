@@ -615,6 +615,38 @@ pub async fn rename_conversation(conversation_id: String, title: String) -> napi
 }
 
 #[napi]
+pub async fn rename_conversation_if_unchanged(
+    conversation_id: String,
+    title: String,
+    expected_title: String,
+    expected_summary: String,
+) -> napi::Result<bool> {
+    tokio::task::spawn_blocking(move || {
+        crate::storage::rename_conversation_checked(
+            conversation_id,
+            title,
+            expected_title,
+            expected_summary,
+        )
+    })
+    .await
+    .map_err(map_spawn_error)?
+}
+
+#[napi]
+pub async fn update_conversation_status_if_unchanged(
+    conversation_id: String,
+    status: String,
+    expected_status: String,
+) -> napi::Result<bool> {
+    tokio::task::spawn_blocking(move || {
+        crate::storage::update_conversation_status_checked(conversation_id, status, expected_status)
+    })
+    .await
+    .map_err(map_spawn_error)?
+}
+
+#[napi]
 pub async fn update_conversation_api_profile(
     conversation_id: String,
     profile_name: String,

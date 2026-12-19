@@ -579,6 +579,53 @@ export const registerConversationHandlers = (native: NativeBridge): void => {
     },
   );
   ipcMain.handle(
+    "chat-conversations:update-status-if-unchanged",
+    async (
+      _event,
+      conversationId: unknown,
+      status: unknown,
+      expectedStatus: unknown,
+    ) => {
+      if (typeof conversationId !== "string" || !conversationId.trim())
+        throw new Error("Conversation ID is required to update status");
+      if (status !== "pin" && status !== "active")
+        throw new Error("Status is invalid");
+      if (expectedStatus !== "pin" && expectedStatus !== "active")
+        throw new Error("Expected status is invalid");
+      return native.updateConversationStatusIfUnchanged(
+        conversationId.trim(),
+        status,
+        expectedStatus,
+      );
+    },
+  );
+  ipcMain.handle(
+    "chat-conversations:rename-if-unchanged",
+    async (
+      _event,
+      conversationId: unknown,
+      title: unknown,
+      expectedTitle: unknown,
+      expectedSummary: unknown,
+    ) => {
+      if (typeof conversationId !== "string" || !conversationId.trim())
+        throw new Error("Conversation ID is required to rename");
+      if (typeof title !== "string" || !title.trim())
+        throw new Error("Title is required to rename conversation");
+      if (
+        typeof expectedTitle !== "string" ||
+        typeof expectedSummary !== "string"
+      )
+        throw new Error("Expected conversation identity is invalid");
+      return native.renameConversationIfUnchanged(
+        conversationId.trim(),
+        title.trim(),
+        expectedTitle,
+        expectedSummary,
+      );
+    },
+  );
+  ipcMain.handle(
     "chat-conversations:update-api-profile",
     async (_event, conversationId: unknown, profileName: unknown) => {
       if (typeof conversationId !== "string" || !conversationId.trim()) {

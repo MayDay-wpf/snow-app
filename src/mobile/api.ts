@@ -66,11 +66,24 @@ type RequestOptions = {
 /** 默认请求超时：12 秒。 */
 const DEFAULT_REQUEST_TIMEOUT_MS = 12_000;
 
+/** 首次同步前或只显示上次快照时，不向桌面提交基于旧会话的操作。 */
+export let remoteActionsEnabled = false;
+export const setRemoteActionsEnabled = (enabled: boolean): void => {
+  remoteActionsEnabled = enabled;
+};
+
 /** 统一请求：超时 + JSON 解析，非 2xx 抛出携带状态码的错误。 */
 const request = async <T>(
   path: string,
   options?: RequestOptions,
 ): Promise<T> => {
+  if (
+    !remoteActionsEnabled &&
+    options?.method === "POST" &&
+    path !== "/api/unlock"
+  ) {
+    throw new Error(t("remote.connection.wait"));
+  }
   const { timeoutMs, ...init } = options ?? {};
   const controller = new AbortController();
   const timer = setTimeout(
@@ -106,7 +119,17 @@ const request = async <T>(
   }
 };
 
-export const fetchState = (): Promise<SnowRemoteState> => request("/api/state");
+/** 代理可能以 200 返回错误页，不能把它当作成功同步而覆盖上次会话。 */
+export const isStateSnapshot = (value: unknown): value is SnowRemoteState => {
+  const state = value as Partial<SnowRemoteState> | null;
+  return Array.isArray(state?.messages) && Array.isArray(state.conversations);
+};
+
+export const fetchState = async (): Promise<SnowRemoteState> => {
+  const state = await request<unknown>("/api/state");
+  if (!isStateSnapshot(state)) throw new Error(t("remote.error.badResponse"));
+  return state;
+};
 
 /** 向前分页加载更早的聊天记录（beforeMessageId 为空串时取最新一页）。 */
 export const fetchOlderMessages = (
@@ -118,7 +141,7 @@ export const fetchOlderMessages = (
     `/api/messages?conversationId=${encodeURIComponent(conversationId)}&beforeMessageId=${encodeURIComponent(beforeMessageId)}&limit=${limit}`,
   );
 
-/** 分页加载某个工作区的会话列表（offset 为已加载的条目数）。 */
+/** 仅分页加载普通会话，offset 不包含随快照下发的置顶会话。 */
 export const fetchMoreConversations = (
   directoryId: string,
   offset: number,
@@ -127,6 +150,18 @@ export const fetchMoreConversations = (
   request(
     `/api/conversations?directoryId=${encodeURIComponent(directoryId)}&offset=${offset}&limit=${limit}`,
   );
+
+/** 按目标项目和会话提交明确的目标值；重复提交置顶不会反转状态。 */
+export const mutateConversation: SnowRemoteControlApi["mutateConversation"] = (
+  conversationId,
+  directoryId,
+  change,
+) =>
+  request("/api/conversations", {
+    method: "POST",
+    body: JSON.stringify({ conversationId, directoryId, ...change }),
+  });
+
 export const fetchSkills = (): Promise<SkillsResponse> =>
   request("/api/skills");
 
