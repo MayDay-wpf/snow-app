@@ -28565,8 +28565,6 @@ button.user-message-source:hover {
   gap: 1px;
   max-height: 80px;
   padding: 2px;
-  border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--bg-tertiary) 55%, transparent);
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;

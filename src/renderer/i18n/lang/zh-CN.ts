@@ -802,6 +802,8 @@ export const zhCN = {
   "memory.clearConfirm":
     "确定永久删除本项目的全部 {{count}} 条记忆吗？此操作不可撤销。",
   "memory.clearGlobal": "清空跨项目记忆",
+  "memory.clearFiltered": "删除筛选结果",
+  "memory.clearFilteredConfirm": "确定永久删除符合当前筛选条件的全部 {{count}} 条记忆吗？此操作无法撤销。",
   "memory.clearGlobalConfirm":
     "确定永久删除全部 {{count}} 条跨项目记忆吗？删除后不再注入任何项目，且不可撤销。",
   "memory.promoteToGlobal": "提升为跨项目",

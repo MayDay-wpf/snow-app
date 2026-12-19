@@ -854,6 +854,8 @@ export const en = {
   "memory.clearConfirm":
     "Permanently delete ALL {{count}} memories of this project? This cannot be undone.",
   "memory.clearGlobal": "Clear cross-project memories",
+  "memory.clearFiltered": "Delete filtered memories",
+  "memory.clearFilteredConfirm": "Permanently delete all {{count}} memories matching the current filters? This cannot be undone.",
   "memory.clearGlobalConfirm":
     "Permanently delete ALL {{count}} cross-project memories? They will no longer be injected into any project. This cannot be undone.",
   "memory.promoteToGlobal": "Promote to cross-project",

@@ -339,6 +339,36 @@ export function ProjectMemoryPanel({
       .catch(() => undefined);
   }, [directoryId]);
 
+  const fetchPage = useCallback(
+    (offset: number): Promise<MemoryPage> => {
+      const requestScope: MemoryScopeFilter = scopeTab === "global" ? "global" : "project";
+      const statusFilter = filterStatus === "all" ? undefined : filterStatus;
+      const kindFilter = filterKind === "all" ? undefined : filterKind;
+      // 非空检索词走关键词检索（与 AI memory-manage 的 search 同一套相关性排序），
+      // 命中总数用于「共 N 条命中」提示；空检索词沿用浏览分页。
+      const request: Promise<MemoryPage> = activeQuery
+        ? window.snow.searchProjectMemories(
+            directoryId,
+            activeQuery,
+            PAGE_SIZE,
+            offset,
+            statusFilter,
+            kindFilter,
+            requestScope,
+          )
+        : window.snow.listProjectMemories(
+            directoryId,
+            PAGE_SIZE,
+            offset,
+            statusFilter,
+            kindFilter,
+            requestScope,
+          );
+      return request;
+    },
+    [directoryId, scopeTab, filterStatus, filterKind, activeQuery],
+  );
+
   const loadPage = useCallback(
     (offset: number, append: boolean) => {
       const requestScope: MemoryScopeFilter =
@@ -363,29 +393,7 @@ export function ProjectMemoryPanel({
         // 重新发起该范围的首屏加载：撤下上一次的失败记账，让占位重新生效。
         setFailedScopeKey(null);
       }
-      const statusFilter = filterStatus === "all" ? undefined : filterStatus;
-      const kindFilter = filterKind === "all" ? undefined : filterKind;
-      // 非空检索词走关键词检索（与 AI memory-manage 的 search 同一套相关性排序），
-      // 命中总数用于「共 N 条命中」提示；空检索词沿用浏览分页。
-      const request: Promise<MemoryPage> = activeQuery
-        ? window.snow.searchProjectMemories(
-            directoryId,
-            activeQuery,
-            PAGE_SIZE,
-            offset,
-            statusFilter,
-            kindFilter,
-            requestScope,
-          )
-        : window.snow.listProjectMemories(
-            directoryId,
-            PAGE_SIZE,
-            offset,
-            statusFilter,
-            kindFilter,
-            requestScope,
-          );
-      request
+      fetchPage(offset)
         .then((page: MemoryPage) => {
           if (requestId !== requestIdRef.current) return;
           setMemories((prev) => {
@@ -420,7 +428,7 @@ export function ProjectMemoryPanel({
           loadingMoreRef.current = false;
         });
     },
-    [directoryId, scopeTab, filterStatus, filterKind, activeQuery],
+    [directoryId, scopeTab, filterStatus, filterKind, activeQuery, fetchPage],
   );
 
   // 渲染期使用的当前查询范围；范围变化（切换层级/项目/筛选/搜索）即占位。
@@ -653,10 +661,30 @@ export function ProjectMemoryPanel({
     }
   };
 
+  const filtered = filterStatus !== "all" || filterKind !== "all" || activeQuery !== "";
+  const filteredLabel = t("memory.clearFiltered", { defaultValue: "Delete filtered memories" });
+  const canClear = listTotal > 0 && loadedScopeKey === currentScopeKey && !isLoading && searchInput.trim() === activeQuery;
+  useEffect(() => setIsClearConfirmOpen(false), [currentScopeKey, searchInput]);
+
   const confirmClear = async () => {
     setIsClearConfirmOpen(false);
+    if (!canClear) return;
     try {
-      if (scopeTab === "global") {
+      if (filtered) {
+        const ids = new Set<string>();
+        const requestId = requestIdRef.current;
+        while (ids.size < listTotal) {
+          const page = await fetchPage(ids.size);
+          if (requestId !== requestIdRef.current) return;
+          if (page.total !== listTotal || !page.items.length) return loadPage(0, false);
+          for (const item of page.items) {
+            if (ids.has(item.memoryId)) return loadPage(0, false);
+            ids.add(item.memoryId);
+          }
+        }
+        if (ids.size !== listTotal) return loadPage(0, false);
+        await window.snow.deleteProjectMemoriesByIds([...ids]);
+      } else if (scopeTab === "global") {
         await window.snow.clearGlobalMemories();
       } else {
         if (!directoryId) return;
@@ -1035,10 +1063,10 @@ export function ProjectMemoryPanel({
         </span>
         <button
           className="memory-clear-btn"
-          disabled={currentTabCount === 0}
+          disabled={!canClear}
           onClick={() => setIsClearConfirmOpen(true)}
           title={
-            scopeTab === "global"
+            filtered ? filteredLabel : scopeTab === "global"
               ? t("memory.clearGlobal", { defaultValue: "Clear cross-project" })
               : t("memory.clearAll", { defaultValue: "Clear all" })
           }
@@ -1580,9 +1608,12 @@ export function ProjectMemoryPanel({
       />
       <ConfirmDialog
         cancelLabel={t("common.cancel", { defaultValue: "Cancel" })}
-        confirmLabel={t("memory.clearAll", { defaultValue: "Clear all" })}
+        confirmLabel={filtered ? filteredLabel : t("memory.clearAll", { defaultValue: "Clear all" })}
         message={
-          scopeTab === "global"
+          filtered ? t("memory.clearFilteredConfirm", {
+            defaultValue: "Permanently delete all {{count}} memories matching the current filters? This cannot be undone.",
+            values: { count: listTotal },
+          }) : scopeTab === "global"
             ? t("memory.clearGlobalConfirm", {
                 defaultValue:
                   "Permanently delete ALL {{count}} cross-project memories? They will no longer be injected into any project. This cannot be undone.",
@@ -1597,7 +1628,7 @@ export function ProjectMemoryPanel({
         onCancel={() => setIsClearConfirmOpen(false)}
         onConfirm={() => void confirmClear()}
         open={isClearConfirmOpen}
-        title={t("memory.clearTitle", { defaultValue: "Clear memory bank" })}
+        title={filtered ? filteredLabel : t("memory.clearTitle", { defaultValue: "Clear memory bank" })}
         variant="danger"
       />
       <ConfirmDialog
