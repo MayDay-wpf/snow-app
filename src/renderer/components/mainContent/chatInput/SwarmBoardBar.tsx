@@ -31,7 +31,7 @@ export const SwarmBoardBar = ({
   const [posts, setPosts] = useState<SwarmBoardPost[]>([]);
   const [draft, setDraft] = useState("");
   const [expanded, setExpanded] = useState(false);
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(true);
   const [isPublishing, setIsPublishing] = useState(false);
   const [deletingIds, setDeletingIds] = useState<Set<number>>(() => new Set());
   const [error, setError] = useState<string | null>(null);
