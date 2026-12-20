@@ -1,6 +1,6 @@
 //! 系统提示词的「Linked Project Group」章节。
 //!
-//! 当当前项目属于一个关联项目组（合集收纳了 ≥ 2 个本地项目）时，这些根目录
+//! 当当前项目属于一个关联项目组时，本地和 SSH 根目录
 //! 被搜索工具当成同一个统一项目。章节把组名与全部根目录（含绝对路径）注入
 //! 系统提示词，并说明 grep / 文件搜索自动覆盖全部根，让模型不必逐个目录试探。
 //!
@@ -69,6 +69,13 @@ pub async fn build_linked_projects_section(
          - Relative paths still resolve against the current project root; use the absolute paths above to reach files inside sibling roots."
             .to_string(),
     );
+
+    if group.roots.iter().any(|root| root.path.starts_with("ssh://")) {
+        lines.push(
+            "- Use the complete `ssh://` URI shown above for remote file paths and `workingDirectory`, never just the remote pathname. Use local absolute paths for local siblings. Keep each copy operation within a single workspace. If a root is unavailable, report that limitation rather than assuming it has no matches."
+                .to_string(),
+        );
+    }
 
     lines.join("\n")
 }

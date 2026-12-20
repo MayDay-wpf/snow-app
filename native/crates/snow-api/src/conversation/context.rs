@@ -313,7 +313,7 @@ pub(crate) async fn build_builtin_system_prompt(
         format!("{system_prompt}\n\n{character_card_section}")
     };
     // 关联项目组章节（2026-10-02，仿 imagegen / Project Memory 方案 B）：
-    // 项目属于「关联项目组」（合集收纳的 ≥ 2 个本地目录）时，注入组名与全部
+    // 项目属于「关联项目组」时，注入组名与全部
     // 根目录，声明 grep / 文件搜索把组内目录当成同一个统一项目。WorkTree 模式
     // 运行在单一工作树上，不注入。查询失败静默降级为空串。
     let linked_projects_section = if request.worktree_mode {

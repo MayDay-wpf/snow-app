@@ -49,7 +49,7 @@ import {
   toggleMessageTimeVisible,
 } from "./components/mainContent/chatMessages/utils/messageTimeVisibility";
 import { useAppControl } from "./hooks/useAppControl";
-import { setActiveSshWorkspace } from "./ssh/sshConnectionStore";
+import { setActiveSshWorkspace, useLinkedSshWorkspaces } from "./ssh/sshConnectionStore";
 import { CONVERSATION_SELECTED_EVENT } from "./components/mainContent/chatMessages/hooks/useConversationManagement";
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
 import { requestEscapeAbort } from "./components/mainContent/chatInput/escapeAbortGuard";
@@ -584,6 +584,7 @@ export const App = (): React.JSX.Element => {
 
   // 活动 SSH 项目持有 1 个连接引用：连接状态不再随右侧面板挂载/卸载在
   // connected 与 idle 之间抖动，会话管理区看到的就是工作区真实状态。
+  useLinkedSshWorkspaces(activeDirectory?.directoryId);
   const activeSshWorkspacePath =
     activeDirectory?.kind === "ssh" ? activeDirectory.path : null;
   useEffect(() => {

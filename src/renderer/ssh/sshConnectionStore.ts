@@ -292,6 +292,67 @@ export const acquireSshWorkspaceLease = async (
   }
 };
 
+const linkedSshPaths = async (directoryId: string): Promise<string[]> => {
+  const collections = await window.snow.listProjectCollections();
+  const ids = collections.find((group) =>
+    group.linkedDirectoryIds.includes(directoryId),
+  )?.linkedDirectoryIds;
+  if (!ids || ids.length < 2) return [];
+  const members = new Set(ids);
+  members.delete(directoryId);
+  const directories = await window.snow.listWorkspaceDirectories();
+  return directories
+    .filter((item) => item.kind === "ssh" && members.has(item.directoryId))
+    .map((item) => item.path);
+};
+
+export const useLinkedSshWorkspaces = (directoryId?: string): void => {
+  useEffect(() => {
+    if (!directoryId) return;
+    let revision = 0;
+    const leases = new Map<string, ReturnType<typeof acquireSshWorkspaceLease>>();
+    const release = (path: string): void => {
+      void leases.get(path)?.then((dispose) => dispose?.());
+      leases.delete(path);
+    };
+    const refresh = (): void => {
+      const request = ++revision;
+      void linkedSshPaths(directoryId).catch(() => []).then((paths) => {
+        if (request !== revision) return;
+        const next = new Set(paths);
+        for (const path of leases.keys()) {
+          if (!next.has(path)) release(path);
+        }
+        for (const path of next) {
+          if (!leases.has(path)) leases.set(path, acquireSshWorkspaceLease(path));
+        }
+      });
+    };
+    const unsubscribe = window.snow.onWorkspaceDirectoryListChanged(refresh);
+    refresh();
+    return () => {
+      revision++;
+      unsubscribe();
+      for (const path of leases.keys()) release(path);
+    };
+  }, [directoryId]);
+};
+
+export const acquireProjectSshLeases = async (
+  workspacePath: string | undefined,
+  directoryId?: string,
+): Promise<() => void> => {
+  const primary = acquireSshWorkspaceLease(workspacePath);
+  const siblings = directoryId ? await linkedSshPaths(directoryId).catch(() => []) : [];
+  // 慢速或离线的兄弟根不阻塞会话启动，远程操作只等待自己的连接。
+  const pending = siblings.map(acquireSshWorkspaceLease);
+  const releasePrimary = await primary;
+  return () => {
+    releasePrimary?.();
+    for (const lease of pending) void lease.then((release) => release?.());
+  };
+};
+
 export const useSshConnectionStatus = (
   directory: WorkspaceDirectoryRecord | null | undefined,
 ): SshConnectionStatus | null => {

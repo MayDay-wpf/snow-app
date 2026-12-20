@@ -7,8 +7,11 @@ use napi::bindgen_prelude::*;
 use napi_derive::napi;
 
 use super::browse::should_skip_dir;
+use snow_storage::remote_host::{execute_remote_workspace_command, global_remote_callback, is_ssh_path};
 
 #[napi(object)]
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct FileSearchResult {
     pub path: String,
     pub relative_path: String,
@@ -19,6 +22,7 @@ pub struct FileSearchResult {
 }
 
 #[napi(object)]
+#[derive(serde::Deserialize)]
 pub struct FileSearchLineMatch {
     pub line: i64,
     pub text: String,
@@ -431,15 +435,14 @@ pub fn search_files(root_dir: &str, query: &str) -> Result<Vec<FileSearchResult>
     search_files_with_mode(root_dir, query, false)
 }
 
-pub fn search_file_contents(root_dir: &str, query: &str) -> Result<Vec<FileSearchResult>> {
-    search_files_with_mode(root_dir, query, true)
-}
-
 fn search_files_with_mode(
     root_dir: &str,
     query: &str,
     content_only: bool,
 ) -> Result<Vec<FileSearchResult>> {
+    if is_ssh_path(root_dir) {
+        return Err(Error::from_reason("SSH search requires the remote workspace channel"));
+    }
     let root_path = Path::new(root_dir);
 
     if !root_path.exists() {
@@ -504,46 +507,106 @@ pub fn search_files_linked(
     query: &str,
     roots: &[crate::storage::LinkedProjectRoot],
 ) -> Result<Vec<FileSearchResult>> {
-    search_files_linked_with_mode(root_dir, query, roots, false)
-}
-
-pub fn search_file_contents_linked(
-    root_dir: &str,
-    query: &str,
-    roots: &[crate::storage::LinkedProjectRoot],
-) -> Result<Vec<FileSearchResult>> {
-    search_files_linked_with_mode(root_dir, query, roots, true)
-}
-
-fn search_files_linked_with_mode(
-    root_dir: &str,
-    query: &str,
-    roots: &[crate::storage::LinkedProjectRoot],
-    content_only: bool,
-) -> Result<Vec<FileSearchResult>> {
-    let primary = Path::new(root_dir);
-    let mut merged = search_files_with_mode(root_dir, query, content_only)?;
-
+    let mut merged = search_files(root_dir, query)?;
     for root in roots {
-        if root.path.trim().is_empty() || Path::new(&root.path) == primary {
+        if is_ssh_path(&root.path)
+            || root.path.trim().is_empty()
+            || Path::new(&root.path) == Path::new(root_dir)
+        {
             continue;
         }
-        let mut items = match search_files_with_mode(&root.path, query, content_only) {
-            Ok(items) => items,
-            // 兄弟根不可读（被移除 / 权限变化）时跳过，不影响主根结果。
-            Err(_) => continue,
-        };
-        for item in &mut items {
-            let relative = item.relative_path.replace('\\', "/");
-            item.relative_path = if relative.is_empty() {
-                root.name.clone()
-            } else {
-                format!("{}/{}", root.name, relative)
-            };
+        if let Ok(mut items) = search_files(&root.path, query) {
+            prefix_results(&mut items, &root.name);
+            merged.extend(items);
         }
-        merged.extend(items);
     }
+    Ok(merge_results(merged, false))
+}
 
+async fn search_root(
+    path: String,
+    query: String,
+    content_only: bool,
+) -> Result<Vec<FileSearchResult>> {
+    if !is_ssh_path(&path) {
+        return tokio::task::spawn_blocking(move || {
+            search_files_with_mode(&path, &query, content_only)
+        })
+        .await
+        .map_err(|error| Error::from_reason(error.to_string()))?;
+    }
+    let callback = global_remote_callback()
+        .ok_or_else(|| Error::from_reason("Remote workspace callback unavailable"))?;
+    let args = serde_json::json!({ "path": path, "query": query, "contentOnly": content_only });
+    let value = tokio::time::timeout(
+        std::time::Duration::from_secs(20),
+        execute_remote_workspace_command(&callback, "workspace-search-files", &args, None),
+    )
+    .await
+    .map_err(|_| Error::from_reason("Remote workspace search timed out"))??;
+    serde_json::from_value(value).map_err(|error| Error::from_reason(error.to_string()))
+}
+
+pub(crate) async fn search_workspace_roots(
+    root_dir: String,
+    query: String,
+    roots: Vec<crate::storage::LinkedProjectRoot>,
+    content_only: bool,
+) -> Result<Vec<FileSearchResult>> {
+    use futures::{stream, StreamExt};
+
+    if query.trim().len() < 2 && (content_only || !query.contains('/')) {
+        return Ok(Vec::new());
+    }
+    let mut targets = vec![(root_dir.clone(), None)];
+    for root in roots {
+        if !root.path.trim().is_empty() && root.path != root_dir {
+            targets.push((root.path, Some(root.name)));
+        }
+    }
+    let mut searches = stream::iter(targets)
+        .map(|(path, prefix)| {
+            let query = query.clone();
+            async move { (prefix, search_root(path, query, content_only).await) }
+        })
+        .buffered(6);
+    let mut merged = Vec::new();
+    let mut first_error = None;
+    let mut succeeded = false;
+    while let Some((prefix, result)) = searches.next().await {
+        match result {
+            Ok(mut items) => {
+                succeeded = true;
+                if let Some(name) = prefix {
+                    prefix_results(&mut items, &name);
+                }
+                merged.extend(items);
+            }
+            Err(error) => {
+                first_error.get_or_insert(error);
+            }
+        }
+    }
+    if !succeeded {
+        if let Some(error) = first_error {
+            return Err(error);
+        }
+    }
+    Ok(merge_results(merged, content_only))
+}
+
+fn prefix_results(items: &mut [FileSearchResult], name: &str) {
+    for item in items {
+        let relative = item.relative_path.replace('\\', "/");
+        item.relative_path = if relative.is_empty() {
+            name.to_owned()
+        } else {
+            format!("{name}/{relative}")
+        };
+    }
+}
+
+fn merge_results(mut merged: Vec<FileSearchResult>, content_only: bool) -> Vec<FileSearchResult> {
     let mut seen = std::collections::HashSet::new();
     merged.retain(|item| seen.insert(item.path.clone()));
     if content_only {
@@ -552,8 +615,7 @@ fn search_files_linked_with_mode(
         sort_search_results(&mut merged);
     }
     merged.truncate(MAX_RESULTS);
-
-    Ok(merged)
+    merged
 }
 
 fn sort_content_results(results: &mut [FileSearchResult]) {

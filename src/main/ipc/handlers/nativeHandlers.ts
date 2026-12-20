@@ -64,6 +64,7 @@ import {
 } from "../appControlBroker";
 import { dispatchRemoteWorkspaceCommand } from "../../ssh/remoteWorkspaceCommand";
 import { dispatchBackgroundRemoteWorkspaceCommand } from "../../ssh/sshWorkspaceLease";
+import { searchRemoteWorkspace } from "./sshHandlers";
 import { applySshIdleTimeoutSetting } from "../../ssh/sshIdleTimeoutSetting";
 import { SSH_IDLE_TIMEOUT_SETTING } from "../../../shared/sshConnectionSettings";
 import {
@@ -292,9 +293,13 @@ export const registerNativeHandlers = (native: NativeBridge): void => {
   // 都不经过 callMcpTool，无法把 onRemoteWorkspaceCommand 传入 Rust。这里注册
   // 一次全局回调，复用同一套命令分发；后台通道在执行期间显式持有工作区连接，
   // 结束后释放（工具调用通道仍要求工作区已连接）。
-  native.setCheckpointRemoteCallback?.((command) =>
-    dispatchBackgroundRemoteWorkspaceCommand(command),
-  );
+  native.setCheckpointRemoteCallback?.(async (command) => {
+    if (command.operation === "workspace-search-files") {
+      const { path, query, contentOnly } = JSON.parse(command.argsJson);
+      return JSON.stringify(await searchRemoteWorkspace(path, query, contentOnly));
+    }
+    return dispatchBackgroundRemoteWorkspaceCommand(command);
+  });
   ipcMain.handle("native:engine-info", () => native.engineInfo());
   // 「优化占用」的内存部分（仅 Windows 支持）：先触发主进程 V8 full GC 回收
   // JS 堆，再由 Rust 收缩 OS 工作集，避免 JS 堆与不活跃页长期虚高常驻内存。

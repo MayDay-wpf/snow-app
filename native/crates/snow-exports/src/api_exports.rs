@@ -432,14 +432,12 @@ pub async fn search_files_by_agent(
     crate::utils::panic_guard::guard_panic(agent).await
 }
 
-/// 解析工作区路径所属关联项目组（合集）的成员根目录：文件搜索 agent 把这些
-/// 兄弟根与主工作区同等对待，一次搜索覆盖关联起来的全部项目。
-/// 远端（SSH）路径与未关联项目返回空列表；查询失败静默退化为单根搜索。
+/// 本地与 SSH 工作区统一反查关联根；查询失败时只搜索当前工作区。
 async fn resolve_linked_roots_for_file_search(
     workspace_path: &str,
 ) -> Vec<crate::storage::LinkedProjectRoot> {
     let path = workspace_path.trim().to_string();
-    if path.is_empty() || crate::mcp::servers::remote_workspace::is_ssh_path(&path) {
+    if path.is_empty() {
         return Vec::new();
     }
     tokio::task::spawn_blocking(move || {

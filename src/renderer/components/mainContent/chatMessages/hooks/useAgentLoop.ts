@@ -21,7 +21,7 @@ import {
 } from "./taskHistory";
 import { useI18n } from "../../../../i18n";
 import { notifyConversationWorktreeChanged } from "../../../../utils/conversationWorktreeEvents";
-import { acquireSshWorkspaceLease } from "../../../../ssh/sshConnectionStore";
+import { acquireProjectSshLeases } from "../../../../ssh/sshConnectionStore";
 import type { ChatInputSendOptions } from "../../chatInput/types";
 import { settleInProgressNativeToolActivities } from "../../../../../shared/nativeTools";
 import {
@@ -2362,12 +2362,12 @@ export const useAgentLoop = (params: UseAgentLoopParams) => {
             // 日志失败不影响收尾
           });
       };
-      // 运行期持有 SSH 工作区连接：定时任务、后台回合、切走项目后的工具调用
-      // 都依赖它；本地项目返回 null，不产生任何额外开销。
+      // 运行期间独立持有连接，切走项目不会中断后台访问。
       let releaseWorkspaceLease: (() => void) | null = null;
       void (async (): Promise<void> => {
-        releaseWorkspaceLease = await acquireSshWorkspaceLease(
+        releaseWorkspaceLease = await acquireProjectSshLeases(
           directoryIdToPath(sessionDirId) ?? ctx.directoryPath,
+          sessionWorktreeMode ? undefined : sessionDirId,
         );
         await initCheckpointAndRun();
       })()

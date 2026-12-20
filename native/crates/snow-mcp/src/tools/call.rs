@@ -392,44 +392,13 @@ pub async fn call_mcp_tool(
         }
     }
 
-    let (args, uses_remote_workspace) =
-        prepare_remote_workspace_args(&tool_full_name, args, project_id.as_deref()).await?;
-
-    // 本地（非 SSH）filesystem / grep 工具：将相对路径（如 "."）
-    // 解析到当前项目根目录，避免其被解析为 Electron 进程的工作目录。
-    let mut args = if uses_remote_workspace {
-        args
-    } else {
-        let mut resolved =
-            resolve_local_workspace_args(&tool_full_name, args, project_id.as_deref()).await?;
-        if tool_full_name == "filesystem-copy" {
-            if let Some(source) = resolved
-                .get("sourceFilePath")
-                .and_then(Value::as_str)
-                .map(str::to_string)
-            {
-                let source_args = serde_json::json!({"filePath": source});
-                let source_args = resolve_local_workspace_args(
-                    "filesystem-read",
-                    source_args,
-                    project_id.as_deref(),
-                )
-                .await?;
-                resolved["sourceFilePath"] = source_args["filePath"].clone();
-            }
-        } else if tool_full_name == "filesystem-apply_patch" {
-            if let Some(fp) = resolved
-                .get("filePath")
-                .and_then(Value::as_str)
-                .map(str::to_string)
-            {
-                if let Some(op) = resolved.get_mut("operation").and_then(Value::as_object_mut) {
-                    op.insert("path".to_string(), Value::String(fp));
-                }
-            }
-        }
-        resolved
-    };
+    let uses_remote_workspace = workspace_paths::prepare(
+        &tool_full_name,
+        &mut args,
+        project_id.as_deref(),
+        worktree_binding.as_ref().map(|binding| binding.path.as_str()),
+    )
+    .await?;
     if tool_full_name == "bash-terminal-execute" {
         // Host identity only; never trust a model-provided sessionId.
         args["sessionId"] = conversation_id
@@ -463,11 +432,35 @@ pub async fn call_mcp_tool(
             ),
         );
     }
-    let skip_checkpoint_capture = tool_full_name == "bash-terminal-execute"
+    let readonly_command = tool_full_name == "bash-terminal-execute"
         && args
             .get("command")
             .and_then(Value::as_str)
             .is_some_and(is_readonly_bash_command);
+    // 一个检查点只绑定一个工作区，不能混写本机和不同 SSH 根的清单。
+    let outside_checkpoint = !matches!(checkpoint_scope, ToolCheckpointScope::None)
+        && checkpoint_work_dir.as_deref().is_some_and(|dir| {
+            if uses_remote_workspace {
+                args.get("workspaceRoot").and_then(Value::as_str).is_none_or(|root| {
+                    remote_path::normalize_ssh_path(root) != remote_path::normalize_ssh_path(dir)
+                })
+            } else {
+                is_ssh_path(dir)
+            }
+        });
+    if outside_checkpoint && !readonly_command && !checkpoint_ids.is_empty() {
+        let locale = crate::i18n::app_locale().await;
+        let reason = locale.checkpoint_skip_reason(&crate::i18n::CheckpointSkipReason::WritesOutside);
+        emit_stream_chunk(
+            &on_chunk,
+            "stdout",
+            crate::i18n::fill(
+                locale.checkpoint_text(crate::i18n::CheckpointText::SkipOutsideWorkspace),
+                &[&reason],
+            ),
+        );
+    }
+    let skip_checkpoint_capture = readonly_command || outside_checkpoint;
 
     // 执行级锁覆盖 before、真实工具执行和 after（文件工具共享读锁），不能
     // 只锁两次扫描本身；否则同项目的另一个会话可在中间落盘，其结果会被当前
@@ -595,14 +588,7 @@ pub async fn call_mcp_tool(
         result["fileTracking"] = file_tracking;
         result
     } else if tool_full_name == "grep-search" {
-        // Register a cancellable tool execution only for the SSH branch; the
-        // local ripgrep/native search has its own 30s timeout and cannot be
-        // aborted through the exec-channel registry.
-        let remote_cancel = if args
-            .get("path")
-            .and_then(Value::as_str)
-            .is_some_and(is_ssh_path)
-        {
+        let remote_cancel = if workspace_paths::searches_remote(&args) {
             Some(register_remote_tool_execution(&on_chunk))
         } else {
             None
@@ -625,12 +611,7 @@ pub async fn call_mcp_tool(
         )
         .await
     } else if tool_full_name == "grep-find" {
-        // 本地遍历自带 30s 超时；只有 SSH 分支需要注册可取消执行。
-        let remote_cancel = if args
-            .get("path")
-            .and_then(Value::as_str)
-            .is_some_and(is_ssh_path)
-        {
+        let remote_cancel = if workspace_paths::searches_remote(&args) {
             Some(register_remote_tool_execution(&on_chunk))
         } else {
             None

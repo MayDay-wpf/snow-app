@@ -159,9 +159,7 @@ pub fn update_project_collection_color(
 
 /// 解析 `directory_id` 所属的关联项目组（合集）。
 ///
-/// 返回 `None` 表示该项目未关联（已断开关联、不在任何合集中，或合集内有效本地
-/// 项目不足 2 个）；SSH 成员与路径为空的成员不参与，因为本地搜索工具无法读取
-/// 远端路径。自身断开关联的项目也不再并入兄弟根。
+/// 当前成员断连或有效根不足两个时返回 `None`。SSH 成员保留完整 URI。
 pub fn resolve_linked_project_roots(
     database_path: &Path,
     directory_id: &str,
@@ -212,9 +210,10 @@ pub fn resolve_linked_project_roots_by_path(
                 .query_row(
                     "SELECT directory_id
                        FROM workspace_directories
-                      WHERE path = ?1 COLLATE NOCASE
-                      LIMIT 1",
-                    [trimmed],
+                      WHERE path = ?1 COLLATE BINARY
+                         OR (?2 AND kind = 'local' AND path = ?1 COLLATE NOCASE)
+                      ORDER BY (path = ?1 COLLATE BINARY) DESC LIMIT 1",
+                    rusqlite::params![trimmed, cfg!(windows) && !trimmed.starts_with("ssh://")],
                     |row| row.get(0),
                 )
                 .optional()?;
@@ -258,7 +257,7 @@ fn query_linked_project_group(
         return Ok(None);
     };
 
-let members: Vec<(String, String, String, String)> = {
+    let members: Vec<(String, String, String, String)> = {
         let mut statement = connection.prepare(
             "SELECT members.directory_id,
                     directories.name,
@@ -278,7 +277,10 @@ let members: Vec<(String, String, String, String)> = {
 
     let mut roots = Vec::new();
     for (directory_id, name, path, kind) in members {
-        if kind != "local" || path.trim().is_empty() {
+        if path.trim().is_empty()
+            || !matches!(kind.as_str(), "local" | "ssh")
+            || (kind == "ssh") != path.starts_with("ssh://")
+        {
             continue;
         }
         roots.push(LinkedProjectRoot {

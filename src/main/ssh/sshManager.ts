@@ -1538,6 +1538,33 @@ const isWithinRemoteRoot = (path: string, root: string): boolean => {
 export const normalizeSshRemotePath = normalizedRemotePath;
 export const isSshPathWithinRoot = isWithinRemoteRoot;
 
+export const assertSshReadBoundary = async (
+  sessionId: string,
+  remotePath: string,
+  workspaceRoot: string,
+  signal?: AbortSignal,
+): Promise<void> => {
+  const session = getSshSession(sessionId);
+  if (!session) throw new Error("SSH session not found. Please reconnect.");
+  if (remotePath === workspaceRoot) return;
+  const options: SftpAbortOptions = {
+    signal,
+    operation: "sftp_read",
+    message: "Remote read path check cancelled",
+  };
+  const [root, target] = await Promise.all([
+    sftpRealpath(session.sftp, workspaceRoot, options),
+    sftpRealpath(session.sftp, remotePath, options),
+  ]);
+  if (!isWithinRemoteRoot(target, root)) {
+    throw new SshOperationError({
+      code: "SSH_FILE_OUTSIDE_WORKSPACE",
+      operation: "sftp_read",
+      message: "Remote path resolves outside the authorized workspace",
+    });
+  }
+};
+
 const assertWorkspaceBoundary = async (
   sftp: import("ssh2").SFTPWrapper,
   remotePath: string,
