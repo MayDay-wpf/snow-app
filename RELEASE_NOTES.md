@@ -1,5 +1,24 @@
 # Release Notes
 
+## v0.6.6
+
+### New Features
+
+- **Swarm Mode**: the chat input can now delegate tasks to parallel sub-agents. The swarm board is collapsible and shows posts with topic badges and authorship, supports deleting posts, and renders `swarm-publish` tool calls in a dedicated card.
+- **Mobile Remote Control**: the phone history sheet gains rename, pin, search and load-more; the page keeps its state offline and resumes live updates after reconnect; concurrent desktop/phone edits are validated against the revision that was read, keeping the phone draft on conflict.
+- **Memory Deletion**: filtered memories in the project memory panel can now be deleted.
+
+### Improvements
+
+- Application-level switches (auto-format, tool correction, context fold) are shared as one preference store, improving PlusMenu startup.
+- The sidebar sub-agent list folds to 5 rows while keeping active items visible.
+- Completed background conversations are no longer grouped by time in the sidebar.
+
+### Bug Fixes
+
+- The workspace directory list correctly enters rename editing.
+- The swarm board starts collapsed when opened.
+
 ## v0.6.5
 
 ### New Features
