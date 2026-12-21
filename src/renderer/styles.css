@@ -26624,12 +26624,18 @@ img.tool-call-plugin-origin-icon {
 
 /* Sub-Agent Tool Call */
 .tool-call-sub-agent-count {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  box-sizing: border-box;
   font-size: 11px;
+  line-height: 1;
   color: var(--text-muted);
   background: var(--bg-tertiary);
-  padding: 1px 6px;
+  padding: 0 6px;
   border-radius: var(--radius-sm);
   flex-shrink: 0;
+  white-space: nowrap;
 }
 
 /* 卡片头部：摘要之后的代理名（次要信息，宽度受限避免挤占摘要） */
