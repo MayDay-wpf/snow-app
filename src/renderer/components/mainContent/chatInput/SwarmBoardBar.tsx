@@ -34,8 +34,12 @@ export const SwarmBoardBar = ({
   const [collapsed, setCollapsed] = useState(true);
   const [isPublishing, setIsPublishing] = useState(false);
   const [deletingIds, setDeletingIds] = useState<Set<number>>(() => new Set());
+  const [expandedPostIds, setExpandedPostIds] = useState<Set<number>>(
+    () => new Set(),
+  );
   const [error, setError] = useState<string | null>(null);
   const lastIdRef = useRef(0);
+  const wasStreamingRef = useRef(false);
 
   const refresh = useCallback(async () => {
     if (!conversationId) return;
@@ -55,8 +59,10 @@ export const SwarmBoardBar = ({
 
   useEffect(() => {
     lastIdRef.current = 0;
+    wasStreamingRef.current = false;
     setPosts([]);
     setDeletingIds(new Set());
+    setExpandedPostIds(new Set());
     setError(null);
     void refresh();
   }, [conversationId, refresh]);
@@ -65,6 +71,17 @@ export const SwarmBoardBar = ({
     if (!isStreaming || !conversationId) return;
     const timer = window.setInterval(() => void refresh(), POLL_INTERVAL_MS);
     return () => window.clearInterval(timer);
+  }, [isStreaming, conversationId, refresh]);
+
+  // 流式结束时补刷一次，避免末次轮询之后写入的帖子漏显示。
+  useEffect(() => {
+    if (isStreaming) {
+      wasStreamingRef.current = true;
+      return;
+    }
+    if (!conversationId || !wasStreamingRef.current) return;
+    wasStreamingRef.current = false;
+    void refresh();
   }, [isStreaming, conversationId, refresh]);
 
   const publish = useCallback(async () => {
@@ -104,6 +121,15 @@ export const SwarmBoardBar = ({
     [conversationId, deletingIds],
   );
 
+  const togglePostExpanded = useCallback((postId: number) => {
+    setExpandedPostIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(postId)) next.delete(postId);
+      else next.add(postId);
+      return next;
+    });
+  }, []);
+
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === "Enter" && !event.nativeEvent.isComposing) {
       event.preventDefault();
@@ -118,6 +144,9 @@ export const SwarmBoardBar = ({
   };
 
   const visiblePosts = expanded ? posts : posts.slice(-PREVIEW_COUNT);
+  const hasExpandedPost = visiblePosts.some((post) =>
+    expandedPostIds.has(post.id),
+  );
   const disabled = !conversationId;
 
   return (
@@ -147,28 +176,40 @@ export const SwarmBoardBar = ({
         <>
           {posts.length > 0 && (
             <div
-              className={`swarm-board-posts${expanded ? " is-expanded" : ""}`}
+              className={`swarm-board-posts${expanded ? " is-expanded" : ""}${
+                hasExpandedPost ? " has-expanded" : ""
+              }`}
             >
               {visiblePosts.map((post) => {
                 const topic = post.topic.trim();
+                const postExpanded = expandedPostIds.has(post.id);
                 return (
                   <div
                     key={post.id}
-                    className={`swarm-board-post is-${post.authorKind}`}
+                    className={`swarm-board-post is-${post.authorKind}${
+                      postExpanded ? " is-expanded" : ""
+                    }`}
                   >
-                    <span className="swarm-board-post-author">
-                      {authorLabel(post)}
-                    </span>
-                    {topic && (
-                      <span
-                        className={`swarm-board-post-topic${topicToneClass(topic)}`}
-                      >
-                        {topic}
+                    <button
+                      type="button"
+                      className="swarm-board-post-toggle"
+                      onClick={() => togglePostExpanded(post.id)}
+                      aria-expanded={postExpanded}
+                    >
+                      <span className="swarm-board-post-author">
+                        {authorLabel(post)}
                       </span>
-                    )}
-                    <span className="swarm-board-post-content">
-                      {stripTopicEcho(post.content, topic)}
-                    </span>
+                      {topic && (
+                        <span
+                          className={`swarm-board-post-topic${topicToneClass(topic)}`}
+                        >
+                          {topic}
+                        </span>
+                      )}
+                      <span className="swarm-board-post-content">
+                        {stripTopicEcho(post.content, topic)}
+                      </span>
+                    </button>
                     <button
                       type="button"
                       className="swarm-board-btn swarm-board-post-delete"
@@ -185,7 +226,11 @@ export const SwarmBoardBar = ({
             </div>
           )}
           <div className="swarm-board-input-row">
-            <BeeIcon size={14} className="swarm-board-icon" aria-hidden="true" />
+            <BeeIcon
+              size={14}
+              className="swarm-board-icon"
+              aria-hidden="true"
+            />
             <input
               className="swarm-board-input"
               value={draft}

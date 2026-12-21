@@ -4763,6 +4763,34 @@ body.is-panel-resizing * {
   font-weight: 500;
 }
 
+/* 合集选择项：图标 + 名称，图标按合集颜色染色 */
+.project-action-collection-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.project-action-collection-option > svg {
+  flex: none;
+}
+
+.project-action-collection-option > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project-action-collection-option-icon.is-none {
+  color: var(--text-muted);
+}
+
+.project-action-collection-option-icon.is-new {
+  color: var(--accent-color);
+}
+
 /* 选择区内的输入框与下拉同高，避免相邻两行的字段高度不一致 */
 .project-action-collection-picker .form-dialog-input {
   padding: 7px 10px;
@@ -28615,6 +28643,10 @@ button.user-message-source:hover {
   max-height: 240px;
 }
 
+.swarm-board-posts.has-expanded {
+  max-height: 320px;
+}
+
 .swarm-board-post {
   display: flex;
   align-items: baseline;
@@ -28625,6 +28657,27 @@ button.user-message-source:hover {
   line-height: 1.5;
   color: var(--text-secondary);
   transition: background-color 0.12s ease;
+}
+
+.swarm-board-post-toggle {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  font: inherit;
+  line-height: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.swarm-board-post-toggle:focus-visible {
+  outline: 1px solid var(--accent-color);
+  outline-offset: 1px;
 }
 
 .swarm-board-post:hover {
@@ -28681,7 +28734,7 @@ button.user-message-source:hover {
   color: var(--text-primary);
 }
 
-.swarm-board-posts.is-expanded .swarm-board-post-content {
+.swarm-board-post.is-expanded .swarm-board-post-content {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -28775,7 +28828,6 @@ button.user-message-source:hover {
 .tool-call-swarm-content {
   padding: 7px 10px;
   border: 1px solid var(--border-light);
-  border-left: 2px solid var(--accent-color);
   border-radius: var(--radius-sm);
   background: var(--bg-secondary);
   font-size: 12px;
@@ -54701,6 +54753,26 @@ body.ctrl-held [data-path] {
   gap: 8px;
   padding: 12px 16px;
   border-top: 1px solid var(--border-color);
+}
+
+.ssh-wizard-test-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-right: auto;
+  color: var(--accent-green-text);
+  font-size: 12px;
+  min-width: 0;
+}
+
+.ssh-wizard-test-status > svg {
+  flex: none;
+}
+
+.ssh-wizard-test-status > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .ssh-wizard-footer .api-settings-form-btn {

@@ -1253,10 +1253,12 @@ export function createToolExecutor(
         const name = toolCalls[i].name;
         // 子代理激活与重新激活（continue）都必须在同一批次中并发运行：
         // 模型一次派发多个 continue 时要同时唤醒多个子代理，而不是串行等待。
+        // swarm-publish 也须尽早执行，否则会被同批的同步子代理阻塞，看板迟迟不出帖。
         const isParallelizable =
           name === "sub-agents-activate" ||
           name === "sub-agents-continue" ||
-          name === "imagegen-generate";
+          name === "imagegen-generate" ||
+          name === "swarm-publish";
         const isReadonlyTool =
           readonlyToolNames.has(name) && isManagerReadAction(toolCalls[i]);
         // PENDING 会话还没有真实会话 id，无法关联子代理（执行器内部也会

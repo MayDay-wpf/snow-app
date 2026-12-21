@@ -1,8 +1,19 @@
-import { Folder, FolderPlus, GitFork, Library, Server } from "lucide-react";
+import {
+  CircleOff,
+  Folder,
+  FolderPlus,
+  GitFork,
+  Library,
+  Plus,
+  Server,
+} from "lucide-react";
 
 import type { ProjectCollectionRecord } from "../../../../../../preload";
 import { useI18n } from "../../../../../i18n";
-import { CustomSelect } from "../../../../common/CustomSelect";
+import {
+  CustomSelect,
+  type CustomSelectOption,
+} from "../../../../common/CustomSelect";
 import { FormDialog } from "../../../../common/FormDialog";
 import { NEW_COLLECTION_CHOICE_VALUE } from "../collectionChoice";
 
@@ -67,6 +78,49 @@ export function AddDirectoryMenuDialog({
       }),
     },
   ];
+
+  const renderCollectionChoice = (
+    option: CustomSelectOption,
+  ): React.ReactNode => {
+    if (option.value === "") {
+      return (
+        <span className="project-action-collection-option">
+          <CircleOff
+            aria-hidden="true"
+            className="project-action-collection-option-icon is-none"
+            size={13}
+          />
+          <span>{option.label}</span>
+        </span>
+      );
+    }
+    if (option.value === NEW_COLLECTION_CHOICE_VALUE) {
+      return (
+        <span className="project-action-collection-option">
+          <Plus
+            aria-hidden="true"
+            className="project-action-collection-option-icon is-new"
+            size={13}
+          />
+          <span>{option.label}</span>
+        </span>
+      );
+    }
+    const collection = collections.find(
+      (item) => item.collectionId === option.value,
+    );
+    return (
+      <span className="project-action-collection-option">
+        <Library
+          aria-hidden="true"
+          className="project-action-collection-option-icon"
+          size={13}
+          style={{ color: collection?.color || "var(--text-tertiary)" }}
+        />
+        <span>{option.label}</span>
+      </span>
+    );
+  };
 
   return (
     <FormDialog
@@ -203,6 +257,8 @@ export function AddDirectoryMenuDialog({
                 })}
                 onChange={onCollectionChoiceChange}
                 options={collectionOptions}
+                renderLabel={renderCollectionChoice}
+                renderOption={renderCollectionChoice}
                 value={collectionChoice}
               />
             </div>

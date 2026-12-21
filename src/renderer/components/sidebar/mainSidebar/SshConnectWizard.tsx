@@ -13,6 +13,7 @@ import {
   Loader2,
   Lock,
   Network,
+  PlugZap,
   RefreshCw,
   Server,
   User,
@@ -121,6 +122,8 @@ export function SshConnectWizard({
   const [showJumpSecret, setShowJumpSecret] = useState(false);
 
   const [isConnecting, setIsConnecting] = useState(false);
+  const [isTesting, setIsTesting] = useState(false);
+  const [testSuccess, setTestSuccess] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [connectError, setConnectError] = useState<ConnectErrorState | null>(
@@ -452,8 +455,91 @@ export function SshConnectWizard({
     }
   };
 
+  // 表单内容变化后旧的测试结果不再有效
+  useEffect(() => {
+    setTestSuccess(null);
+  }, [
+    host,
+    port,
+    username,
+    authMethod,
+    password,
+    privateKeyPath,
+    passphrase,
+    jumpSpec,
+    jumpKeyPath,
+    jumpSecret,
+  ]);
+
+  const buildTestConnectParams = (): SshConnectParams => {
+    const params: SshConnectParams = {
+      host: host.trim(),
+      port,
+      username: username.trim(),
+      authMethod,
+    };
+    if (authMethod === "password") {
+      params.password = password;
+    } else if (authMethod === "privateKey") {
+      params.privateKeyPath = privateKeyPath.trim();
+      if (passphrase) {
+        params.passphrase = passphrase;
+      }
+    }
+    const jump = buildJumpHost(username.trim());
+    if (jump) {
+      params.jump = jump;
+    }
+    return params;
+  };
+
+  const handleTestConnection = async (): Promise<void> => {
+    if (!canConnect || isTesting || isConnecting) return;
+    setIsTesting(true);
+    setTestSuccess(null);
+    setConnectError(null);
+    setHostKeyChanged(false);
+    try {
+      const result = await window.snow.sshConnectDetailed(
+        buildTestConnectParams(),
+      );
+      if (!result.ok) {
+        setHostKeyChanged(result.detail.includes("Host key changed"));
+        setConnectError({
+          code: result.code,
+          message: t(SSH_ERROR_I18N_KEYS[result.code], {
+            defaultValue: result.message,
+          }),
+          detail: result.detail,
+        });
+        return;
+      }
+      void window.snow.sshDisconnect(result.sessionId);
+      setTestSuccess(
+        t("sidebar.sshTestConnectionSuccess", {
+          defaultValue: "Connection successful",
+        }),
+      );
+    } catch (err) {
+      const message =
+        err instanceof Error
+          ? err.message
+          : t("sidebar.sshConnectError", {
+              defaultValue: "Failed to connect to SSH server",
+            });
+      setHostKeyChanged(
+        message.includes("Host key changed") ||
+          message.startsWith("[SSH_HOST_KEY_CHANGED]"),
+      );
+      setConnectError({ code: null, message });
+    } finally {
+      setIsTesting(false);
+    }
+  };
+
   const handleConnect = async (hostKeyPolicy?: "replace"): Promise<void> => {
     setIsConnecting(true);
+    setTestSuccess(null);
     setConnectError(null);
     setHostKeyChanged(false);
 
@@ -667,6 +753,7 @@ export function SshConnectWizard({
       setSessionId(null);
     }
     setStep("connect");
+    setTestSuccess(null);
     setEntries([]);
     setSelectedPath(null);
   };
@@ -1279,6 +1366,12 @@ export function SshConnectWizard({
         )}
 
         <div className="ssh-wizard-footer">
+          {step === "connect" && testSuccess ? (
+            <span className="ssh-wizard-test-status" role="status">
+              <Check size={13} aria-hidden="true" />
+              <span>{testSuccess}</span>
+            </span>
+          ) : null}
           <button
             className="api-settings-form-btn secondary"
             onClick={handleCancel}
@@ -1297,21 +1390,40 @@ export function SshConnectWizard({
             </button>
           ) : null}
           {step === "connect" ? (
-            <button
-              className="api-settings-form-btn primary"
-              disabled={!canConnect || isConnecting}
-              onClick={() => void handleConnect()}
-              type="button"
-            >
-              {isConnecting ? (
-                <Loader2 className="spin" size={14} />
-              ) : (
-                <ArrowRight size={14} />
-              )}
-              <span>
-                {t("sidebar.sshConnect", { defaultValue: "Connect" })}
-              </span>
-            </button>
+            <>
+              <button
+                className="api-settings-form-btn secondary"
+                disabled={!canConnect || isConnecting || isTesting}
+                onClick={() => void handleTestConnection()}
+                type="button"
+              >
+                {isTesting ? (
+                  <Loader2 className="spin" size={14} />
+                ) : (
+                  <PlugZap size={14} />
+                )}
+                <span>
+                  {t("sidebar.sshTestConnection", {
+                    defaultValue: "Test connection",
+                  })}
+                </span>
+              </button>
+              <button
+                className="api-settings-form-btn primary"
+                disabled={!canConnect || isConnecting || isTesting}
+                onClick={() => void handleConnect()}
+                type="button"
+              >
+                {isConnecting ? (
+                  <Loader2 className="spin" size={14} />
+                ) : (
+                  <ArrowRight size={14} />
+                )}
+                <span>
+                  {t("sidebar.sshConnect", { defaultValue: "Connect" })}
+                </span>
+              </button>
+            </>
           ) : (
             <button
               className="api-settings-form-btn primary"

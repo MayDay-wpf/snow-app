@@ -345,6 +345,8 @@ export const zhTW = {
   "sidebar.sshCancel": "取消",
   "sidebar.sshBack": "上一步",
   "sidebar.sshConnect": "連線",
+  "sidebar.sshTestConnection": "測試連線",
+  "sidebar.sshTestConnectionSuccess": "連線成功",
   "sidebar.sshConfirm": "確認",
   "sidebar.directoryDetails": "瀏覽檔案",
   "sidebar.directoryActionActivate": "設為活動目錄",
@@ -810,7 +812,8 @@ export const zhTW = {
     "確定永久刪除本專案的全部 {{count}} 條記憶嗎？此操作無法復原。",
   "memory.clearGlobal": "清空跨專案記憶",
   "memory.clearFiltered": "刪除篩選結果",
-  "memory.clearFilteredConfirm": "確定永久刪除符合目前篩選條件的全部 {{count}} 筆記憶嗎？此操作無法復原。",
+  "memory.clearFilteredConfirm":
+    "確定永久刪除符合目前篩選條件的全部 {{count}} 筆記憶嗎？此操作無法復原。",
   "memory.clearGlobalConfirm":
     "確定永久刪除全部 {{count}} 條跨專案記憶嗎？刪除後不再注入任何專案，且無法復原。",
   "memory.promoteToGlobal": "提升為跨專案",
