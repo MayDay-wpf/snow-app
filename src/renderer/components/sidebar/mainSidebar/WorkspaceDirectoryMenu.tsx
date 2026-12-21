@@ -170,8 +170,7 @@ export function WorkspaceDirectoryMenu({
   const canOpenWith = kind !== "ssh" && Boolean(directoryPath);
   // 只有本地目录才有可清理的磁盘目录；内置默认目录由 Rust 端拒绝。
   const canDeleteLocalFiles = kind !== "ssh" && Boolean(directoryPath);
-  // SSH 目录不参与关联项目组：关联解析只聚合本地根目录。
-  const canLinkProjects = kind !== "ssh" && Boolean(onLinkProjects);
+  const canLinkProjects = Boolean(onLinkProjects);
 
   useEffect(() => {
     if (!isOpen || !canOpenWith) {

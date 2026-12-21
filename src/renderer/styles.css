@@ -2478,6 +2478,37 @@ body.is-panel-resizing * {
   font-weight: 500;
 }
 
+/* 子代理列表折叠行：默认显示 5 条，活跃 / 待确认 / 当前项必显 */
+.sub-agent-list-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  align-self: flex-start;
+  margin-top: 1px;
+  padding: 4px 8px;
+  border: none;
+  border-radius: var(--radius-sm, 6px);
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 11.5px;
+  line-height: 1.4;
+  cursor: pointer;
+  transition:
+    color 0.12s ease,
+    background 0.12s ease;
+}
+
+.sub-agent-list-more:hover {
+  color: var(--text-primary);
+  background: var(--bg-hover);
+}
+
+.sub-agent-list-more:focus-visible {
+  outline: 2px solid var(--accent, #3b82f6);
+  outline-offset: 1px;
+}
+
 .chat-item-sub-agent-count {
   display: inline-flex;
   align-items: center;
@@ -14632,6 +14663,11 @@ body.is-panel-resizing * {
   color: inherit;
 }
 
+/* 与 26px 操作按钮垂直居中对齐 */
+.ai-message-time {
+  height: 26px;
+}
+
 /* 底栏常驻、高度用 grid 行过渡展开：操作栏在 run 收尾瞬间出现，直接挂载
    会让消息高度硬切。隐藏时负 margin 抵消 .ai-message 的 12px 行间距，
    不留空档。内容随展开渐显并从顶部逐行露出，避免中缝裁剪。 */
@@ -26588,12 +26624,18 @@ img.tool-call-plugin-origin-icon {
 
 /* Sub-Agent Tool Call */
 .tool-call-sub-agent-count {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  box-sizing: border-box;
   font-size: 11px;
+  line-height: 1;
   color: var(--text-muted);
   background: var(--bg-tertiary);
-  padding: 1px 6px;
+  padding: 0 6px;
   border-radius: var(--radius-sm);
   flex-shrink: 0;
+  white-space: nowrap;
 }
 
 /* 卡片头部：摘要之后的代理名（次要信息，宽度受限避免挤占摘要） */
@@ -28447,6 +28489,302 @@ button.user-message-source:hover {
 .stream-metrics-pause-btn:focus-visible {
   outline: 1px solid var(--accent-blue);
   outline-offset: 1px;
+}
+
+/* 蜂群看板发布栏：输入区层叠栈中 Pending 消息的下一层、紧贴输入框 */
+.swarm-board-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0 32px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-color);
+  border-bottom: none;
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  background: var(--surface-island);
+  font-size: 12px;
+  position: relative;
+  z-index: 1;
+}
+
+.swarm-board-bar.is-collapsed {
+  padding: 4px 6px;
+}
+
+.swarm-board-collapsed {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  height: 24px;
+  padding: 0 6px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  text-align: left;
+  transition:
+    background-color 0.12s ease,
+    color 0.12s ease;
+}
+
+.swarm-board-collapsed:hover {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+.swarm-board-collapsed:focus-visible {
+  outline: 1px solid var(--accent-color);
+}
+
+.swarm-board-collapsed-label {
+  flex-shrink: 0;
+  font-weight: 600;
+}
+
+.swarm-board-collapsed-count {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  height: 17px;
+  padding: 0 7px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  background: var(--bg-tertiary);
+  font-size: 10px;
+  color: var(--text-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+
+.swarm-board-collapsed-chevron {
+  flex-shrink: 0;
+  margin-left: auto;
+  color: var(--text-tertiary);
+}
+
+.swarm-board-posts {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  max-height: 80px;
+  padding: 2px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+}
+
+.swarm-board-posts::-webkit-scrollbar {
+  width: 6px;
+}
+
+.swarm-board-posts::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border-radius: 999px;
+}
+
+.swarm-board-posts.is-expanded {
+  max-height: 240px;
+}
+
+.swarm-board-post {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  padding: 2px 6px;
+  border-radius: var(--radius-sm);
+  line-height: 1.5;
+  color: var(--text-secondary);
+  transition: background-color 0.12s ease;
+}
+
+.swarm-board-post:hover {
+  background: var(--surface-hover);
+}
+
+.swarm-board-post-author {
+  flex-shrink: 0;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-tertiary);
+}
+
+.swarm-board-post.is-user .swarm-board-post-author {
+  color: var(--accent-color);
+}
+
+.swarm-board-post-topic {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-active);
+  color: var(--text-secondary);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.5;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.swarm-board-post-topic.is-success {
+  background: color-mix(in srgb, var(--success) 16%, transparent);
+  color: var(--success);
+}
+
+.swarm-board-post-topic.is-danger {
+  background: color-mix(in srgb, var(--danger) 16%, transparent);
+  color: var(--danger);
+}
+
+.swarm-board-post-content {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-primary);
+}
+
+.swarm-board-posts.is-expanded .swarm-board-post-content {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.swarm-board-input-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.swarm-board-icon {
+  flex-shrink: 0;
+  color: var(--text-secondary);
+}
+
+.swarm-board-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 12px;
+  outline: none;
+}
+
+.swarm-board-btn {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition:
+    background-color 0.12s ease,
+    color 0.12s ease;
+}
+
+.swarm-board-btn:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+.swarm-board-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.swarm-board-btn:focus-visible {
+  outline: 1px solid var(--accent-color);
+}
+
+.swarm-board-post-delete {
+  align-self: center;
+  width: 20px;
+  height: 20px;
+  opacity: 0;
+  transition:
+    opacity 0.12s ease,
+    background-color 0.12s ease,
+    color 0.12s ease;
+}
+
+.swarm-board-post:hover .swarm-board-post-delete:not(:disabled),
+.swarm-board-post-delete:focus-visible {
+  opacity: 1;
+}
+
+.swarm-board-post-delete:hover:not(:disabled) {
+  background: var(--accent-red-bg);
+  color: var(--accent-red-text);
+}
+
+.swarm-board-error {
+  color: var(--accent-red, var(--text-secondary));
+}
+
+/* swarm-publish：蜂群看板发布工具卡片 */
+.tool-call-swarm-body {
+  gap: 6px;
+}
+
+.tool-call-swarm-content {
+  padding: 7px 10px;
+  border: 1px solid var(--border-light);
+  border-left: 2px solid var(--accent-color);
+  border-radius: var(--radius-sm);
+  background: var(--bg-secondary);
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text-primary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.tool-call-swarm-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--accent-green-text);
+}
+
+.tool-call-swarm-meta svg {
+  flex-shrink: 0;
+}
+
+.tool-call-swarm-detail {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+.tool-call-swarm-detail svg {
+  flex-shrink: 0;
+  color: var(--accent-green-text);
 }
 
 /* 未配置 API 时的引导条（初次安装引导） */
@@ -68316,6 +68654,10 @@ img.plugin-icon {
 .tree-project-chats .sub-agent-list-item,
 .tree-project-chats .workflow-node-list-item {
   gap: 6px;
+  padding: 4px 6px;
+}
+
+.tree-project-chats .sub-agent-list-more {
   padding: 4px 6px;
 }
 

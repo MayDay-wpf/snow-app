@@ -37,6 +37,11 @@ import {
 import type { ChatInputSendOptions } from "./mainContent/chatInput/types";
 import { notifyMcpServerStateChanged } from "./mainContent/chatInput/mcpServerEvents";
 import { notifyConversationWorktreeChanged } from "../utils/conversationWorktreeEvents";
+import {
+  createRemoteConversationList,
+  nameRevisionOf,
+  statusRevisionOf,
+} from "./remoteControlConversations";
 import { redactSensitiveToolText } from "./remoteControlRedaction";
 import { readThemeCache } from "./sidebar/themeSettings/themeSettingsUtils";
 import { useBusySendBehavior } from "../constants/busySendBehavior";
@@ -84,8 +89,6 @@ type RemoteControlBridgeProps = {
 };
 
 const MAX_MESSAGES = 50;
-/** 会话选择器的分页步长（首屏每工作区一页，「加载更多」按同一页长追加）。 */
-const REMOTE_CONVERSATION_PAGE_SIZE = 30;
 const MAX_MESSAGE_LENGTH = 40_000;
 const MAX_SEND_LENGTH = 8_000;
 const MAX_COMMANDS = 40;
@@ -209,12 +212,15 @@ type ActiveConversationMeta = {
   conversationType: string;
   runStatus: string;
   parentConversationId: string;
+  /** 列表为空时顶栏与冲突提示仍可使用的活动会话展示快照。 */
+  item: SnowRemoteConversation | null;
 };
 
 const EMPTY_ACTIVE_CONVERSATION_META: ActiveConversationMeta = {
   conversationType: "",
   runStatus: "",
   parentConversationId: "",
+  item: null,
 };
 
 /** 父会话 id → 其树形子层（Workflow 节点会话 + 直接派生的子代理会话）。 */
@@ -404,8 +410,7 @@ const toRemoteContentBlocks = (
       return [
         {
           type: "reference",
-          kind:
-            segment.type === "selection" ? "file-selection" : segment.type,
+          kind: segment.type === "selection" ? "file-selection" : segment.type,
           label: truncateTo(label, 240) ?? "附件",
           detail: truncateTo(detail, 500),
           // 文件片段带原始文件名：移动端据扩展名取文件类型图标。
@@ -602,6 +607,8 @@ const toRemoteConversation = (
   attentionRequired: false,
   isCompleted: false,
   children: [],
+  nameRevision: nameRevisionOf(item),
+  statusRevision: statusRevisionOf(item),
 });
 
 /**
@@ -753,6 +760,26 @@ export const RemoteControlBridge = ({
   // 会话内存态表每个流式帧都会更换引用：单独订阅，并与 conversation 一起放进
   // 状态镜像，供异步的远控快照 / 翻页逻辑读取最新值。
   const sessions = useChatConversationSessions();
+  // 工作区名称缓存只用于给活动会话快照补展示名，不参与任何写操作。
+  const workspaceNamesRef = useRef(new Map<string, string>());
+  useEffect(() => {
+    let alive = true;
+    void window.snow
+      .listWorkspaceDirectories()
+      .then((directories) => {
+        if (!alive) return;
+        workspaceNamesRef.current = new Map(
+          directories.map((directory) => [
+            directory.directoryId,
+            directory.name,
+          ]),
+        );
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [activeDirectory?.directoryId]);
   const stateRef = useRef({
     activeDirectory,
     onActiveDirectoryChange,
@@ -984,16 +1011,6 @@ export const RemoteControlBridge = ({
     })),
   });
 
-  const conversationCacheRef = useRef<{
-    expiresAt: number;
-    conversations: SnowRemoteState["conversations"];
-    totals: SnowRemoteState["conversationTotals"];
-  }>({
-    expiresAt: 0,
-    conversations: [],
-    totals: {},
-  });
-
   /** 子树缓存（见 CONVERSATION_CHILDREN_TTL_MS）：列表条目的静态字段之外的部分。 */
   const conversationChildrenRef = useRef<{
     expiresAt: number;
@@ -1131,6 +1148,7 @@ export const RemoteControlBridge = ({
   const activeConversationMetaRef = useRef<{
     conversationId: string;
     expiresAt: number;
+    listVersion: number;
     meta: ActiveConversationMeta;
   } | null>(null);
 
@@ -1152,7 +1170,9 @@ export const RemoteControlBridge = ({
     if (
       !cached ||
       cached.conversationId !== activeId ||
-      cached.expiresAt <= Date.now()
+      cached.expiresAt <= Date.now() ||
+      cached.listVersion !==
+        stateRef.current.conversation.conversationListVersion
     ) {
       const record = await window.snow
         .getChatConversation(activeId)
@@ -1165,10 +1185,19 @@ export const RemoteControlBridge = ({
               (isChildConversationType(record.conversationType)
                 ? ACTIVE_CHILD_CONVERSATION_TTL_MS
                 : ACTIVE_CONVERSATION_TTL_MS),
+            listVersion: stateRef.current.conversation.conversationListVersion,
             meta: {
               conversationType: record.conversationType,
               runStatus: record.subAgentStatus,
               parentConversationId: record.parentConversationId,
+              item: withConversationRuntime(
+                toRemoteConversation(
+                  record,
+                  workspaceNamesRef.current.get(record.directoryId) ?? "",
+                ),
+                conversationRuntimeSets(),
+                {},
+              ),
             },
           }
         : null;
@@ -1180,6 +1209,7 @@ export const RemoteControlBridge = ({
     const live = stateRef.current.conversation.subAgentSessionEvents[activeId];
     return live
       ? {
+          ...meta,
           conversationType: "sub_agent",
           runStatus: live.status,
           parentConversationId:
@@ -1380,6 +1410,10 @@ export const RemoteControlBridge = ({
   };
 
   useEffect(() => {
+    const conversationList = createRemoteConversationList(
+      () => stateRef.current.conversation,
+      toRemoteConversation,
+    );
     const api: SnowRemoteControlApi = {
       getMessageImage: async (messageId, imageIndex) => {
         if (!messageId || !Number.isInteger(imageIndex) || imageIndex < 0) {
@@ -2139,46 +2173,8 @@ export const RemoteControlBridge = ({
         const activeConversationId =
           current.conversation.activeConversationId ?? null;
         const now = Date.now();
-        const conversations = conversationCacheRef.current.conversations;
-        if (conversationCacheRef.current.expiresAt <= now) {
-          // The current conversation must reach the phone immediately. A slow
-          // workspace/database listing is secondary data for the thread picker
-          // and must never block the first /api/state response.
-          conversationCacheRef.current.expiresAt = now + 5_000;
-          void (async () => {
-            const directories = await window.snow.listWorkspaceDirectories();
-            const pages = await Promise.all(
-              directories.map(async (workspace) => {
-                const page = await window.snow.listChatConversationsPaginated(
-                  workspace.directoryId,
-                  REMOTE_CONVERSATION_PAGE_SIZE,
-                  0,
-                );
-                return { workspace, page };
-              }),
-            );
-            conversationCacheRef.current = {
-              expiresAt: Date.now() + 5_000,
-              conversations: pages
-                .flatMap(({ workspace, page }) =>
-                  page.items.map((item) =>
-                    toRemoteConversation(item, workspace.name),
-                  ),
-                )
-                .sort((left, right) =>
-                  right.updatedAt.localeCompare(left.updatedAt),
-                ),
-              totals: Object.fromEntries(
-                pages.map(({ workspace, page }) => [
-                  workspace.directoryId,
-                  page.total,
-                ]),
-              ),
-            };
-          })().catch(() => {
-            conversationCacheRef.current.expiresAt = Date.now() + 1_000;
-          });
-        }
+        const { conversations, conversationTotals } =
+          conversationList.snapshot();
         if (
           conversations.length > 0 &&
           conversationChildrenRef.current.expiresAt <= now
@@ -2239,8 +2235,16 @@ export const RemoteControlBridge = ({
         // 激活会话身份（会话类型 / 运行态 / 父会话）：命中缓存时无额外查询。
         const activeConversationMeta =
           await resolveActiveConversationMeta(activeConversationId);
+        const activeConversation = activeConversationMeta.item
+          ? withConversationRuntime(
+              activeConversationMeta.item,
+              runtimeSets,
+              conversationChildrenRef.current.byParent,
+            )
+          : null;
 
         return {
+          activeConversation,
           workspace: directory
             ? {
                 directoryId: directory.directoryId,
@@ -2295,7 +2299,7 @@ export const RemoteControlBridge = ({
               conversationChildrenRef.current.byParent,
             ),
           ),
-          conversationTotals: conversationCacheRef.current.totals,
+          conversationTotals,
           // 无活动会话（如 /clear 后的新建会话视图）没有更早记录；
           // 会话状态尚未建立（undefined）时不下结论，移动端默认隐藏入口、
           // 待状态就绪后跟随更新。
@@ -2329,6 +2333,7 @@ export const RemoteControlBridge = ({
             goal: current.conversation.goalMode,
             worktree: current.conversation.worktreeMode,
             workflow: current.conversation.workflowMode,
+            swarm: current.conversation.swarmMode,
             yolo: current.conversation.yoloMode,
             lite: current.conversation.liteMode,
             // Goal 模式的 Token 预算（0 = 无上限）：与桌面 PlusMenu 的预算
@@ -2417,6 +2422,29 @@ export const RemoteControlBridge = ({
             conversationId,
           ),
         };
+      },
+
+      mutateConversation: async (conversationId, directoryId, change) => {
+        const result = await conversationList.mutate(
+          conversationId,
+          directoryId,
+          change,
+        );
+        conversationChildrenRef.current.expiresAt = 0;
+        const decorate = (item: SnowRemoteConversation) =>
+          withConversationRuntime(
+            item,
+            conversationRuntimeSets(),
+            conversationChildrenRef.current.byParent,
+          );
+        if (!result.ok) {
+          return {
+            ok: false,
+            conflict: true,
+            item: result.item ? decorate(result.item) : null,
+          };
+        }
+        return { ok: true, item: decorate(result.item) };
       },
 
       getConversations: async (directoryId, limit, offset) => {
@@ -2627,6 +2655,9 @@ export const RemoteControlBridge = ({
             break;
           case "workflow":
             await current.setWorkflowMode(enabled);
+            break;
+          case "swarm":
+            await current.setSwarmMode(enabled);
             break;
           case "yolo":
             await current.setYoloMode(enabled);

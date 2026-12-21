@@ -20,6 +20,7 @@ pub mod skills_config;
 pub mod skills_installer;
 pub use snow_tools::skills_remote;
 pub use snow_tools::sub_agents;
+pub mod swarm;
 pub use snow_tools::servers::terminal;
 pub use snow_tools::servers::todo;
 pub mod tool_search;

@@ -41,6 +41,7 @@ type ScopeModes = {
   goalMode: boolean;
   worktreeMode: boolean;
   workflowMode: boolean;
+  swarmMode: boolean;
   goalModeTokenBudget: number;
 };
 
@@ -48,6 +49,7 @@ const INITIAL_MODES: ScopeModes = {
   goalMode: false,
   worktreeMode: false,
   workflowMode: false,
+  swarmMode: false,
   goalModeTokenBudget: DEFAULT_GOAL_TOKEN_BUDGET,
 };
 
@@ -95,10 +97,12 @@ export const useChatSessionScope = (
     setGoalMode,
     setWorktreeMode,
     setWorkflowMode,
+    setSwarmMode,
     setGoalModeTokenBudget,
     refreshGoalMode,
     refreshWorktreeMode,
     refreshWorkflowMode,
+    refreshSwarmMode,
     refreshGoalModeTokenBudget,
     handleSendMessage,
     handlePause,
@@ -150,6 +154,7 @@ export const useChatSessionScope = (
       goalMode: snapshot.goalMode,
       worktreeMode: snapshot.worktreeMode,
       workflowMode: snapshot.workflowMode,
+      swarmMode: snapshot.swarmMode,
       goalModeTokenBudget: snapshot.goalModeTokenBudget,
     });
   }, [conversationId, isLoaded, hostsActiveConversation, readSessionRuntime]);
@@ -215,6 +220,7 @@ export const useChatSessionScope = (
               goalMode: true,
               worktreeMode: false,
               workflowMode: false,
+              swarmMode: false,
             }
           : { ...prev, goalMode: false },
       );
@@ -249,11 +255,29 @@ export const useChatSessionScope = (
               workflowMode: true,
               goalMode: false,
               worktreeMode: false,
+              swarmMode: false,
             }
           : { ...prev, workflowMode: false },
       );
     },
     [setWorkflowMode, conversationId],
+  );
+
+  const scopedSetSwarmMode = useCallback(
+    async (enabled: boolean): Promise<void> => {
+      await setSwarmMode(enabled, conversationId);
+      setModes((prev) =>
+        enabled
+          ? {
+              ...prev,
+              swarmMode: true,
+              goalMode: false,
+              workflowMode: false,
+            }
+          : { ...prev, swarmMode: false },
+      );
+    },
+    [setSwarmMode, conversationId],
   );
 
   const scopedSetGoalBudget = useCallback(
@@ -281,6 +305,12 @@ export const useChatSessionScope = (
     setModes((prev) => ({ ...prev, workflowMode: value }));
     return value;
   }, [refreshWorkflowMode, conversationId]);
+
+  const scopedRefreshSwarmMode = useCallback(async (): Promise<boolean> => {
+    const value = await refreshSwarmMode(conversationId);
+    setModes((prev) => ({ ...prev, swarmMode: value }));
+    return value;
+  }, [refreshSwarmMode, conversationId]);
 
   const scopedRefreshGoalBudget = useCallback(async (): Promise<void> => {
     await refreshGoalModeTokenBudget(conversationId);
@@ -333,6 +363,7 @@ export const useChatSessionScope = (
         goalMode: main.goalMode,
         worktreeMode: main.worktreeMode,
         workflowMode: main.workflowMode,
+        swarmMode: main.swarmMode,
         goalModeTokenBudget: main.goalModeTokenBudget,
       }
     : modes;
@@ -423,6 +454,9 @@ export const useChatSessionScope = (
     workflowMode: localModes.workflowMode,
     setWorkflowMode: scopedSetWorkflowMode,
     refreshWorkflowMode: scopedRefreshWorkflowMode,
+    swarmMode: localModes.swarmMode,
+    setSwarmMode: scopedSetSwarmMode,
+    refreshSwarmMode: scopedRefreshSwarmMode,
     goalModeTokenBudget: localModes.goalModeTokenBudget,
     setGoalModeTokenBudget: scopedSetGoalBudget,
     refreshGoalModeTokenBudget: scopedRefreshGoalBudget,

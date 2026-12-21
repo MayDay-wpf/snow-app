@@ -1340,6 +1340,11 @@ const pinnedMessageIds = (): ReadonlySet<string> => {
  */
 export const beginConversationSwitch = (conversationId: string): void => {
   switchingTo = conversationId;
+  resetHistory();
+  paintSkeleton();
+};
+
+const resetHistory = (): void => {
   knownList = [];
   knownIds.clear();
   hasOlder = false;
@@ -1348,7 +1353,22 @@ export const beginConversationSwitch = (conversationId: string): void => {
   // 会话已变：在途的「加载更早」请求作废。
   loadGeneration += 1;
   userNearBottom = true;
-  paintSkeleton();
+};
+
+/** 配对失效后清除旧快照，防止虚拟列表重绘时重新显示已隐藏的消息。 */
+export const clearTimeline = (): void => {
+  currentState = null;
+  renderedConversationId = null;
+  switchingTo = null;
+  resetHistory();
+  clearRenderedNodes();
+  resetViewportVirtualization();
+  resetMessageActionsState();
+  cancelScrollToBottomAnim();
+  setSkeletonContainer(false);
+  delete $("messages").dataset.emptyHtml;
+  $("loadEarlier").hidden = true;
+  $("scrollToBottomButton").hidden = true;
 };
 
 /**

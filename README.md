@@ -5,7 +5,7 @@
 <p align="center">
   <a href="https://github.com/MayDay-wpf/snow-app/releases"><img src="https://img.shields.io/github/v/release/MayDay-wpf/snow-app?label=release&color=3b82f6" alt="Latest release"></a>
   <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-73afd1" alt="Supported platforms">
-  <img src="https://img.shields.io/badge/license-MIT-111827" alt="MIT license">
+  <img src="https://img.shields.io/badge/license-MITNC--1.0-111827" alt="MIT + NO CLAUDE license (MITNC-1.0)">
 </p>
 
 <p align="center">
@@ -93,4 +93,4 @@ npm run build:app  # build a distributable package into release/
 ## More
 
 - Full documentation: [docs/](./docs/README.md)
-- License: [MIT](./LICENSE) · Copyright (c) 2026 MayMay
+- License: [MIT + NO CLAUDE (MITNC-1.0)](./LICENSE) · Copyright (c) 2026 MayMay

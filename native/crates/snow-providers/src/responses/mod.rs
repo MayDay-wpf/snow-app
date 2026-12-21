@@ -146,6 +146,9 @@ pub struct ResponsesApiRequest {
     /// When true, replace the built-in system prompt with the WorkFlow prompt
     /// that instructs the AI to design an executable workflow graph.
     pub workflow_mode: Option<bool>,
+    /// When true, the main conversation runs as a swarm orchestrator: delegation
+    /// is mandatory and the shared swarm board is injected.
+    pub swarm_mode: Option<bool>,
     /// Per-request thinking strength override ("none" | "low" | "medium" |
     /// "high" | custom). Applied in-memory over the resolved profile's
     /// config_json; never mutates the stored profile.
@@ -405,6 +408,7 @@ async fn create_response_async(
         goal_mode: request.goal_mode.unwrap_or(false),
         worktree_mode: request.worktree_mode.unwrap_or(false),
         workflow_mode: request.workflow_mode.unwrap_or(false),
+        swarm_mode: request.swarm_mode.unwrap_or(false),
         is_sub_agent: request.is_sub_agent_request(),
         sub_agent_system_prompt: request.sub_agent_system_prompt.as_deref(),
         system_prompt_ids_json: &api_config.system_prompt_ids_json,

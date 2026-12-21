@@ -35,6 +35,7 @@ import {
   AppLogsToolCall,
   AppControlToolCall,
   MemoryToolCall,
+  SwarmPublishToolCall,
   WorkflowToolCall,
   GenericToolCall,
   ToolCorrectionTree,
@@ -244,6 +245,10 @@ const renderToolCall = ({
 
   if (toolCall.name.startsWith("memory-")) {
     return <MemoryToolCall toolCall={toolCall} />;
+  }
+
+  if (toolCall.name === "swarm-publish") {
+    return <SwarmPublishToolCall toolCall={toolCall} />;
   }
 
   // Plugins only occupy the generic slot, after every built-in safety UI.

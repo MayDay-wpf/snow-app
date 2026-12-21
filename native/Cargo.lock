@@ -3712,7 +3712,7 @@ checksum = "8ed6a63f02c8539c91a8685a86f4099661ba3da017932f6ebbea6de3f0fa7c90"
 
 [[package]]
 name = "snow-ai"
-version = "0.6.4"
+version = "0.6.6"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -3740,7 +3740,7 @@ dependencies = [
 
 [[package]]
 name = "snow-api"
-version = "0.6.4"
+version = "0.6.6"
 dependencies = [
  "aes",
  "aes-gcm",
@@ -3822,7 +3822,7 @@ dependencies = [
 
 [[package]]
 name = "snow-exports"
-version = "0.6.4"
+version = "0.6.6"
 dependencies = [
  "aes",
  "aes-gcm",
@@ -3905,7 +3905,7 @@ dependencies = [
 
 [[package]]
 name = "snow-hooks"
-version = "0.6.4"
+version = "0.6.6"
 dependencies = [
  "blake3",
  "napi",
@@ -3922,7 +3922,7 @@ dependencies = [
 
 [[package]]
 name = "snow-mcp"
-version = "0.6.4"
+version = "0.6.6"
 dependencies = [
  "aes",
  "aes-gcm",
@@ -4006,7 +4006,7 @@ dependencies = [
 
 [[package]]
 name = "snow-net"
-version = "0.6.4"
+version = "0.6.6"
 dependencies = [
  "futures",
  "napi",
@@ -4025,7 +4025,7 @@ dependencies = [
 
 [[package]]
 name = "snow-plugin"
-version = "0.6.4"
+version = "0.6.6"
 dependencies = [
  "base64 0.22.1",
  "blake3",
@@ -4055,7 +4055,7 @@ dependencies = [
 
 [[package]]
 name = "snow-process"
-version = "0.6.4"
+version = "0.6.6"
 dependencies = [
  "libc",
  "napi",
@@ -4071,7 +4071,7 @@ dependencies = [
 
 [[package]]
 name = "snow-prompt"
-version = "0.6.4"
+version = "0.6.6"
 dependencies = [
  "chrono",
  "dirs-next",
@@ -4088,7 +4088,7 @@ dependencies = [
 
 [[package]]
 name = "snow-providers"
-version = "0.6.4"
+version = "0.6.6"
 dependencies = [
  "base64 0.22.1",
  "blake3",
@@ -4119,7 +4119,7 @@ dependencies = [
 
 [[package]]
 name = "snow-remote"
-version = "0.6.4"
+version = "0.6.6"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -4151,7 +4151,7 @@ dependencies = [
 
 [[package]]
 name = "snow-retrieval"
-version = "0.6.4"
+version = "0.6.6"
 dependencies = [
  "chrono",
  "napi",
@@ -4174,7 +4174,7 @@ dependencies = [
 
 [[package]]
 name = "snow-runtime"
-version = "0.6.4"
+version = "0.6.6"
 dependencies = [
  "napi",
  "snow-support",
@@ -4184,7 +4184,7 @@ dependencies = [
 
 [[package]]
 name = "snow-storage"
-version = "0.6.4"
+version = "0.6.6"
 dependencies = [
  "base64 0.22.1",
  "blake3",
@@ -4211,7 +4211,7 @@ dependencies = [
 
 [[package]]
 name = "snow-storage-core"
-version = "0.6.4"
+version = "0.6.6"
 dependencies = [
  "blake3",
  "napi",
@@ -4227,7 +4227,7 @@ dependencies = [
 
 [[package]]
 name = "snow-storage-services"
-version = "0.6.4"
+version = "0.6.6"
 dependencies = [
  "aes",
  "aes-gcm",
@@ -4283,7 +4283,7 @@ dependencies = [
 
 [[package]]
 name = "snow-support"
-version = "0.6.4"
+version = "0.6.6"
 dependencies = [
  "chrono",
  "ctor",
@@ -4294,7 +4294,7 @@ dependencies = [
 
 [[package]]
 name = "snow-text"
-version = "0.6.4"
+version = "0.6.6"
 dependencies = [
  "calamine",
  "chardetng",
@@ -4313,7 +4313,7 @@ dependencies = [
 
 [[package]]
 name = "snow-tools"
-version = "0.6.4"
+version = "0.6.6"
 dependencies = [
  "async-trait",
  "blake3",
@@ -4344,7 +4344,7 @@ dependencies = [
 
 [[package]]
 name = "snow_native"
-version = "0.6.4"
+version = "0.6.6"
 dependencies = [
  "aes",
  "aes-gcm",

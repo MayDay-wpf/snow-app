@@ -63,6 +63,9 @@ pub(super) async fn handle_api(
         "/api/conversations" if is_get => {
             chat::conversations(context, url, request_generation).await
         }
+        "/api/conversations" if is_post => {
+            chat::mutate_conversation(context, headers, body, request_generation).await
+        }
         "/api/changes" if is_get => changes::list(context, url, request_generation).await,
         "/api/git" if is_get => git::summary(context, url, request_generation).await,
         "/api/git" if is_post => git::action(context, headers, body, request_generation).await,

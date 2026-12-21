@@ -172,6 +172,32 @@ export const conversationApi = {
     ),
   renameConversation: (conversationId: string, title: string): Promise<void> =>
     ipcRenderer.invoke("chat-conversations:rename", conversationId, title),
+  /** 条件重命名：只有数据库中的标题/摘要仍等于读取时的值才写入，返回是否写入。 */
+  renameConversationIfUnchanged: (
+    conversationId: string,
+    title: string,
+    expectedTitle: string,
+    expectedSummary: string,
+  ): Promise<boolean> =>
+    ipcRenderer.invoke(
+      "chat-conversations:rename-if-unchanged",
+      conversationId,
+      title,
+      expectedTitle,
+      expectedSummary,
+    ),
+  /** 条件更新置顶状态：只有当前状态仍等于读取时的值才写入，返回是否写入。 */
+  updateConversationStatusIfUnchanged: (
+    conversationId: string,
+    status: string,
+    expectedStatus: string,
+  ): Promise<boolean> =>
+    ipcRenderer.invoke(
+      "chat-conversations:update-status-if-unchanged",
+      conversationId,
+      status,
+      expectedStatus,
+    ),
   updateConversationApiProfile: (
     conversationId: string,
     profileName: string,

@@ -35,6 +35,9 @@ pub(crate) use crate::api::summary::{
 pub(crate) use crate::mcp::builtin::get_builtin_tools;
 pub(crate) use crate::mcp::servers::filesystem::FilesystemService;
 pub(crate) use crate::mcp::servers::grep::GrepService;
+use crate::mcp::servers::remote_workspace::{
+    execute_remote_workspace_command, global_remote_callback, is_ssh_path,
+};
 pub(crate) use crate::mcp::service::McpService;
 pub(crate) use crate::mcp::tools::{
     tools_as_anthropic_json, tools_as_gemini_json, tools_as_openai_chat_json,
@@ -44,6 +47,11 @@ pub(crate) use crate::storage::services::fs_explorer::{FileSearchLineMatch, File
 pub(crate) use crate::storage::LinkedProjectRoot;
 
 mod providers;
+mod workspace;
+
+use workspace::{
+    authorized_root, build_search_roots, relative_to_roots, resolve_workspace_path, FileSearchRoot,
+};
 
 pub(crate) use providers::{
     run_anthropic_round, run_chat_round, run_gemini_round, run_responses_round,
@@ -57,58 +65,6 @@ const MAX_RESULTS: usize = 100;
 const MAX_TOOL_OUTPUT_CHARS: usize = 8000;
 /// 消息历史最大条数（超出后丢弃最早的中间消息，保留首条用户消息）。
 const MAX_MESSAGES: usize = 40;
-
-/// agent 可访问的搜索根目录。第一项是主工作区，其余来自关联项目组（合集）
-/// 的兄弟根目录——它们在工具调用与结果解析中等价可访问。兄弟根带显示名，
-/// 用于把其相对路径标注为「目录名/…」，让界面能区分同名文件。
-#[derive(Clone)]
-pub(crate) struct FileSearchRoot {
-    pub(crate) path: String,
-    pub(crate) name: Option<String>,
-}
-
-/// 组装搜索根集合：主工作区 + 关联项目组兄弟根（去重、忽略空路径）。
-fn build_search_roots(primary: &str, linked_roots: &[LinkedProjectRoot]) -> Vec<FileSearchRoot> {
-    let mut roots = vec![FileSearchRoot {
-        path: primary.to_string(),
-        name: None,
-    }];
-    for root in linked_roots {
-        let path = root.path.trim();
-        if path.is_empty()
-            || roots
-                .iter()
-                .any(|existing| existing.path.eq_ignore_ascii_case(path))
-        {
-            continue;
-        }
-        roots.push(FileSearchRoot {
-            path: path.to_string(),
-            name: Some(root.name.trim().to_string()),
-        });
-    }
-    roots
-}
-
-/// 关联项目组的兄弟根目录：仅在搜索主工作区根时注入，让一次 grep 覆盖全部根。
-fn sibling_roots_for(roots: &[FileSearchRoot], target: &str) -> Option<Vec<String>> {
-    let primary = roots.first()?;
-    if !primary.path.trim_end_matches(['/', '\\']).eq_ignore_ascii_case(
-        target.trim_end_matches(['/', '\\']),
-    ) {
-        return None;
-    }
-    let siblings: Vec<String> = roots
-        .iter()
-        .skip(1)
-        .map(|root| root.path.clone())
-        .collect();
-    if siblings.is_empty() {
-        None
-    } else {
-        Some(siblings)
-    }
-}
 
 /// 单轮 agent 运行的结果：要么拿到最终答案文本，要么需要追加消息继续循环。
 pub(crate) enum AgentRound {
@@ -200,9 +156,7 @@ pub async fn run_file_search_agent(
     if trimmed_query.is_empty() || workspace_path.trim().is_empty() {
         return Ok(Vec::new());
     }
-    // 关联项目组（合集）的兄弟根与主工作区等价：grep 与 filesystem-read 都能
-    // 直接命中它们，最终结果也允许来自任意一根。
-    let roots = build_search_roots(workspace_path.trim(), &linked_roots);
+    let roots = build_search_roots(&workspace_path, &linked_roots)?;
 
     let context = get_active_api_request_context()?;
     let database_path = context.database_path.clone();
@@ -325,7 +279,15 @@ pub async fn run_file_search_agent(
             AgentRound::Done(text) if round == 0 => {
                 push_no_tool_follow_up(&mut messages, api_config.request_method.as_str(), &text);
             }
-            AgentRound::Done(text) => return parse_final_results(&text, &roots),
+            AgentRound::Done(text) => {
+                let mut results = Vec::new();
+                for entry in parse_final_results(&text, &roots)? {
+                    if authorized_root(&roots, &entry.path).await.is_ok() {
+                        results.push(entry);
+                    }
+                }
+                return Ok(results);
+            }
             AgentRound::Continue(append) => {
                 messages.extend(append);
                 trim_messages(&mut messages);
@@ -382,101 +344,92 @@ pub(crate) fn push_follow_up(
 // 工具执行
 // ---------------------------------------------------------------------------
 
-/// 执行模型发起的工具调用。工具错误不中断循环，而是作为文本结果回传给
-/// 模型，让其自行调整策略；仅在工作区路径校验失败等场景返回硬错误。
-/// 每次工具执行完成后（无论成败）都通过 `on_progress` 推送一条进度摘要。
-pub(crate) async fn execute_agent_tool(
+async fn execute_agent_tool(
     name: &str,
     arguments_json: &str,
     roots: &[FileSearchRoot],
     round: usize,
     on_progress: Option<&FileSearchAgentProgressCallback>,
 ) -> Result<String> {
-    let args: Value = match serde_json::from_str(arguments_json) {
-        Ok(args) => args,
+    let (output, preview) = match run_workspace_tool(name, arguments_json, roots).await {
+        Ok(result) => result,
         Err(error) => {
-            let preview = format!("Error: failed to parse tool arguments: {error}");
+            let preview = format!("Error: {}", error.reason);
             emit_progress(on_progress, round, name, arguments_json, &preview);
             return Ok(preview);
         }
     };
-
-    let primary_root = roots.first().map(|root| root.path.as_str()).unwrap_or_default();
-
-    let (output, preview) = match name {
-        "grep-search" => {
-            // 未指定搜索路径时默认搜索整个工作区（含关联项目组的全部根）；
-            // 限定路径必须位于某个搜索根内。
-            let requested = args
-                .get("path")
-                .and_then(Value::as_str)
-                .unwrap_or(primary_root);
-            let target = match resolve_workspace_path(roots, requested) {
-                Ok(path) => path,
-                Err(message) => return Ok(format!("Error: {message}")),
-            };
-            let mut args = args;
-            args["path"] = Value::String(target.clone());
-            // 搜索主工作区根时把关联项目组的兄弟根一并交给 GrepService。
-            if let Some(siblings) = sibling_roots_for(roots, &target) {
-                args["linkedRoots"] = json!(siblings);
-            }
-            match GrepService::new().execute_search_local(&args).await {
-                Ok(output) => {
-                    let preview = build_grep_preview(&args, &output);
-                    (output, preview)
-                }
-                Err(error) => {
-                    let preview = format!("Error: {}", error.reason);
-                    emit_progress(on_progress, round, name, arguments_json, &preview);
-                    return Ok(preview);
-                }
-            }
-        }
-        "filesystem-read" => {
-            let Some(raw_path) = args.get("filePath").and_then(Value::as_str) else {
-                let preview =
-                    "Error: filePath is required for tool \"filesystem-read\"".to_string();
-                emit_progress(on_progress, round, name, arguments_json, &preview);
-                return Ok(preview);
-            };
-            let target = match resolve_workspace_path(roots, raw_path) {
-                Ok(path) => path,
-                Err(message) => return Ok(format!("Error: {message}")),
-            };
-            let mut args = args;
-            args["filePath"] = Value::String(target);
-            let read_args = args.clone();
-            let result = tokio::task::spawn_blocking(move || {
-                FilesystemService::new().execute("read", &read_args)
-            })
-            .await
-            .map_err(|error| {
-                Error::from_reason(format!("Failed to execute filesystem-read: {error}"))
-            })?;
-            match result {
-                Ok(output) => {
-                    let preview = build_read_preview(&args, &output);
-                    (output, preview)
-                }
-                Err(error) => {
-                    let preview = format!("Error: {}", error.reason);
-                    emit_progress(on_progress, round, name, arguments_json, &preview);
-                    return Ok(preview);
-                }
-            }
-        }
-        other => {
-            let preview = format!(
-                "Error: unsupported tool \"{other}\". Available tools: [grep-search, filesystem-read]"
-            );
-            emit_progress(on_progress, round, name, arguments_json, &preview);
-            return Ok(preview);
-        }
-    };
-
     emit_progress(on_progress, round, name, arguments_json, &preview);
     Ok(truncate_tool_output(&output))
+}
+
+async fn run_workspace_tool(
+    name: &str,
+    arguments_json: &str,
+    roots: &[FileSearchRoot],
+) -> Result<(Value, String)> {
+    let mut args: Value = serde_json::from_str(arguments_json)
+        .map_err(|error| Error::from_reason(format!("Invalid tool arguments: {error}")))?;
+    let fields = args.as_object_mut().ok_or_else(|| Error::from_reason("Expected object"))?;
+    let primary = roots.first().ok_or_else(|| Error::from_reason("Missing workspace root"))?;
+    let key = match name {
+        "grep-search" => "path",
+        "filesystem-read" => "filePath",
+        _ => return Err(Error::from_reason(format!("Unsupported tool: {name}"))),
+    };
+    let requested = match fields.get(key) {
+        None | Some(Value::Null) if name == "grep-search" => &primary.path,
+        Some(Value::String(path)) => path,
+        _ => return Err(Error::from_reason(format!("Invalid or missing {key}"))),
+    };
+    let target = resolve_workspace_path(roots, requested).map_err(Error::from_reason)?;
+    let root = authorized_root(roots, &target).await?;
+    let remote = is_ssh_path(&target);
+    let linked = name == "grep-search" && target == primary.path && roots.len() > 1;
+
+    // 根目录只能来自宿主，不能由模型通过内部字段扩展权限。
+    fields.remove("linkedRoots");
+    fields.remove("workspaceRoot");
+    fields.insert(key.to_string(), Value::String(target));
+    if remote {
+        fields.insert("workspaceRoot".to_string(), json!(root));
+    }
+    if linked {
+        let siblings: Vec<_> = roots[1..].iter().map(|root| &root.path).collect();
+        fields.insert("linkedRoots".to_string(), json!(siblings));
+    }
+
+    let mut output = if remote || linked {
+        let callback = global_remote_callback()
+            .ok_or_else(|| Error::from_reason("Remote workspace callback is unavailable"))?;
+        if name == "grep-search" {
+            GrepService::new().execute_search(&args, &callback, None).await?
+        } else {
+            execute_remote_workspace_command(&callback, "filesystem-read", &args, None).await?
+        }
+    } else if name == "grep-search" {
+        GrepService::new().execute_search_local(&args).await?
+    } else {
+        let read_args = args.clone();
+        tokio::task::spawn_blocking(move || FilesystemService::new().execute("read", &read_args))
+            .await
+            .map_err(|error| Error::from_reason(format!("Failed to execute filesystem-read: {error}")))??
+    };
+    if output["success"] == false {
+        let message = output["error"]["message"].as_str()
+            .or_else(|| output["error"].as_str())
+            .unwrap_or("Workspace operation failed");
+        return Err(Error::from_reason(message));
+    }
+    let preview = if name == "grep-search" {
+        if let Some(fields) = output.as_object_mut() {
+            fields.remove("rawOutput");
+        }
+        build_grep_preview(&args, &output)
+    } else {
+        build_read_preview(&args, &output)
+    };
+    Ok((output, preview))
 }
 
 /// 推送一条工具执行进度。
@@ -594,7 +547,8 @@ fn build_system_prompt(roots: &[FileSearchRoot]) -> String {
          - For grep-search: set isRegex=false when searching literal text or phrases with spaces; set caseSensitive=false when case may vary; prefer short distinctive keywords over long phrases.\n\
          - filesystem-read on a directory returns its entries, one per line, with a trailing \"/\" for subdirectories.\n\n\
          RULES:\n\
-         - Only search inside the workspace. Never access paths outside it.\n\
+         - Only search inside the listed workspace roots. Never supply linkedRoots or workspaceRoot.\n\
+         - For remote paths, use the full ssh:// URI from the root or grep match in tool calls and results. Preserve the authority and path case exactly. Relative paths refer to the primary workspace only.\n\
          - When you have found the matching files (or are confident none match), stop calling tools and reply with ONLY a JSON array. No markdown code fences, no commentary, no explanations.\n\
          - Each element must be: {{\"path\": \"<absolute path>\", \"name\": \"<base name>\", \"isDirectory\": <true|false>, \"lineMatches\": [{{\"line\": <number>, \"text\": \"<matched line>\"}}]}}\n\
          - lineMatches is optional; include the matched lines that justify each result. name must be the file or directory base name.\n\
@@ -606,53 +560,6 @@ fn build_system_prompt(roots: &[FileSearchRoot]) -> String {
 // ---------------------------------------------------------------------------
 // 路径与结果解析
 // ---------------------------------------------------------------------------
-
-fn normalize_slashes(path: &str) -> String {
-    path.replace('\\', "/")
-}
-
-fn is_absolute_path(path: &str) -> bool {
-    path.starts_with('/')
-        || (path.len() >= 3 && path.as_bytes()[1] == b':' && path.as_bytes()[2] == b'/')
-}
-
-/// 将模型返回的路径解析为搜索根内的绝对路径；相对路径基于主工作区根拼接，
-/// 绝对路径必须位于任一搜索根内部（关联项目组的兄弟根同样合法）。
-fn resolve_workspace_path(
-    roots: &[FileSearchRoot],
-    requested: &str,
-) -> std::result::Result<String, String> {
-    let primary = roots
-        .first()
-        .map(|root| root.path.trim_end_matches('/'))
-        .unwrap_or_default();
-    let requested = requested.trim();
-    if requested.is_empty() {
-        return Err("path is required".to_string());
-    }
-
-    let normalized = if is_absolute_path(requested) {
-        normalize_slashes(requested)
-    } else {
-        let relative = normalize_slashes(requested);
-        let relative = relative.trim_start_matches("./");
-        format!("{primary}/{relative}")
-    };
-
-    // 大小写不敏感的前缀校验（Windows 路径大小写不敏感，POSIX 下宽松匹配
-    // 也不会带来越界风险——不存在的路径只会得到读取失败）。
-    let normalized_lower = normalized.to_lowercase();
-    for root in roots {
-        let root = root.path.trim_end_matches('/');
-        let root_lower = root.to_lowercase();
-        if normalized_lower == root_lower || normalized_lower.starts_with(&format!("{root_lower}/")) {
-            return Ok(normalized);
-        }
-    }
-    Err(format!(
-        "path \"{requested}\" is outside the workspace \"{primary}\""
-    ))
-}
 
 /// 丢弃最早的中间消息，保留首条用户消息，控制上下文长度。
 fn trim_messages(messages: &mut Vec<Value>) {
@@ -731,7 +638,7 @@ fn parse_result_entry(item: &Value, roots: &[FileSearchRoot]) -> Option<FileSear
         .map(str::to_string)
         .unwrap_or_else(|| path.rsplit('/').next().unwrap_or(&path).to_string());
 
-    let relative_path = relative_to_roots(roots, &path, raw_path);
+    let relative_path = relative_to_roots(roots, &path)?;
     let is_directory = item
         .get("isDirectory")
         .and_then(Value::as_bool)
@@ -770,24 +677,6 @@ fn parse_object_lines(text: &str, roots: &[FileSearchRoot]) -> Vec<FileSearchRes
         }
     }
     results
-}
-
-/// 相对路径：结果落在主工作区时去掉主根前缀；落在关联项目组的兄弟根时
-/// 带上「目录名/」前缀，让界面能区分同名文件。
-fn relative_to_roots(roots: &[FileSearchRoot], absolute: &str, raw: &str) -> String {
-    for root in roots {
-        let root_path = root.path.trim_end_matches('/');
-        if let Some(rest) = absolute.strip_prefix(&format!("{root_path}/")) {
-            return match &root.name {
-                Some(name) if !name.is_empty() => format!("{name}/{rest}"),
-                _ => rest.to_string(),
-            };
-        }
-        if absolute == root_path {
-            return root.name.clone().unwrap_or_default();
-        }
-    }
-    raw.to_string()
 }
 
 fn parse_line_matches(value: Option<&Value>) -> Vec<FileSearchLineMatch> {

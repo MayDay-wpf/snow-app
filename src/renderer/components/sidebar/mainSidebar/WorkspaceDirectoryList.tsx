@@ -406,7 +406,7 @@ export function WorkspaceDirectoryList({
               activeSessionDirectoryIds?.has(directory.directoryId) ?? false
             }
             isActionLocked={isActionLocked}
-            isEditing={false}
+            isEditing={editingDirectoryId === directory.directoryId}
             key={directory.directoryId}
             notificationCount={
               notificationCountByDirectory?.[directory.directoryId] ?? 0
@@ -438,6 +438,7 @@ export function WorkspaceDirectoryList({
               )
             }
             onRenameCancel={handleRenameCancel}
+            onRenameStart={handleRenameStart}
             onRenameSubmit={handleRenameSubmit}
             onEditConnection={onEditConnection}
             onShowDetails={onShowDetails}

@@ -856,6 +856,7 @@ export const CONFIG_WRITE_ACTIONS: PluginWriteActionDefinition[] = [
       const workflowMode = optionalBoolean(params, "workflowMode") ?? null;
       const goalModeTokenBudget =
         optionalNumber(params, "goalModeTokenBudget") ?? null;
+      const swarmMode = optionalBoolean(params, "swarmMode") ?? null;
       await callSnow(
         "setConversationModes",
         conversationId,
@@ -863,6 +864,7 @@ export const CONFIG_WRITE_ACTIONS: PluginWriteActionDefinition[] = [
         worktreeMode,
         workflowMode,
         goalModeTokenBudget,
+        swarmMode,
       );
       return {
         conversationId,
@@ -870,6 +872,7 @@ export const CONFIG_WRITE_ACTIONS: PluginWriteActionDefinition[] = [
         worktreeMode,
         workflowMode,
         goalModeTokenBudget,
+        swarmMode,
       };
     },
   },

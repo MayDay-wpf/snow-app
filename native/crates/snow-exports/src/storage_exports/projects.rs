@@ -411,12 +411,7 @@ pub async fn search_files(
     query: String,
     linked: Option<bool>,
 ) -> napi::Result<Vec<FileSearchResult>> {
-    let include_linked = linked.unwrap_or(true);
-    tokio::task::spawn_blocking(move || {
-        crate::storage::search_files(root_dir, query, include_linked)
-    })
-    .await
-    .map_err(map_spawn_error)?
+    crate::storage::search_workspace_files(root_dir, query, linked.unwrap_or(true), false).await
 }
 
 #[napi]
@@ -425,12 +420,7 @@ pub async fn search_file_contents(
     query: String,
     linked: Option<bool>,
 ) -> napi::Result<Vec<FileSearchResult>> {
-    let include_linked = linked.unwrap_or(true);
-    tokio::task::spawn_blocking(move || {
-        crate::storage::search_file_contents(root_dir, query, include_linked)
-    })
-    .await
-    .map_err(map_spawn_error)?
+    crate::storage::search_workspace_files(root_dir, query, linked.unwrap_or(true), true).await
 }
 
 #[napi]

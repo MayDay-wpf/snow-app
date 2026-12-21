@@ -21,6 +21,10 @@ export const TOOL_ERROR_CODE_MESSAGE_KEYS: Record<string, string> = {
     "toolCall.subAgentMessage.error.isolation",
   "Target sub-agent is no longer running; messages can only be sent to teammates that are still active":
     "toolCall.subAgentMessage.error.notRunning",
+  "Swarm board needs a persisted conversation":
+    "toolCall.swarm.error.noConversation",
+  "PERMISSION_DENIED: this sub-agent does not belong to a swarm-mode conversation":
+    "toolCall.swarm.error.permissionDenied",
 };
 
 /** 已有专门 UI 承载的错误码（如拒绝理由提示条）：卡片内不再重复展示。 */

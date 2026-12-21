@@ -51,6 +51,7 @@ import {
   type ExplorerRevealRequest,
 } from "../common/explorerRevealStore";
 import { ConfirmDialog } from "../common/ConfirmDialog";
+import { ContextMenu } from "../common/ContextMenu";
 import { rightPanelEvents } from "./rightPanelEvents";
 import { SshTransfersPanel } from "./SshTransfersPanel";
 
@@ -1576,17 +1577,15 @@ export function ProjectExplorerContent({
       clearTimeout(searchTimerRef.current);
     }
 
-    const trimmed = value.trim();
-
-    if (!trimmed) {
-      setIsSearching(false);
-      setSearchResults([]);
-      return;
-    }
-
-    setIsSearching(true);
-
     const seq = ++searchSeqRef.current;
+    const trimmed = value.trim();
+    setSelectedPaths(new Set());
+    setSelectedLines(new Map());
+    lineSelectAnchorRef.current = null;
+    setEntryContextMenu(null);
+    setSearchResults([]);
+    setIsSearching(Boolean(trimmed));
+    if (!trimmed) return;
 
     searchTimerRef.current = setTimeout(async () => {
       try {
@@ -1609,15 +1608,15 @@ export function ProjectExplorerContent({
   }, []);
 
   const handleClearSearch = useCallback((): void => {
-    setSearchQuery("");
-    setSearchResults([]);
-    setIsSearching(false);
-    setSelectedLines(new Map());
-    lineSelectAnchorRef.current = null;
-    if (searchTimerRef.current) {
-      clearTimeout(searchTimerRef.current);
-    }
-  }, []);
+    handleSearchChange("");
+  }, [handleSearchChange]);
+
+  useEffect(() => {
+    if (!searchQuery.trim()) return;
+    return window.snow.onWorkspaceDirectoryListChanged(() => {
+      handleSearchChange(searchQuery);
+    });
+  }, [searchQuery, handleSearchChange]);
 
   // Cleanup search timer on unmount
   useEffect(() => {
@@ -2294,7 +2293,7 @@ export function ProjectExplorerContent({
       collectLoaded(tree);
       for (const result of searchResults) {
         if (!known.has(result.path)) {
-          known.set(result.path, { name: result.name, isDirectory: false });
+          known.set(result.path, { name: result.name, isDirectory: result.isDirectory });
         }
       }
       tags = [];
@@ -2313,6 +2312,31 @@ export function ProjectExplorerContent({
     );
   }, [buildSelectedFileTags, searchResults, selectedPaths, tree]);
 
+  const openSearchResult = useCallback(
+    (result: FileSearchResult, focusLine?: number): void => {
+      if (result.isDirectory) return;
+      if (!result.path.startsWith("ssh://")) {
+        onOpenFile?.(result.path, result.name, false, null, focusLine, undefined, undefined);
+        return;
+      }
+      void window.snow.listWorkspaceDirectories().then((directories) => {
+        const owner = directories
+          .filter((dir) => dir.kind === "ssh" && result.path.startsWith(`${dir.path.replace(/\/+$/, "")}/`))
+          .sort((a, b) => b.path.length - a.path.length)[0];
+        if (!owner) return;
+        rightPanelEvents.emit("open-file", {
+          filePath: result.path.replace(/^ssh:\/\/[^/]+/, ""),
+          fileName: result.name,
+          isSsh: true,
+          sshWorkspacePath: owner.path,
+          sshWorkspaceId: owner.directoryId,
+          focusLine,
+        });
+      }).catch(() => undefined);
+    },
+    [onOpenFile],
+  );
+
   // 点击文件名：清空行选择，打开文件（不带行号）。双击序列中的第二次
   // 点击不重复打开 tab，交由 onDoubleClick 打开快速编辑弹窗。
   const handleSearchFileNameClick = useCallback(
@@ -2323,19 +2347,9 @@ export function ProjectExplorerContent({
       const now = Date.now();
       const isSecondClickOfDoubleClick = now - lastRowClickRef.current < 300;
       lastRowClickRef.current = now;
-      if (!isSecondClickOfDoubleClick) {
-        onOpenFile?.(
-          result.path,
-          result.name,
-          isSsh,
-          sshProfileIdRef.current,
-          undefined,
-          rootPath ?? undefined,
-          directoryId ?? undefined,
-        );
-      }
+      if (!isSecondClickOfDoubleClick) openSearchResult(result);
     },
-    [onOpenFile],
+    [openSearchResult],
   );
 
   // 点击某行：普通点击选中该行并打开文件定位；ctrl/shift 进行多选。
@@ -2391,17 +2405,9 @@ export function ProjectExplorerContent({
       setSelectedLines(single);
       lineSelectAnchorRef.current = { path: result.path, line };
       setSelectedPaths(new Set([result.path]));
-      onOpenFile?.(
-        result.path,
-        result.name,
-        isSsh,
-        sshProfileIdRef.current,
-        line,
-        rootPath ?? undefined,
-        directoryId ?? undefined,
-      );
+      openSearchResult(result, line);
     },
-    [onOpenFile],
+    [openSearchResult],
   );
 
   // 拖拽搜索结果（从文件名区域触发）：若有选中行则发送选中行的
@@ -2421,7 +2427,7 @@ export function ProjectExplorerContent({
         "application/json",
         JSON.stringify({
           type: "file-tags",
-          tags: [{ path: result.path, name: result.name, isDirectory: false }],
+          tags: [{ path: result.path, name: result.name, isDirectory: result.isDirectory }],
         }),
       );
       event.dataTransfer.effectAllowed = "copy";
@@ -2439,7 +2445,7 @@ export function ProjectExplorerContent({
         });
 
   const searchBarNode =
-    rootPath && !isSsh ? (
+    rootPath ? (
       <div className="explorer-search-bar">
         <Search size={13} strokeWidth={1.8} aria-hidden="true" />
         <input
@@ -2633,17 +2639,9 @@ export function ProjectExplorerContent({
                       }
                       onClick={() => handleSearchFileNameClick(result)}
                       onDoubleClick={() => {
-                        // 本地 PDF 不可编辑：双击直接在内置浏览器中打开。
-                        if (!isSsh && isPdfFilePath(result.path)) {
-                          onOpenFile?.(
-                            result.path,
-                            result.name,
-                            isSsh,
-                            sshProfileIdRef.current,
-                            undefined,
-                            rootPath ?? undefined,
-                            directoryId ?? undefined,
-                          );
+                        if (result.isDirectory || isSsh || result.path.startsWith("ssh://")) return;
+                        if (isPdfFilePath(result.path)) {
+                          openSearchResult(result);
                           return;
                         }
                         requestCloseFileTab(result.path);
@@ -2657,7 +2655,7 @@ export function ProjectExplorerContent({
                       }
                       title={result.path}
                     >
-                      {getFileTypeIcon(result.name, false, false, {
+                      {getFileTypeIcon(result.name, result.isDirectory, false, {
                         className: "tree-icon",
                         size: 13,
                       })}
@@ -2726,7 +2724,30 @@ export function ProjectExplorerContent({
           </>
         )}
       </div>
-      {entryContextMenu ? (
+      {entryContextMenu && isSearchMode && (isSsh || entryContextMenu.path.startsWith("ssh://")) ? (
+        <ContextMenu
+          {...entryContextMenu.position}
+          onClose={() => setEntryContextMenu(null)}
+          items={[
+            {
+              id: "reference",
+              label: t("rightPanel.addToConversation", { defaultValue: "Add to conversation" }),
+              onClick: () => {
+                handleAddSelectedToInput();
+                setEntryContextMenu(null);
+              },
+            },
+            {
+              id: "copy-path",
+              label: t("sidebar.explorerCopyPath", { defaultValue: "Copy Path" }),
+              onClick: () => {
+                handleCopySelectedPaths();
+                setEntryContextMenu(null);
+              },
+            },
+          ]}
+        />
+      ) : entryContextMenu ? (
         <ExplorerEntryContextMenu
           entryName={entryContextMenu.name}
           entryPath={entryContextMenu.path}

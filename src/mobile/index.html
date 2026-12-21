@@ -19,7 +19,7 @@
     <link rel="stylesheet" href="./styles/app.css" />
   </head>
   <body>
-    <div class="app">
+    <div class="app" id="mobileApp">
       <header class="topbar">
         <button
           id="historyButton"
@@ -38,13 +38,9 @@
               data-i18n="remote.topbar.connecting"
             ></span>
           </span>
-          <span
-            id="threadSubtitle"
-            class="thread-subtitle"
-            data-i18n="remote.topbar.secureLan"
-          ></span>
+          <span id="threadSubtitle" class="thread-subtitle"></span>
         </div>
-        <div class="top-actions">
+        <div class="top-actions" id="topActions">
           <!-- 上下文占用环：分段绘制与点击明细见 mobile/usageRing.ts -->
           <button
             id="usageRing"
@@ -78,6 +74,19 @@
         </div>
         <div id="usagePopover" class="usage-popover" hidden></div>
       </header>
+
+      <div class="connection-bar" id="connectionBar" hidden>
+        <span class="icn-slot" data-icon="wifi-off" aria-hidden="true"></span>
+        <span id="connectionMessage" role="status"></span>
+        <button id="retryConnection" type="button">
+          <span
+            class="icn-slot"
+            data-icon="refresh-cw"
+            aria-hidden="true"
+          ></span>
+          <span id="retryLabel" data-i18n="remote.connection.retry"></span>
+        </button>
+      </div>
 
       <div class="stage">
         <main id="timeline" class="timeline">
@@ -615,6 +624,15 @@
               aria-hidden="true"
             ></span>
           </button>
+          <button class="action-item" type="button" data-action="swarm">
+            <span class="icn-slot" data-icon="hexagon"></span>
+            <span class="action-label" data-i18n="remote.modes.swarm"></span>
+            <span
+              class="remote-toggle"
+              data-mode-toggle="swarm"
+              aria-hidden="true"
+            ></span>
+          </button>
           <button class="action-item" type="button" data-action="goal">
             <span class="icn-slot" data-icon="target"></span>
             <span class="action-label" data-i18n="remote.modes.goal"></span>
@@ -685,8 +703,33 @@
           data-icon="x"
         ></button>
       </div>
+      <div class="thread-search" role="search">
+        <span class="icn-slot" data-icon="search"></span>
+        <input
+          id="threadSearch"
+          type="search"
+          enterkeyhint="search"
+          autocomplete="off"
+          autocapitalize="off"
+          spellcheck="false"
+          aria-controls="threadList"
+          aria-label="搜索已加载的会话"
+          placeholder="搜索已加载的会话"
+          data-i18n-aria-label="remote.threads.search"
+          data-i18n-placeholder="remote.threads.search"
+        />
+        <button
+          id="threadSearchClear"
+          type="button"
+          aria-label="清除搜索"
+          data-i18n-aria-label="remote.threads.clearSearch"
+          data-icon="x"
+          hidden
+        ></button>
+      </div>
       <div id="threadList" class="thread-scroll"></div>
       <div class="sheet-footer">
+        <div id="threadFeedback" class="thread-feedback" role="status"></div>
         <button
           id="threadSettingsButton"
           class="sheet-footer-button"
@@ -695,11 +738,70 @@
           data-i18n-aria-label="remote.settings.open"
         >
           <span class="icn-slot" data-icon="settings"></span>
-          <span class="sheet-footer-label" data-i18n="remote.settings.title"></span>
+          <span
+            class="sheet-footer-label"
+            data-i18n="remote.settings.title"
+          ></span>
           <span class="sheet-footer-chevron" data-icon="chevron-right"></span>
         </button>
       </div>
     </section>
+
+    <!-- 操作框独立于会随实时快照重建的 threadList，避免打断输入。 -->
+    <dialog
+      id="threadActions"
+      class="thread-actions"
+      aria-labelledby="threadActionTitle"
+    >
+      <div class="thread-action-body">
+        <header>
+          <h2 id="threadActionTitle"></h2>
+          <button
+            id="threadActionClose"
+            type="button"
+            data-icon="x"
+            data-i18n-aria-label="remote.threads.close"
+          ></button>
+        </header>
+        <div id="threadActionMenu">
+          <button id="threadRename" type="button">
+            <span class="icn-slot" data-icon="pencil"></span>
+            <span data-i18n="remote.threads.rename"></span>
+          </button>
+          <button id="threadPin" type="button"></button>
+        </div>
+        <form id="threadRenameForm" hidden>
+          <input
+            id="threadName"
+            type="text"
+            autocomplete="off"
+            enterkeyhint="done"
+            data-i18n-aria-label="remote.threads.name"
+            data-i18n-placeholder="remote.threads.name"
+            aria-describedby="threadActionError"
+          />
+          <div class="thread-rename-buttons">
+            <button
+              id="threadCancel"
+              type="button"
+              data-i18n="remote.threads.cancel"
+            ></button>
+            <button
+              id="threadSave"
+              type="submit"
+              data-i18n="remote.threads.save"
+            ></button>
+          </div>
+        </form>
+        <p id="threadActionError" role="alert"></p>
+        <p
+          id="threadSaving"
+          role="status"
+          data-i18n="remote.threads.saving"
+          hidden
+        ></p>
+      </div>
+    </dialog>
 
     <div id="rollbackScrim" class="scrim"></div>
     <section

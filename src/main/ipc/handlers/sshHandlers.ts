@@ -7,7 +7,11 @@ import {
   dirname as localDirname,
   join as joinLocalPath,
 } from "node:path";
-import type { NativeBridge, RemoteDraftInput } from "../../native/types";
+import type {
+  FileSearchResult,
+  NativeBridge,
+  RemoteDraftInput,
+} from "../../native/types";
 import {
   connectSsh,
   disconnectSsh,
@@ -68,7 +72,11 @@ import {
   listSshConfigHosts,
   resolveSshConfigJumpHost,
 } from "../../ssh/sshConfig";
-import { buildSshConnectParams } from "../../ssh/remoteWorkspaceCommand";
+import {
+  buildSshConnectParams,
+  dispatchRemoteWorkspaceCommand,
+  withSshSession,
+} from "../../ssh/remoteWorkspaceCommand";
 import { resolveRemoteFileLink } from "../../ssh/remoteFileLink";
 import { classifySshConnectError } from "../../ssh/sshErrors";
 
@@ -151,23 +159,15 @@ const buildRemoteWorkspaceSearchCommand = (
     return buildRemoteWorkspacePathSearchCommand(rootPath, query);
   }
 
+  const literal = query.replace(/[\\*?\[\]]/g, "\\$&");
   const script = [
     `root=${shellQuote(rootPath)}`,
-    `query=${shellQuote(query)}`,
+    `pattern=${shellQuote(`*${literal}*`)}`,
     `max_depth=${REMOTE_SEARCH_MAX_DEPTH}`,
     `max_results=${REMOTE_SEARCH_MAX_RESULTS}`,
-    "count=0",
-    'find "$root" -maxdepth "$max_depth" \\( -type d \\( -name .git -o -name node_modules -o -name target -o -name dist -o -name build -o -name .next -o -name .snow \\) -prune \\) -o -mindepth 1 -print | while IFS= read -r path; do',
-    '  [ "$count" -ge "$max_results" ] && break',
-    "  name=${path##*/}",
-    '  case "$name" in .* ) continue ;; esac',
-    "  lower_name=$(printf '%s' \"$name\" | tr '[:upper:]' '[:lower:]')",
-    "  lower_query=$(printf '%s' \"$query\" | tr '[:upper:]' '[:lower:]')",
-    '  if printf \'%s\' "$lower_name" | grep -Fq -- "$lower_query"; then',
-    '    if [ -d "$path" ]; then kind=d; else kind=f; fi',
-    '    printf \'%s\\t%s\\n\' "$kind" "$path"',
-    "    count=$((count + 1))",
-    "  fi",
+    'find "$root" -mindepth 1 -maxdepth "$max_depth" \\( -type d \\( -name .git -o -name node_modules -o -name target -o -name dist -o -name build -o -name .next -o -name .snow \\) -prune \\) -o ! -name \'.*\' -iname "$pattern" -print | head -n "$max_results" | while IFS= read -r path; do',
+    '  if [ -d "$path" ]; then kind=d; else kind=f; fi',
+    '  printf \'%s\\t%s\\n\' "$kind" "$path"',
     "done",
   ].join("\n");
 
@@ -301,6 +301,91 @@ const parseRemoteWorkspaceSearchResults = (
       return left.name.localeCompare(right.name);
     })
     .slice(0, REMOTE_SEARCH_MAX_RESULTS);
+};
+
+const searchRemoteNames = async (
+  sessionId: string,
+  path: string,
+  root: string,
+  query: string,
+): Promise<FileSearchResult[]> => {
+  if (query.split("/").includes("..")) return [];
+  const output = await executeSshCommand(
+    sessionId,
+    buildRemoteWorkspaceSearchCommand(root, query),
+    { timeoutMs: 15_000 },
+  );
+  return parseRemoteWorkspaceSearchResults(output, path, root);
+};
+
+const searchRemoteContents = async (
+  path: string,
+  query: string,
+): Promise<FileSearchResult[]> => {
+  const output = await dispatchRemoteWorkspaceCommand(
+    {
+      operation: "grep-search",
+      argsJson: JSON.stringify({
+        path,
+        pattern: query,
+        isRegex: false,
+        caseSensitive: false,
+        maxResults: 500,
+      }),
+    },
+    { signal: AbortSignal.timeout(15_000) },
+  );
+  const { matches } = JSON.parse(output) as {
+    matches?: Array<{ file: string; line: number; content: string }>;
+  };
+  if (!matches) throw new Error("Remote workspace search failed");
+  const results = new Map<string, FileSearchResult>();
+  const prefix = `${normalizeRemotePath(path)}/`;
+  const lower = query.toLowerCase();
+  for (const { file, line, content } of matches) {
+    if (!file.startsWith(prefix)) continue;
+    let result = results.get(file);
+    if (!result) {
+      const name = getRemotePathName(file);
+      result = {
+        path: file,
+        relativePath: file.slice(prefix.length),
+        name,
+        isDirectory: false,
+        matchedName: name.toLowerCase().includes(lower),
+        lineMatches: [],
+      };
+      results.set(file, result);
+    }
+    if (result.lineMatches.length < 20) {
+      result.lineMatches.push({ line, text: content.trim().slice(0, 300) });
+    }
+  }
+  return [...results.values()];
+};
+
+export const searchRemoteWorkspace = async (
+  path: string,
+  query: string,
+  contentOnly: boolean,
+): Promise<FileSearchResult[]> => {
+  if (contentOnly) return searchRemoteContents(path, query);
+  const names = withSshSession(path, (sessionId, root) =>
+    searchRemoteNames(sessionId, path, root, query),
+  );
+  if (query.includes("/")) return names;
+  const [files, contents] = await Promise.allSettled([
+    names,
+    searchRemoteContents(path, query),
+  ]);
+  if (files.status === "rejected") {
+    if (contents.status === "rejected") throw files.reason;
+    return contents.value;
+  }
+  if (contents.status === "rejected") return files.value;
+  const merged = new Map(files.value.map((item) => [item.path, item]));
+  for (const item of contents.value) merged.set(item.path, item);
+  return [...merged.values()];
 };
 
 const normalizeSshAuthMethod = (
@@ -723,14 +808,11 @@ export const registerSshHandlers = (_native: NativeBridge): void => {
           );
         }
 
-        const output = await executeSshCommand(
+        return await searchRemoteNames(
           sessionId,
-          buildRemoteWorkspaceSearchCommand(parsed.remotePath, query.trim()),
-        );
-        return parseRemoteWorkspaceSearchResults(
-          output,
           workspacePath.trim(),
           parsed.remotePath,
+          query.trim(),
         );
       } finally {
         sshConnectionManager.release(profile.profileId);

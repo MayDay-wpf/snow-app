@@ -84,29 +84,21 @@ const getRelativePath = (path: string, rootPath: string): string => {
     : normalizedPath;
 };
 
-/** 解析项目所属关联项目组（合集）的本地成员根；不足两个根时不算关联。 */
 const resolveLinkedProjectDirectories = (
   directories: WorkspaceDirectoryRecord[],
   active: WorkspaceDirectoryRecord | null,
   collections: ProjectCollectionRecord[],
 ): WorkspaceDirectoryRecord[] => {
-  if (!active || active.kind !== "local") {
-    return [];
-  }
+  if (!active) return [];
 
   const collection = collections.find((item) =>
     item.linkedDirectoryIds.includes(active.directoryId),
   );
-  if (!collection) {
-    return [];
-  }
+  if (!collection) return [];
 
   const linkedIds = new Set(collection.linkedDirectoryIds);
   const roots = directories.filter(
-    (directory) =>
-      linkedIds.has(directory.directoryId) &&
-      directory.kind === "local" &&
-      directory.path.trim().length > 0,
+    (directory) => linkedIds.has(directory.directoryId) && directory.path.trim(),
   );
 
   return roots.length > 1 ? roots : [];
@@ -117,12 +109,14 @@ const resolveEntryRoot = (
   roots: WorkspaceDirectoryRecord[],
   entryPath: string,
 ): WorkspaceDirectoryRecord | null => {
-  const target = normalizePath(entryPath).toLowerCase();
+  const comparable = (path: string) =>
+    isSshPath(path) ? normalizePath(path) : normalizePath(path).toLowerCase();
+  const target = comparable(entryPath);
   let matched: WorkspaceDirectoryRecord | null = null;
-  let matchedLength = 0;
+  let matchedLength = -1;
 
   for (const root of roots) {
-    const rootPath = normalizePath(root.path).toLowerCase();
+    const rootPath = comparable(root.path);
     if (
       rootPath.length > matchedLength &&
       (target === rootPath || target.startsWith(`${rootPath}/`))
@@ -173,8 +167,16 @@ type MentionItem =
   | { kind: "plugin"; plugin: PluginMentionOption };
 
 /** `@:` 目录 token：去掉空白字符，避免 @ 查询被空格截断。 */
-const getDirectoryToken = (directory: WorkspaceDirectoryRecord): string =>
-  directory.name.replace(/\s+/g, "") || directory.directoryId;
+const getDirectoryToken = (
+  directory: WorkspaceDirectoryRecord,
+  roots: WorkspaceDirectoryRecord[],
+): string => {
+  const base = (item: WorkspaceDirectoryRecord) =>
+    item.name.replace(/[\s/]+/g, "") || "project";
+  const name = base(directory);
+  const same = roots.filter((item) => base(item).toLowerCase() === name.toLowerCase());
+  return same.length > 1 ? `${name}~${same.indexOf(directory) + 1}` : name;
+};
 
 /** 解析 `@:工作目录/剩余查询`：未带「/」或名称无法解析时仍处于目录选择状态。 */
 const resolveDirectoryScope = (
@@ -193,7 +195,7 @@ const resolveDirectoryScope = (
   const directory =
     slashIndex > 0 && token.length > 0
       ? (directories.find(
-          (item) => getDirectoryToken(item).toLowerCase() === token,
+          (item) => getDirectoryToken(item, directories).toLowerCase() === token,
         ) ?? null)
       : null;
 
@@ -326,9 +328,6 @@ export const FileMentionPopup = forwardRef<
   // `#技能关键词` 进入 Skills 模式：内部用 `!` 前缀表示，避免与文件搜索冲突。
   const isSkillMode = query.trim().startsWith("!");
   const skillQuery = isSkillMode ? query.trim().slice(1).trim() : "";
-  const isContentMode = query.trim().startsWith("@");
-  const contentQuery = isContentMode ? query.trim().slice(1).trim() : "";
-  // 关联项目组（合集）的本地成员根：未关联的项目不提供 `@:目录` 指令。
   const linkedDirectories = useMemo(
     () =>
       resolveLinkedProjectDirectories(
@@ -354,6 +353,8 @@ export const FileMentionPopup = forwardRef<
   // `@:项目/` 显式限定了关联项目组的某个成员：搜索只覆盖该根目录，不再并入
   // 组内其他项目；普通 `@` 搜索保持「一次覆盖关联项目组全部根」的行为。
   const includeLinkedRoots = scopedDirectory ? false : undefined;
+  const isContentMode = searchQuery.startsWith("@");
+  const contentQuery = isContentMode ? searchQuery.slice(1).trim() : "";
   // 关联状态签名：断开关联 / 重新关联后，即使查询词不变也要重算搜索结果，
   // 避免弹窗停留在旧的关联范围上。
   const linkedSignature = useMemo(
@@ -549,7 +550,7 @@ export const FileMentionPopup = forwardRef<
     const isNaturalLanguage = searchQuery.startsWith("?");
     // `#技能关键词` 进入 Skills 模式：内部用 `!` 前缀表示，列出已启用的技能。
     const isSkillMode = rawTrimmed.startsWith("!");
-    const searchKey = `${searchRoot?.directoryId ?? ""}\n${linkedSignature}\n${searchQuery}`;
+    const searchKey = `${searchRoot?.directoryId ?? ""}\n${scopedDirectory ? "single" : linkedSignature}\n${searchQuery}`;
     // 只在真正发起新搜索前替换防抖定时器：依赖变化但查询未变的重跑（如目录
     // 列表异步加载完成刷新了 searchRoot 引用）若取消已排队的搜索，会因去重
     // 而不再重发——@ 后一次性粘贴的查询词就永远不会被搜索。过期的回调由
@@ -614,7 +615,7 @@ export const FileMentionPopup = forwardRef<
       ++loadSeqRef.current;
       setIsLoadingInitial(false);
 
-      if (!searchRoot || isSshPath(searchRoot.path) || !contentQuery) {
+      if (!searchRoot || !contentQuery) {
         ++searchSeqRef.current;
         setIsSearching(false);
         setIsAgentPending(false);
@@ -682,7 +683,7 @@ export const FileMentionPopup = forwardRef<
       setIsLoadingInitial(false);
       const nlQuery = searchQuery.slice(1).trim();
 
-      if (!searchRoot || isSshPath(searchRoot.path) || !nlQuery) {
+      if (!searchRoot || !nlQuery) {
         ++searchSeqRef.current;
         setIsSearching(false);
         setIsAgentPending(false);
@@ -777,16 +778,11 @@ export const FileMentionPopup = forwardRef<
       const endsWithSlash = queryLower.endsWith("/");
 
       try {
-        const results = isSshPath(searchRoot.path)
-          ? await window.snow.searchRemoteWorkspaceFiles(searchRoot.path, {
-              query: searchQuery,
-              listChildren: false,
-            })
-          : await window.snow.searchFiles(
-              searchRoot.path,
-              searchQuery,
-              includeLinkedRoots,
-            );
+        const results = await window.snow.searchFiles(
+          searchRoot.path,
+          searchQuery,
+          includeLinkedRoots,
+        );
 
         if (seq !== searchSeqRef.current) {
           return;
@@ -951,22 +947,20 @@ export const FileMentionPopup = forwardRef<
 
   // 目录模式下的导航目标：保留 @: 前缀，避免把查询回写成普通路径。
   const buildNavigateTarget = useCallback(
-    (relative: string): string => {
-      if (!scopedDirectory) {
-        return relative;
-      }
-      const token = getDirectoryToken(scopedDirectory);
+    (relative: string, directory = scopedDirectory): string => {
+      if (!directory) return relative;
+      const token = getDirectoryToken(directory, linkedDirectories);
       return relative ? `:${token}/${relative}` : `:${token}`;
     },
-    [scopedDirectory],
+    [scopedDirectory, linkedDirectories],
   );
 
   const handleSelectDirectory = useCallback(
     (directory: WorkspaceDirectoryRecord) => {
       textareaRef.current?.focus();
-      onNavigateTo(`:${getDirectoryToken(directory)}`);
+      onNavigateTo(buildNavigateTarget("", directory));
     },
-    [onNavigateTo, textareaRef],
+    [onNavigateTo, textareaRef, buildNavigateTarget],
   );
 
   const handleSelectEntry = useCallback(
@@ -975,10 +969,10 @@ export const FileMentionPopup = forwardRef<
       if (entry.isDirectory) {
         // 恢复输入框焦点与选区，确保父组件能正确回写 @ 路径
         textareaRef.current?.focus();
-        const rootPath = searchRoot?.path ?? "";
-        const rel = getRelativePath(entry.path, rootPath);
-        if (rel && rel !== entry.path) {
-          onNavigateTo(buildNavigateTarget(rel));
+        const owner = scopedDirectory ?? resolveEntryRoot(linkedDirectories, entry.path);
+        const rel = getRelativePath(entry.path, owner?.path ?? searchRoot?.path ?? "");
+        if (rel && rel !== normalizePath(entry.path)) {
+          onNavigateTo(buildNavigateTarget(rel, owner));
         }
         return;
       }
@@ -1004,6 +998,9 @@ export const FileMentionPopup = forwardRef<
       onClose,
       onNavigateTo,
       searchRoot,
+      scopedDirectory,
+      linkedDirectories,
+      textareaRef,
       buildNavigateTarget,
       isContentMode,
     ],
@@ -1157,11 +1154,7 @@ export const FileMentionPopup = forwardRef<
           const item = mentionItems[selectedIndex];
           if (item?.kind === "file" && item.entry.isDirectory) {
             event.preventDefault();
-            const rootPath = searchRoot?.path ?? "";
-            const rel = getRelativePath(item.entry.path, rootPath);
-            if (rel && rel !== item.entry.path) {
-              onNavigateTo(buildNavigateTarget(rel));
-            }
+            handleSelectEntry(item.entry);
             return true;
           }
         }
@@ -1210,7 +1203,7 @@ export const FileMentionPopup = forwardRef<
       onClose,
       pathSegments,
       onNavigateTo,
-      searchRoot,
+      handleSelectEntry,
       buildNavigateTarget,
       scopedDirectory,
       isSkillMode,

@@ -9,6 +9,41 @@ use crate::mcp::tools::{
 /// Explicit child whitelists never inherit parent management or communication.
 /// A request-scoped restricted list remains distinct from a child request.
 pub async fn resolve_request_tools(request: &ResponsesApiRequest) -> Result<Vec<McpTool>> {
+    let mut tools = resolve_request_tools_base(request).await?;
+    append_swarm_tools(request, &mut tools).await;
+    Ok(tools)
+}
+
+/// 蜂群成员（蜂群模式主会话及其子代理）追加看板工具；受限旁路请求不追加。
+async fn append_swarm_tools(request: &ResponsesApiRequest, tools: &mut Vec<McpTool>) {
+    if request.has_allowed_tools() || tools.iter().any(|tool| tool.server_id == "swarm") {
+        return;
+    }
+    let is_sub_agent = request.is_sub_agent_request();
+    let swarm_mode = request.swarm_mode.unwrap_or(false);
+    if !is_sub_agent && !swarm_mode {
+        return;
+    }
+    let conversation_id = request.conversation_id.clone().unwrap_or_default();
+    let member = tokio::task::spawn_blocking(move || {
+        let storage = crate::storage::initialize_app_storage().ok()?;
+        super::swarm::resolve_request_swarm(
+            std::path::Path::new(&storage.database_path),
+            &conversation_id,
+            is_sub_agent,
+            swarm_mode,
+        )
+    })
+    .await
+    .ok()
+    .flatten();
+    if member.is_some() {
+        use crate::mcp::service::McpService;
+        tools.extend(crate::mcp::servers::swarm::SwarmService::new().tools());
+    }
+}
+
+async fn resolve_request_tools_base(request: &ResponsesApiRequest) -> Result<Vec<McpTool>> {
     let analysis_root = request
         .analysis_workspace_root
         .as_deref()

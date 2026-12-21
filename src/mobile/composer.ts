@@ -5,6 +5,7 @@ import type {
 import {
   abortRun,
   discardAttachment,
+  remoteActionsEnabled,
   setGoalTokenBudget,
   setMode,
   setToolCorrection,
@@ -99,9 +100,10 @@ const renderAttachments = (): void => {
     .join("");
   // 发送按钮由附件上传状态控制（排队发送同样需要附件就绪）；
   // 中断按钮的可用性由 renderComposer 按运行状态维护。
-  $<HTMLButtonElement>("actionButton").disabled = attachments.some(
-    (item) => item.status === "uploading",
-  );
+  $<HTMLButtonElement>("actionButton").disabled =
+    !remoteActionsEnabled ||
+    busy ||
+    attachments.some((item) => item.status === "uploading");
 };
 
 const discardAttachmentItem = (item: ComposerAttachment): void => {
@@ -183,6 +185,7 @@ const MODE_IDS: SnowRemoteModeId[] = [
   "lite",
   "worktree",
   "workflow",
+  "swarm",
   "goal",
 ];
 
@@ -200,6 +203,7 @@ const LOCKED_MODE_IDS: readonly SnowRemoteModeId[] = [
   "lite",
   "worktree",
   "workflow",
+  "swarm",
   "goal",
 ];
 
@@ -221,6 +225,8 @@ const modeLabel = (mode: SnowRemoteModeId): string => {
       return t("remote.modes.worktree");
     case "workflow":
       return t("remote.modes.workflow");
+    case "swarm":
+      return t("remote.modes.swarm");
     case "lite":
       return t("remote.modes.lite");
     case "yolo":
@@ -416,10 +422,9 @@ export const renderComposer = (next: SnowRemoteState | null): void => {
   renderReadonlyBar(finishedSession(next));
   // 发送与中断是独立按钮：运行中发送按钮仍可用（消息进入待发送队列，
   // 由桌面端在回合边界自动切入），中断按钮单独显示、互不影响。
-  $<HTMLButtonElement>("actionButton").disabled = false;
   const stop = $<HTMLButtonElement>("stopButton");
   stop.hidden = !next?.isStreaming;
-  stop.disabled = Boolean(next?.isAborting);
+  stop.disabled = !remoteActionsEnabled || Boolean(next?.isAborting);
   renderActionToggles(next);
   renderGoalBudget(next);
   renderAttachments();
@@ -458,6 +463,10 @@ const submit = async (ctx: AppContext): Promise<void> => {
   const text = input.value;
   closeMentionPopup();
   if (busy) return;
+  if (!remoteActionsEnabled) {
+    showNotice(t("remote.connection.wait"), true);
+    return;
+  }
   // 只读会话（已结束的子代理 / 节点）不接受发送：输入区已隐藏，这里兜住
   // 键盘回车等残余入口（桌面端同样会拒绝这类发送）。
   if (finishedSession(latestState)) return;

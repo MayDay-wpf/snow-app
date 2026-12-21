@@ -180,6 +180,10 @@ export type ChatInputProps = {
   isUpdatingWorkflowMode?: boolean;
   onWorkflowModeChange?: (enabled: boolean) => void;
   onRefreshWorkflowMode?: () => Promise<boolean | void>;
+  swarmMode?: boolean;
+  isUpdatingSwarmMode?: boolean;
+  onSwarmModeChange?: (enabled: boolean) => void;
+  onRefreshSwarmMode?: () => Promise<boolean | void>;
   goalModeTokenBudget?: number;
   onGoalModeTokenBudgetChange?: (budget: number) => void;
   autoFormatEnabled?: boolean;
@@ -352,6 +356,10 @@ export type ChatInputViewProps = ChatInputState &
     isUpdatingWorkflowMode: boolean;
     onWorkflowModeChange?: (enabled: boolean) => void;
     onRefreshWorkflowMode?: () => Promise<boolean | void>;
+    swarmMode: boolean;
+    isUpdatingSwarmMode: boolean;
+    onSwarmModeChange?: (enabled: boolean) => void;
+    onRefreshSwarmMode?: () => Promise<boolean | void>;
     goalModeTokenBudget: number;
     onGoalModeTokenBudgetChange?: (budget: number) => void;
     autoFormatEnabled: boolean;

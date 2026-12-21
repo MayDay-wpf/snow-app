@@ -83,6 +83,8 @@ pub fn run_post_schema_migrations(connection: &Connection) -> rusqlite::Result<(
     migrate_system_prompt_scope(connection)?;
     migrate_chat_conversations_modes(connection)?;
     migrate_chat_conversations_workflow_mode(connection)?;
+    add_column_if_missing(connection, "chat_conversations", "swarm_mode", "INTEGER")?;
+    crate::swarm::ensure_swarm_tables(connection)?;
     migrate_chat_conversations_runtime_config(connection)?;
     migrate_chat_conversations_run_stats(connection)?;
     migrate_sub_agent_configs_project_id(connection)?;

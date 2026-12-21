@@ -5,7 +5,15 @@ export const en: Record<string, string> = {
   // Top bar / connection
 
   "remote.topbar.connecting": "Connecting to Snow…",
-  "remote.topbar.secureLan": "Secure local network",
+  "remote.connection.live": "Live",
+  "remote.connection.polling": "Periodic sync",
+  "remote.connection.stale": "Last synced view",
+  "remote.connection.offline": "Connection lost. Reconnecting…",
+  "remote.connection.noNetwork": "Offline. Will reconnect when online.",
+  "remote.connection.retry": "Retry now",
+  "remote.connection.retrying": "Retrying…",
+  "remote.connection.restored": "Reconnected",
+  "remote.connection.wait": "Wait for Snow to reconnect before trying again.",
   "remote.topbar.history": "Chat history",
 
   // Empty states / offline
@@ -186,6 +194,7 @@ export const en: Record<string, string> = {
   "remote.modes.lite": "Lite",
   "remote.modes.worktree": "WorkTree",
   "remote.modes.workflow": "WorkFlow",
+  "remote.modes.swarm": "Swarm",
   "remote.modes.goal": "Goal",
   "remote.modes.goalBudget": "Token Budget",
   "remote.modes.goalBudgetUnlimited": "Unlimited",
@@ -198,6 +207,8 @@ export const en: Record<string, string> = {
     "WorkTree mode active — works in an isolated git branch",
   "remote.modes.workflowDescription":
     "WorkFlow mode active — visually orchestrate multi-node workflows",
+  "remote.modes.swarmDescription":
+    "Swarm mode active — sub-agents split the work and collaborate",
   "remote.modes.goalDescription": "Goal mode active — keeps pursuing the goal",
   "remote.appSettings.sectionTitle": "App",
   "remote.appSettings.toolCorrection": "Auto tool correction",
@@ -419,6 +430,28 @@ export const en: Record<string, string> = {
   // Thread sheet
   "remote.threads.title": "Select conversation",
   "remote.threads.close": "Close",
+  "remote.threads.manage": "Manage chat: {{name}}",
+  "remote.threads.rename": "Rename",
+  "remote.threads.name": "Chat name",
+  "remote.threads.pin": "Pin",
+  "remote.threads.unpin": "Unpin",
+  "remote.threads.pinned": "Pinned",
+  "remote.threads.unpinned": "Unpinned",
+  "remote.threads.renamed": "Chat renamed",
+  "remote.threads.cancel": "Cancel",
+  "remote.threads.save": "Save",
+  "remote.threads.saving": "Saving…",
+  "remote.threads.invalidName":
+    "Enter a valid chat name of up to {{limit}} characters.",
+  "remote.threads.unavailable": "This chat has changed. Refresh and try again.",
+  "remote.threads.saveFailed": "Could not save. Please try again.",
+  "remote.threads.conflictTitle":
+    "Another device just changed this chat — it is now “{{name}}”. Your text is still here; save again to use your name.",
+  "remote.threads.conflictPin":
+    "Another device just changed this chat. It is now {{state}}. Tap the button again if you still want to change it.",
+  "remote.threads.search": "Search loaded chats",
+  "remote.threads.clearSearch": "Clear search",
+  "remote.threads.noResults": "No matches in loaded chats",
   "remote.threads.empty": "No conversations",
   "remote.threads.otherWorkspace": "Other workspace",
   "remote.threads.untitled": "Untitled conversation",

@@ -21,8 +21,7 @@ use tokio::io::AsyncWriteExt;
 use super::super::service::McpService;
 use super::super::tools::McpTool;
 use super::remote_workspace::{
-    execute_remote_workspace_command, is_ssh_path, resolve_remote_project_workspace,
-    RemoteWorkspaceCallback,
+    execute_remote_workspace_command, is_ssh_path, RemoteWorkspaceCallback,
 };
 
 pub mod detached;
@@ -524,11 +523,8 @@ impl BashService {
         sensitive_gate?;
 
         let remote_resolve_started = Instant::now();
-        let remote_working_directory = if is_ssh_path(&working_directory) {
-            Some(working_directory.clone())
-        } else {
-            resolve_remote_project_workspace(project_id).await?
-        };
+        // 工具分发层已按目标根解析路径，不能再按会话项目覆盖关联本地目录。
+        let remote_working_directory = is_ssh_path(&working_directory).then(|| working_directory.clone());
         let remote_resolve_ms = remote_resolve_started.elapsed().as_millis() as u64;
         if let Some(remote_working_directory) = remote_working_directory {
             if detach {

@@ -1,11 +1,13 @@
+use std::collections::HashSet;
 use std::fs;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
+use futures::{stream, StreamExt};
 use napi::bindgen_prelude::*;
 use regex::Regex;
 use serde_json::{json, Value};
@@ -265,6 +267,22 @@ impl McpService for GrepService {
     }
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum GrepMode {
+    Search,
+    Find,
+}
+
+impl GrepMode {
+    fn limit(self, args: &Value) -> usize {
+        let requested = args.get("maxResults").and_then(Value::as_u64).map(|n| n as usize);
+        match self {
+            Self::Search => requested.unwrap_or(DEFAULT_MAX_RESULTS),
+            Self::Find => requested.unwrap_or(DEFAULT_FIND_MAX_RESULTS).clamp(1, MAX_FIND_RESULTS),
+        }
+    }
+}
+
 impl GrepService {
     pub async fn execute_search(
         &self,
@@ -272,255 +290,245 @@ impl GrepService {
         on_remote_workspace_command: &RemoteWorkspaceCallback,
         cancel_token: Option<&CancellationToken>,
     ) -> napi::Result<Value> {
-        // 释义（description）只是面向用户的展示字段，不参与检索逻辑：模型漏填
-        // 时照常执行搜索，由 UI 回退为展示原始正则——只读检索不该因为缺少一句
-        // 解释而失败（schema 仍把 description 列为必填，用于提示模型补齐）。
-        if args
-            .get("path")
-            .and_then(Value::as_str)
-            .is_some_and(is_ssh_path)
-        {
-            return execute_remote_workspace_command(
-                on_remote_workspace_command,
-                "grep-search",
-                args,
-                cancel_token,
-            )
-            .await;
-        }
-
-        self.execute_search_local(args).await
+        self.execute_roots(GrepMode::Search, args, on_remote_workspace_command, cancel_token)
+            .await
     }
 
-    /// 本地路径的 grep 搜索执行体（不含 SSH 远程派发逻辑）。
-    /// 文件搜索 agent 等内部调用方复用此入口执行本地搜索。
-    /// 释义（description）只用于 UI 展示、不参与检索逻辑，缺失时不影响搜索。
-    ///
-    /// `linkedRoots` 为关联项目组（合集）的兄弟根目录：调用方（工具参数解析层）
-    /// 在「针对项目根的整体搜索」时注入，这里逐个搜索并把匹配合并进同一结果，
-    /// 让一次 grep 覆盖关联起来的全部项目。
-    pub async fn execute_search_local(&self, args: &Value) -> napi::Result<Value> {
-        let pattern = args.get("pattern").and_then(Value::as_str).ok_or_else(|| {
-            Error::new(
-                Status::InvalidArg,
-                "pattern is required for tool \"grep-search\"".to_string(),
-            )
-        })?;
-
-        let search_path = expand_home_dir(args.get("path").and_then(Value::as_str).unwrap_or("."));
-
-        let linked_roots: Vec<String> = args
-            .get("linkedRoots")
-            .and_then(Value::as_array)
-            .map(|items| {
-                items
-                    .iter()
-                    .filter_map(Value::as_str)
-                    .map(str::trim)
-                    .filter(|path| !path.is_empty())
-                    .map(expand_home_dir)
-                    .collect()
-            })
-            .unwrap_or_default();
-
-        let file_glob = args
-            .get("fileGlob")
-            .and_then(Value::as_str)
-            .filter(|s| !s.is_empty());
-
-        let options = GrepSearchOptions {
-            pattern: pattern.to_string(),
-            file_glob: file_glob.map(str::to_string),
-            is_regex: args.get("isRegex").and_then(Value::as_bool).unwrap_or(true),
-            case_sensitive: args
-                .get("caseSensitive")
-                .and_then(Value::as_bool)
-                .unwrap_or(true),
-            max_results: args
-                .get("maxResults")
-                .and_then(Value::as_u64)
-                .map(|v| v as usize)
-                .unwrap_or(DEFAULT_MAX_RESULTS),
-        };
-
-        let (backend, output) = run_search_on_path(&options, &search_path).await?;
-        let mut matches = parse_grep_output(&output);
-        let mut raw_output = output;
-        let mut roots_report = vec![json!({
-            "path": search_path,
-            "backend": backend,
-            "totalMatches": matches.len(),
-        })];
-
-        for root in linked_roots {
-            if root == search_path {
-                continue;
-            }
-            match run_search_on_path(&options, &root).await {
-                Ok((root_backend, root_output)) => {
-                    let root_matches = parse_grep_output(&root_output);
-                    roots_report.push(json!({
-                        "path": root,
-                        "backend": root_backend,
-                        "totalMatches": root_matches.len(),
-                    }));
-                    if raw_output.len() < MAX_OUTPUT_LENGTH {
-                        raw_output.push_str(&root_output);
-                    }
-                    matches.extend(root_matches);
-                }
-                // 兄弟根不可读（被移除 / 权限变化）时记录并跳过，不影响主根结果。
-                Err(error) => {
-                    roots_report.push(json!({ "path": root, "error": error.reason }));
-                }
-            }
-        }
-
-        let total_matches = matches.len();
-        let truncated = total_matches > options.max_results;
-        matches.truncate(options.max_results);
-
-        let mut result = json!({
-            "backend": backend,
-            "pattern": options.pattern,
-            "path": search_path,
-            "fileGlob": options.file_glob,
-            "matches": matches,
-            "totalMatches": total_matches,
-            "truncated": truncated,
-            "rawOutput": raw_output.chars().take(MAX_OUTPUT_LENGTH).collect::<String>(),
-        });
-        if roots_report.len() > 1 {
-            result["linkedRoots"] = json!(roots_report);
-        }
-        Ok(result)
-    }
-
-    /// 按 glob 查找文件路径：SSH 工作区转发到远端，否则本地遍历。
     pub async fn execute_find(
         &self,
         args: &Value,
         on_remote_workspace_command: &RemoteWorkspaceCallback,
         cancel_token: Option<&CancellationToken>,
     ) -> napi::Result<Value> {
-        if args
-            .get("path")
-            .and_then(Value::as_str)
-            .is_some_and(is_ssh_path)
-        {
-            return execute_remote_workspace_command(
-                on_remote_workspace_command,
-                "grep-find",
-                args,
-                cancel_token,
-            )
-            .await;
-        }
-
-        self.execute_find_local(args).await
+        self.execute_roots(GrepMode::Find, args, on_remote_workspace_command, cancel_token)
+            .await
     }
 
-    /// 本地 glob 查找执行体（不含 SSH 远程派发逻辑）。
-    /// 释义（description）只面向 UI 展示，缺失时照常查找。
-    pub async fn execute_find_local(&self, args: &Value) -> napi::Result<Value> {
-        let pattern = args
-            .get("pattern")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .ok_or_else(|| {
-                Error::new(
-                    Status::InvalidArg,
-                    "pattern (glob) is required for tool \"grep-find\"".to_string(),
-                )
-            })?
-            .to_string();
-
-        let search_path = expand_home_dir(args.get("path").and_then(Value::as_str).unwrap_or("."));
-
-        let linked_roots: Vec<String> = args
-            .get("linkedRoots")
-            .and_then(Value::as_array)
-            .map(|items| {
-                items
-                    .iter()
-                    .filter_map(Value::as_str)
-                    .map(str::trim)
-                    .filter(|path| !path.is_empty())
-                    .map(expand_home_dir)
-                    .collect()
-            })
-            .unwrap_or_default();
-
-        let max_results = args
-            .get("maxResults")
-            .and_then(Value::as_u64)
-            .map(|value| value as usize)
-            .unwrap_or(DEFAULT_FIND_MAX_RESULTS)
-            .clamp(1, MAX_FIND_RESULTS);
-        // 无损全量：包含重目录与被 .gitignore 忽略的文件（默认关闭）。
-        let search_all = args
-            .get("searchAll")
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
-
-        // 多取一条用于判断是否被截断（后端按上限提前停止，无法知道总数）。
-        let probe_limit = max_results.saturating_add(1);
-        let (backend, mut files) =
-            run_find_on_path(&pattern, &search_path, probe_limit, search_all).await?;
-        let mut roots_report = vec![json!({
-            "path": search_path,
-            "backend": backend,
-            "totalMatches": files.len(),
-        })];
-
-        for root in linked_roots {
-            if root == search_path {
-                continue;
-            }
-            match run_find_on_path(&pattern, &root, probe_limit, search_all).await {
-                Ok((root_backend, root_files)) => {
-                    roots_report.push(json!({
-                        "path": root,
-                        "backend": root_backend,
-                        "totalMatches": root_files.len(),
-                    }));
-                    files.extend(root_files);
-                }
-                // 兄弟根不可读时记录并跳过，不影响主根结果。
-                Err(error) => {
-                    roots_report.push(json!({ "path": root, "error": error.reason }));
-                }
-            }
+    async fn execute_roots(
+        &self,
+        mode: GrepMode,
+        args: &Value,
+        remote: &RemoteWorkspaceCallback,
+        cancel_token: Option<&CancellationToken>,
+    ) -> napi::Result<Value> {
+        let mut base = args.clone();
+        let linked = base.as_object_mut().and_then(|obj| obj.remove("linkedRoots"));
+        let primary = expand_home_dir(args.get("path").and_then(Value::as_str).unwrap_or("."));
+        let mut roots = indexmap::IndexSet::new();
+        roots.insert(primary.clone());
+        if let Some(Value::Array(paths)) = linked {
+            roots.extend(paths.iter().filter_map(Value::as_str).map(str::trim)
+                .filter(|path| !path.is_empty()).map(expand_home_dir));
         }
 
-        // 关联根之间理论上不重叠，防御性去重并保持顺序。
-        let mut seen = std::collections::HashSet::new();
-        files.retain(|file| seen.insert(file.clone()));
+        let multiple = roots.len() > 1;
+        let limit = mode.limit(args);
+        let tasks = roots.into_iter().map(|root| {
+            let mut request = base.clone();
+            if multiple {
+                request["path"] = json!(root);
+                request["workspaceRoot"] = json!(root);
+            }
+            async move {
+                let result = if is_ssh_path(&root) {
+                    if request.get("workspaceRoot").is_none() {
+                        request["workspaceRoot"] = json!(root);
+                    }
+                    let operation = match mode {
+                        GrepMode::Search => "grep-search",
+                        GrepMode::Find => {
+                            request["maxResults"] = json!(limit);
+                            "grep-find"
+                        }
+                    };
+                    execute_remote_workspace_command(remote, operation, &request, cancel_token).await
+                } else {
+                    match mode {
+                        GrepMode::Search => self.execute_search_local(&request).await,
+                        GrepMode::Find => self.execute_find_local(&request).await,
+                    }
+                };
+                (root, result)
+            }
+        });
+        let pending = stream::iter(tasks).buffered(8).collect::<Vec<_>>();
+        let mut results = if let Some(token) = cancel_token {
+            tokio::select! {
+                biased;
+                _ = token.cancelled() => return Err(Error::from_reason("Grep was cancelled")),
+                results = pending => results,
+            }
+        } else {
+            pending.await
+        };
+        if cancel_token.is_some_and(CancellationToken::is_cancelled) {
+            return Err(Error::from_reason("Grep was cancelled"));
+        }
+        if !multiple {
+            return results.remove(0).1;
+        }
+        merge_roots(mode, primary, results, limit)
+    }
 
+    pub async fn execute_search_local(&self, args: &Value) -> napi::Result<Value> {
+        let pattern = args.get("pattern").and_then(Value::as_str).ok_or_else(|| {
+            Error::new(Status::InvalidArg, "pattern is required for tool \"grep-search\"")
+        })?;
+        let search_path = expand_home_dir(args.get("path").and_then(Value::as_str).unwrap_or("."));
+        let options = GrepSearchOptions {
+            pattern: pattern.to_string(),
+            file_glob: args.get("fileGlob").and_then(Value::as_str)
+                .filter(|s| !s.is_empty()).map(str::to_string),
+            is_regex: args.get("isRegex").and_then(Value::as_bool).unwrap_or(true),
+            case_sensitive: args.get("caseSensitive").and_then(Value::as_bool).unwrap_or(true),
+            max_results: GrepMode::Search.limit(args),
+        };
+        let (backend, output) = run_search_on_path(&options, &search_path).await?;
+        let mut matches = parse_grep_output(&output);
+        let total_matches = matches.len();
+        matches.truncate(options.max_results);
+        Ok(json!({
+            "backend": backend,
+            "pattern": options.pattern,
+            "path": search_path,
+            "fileGlob": options.file_glob,
+            "matches": matches,
+            "totalMatches": total_matches,
+            "truncated": total_matches > options.max_results,
+            "rawOutput": output.chars().take(MAX_OUTPUT_LENGTH).collect::<String>(),
+        }))
+    }
+
+    pub async fn execute_find_local(&self, args: &Value) -> napi::Result<Value> {
+        let pattern = args.get("pattern").and_then(Value::as_str).map(str::trim)
+            .filter(|value| !value.is_empty())
+            .ok_or_else(|| Error::new(Status::InvalidArg, "pattern (glob) is required for tool \"grep-find\""))?;
+        let search_path = expand_home_dir(args.get("path").and_then(Value::as_str).unwrap_or("."));
+        let max_results = GrepMode::Find.limit(args);
+        let search_all = args.get("searchAll").and_then(Value::as_bool).unwrap_or(false);
+        let (backend, mut files) =
+            run_find_on_path(pattern, &search_path, max_results + 1, search_all).await?;
+        let mut seen = HashSet::new();
+        files.retain(|file| seen.insert(file.clone()));
         let truncated = files.len() > max_results;
         files.truncate(max_results);
-        // 后端按上限提前停止，真实总数不可知；totalMatches 报告实际返回数量，
-        // 是否还有更多由 truncated 表达。
-        let total_matches = files.len();
-
-        let mut result = json!({
+        Ok(json!({
             "backend": backend,
             "pattern": pattern,
             "path": search_path,
             "searchAll": search_all,
             "files": files,
-            "totalMatches": total_matches,
+            "totalMatches": files.len(),
             "truncated": truncated,
-        });
-        if roots_report.len() > 1 {
-            result["linkedRoots"] = json!(roots_report);
-        }
-        Ok(result)
+        }))
     }
 }
 
-/// 一次本地搜索的参数（跨根复用时保持完全一致的检索条件）。
+// 先均分，再把未用额度返还给仍有结果的根；输出仍按根顺序排列。
+fn root_quotas(sizes: &[usize], mut remaining: usize) -> Vec<usize> {
+    let mut quotas = vec![0; sizes.len()];
+    while remaining > 0 {
+        let active = sizes.iter().zip(&quotas).filter(|(size, used)| size > used).count();
+        if active == 0 {
+            break;
+        }
+        let share = (remaining / active).max(1);
+        for (&size, used) in sizes.iter().zip(&mut quotas) {
+            let take = (size - *used).min(share).min(remaining);
+            *used += take;
+            remaining -= take;
+        }
+    }
+    quotas
+}
+
+fn merge_roots(
+    mode: GrepMode,
+    primary: String,
+    results: Vec<(String, napi::Result<Value>)>,
+    limit: usize,
+) -> napi::Result<Value> {
+    let field = match mode {
+        GrepMode::Search => "matches",
+        GrepMode::Find => "files",
+    };
+    let mut report = Vec::with_capacity(results.len());
+    let mut groups = Vec::new();
+    let mut raw = Vec::new();
+    let mut seen = HashSet::new();
+    let mut total = 0u64;
+    let mut truncated = false;
+    let mut output = None;
+    let mut first_error = None;
+
+    for (root, result) in results {
+        let parsed = result.and_then(|mut value| {
+            if value["success"] != false {
+                if let Some(items) = value.get_mut(field).and_then(Value::as_array_mut) {
+                    let items = std::mem::take(items);
+                    return Ok((value, items));
+                }
+            }
+            let message = value["error"]["message"]
+                .as_str()
+                .or_else(|| value["error"].as_str())
+                .unwrap_or("Invalid grep response");
+            Err(Error::from_reason(message))
+        });
+        let (mut value, mut items) = match parsed {
+            Ok(parsed) => parsed,
+            Err(error) => {
+                report.push(json!({ "path": root, "error": error.reason }));
+                first_error.get_or_insert(error);
+                continue;
+            }
+        };
+        let count = value["totalMatches"].as_u64().unwrap_or(items.len() as u64);
+        report.push(json!({ "path": root, "backend": value["backend"], "totalMatches": count }));
+        total = total.saturating_add(count);
+        truncated |= value["truncated"] == true;
+        if mode == GrepMode::Find {
+            items.retain(|file| seen.insert(file.clone()));
+        } else if let Value::String(mut text) = value["rawOutput"].take() {
+            if !text.is_empty() && !text.ends_with('\n') {
+                text.push('\n');
+            }
+            raw.push(text);
+        }
+        groups.push(items);
+        output.get_or_insert(value);
+    }
+
+    let mut result = output.ok_or_else(|| {
+        first_error.unwrap_or_else(|| Error::from_reason("No searchable roots"))
+    })?;
+    let sizes: Vec<_> = groups.iter().map(Vec::len).collect();
+    let mut merged = Vec::new();
+    for (items, quota) in groups.into_iter().zip(root_quotas(&sizes, limit)) {
+        truncated |= items.len() > quota;
+        merged.extend(items.into_iter().take(quota));
+    }
+    if mode == GrepMode::Find {
+        total = merged.len() as u64;
+    } else {
+        let lengths: Vec<_> = raw.iter().map(|text| text.chars().count()).collect();
+        let mut text = String::new();
+        for (part, quota) in raw.iter().zip(root_quotas(&lengths, MAX_OUTPUT_LENGTH)) {
+            if quota > 0 {
+                text.extend(part.chars().take(quota - 1));
+                text.push('\n');
+            }
+        }
+        result["rawOutput"] = Value::String(text);
+    }
+    result["path"] = Value::String(primary);
+    result[field] = Value::Array(merged);
+    result["totalMatches"] = json!(total);
+    result["truncated"] = Value::Bool(truncated);
+    result["linkedRoots"] = Value::Array(report);
+    Ok(result)
+}
+
 struct GrepSearchOptions {
     pattern: String,
     file_glob: Option<String>,
@@ -664,7 +672,7 @@ async fn run_ripgrep(
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
 
-    let mut child = cmd.spawn().map_err(|e| {
+    let mut child = cmd.kill_on_drop(true).spawn().map_err(|e| {
         Error::new(
             Status::GenericFailure,
             format!("Failed to spawn ripgrep: {e}"),
@@ -754,6 +762,28 @@ async fn run_ripgrep(
 // Native Rust file walker (fallback when ripgrep is unavailable)
 // ---------------------------------------------------------------------------
 
+#[derive(Default)]
+struct CancelWalkOnDrop(Arc<AtomicBool>);
+
+impl Drop for CancelWalkOnDrop {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+}
+
+async fn run_native_walk<T: Send + 'static>(
+    name: &'static str,
+    walk: impl FnOnce(&AtomicBool) -> napi::Result<T> + Send + 'static,
+) -> napi::Result<T> {
+    let guard = CancelWalkOnDrop::default();
+    let flag = Arc::clone(&guard.0);
+    let task = tokio::task::spawn_blocking(move || walk(&flag));
+    tokio::time::timeout(Duration::from_secs(SEARCH_TIMEOUT_SECS), task)
+        .await
+        .map_err(|_| Error::from_reason(format!("native {name} timed out after {SEARCH_TIMEOUT_SECS}s")))?
+        .map_err(|error| Error::from_reason(format!("{name} task failed: {error}")))?
+}
+
 async fn run_native_search(
     pattern: &str,
     path: &str,
@@ -767,28 +797,10 @@ async fn run_native_search(
     let path_buf = PathBuf::from(path);
     let max_lines = max_results.min(500); // Hard cap to avoid huge output.
 
-    let cancelled = Arc::new(AtomicBool::new(false));
-    let cancel_flag = Arc::clone(&cancelled);
-
-    // Run the file walk in a blocking thread to avoid blocking the tokio runtime.
-    let search = tokio::task::spawn_blocking(move || {
-        native_search_sync(&path_buf, &regex, max_lines, &cancel_flag)
-    });
-
-    match tokio::time::timeout(Duration::from_secs(SEARCH_TIMEOUT_SECS), search).await {
-        Ok(Ok(result)) => result,
-        Ok(Err(error)) => Err(Error::new(
-            Status::GenericFailure,
-            format!("Search task failed: {error}"),
-        )),
-        Err(_) => {
-            cancelled.store(true, Ordering::Relaxed);
-            Err(Error::new(
-                Status::GenericFailure,
-                format!("native search timed out after {SEARCH_TIMEOUT_SECS}s"),
-            ))
-        }
-    }
+    run_native_walk("search", move |cancelled| {
+        native_search_sync(&path_buf, &regex, max_lines, cancelled)
+    })
+    .await
 }
 
 fn compile_search_regex(
@@ -1015,7 +1027,7 @@ async fn run_ripgrep_files(
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
 
-    let mut child = cmd.spawn().map_err(|error| {
+    let mut child = cmd.kill_on_drop(true).spawn().map_err(|error| {
         Error::new(
             Status::GenericFailure,
             format!("Failed to spawn ripgrep: {error}"),
@@ -1106,34 +1118,17 @@ async fn run_native_find(
     let match_full_path = pattern.contains('/') || pattern.contains('\\');
     let root = PathBuf::from(path);
 
-    let cancelled = Arc::new(AtomicBool::new(false));
-    let cancel_flag = Arc::clone(&cancelled);
-
-    let find = tokio::task::spawn_blocking(move || {
-        native_find_sync(
+    run_native_walk("find", move |cancelled| {
+        Ok(native_find_sync(
             &root,
             &matcher,
             match_full_path,
             max_results,
             search_all,
-            &cancel_flag,
-        )
-    });
-
-    match tokio::time::timeout(Duration::from_secs(SEARCH_TIMEOUT_SECS), find).await {
-        Ok(Ok(files)) => Ok(files),
-        Ok(Err(error)) => Err(Error::new(
-            Status::GenericFailure,
-            format!("Find task failed: {error}"),
-        )),
-        Err(_) => {
-            cancelled.store(true, Ordering::Relaxed);
-            Err(Error::new(
-                Status::GenericFailure,
-                format!("native find timed out after {SEARCH_TIMEOUT_SECS}s"),
-            ))
-        }
-    }
+            cancelled,
+        ))
+    })
+    .await
 }
 
 fn compile_glob_regex(pattern: &str) -> napi::Result<Regex> {

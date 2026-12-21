@@ -141,6 +141,13 @@ export class SshConnectionManager {
     return Array.from(this.entries.values(), clonePublicState);
   }
 
+  // 只等待工作区已发起的握手，工具本身不新建连接。
+  async retainWhenReady(profileId: string): Promise<SshProfileConnection | null> {
+    const pending = this.entries.get(profileId)?.connectPromise;
+    if (pending) await pending;
+    return this.retain(profileId);
+  }
+
   resolveSessionId(profileIdOrSessionId: string): string | undefined {
     return this.entries.get(profileIdOrSessionId)?.sessionId;
   }

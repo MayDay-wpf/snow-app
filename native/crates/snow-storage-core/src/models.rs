@@ -374,7 +374,7 @@ pub sort_order: i32,
     pub updated_at: String,
 }
 
-/// 关联项目组中的单个成员根目录（本地项目）。
+/// 关联项目根目录，path 为本地绝对路径或完整 SSH URI。
 #[napi(object)]
 pub struct LinkedProjectRoot {
     pub directory_id: String,
@@ -382,7 +382,7 @@ pub struct LinkedProjectRoot {
     pub path: String,
 }
 
-/// 关联项目组：由合集表达的一组本地项目根目录，工具（grep / 文件搜索 /
+/// 关联项目组：由合集表达的一组项目根目录，工具（grep / 文件搜索 /
 /// 系统提示词）把它们当成同一个「统一项目」处理。
 #[napi(object)]
 pub struct LinkedProjectGroup {

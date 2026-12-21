@@ -1,5 +1,42 @@
 # Release Notes
 
+## v0.6.6
+
+### New Features
+
+- **Swarm Mode**: the chat input can now delegate tasks to parallel sub-agents. The swarm board is collapsible and shows posts with topic badges and authorship, supports deleting posts, and renders `swarm-publish` tool calls in a dedicated card.
+- **Mobile Remote Control**: the phone history sheet gains rename, pin, search and load-more; the page keeps its state offline and resumes live updates after reconnect; concurrent desktop/phone edits are validated against the revision that was read, keeping the phone draft on conflict.
+- **Memory Deletion**: filtered memories in the project memory panel can now be deleted.
+
+### Improvements
+
+- Application-level switches (auto-format, tool correction, context fold) are shared as one preference store, improving PlusMenu startup.
+- The sidebar sub-agent list folds to 5 rows while keeping active items visible.
+- Completed background conversations are no longer grouped by time in the sidebar.
+
+### Bug Fixes
+
+- The workspace directory list correctly enters rename editing.
+- The swarm board starts collapsed when opened.
+
+## v0.6.5
+
+### New Features
+
+- **Localized Quote Expansion**: quoted content added from the chat input — text snippets, quotes, selections, file-line and Office selections, and file annotations — expands into localized quoted blocks matching the interface language (English, Simplified Chinese, Traditional Chinese), keeping quoted content distinct from the user's own text. Quoted chips in the input, pending message queue and sent user messages also show a "Quote" badge.
+- **Remote Image and Document Reads over SSH**: the read tool now supports images (`png`, `jpg`, `jpeg`, `gif`, `webp`, `bmp`) and Office/PDF documents on SSH workspaces, downloading remote documents and extracting their text locally in the Rust backend (up to 200 MB).
+- **Configurable Media Paths and Absolute Placeholders**: chat image and media paths resolve against the configurable upload directory, image library directory or database directory; omitted and aged-media placeholders now carry absolute paths so the model can re-read the files later.
+- **Plugin Market "All" Tab and Kind Badges**: the market gains an "All" tab (all official listings, excluding community) and defaults to it, labels entries with panel/OAuth/tool/script kind badges, and keys entries by kind so same-ID plugins no longer collide.
+- **Renderer-Captured Full-Page and Element Screenshots**: full-page and element screenshots are captured in the renderer with the webview restored in `finally`, avoiding Chromium's hidden-scrollbar preference getting stuck after a CDP timeout; viewport screenshots remain CDP, and a new IPC saves renderer screenshot data URLs to disk.
+
+### Improvements
+
+- The workspace sidebar "All projects" entry uses a new three-tone grid icon.
+
+### Bug Fixes
+
+- Opening a completed background session in the workspace is no longer overridden by project-switch auto-select: explicit session navigation and selection-request snapshots suppress auto-select, and conversation panels no longer run main-surface-only behavior.
+
 ## v0.6.4
 
 ### New Features

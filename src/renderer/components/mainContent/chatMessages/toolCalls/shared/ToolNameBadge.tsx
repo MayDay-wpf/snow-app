@@ -24,6 +24,7 @@ import {
   Wrench,
   type LucideIcon,
 } from "lucide-react";
+import { BeeIcon } from "../../../../icons/beeIcon";
 
 export type ToolCategory =
   | "read"
@@ -40,6 +41,7 @@ export type ToolCategory =
   | "agent"
   | "message"
   | "workflow"
+  | "swarm"
   | "lens"
   | "image"
   | "skill"
@@ -65,6 +67,7 @@ const CATEGORY_ICONS: Record<ToolCategory, LucideIcon> = {
   agent: Bot,
   message: SquareArrowRight,
   workflow: SquareKanban,
+  swarm: BeeIcon,
   lens: SquareFunction,
   image: ImageIcon,
   skill: SquareStar,
@@ -95,6 +98,9 @@ export const getToolIcon = (category: ToolCategory): LucideIcon =>
  */
 export const getToolCategory = (toolName: string): ToolCategory => {
   const lower = toolName.toLowerCase();
+  if (lower.startsWith("swarm-")) {
+    return "swarm";
+  }
   if (lower.startsWith("decision-")) {
     return "decision";
   }

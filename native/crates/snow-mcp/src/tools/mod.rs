@@ -46,6 +46,9 @@ use super::servers::remote_workspace::{
 
 pub use snow_tools::{file_tracking, remote_path, result_limit};
 
+mod workspace_paths;
+use workspace_paths::resolve_local_workspace_roots;
+
 mod call;
 mod collect;
 pub mod sensitive_guard;
@@ -913,96 +916,6 @@ fn required_value(value: String, label: &str) -> Result<String> {
     Ok(normalized.to_string())
 }
 
-async fn prepare_remote_workspace_args(
-    tool_full_name: &str,
-    mut args: Value,
-    project_id: Option<&str>,
-) -> napi::Result<(Value, bool)> {
-    let path_fields = remote_workspace_path_fields(tool_full_name);
-    // 首个字段是本次调用的主路径，决定本机 / SSH 通道；其余字段必须落在同一
-    // 工作区（filesystem-copy 同时涉及目标文件与源文件）。
-    let Some(primary_path) = path_fields
-        .first()
-        .and_then(|field| args.get(*field))
-        .and_then(Value::as_str)
-    else {
-        return Ok((args, false));
-    };
-    // Windows 盘符与 UNC 路径属于 App Host（本机）路径，不能拼入 SSH
-    // 工作区；直接走本机通道，由 Electron 在本机读取。
-    if is_windows_absolute_path(primary_path) {
-        return Ok((args, false));
-    }
-    let remote_project_workspace = resolve_remote_project_workspace(project_id).await?;
-    let mut uses_remote_workspace = false;
-
-    for path_field in path_fields {
-        let Some(path) = args.get(*path_field).and_then(Value::as_str) else {
-            continue;
-        };
-        // 本机绝对路径与 SSH 工作区路径混用会让其中一个文件在错误的机器上
-        // 被读写，直接拦截。
-        if is_windows_absolute_path(path) {
-            return Err(Error::new(
-                Status::GenericFailure,
-                format!(
-                    "[BLOCKED] 跨区域操作被拒绝：{path_field}（{path}）是本机路径，与本次调用的其他 SSH 工作区路径混用。同一次调用的所有路径必须位于同一工作区。"
-                ),
-            ));
-        }
-        if is_ssh_path(path) {
-            // ssh:// 路径必须属于当前项目 SSH 工作区，否则是跨区域操作，
-            // 直接拦截，避免缺失 workspaceRoot 时 Electron 抛底层异常。
-            let Some(workspace_path) = remote_project_workspace.as_deref() else {
-                return Err(Error::new(
-                    Status::GenericFailure,
-                    format!(
-                        "[BLOCKED] 跨区域操作被拒绝：{path_field}（{path}）是 SSH 工作区路径，但当前项目不是 SSH 工作区。工具只能访问当前项目工作区内的路径。"
-                    ),
-                ));
-            };
-            let in_workspace = matches!(
-                (
-                    remote_path::normalize_ssh_path(workspace_path),
-                    remote_path::normalize_ssh_path(path),
-                ),
-                (
-                    Some((workspace_authority, workspace_segments)),
-                    Some((candidate_authority, candidate_segments)),
-                ) if workspace_authority == candidate_authority
-                    && remote_path::remote_segments_start_with(
-                        &candidate_segments,
-                        &workspace_segments,
-                    )
-            );
-            if !in_workspace {
-                return Err(Error::new(
-                    Status::GenericFailure,
-                    format!(
-                        "[BLOCKED] 跨区域操作被拒绝：{path} 不属于当前项目的 SSH 工作区（{workspace_path}）。工具只能访问当前项目工作区内的路径。"
-                    ),
-                ));
-            }
-            uses_remote_workspace = true;
-            continue;
-        }
-
-        // 相对路径只在当前项目确实是 SSH 工作区时才解析到远端。
-        let Some(workspace_path) = remote_project_workspace.as_deref() else {
-            continue;
-        };
-        args[*path_field] = Value::String(resolve_remote_workspace_path(workspace_path, path));
-        uses_remote_workspace = true;
-    }
-
-    if uses_remote_workspace {
-        if let Some(workspace_path) = remote_project_workspace.as_deref() {
-            args["workspaceRoot"] = Value::String(workspace_path.to_string());
-        }
-    }
-    Ok((args, uses_remote_workspace))
-}
-
 fn remote_workspace_path_fields(tool_full_name: &str) -> &'static [&'static str] {
     match tool_full_name {
         "filesystem-read"
@@ -1020,7 +933,7 @@ fn remote_workspace_path_fields(tool_full_name: &str) -> &'static [&'static str]
 /// 解析 project_id 对应的本地（非 SSH）工作区根目录。
 /// 通过应用数据库中的 workspace_directories 表查询该项目的本地根路径。
 /// 数据库访问放在 Tokio 阻塞池中执行，避免阻塞 N-API 异步运行时。
-/// SSH 工作区不在此处理，由 prepare_remote_workspace_args 统一路由到远端。
+/// SSH 工作区由 workspace_paths 统一路由。
 pub(crate) async fn resolve_local_project_root(
     project_id: Option<&str>,
 ) -> napi::Result<Option<String>> {
@@ -1081,159 +994,6 @@ async fn default_bash_working_directory(
     Ok(args)
 }
 
-/// 将本地 filesystem / grep 工具的相对路径解析到当前项目根目录。
-/// 当 AI 以 "."、"./src"、"src/main.ts" 等相对路径调用工具时，避免路径被
-/// Rust 解析为 Electron 进程的工作目录（通常并非项目根目录）。grep 未提供 path
-/// 时也应默认搜索项目根目录，而不是 Electron 进程目录。
-/// 绝对路径、SSH 路径或无法解析出项目根目录时保持原样。
-///
-/// grep 在项目根上整体搜索时额外注入关联项目组（合集）的兄弟根目录
-/// （`linkedRoots`），让一次搜索覆盖组内全部项目；限定子目录时保持单根。
-async fn resolve_local_workspace_args(
-    tool_full_name: &str,
-    mut args: Value,
-    project_id: Option<&str>,
-) -> napi::Result<Value> {
-    let (path_field, default_to_workspace) = match tool_full_name {
-        "grep-search" | "grep-find" => ("path", true),
-        name if name.starts_with("filesystem-") => ("filePath", false),
-        _ => return Ok(args),
-    };
-
-    let requested_path = args
-        .get(path_field)
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|path| !path.is_empty())
-        .map(str::to_string);
-    let Some(requested_path) =
-        requested_path.or_else(|| default_to_workspace.then(|| ".".to_string()))
-    else {
-        return Ok(args);
-    };
-    if is_ssh_path(&requested_path) {
-        return Ok(args);
-    }
-
-    // 主目录写法（`~/.snowapp/docs/...`，内置文档与技能普遍如此记录路径）先展开为
-    // 绝对路径：否则会被当作相对路径拼到项目根下，得到 `<项目根>/~/.snowapp/...`，
-    // 而下游的 `~` 展开（只识别开头字符）此时已不生效，最终报「找不到指定路径」。
-    let requested_path = {
-        let expanded = crate::utils::paths::expand_home_dir(&requested_path);
-        if expanded != requested_path {
-            args[path_field] = Value::String(expanded.clone());
-        }
-        expanded
-    };
-
-    // 绝对路径本身无需重写，但 grep / find 直接指向项目根时仍要覆盖关联项目组；
-    // 其余绝对路径调用（filesystem-read 等）保持原样、省掉一次项目根解析。
-    if Path::new(&requested_path).is_absolute() {
-        let searches_project_root =
-            tool_full_name == "grep-search" || tool_full_name == "grep-find";
-        let project_root = if searches_project_root {
-            resolve_local_project_root(project_id).await?
-        } else {
-            None
-        };
-        if searches_project_root
-            && project_root
-                .as_deref()
-                .is_some_and(|root| paths_equal_ignore_case(&requested_path, root))
-        {
-            inject_linked_project_roots(&mut args, project_id, &requested_path).await?;
-        }
-        return Ok(args);
-    }
-
-    let Some(project_root) = resolve_local_project_root(project_id).await? else {
-        return Ok(args);
-    };
-    let resolved = if requested_path == "." {
-        project_root.clone()
-    } else {
-        Path::new(&project_root)
-            .join(&requested_path)
-            .to_string_lossy()
-            .to_string()
-    };
-    let searches_whole_project = (tool_full_name == "grep-search"
-        || tool_full_name == "grep-find")
-        && paths_equal_ignore_case(&resolved, &project_root);
-    args[path_field] = Value::String(resolved);
-    if searches_whole_project {
-        inject_linked_project_roots(&mut args, project_id, &project_root).await?;
-    }
-    Ok(args)
-}
-
-/// 路径比较：Windows 下大小写不敏感（磁盘路径），尾部分隔符不影响相等判定。
-fn paths_equal_ignore_case(left: &str, right: &str) -> bool {
-    let trim = |value: &str| value.trim_end_matches(['/', '\\']).to_string();
-    trim(left).eq_ignore_ascii_case(&trim(right))
-}
-
-/// grep 针对项目根的整体搜索：把关联项目组（合集）中的兄弟根目录写入
-/// `linkedRoots`，由 GrepService 一次覆盖全部根。未关联项目保持原样。
-async fn inject_linked_project_roots(
-    args: &mut Value,
-    project_id: Option<&str>,
-    current_root: &str,
-) -> napi::Result<()> {
-    let Some(project_id) = project_id.map(str::trim).filter(|value| !value.is_empty()) else {
-        return Ok(());
-    };
-    let project_id = project_id.to_string();
-
-    let group = tokio::task::spawn_blocking(move || {
-        let storage_info = crate::storage::initialize_app_storage()?;
-        let database_path = std::path::PathBuf::from(storage_info.database_path);
-        crate::storage::services::project_collections::resolve_linked_project_roots(
-            &database_path,
-            &project_id,
-        )
-    })
-    .await
-    .map_err(|error| {
-        Error::new(
-            Status::GenericFailure,
-            format!("Failed to resolve linked project roots: {error}"),
-        )
-    })??;
-
-    let Some(group) = group else {
-        return Ok(());
-    };
-
-    let sibling_roots: Vec<String> = group
-        .roots
-        .iter()
-        .filter(|root| {
-            !is_ssh_path(&root.path) && !paths_equal_ignore_case(&root.path, current_root)
-        })
-        .map(|root| root.path.clone())
-        .collect();
-
-    if sibling_roots.is_empty() {
-        return Ok(());
-    }
-    args["linkedRoots"] = serde_json::json!(sibling_roots);
-    Ok(())
-}
-
-/// 本地工作区根目录：项目根 + 关联项目组的兄弟根；SSH 或无项目时为空。
-async fn resolve_local_workspace_roots(project_id: Option<&str>) -> napi::Result<Vec<String>> {
-    let Some(project_root) = resolve_local_project_root(project_id).await? else {
-        return Ok(Vec::new());
-    };
-    let mut probe = serde_json::json!({});
-    inject_linked_project_roots(&mut probe, project_id, &project_root).await?;
-    let mut roots = vec![project_root];
-    if let Some(siblings) = probe.get("linkedRoots").and_then(Value::as_array) {
-        roots.extend(siblings.iter().filter_map(Value::as_str).map(str::to_string));
-    }
-    Ok(roots)
-}
 
 fn parse_tool_args(tool_full_name: &str, args_json: &str) -> napi::Result<Value> {
     serde_json::from_str(args_json).map_err(|error| {

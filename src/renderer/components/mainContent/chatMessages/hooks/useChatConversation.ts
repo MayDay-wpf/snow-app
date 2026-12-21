@@ -330,6 +330,8 @@ export const useChatConversation = (
   const [isUpdatingWorktreeMode, setIsUpdatingWorktreeMode] = useState(false);
   const [workflowMode, setWorkflowModeState] = useState(false);
   const [isUpdatingWorkflowMode, setIsUpdatingWorkflowMode] = useState(false);
+  const [swarmMode, setSwarmModeState] = useState(false);
+  const [isUpdatingSwarmMode, setIsUpdatingSwarmMode] = useState(false);
   const [goalModeTokenBudget, setGoalModeTokenBudgetState] = useState(2000000);
   const [pendingWorktreeId, setPendingWorktreeIdState] = useState<
     string | null
@@ -491,6 +493,7 @@ export const useChatConversation = (
   const goalModeRef = useRef(goalMode);
   const worktreeModeRef = useRef(worktreeMode);
   const workflowModeRef = useRef(workflowMode);
+  const swarmModeRef = useRef(swarmMode);
   // Neutral Goal/WorkTree/WorkFlow Mode defaults for cold (never-toggled)
   // conversations. These modes are strictly per-conversation: toggles write
   // only the active session's ref and its per-conversation DB record, never
@@ -500,6 +503,7 @@ export const useChatConversation = (
     goalMode: false,
     worktreeMode: false,
     workflowMode: false,
+    swarmMode: false,
     goalModeTokenBudget: 2000000,
   });
 
@@ -545,6 +549,8 @@ export const useChatConversation = (
       setPendingWorktreeIdState(null);
       workflowModeRef.current = false;
       setWorkflowModeState(false);
+      swarmModeRef.current = false;
+      setSwarmModeState(false);
       setGoalModeTokenBudgetState(2000000);
     }
   }, [
@@ -776,6 +782,7 @@ export const useChatConversation = (
   goalModeRef.current = goalMode;
   worktreeModeRef.current = worktreeMode;
   workflowModeRef.current = workflowMode;
+  swarmModeRef.current = swarmMode;
 
   // --- Pause controller ---
   // Per-session pause flags. When paused, the agent loop awaits the
@@ -871,6 +878,8 @@ export const useChatConversation = (
     isUpdatingWorktreeMode,
     workflowMode,
     isUpdatingWorkflowMode,
+    swarmMode,
+    isUpdatingSwarmMode,
     goalModeTokenBudget,
     pendingWorktreeId,
     setPendingWorktreeId,
@@ -911,6 +920,7 @@ export const useChatConversation = (
     worktreeModeRef,
     pendingWorktreeIdRef,
     workflowModeRef,
+    swarmModeRef,
     globalModeDefaultsRef,
     alwaysApprovedToolsRef,
     pendingToolAuthorizationRef,
@@ -948,6 +958,8 @@ export const useChatConversation = (
     setIsUpdatingWorktreeMode,
     setWorkflowModeState,
     setIsUpdatingWorkflowMode,
+    setSwarmModeState,
+    setIsUpdatingSwarmMode,
     setGoalModeTokenBudgetState,
     setPendingToolAuthorizations,
     setActivePendingMessages,
@@ -1373,6 +1385,7 @@ export const useChatConversation = (
         worktreeId: ref?.worktreeId ?? null,
         goalMode: ref?.goalMode ?? false,
         workflowMode: ref?.workflowMode ?? false,
+        swarmMode: ref?.swarmMode ?? false,
         goalModeTokenBudget:
           ref?.goalModeTokenBudget ??
           ctx.globalModeDefaultsRef.current.goalModeTokenBudget,
@@ -1612,6 +1625,7 @@ export const useChatConversation = (
       // 当前视图会话 key（真实 id 或新会话槽位 key）：远控通道用它定位
       // “所见 pending 队列”的真实归属（含槽位→真实会话迁移的解析）。
       activeSessionKeyRef,
+      selectionRequestIdRef,
       // 待发送队列存储（会话 key -> 队列）：远控通道在操作失败时据此输出
       // 现场摘要（诊断用）。
       pendingQueueRef,
@@ -1735,6 +1749,10 @@ export const useChatConversation = (
       isUpdatingWorkflowMode,
       setWorkflowMode: toolAuthApi.setWorkflowMode,
       refreshWorkflowMode: toolAuthApi.refreshWorkflowMode,
+      swarmMode,
+      isUpdatingSwarmMode,
+      setSwarmMode: toolAuthApi.setSwarmMode,
+      refreshSwarmMode: toolAuthApi.refreshSwarmMode,
       goalModeTokenBudget,
       setGoalModeTokenBudget: toolAuthApi.setGoalModeTokenBudget,
       refreshGoalModeTokenBudget: toolAuthApi.refreshGoalModeTokenBudget,
@@ -1766,6 +1784,7 @@ export const useChatConversation = (
       upsertedConversation,
       pendingToRealConversationIdRef,
       activeSessionKeyRef,
+      selectionRequestIdRef,
       pendingQueueRef,
       subAgentSessionEvents,
       fileChangeStats,
@@ -1810,6 +1829,8 @@ export const useChatConversation = (
       isUpdatingWorktreeMode,
       workflowMode,
       isUpdatingWorkflowMode,
+      swarmMode,
+      isUpdatingSwarmMode,
       goalModeTokenBudget,
       pendingWorktreeId,
       worktreeModeNotice,
@@ -1865,6 +1886,8 @@ export const useChatConversation = (
       toolAuthApi.refreshWorktreeMode,
       toolAuthApi.setWorkflowMode,
       toolAuthApi.refreshWorkflowMode,
+      toolAuthApi.setSwarmMode,
+      toolAuthApi.refreshSwarmMode,
       toolAuthApi.setGoalModeTokenBudget,
       toolAuthApi.refreshGoalModeTokenBudget,
       approveToolAuthorization,

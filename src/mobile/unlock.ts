@@ -110,6 +110,7 @@ export const showUnlock = (message?: string): void => {
   if (message !== undefined) setError(message);
   if (visible) return;
   visible = true;
+  $("mobileApp").inert = true;
   $("unlockOverlay").classList.add("open");
   window.setTimeout(() => {
     if (visible && !submitting) $<HTMLInputElement>("unlockInput").focus();
@@ -122,6 +123,7 @@ export const hideUnlock = (): void => {
   if (!visible) return;
   visible = false;
   setError("");
+  $("mobileApp").inert = false;
   $("unlockOverlay").classList.remove("open");
 };
 

@@ -300,6 +300,7 @@ pub(crate) async fn build_builtin_system_prompt(
     let character_card_section = if request.goal_mode
         || request.workflow_mode
         || request.worktree_mode
+        || request.swarm_mode
         || request.is_sub_agent
     {
         String::new()
@@ -312,7 +313,7 @@ pub(crate) async fn build_builtin_system_prompt(
         format!("{system_prompt}\n\n{character_card_section}")
     };
     // 关联项目组章节（2026-10-02，仿 imagegen / Project Memory 方案 B）：
-    // 项目属于「关联项目组」（合集收纳的 ≥ 2 个本地目录）时，注入组名与全部
+    // 项目属于「关联项目组」时，注入组名与全部
     // 根目录，声明 grep / 文件搜索把组内目录当成同一个统一项目。WorkTree 模式
     // 运行在单一工作树上，不注入。查询失败静默降级为空串。
     let linked_projects_section = if request.worktree_mode {
@@ -666,6 +667,20 @@ pub async fn prepare_context_request(
         role.as_ref(),
     )
     .await;
+    // 蜂群模式：主会话追加编排章节，所属子代理追加成员章节。
+    let swarm_scope = super::swarm::resolve_request_swarm(
+        request.database_path,
+        &conversation_id,
+        request.is_sub_agent,
+        request.swarm_mode,
+    );
+    let system_prompt = match swarm_scope.as_ref() {
+        Some(scope) if scope.is_sub_agent => {
+            format!("{system_prompt}\n\n{}", super::swarm::SUB_AGENT_SWARM_SECTION)
+        }
+        Some(_) => format!("{system_prompt}\n\n{}", super::swarm::MAIN_SWARM_SECTION),
+        None => system_prompt,
+    };
     // Rebuilt for every actual request (including post-compaction/restart); it is
     // injected as host facts with the request, never an acknowledgement or a task
     // authorization.
@@ -742,6 +757,14 @@ pub async fn prepare_context_request(
     let host_facts_persisted = !request.context_compaction && !request.retry_failed_response;
     if host_facts_persisted {
         let mut host_facts: Vec<String> = ledger.into_iter().collect();
+        // 蜂群看板推送：读取并推进本会话的未读游标。
+        if let Some(scope) = swarm_scope.as_ref() {
+            host_facts.extend(super::swarm::take_updates_section(
+                request.database_path,
+                &conversation_id,
+                scope,
+            ));
+        }
         host_facts.extend(tail_instructions);
         if !host_facts.is_empty() {
             let content = format!("{HOST_FACTS_MARKER}\n\n{}", host_facts.join("\n\n"));

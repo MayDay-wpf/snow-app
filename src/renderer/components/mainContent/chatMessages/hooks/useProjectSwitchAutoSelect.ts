@@ -2,8 +2,10 @@ import { useEffect, useRef } from "react";
 
 import type { ChatConversationRecord } from "../../../../../preload";
 import { parseDbTimestamp } from "../../../sidebar/mainSidebar/chatTimeGroup";
+import { isExplicitSessionOpen } from "../../../../workspace/explicitSessionNavigation";
 import type {
   ConversationSessionState,
+  RefValue,
   TokenUsage,
   UseChatConversationResult,
 } from "../utils/conversationTypes";
@@ -18,6 +20,11 @@ type UseProjectSwitchAutoSelectParams = {
   attentionRequiredConversationIds: Set<string>;
   handleSelectConversation: UseChatConversationResult["handleSelectConversation"];
   handleNewChat: UseChatConversationResult["handleNewChat"];
+  /**
+   * 显式选择 / 新建会话的请求序号 ref：自动选中期间若发生变化，说明已有
+   * 显式动作发生，必须放弃本次自动选中，避免覆盖显式打开的目标会话。
+   */
+  selectionRequestIdRef: RefValue<number>;
   /**
    * false = 不参与自动选中（会话面板：绑定的会话不随主视图项目切换）。
    * 缺省 true，即主聊天视图的原有行为。
@@ -47,6 +54,7 @@ export const useProjectSwitchAutoSelect = ({
   attentionRequiredConversationIds,
   handleSelectConversation,
   handleNewChat,
+  selectionRequestIdRef,
   enabled = true,
 }: UseProjectSwitchAutoSelectParams): void => {
   const requestIdRef = useRef(0);
@@ -73,8 +81,20 @@ export const useProjectSwitchAutoSelect = ({
     if (!targetDirectoryId) {
       return;
     }
+    // 显式会话导航（工作台打开指定会话 / 切换标签）在途：本次不参与自动选中，
+    // 避免与显式打开并发、把刚打开的会话覆盖成新建会话或其它运行中会话。
+    if (isExplicitSessionOpen(targetDirectoryId)) {
+      return;
+    }
+    const initialSelectionRequestId = selectionRequestIdRef.current;
+    const hasExternalSelection = (): boolean =>
+      selectionRequestIdRef.current !== initialSelectionRequestId;
     const requestId = ++requestIdRef.current;
     const isCurrentRequest = (): boolean => requestId === requestIdRef.current;
+    const shouldAbort = (): boolean =>
+      !isCurrentRequest() ||
+      hasExternalSelection() ||
+      isExplicitSessionOpen(targetDirectoryId);
 
     const resolveConversationDirectoryId = async (
       conversationId: string,
@@ -163,21 +183,24 @@ export const useProjectSwitchAutoSelect = ({
     };
 
     const run = async (): Promise<void> => {
+      if (shouldAbort()) {
+        return;
+      }
       if (await shouldKeepDisplayedConversation()) {
         return;
       }
-      if (!isCurrentRequest()) {
+      if (shouldAbort()) {
         return;
       }
 
       const candidates = await resolveRunningCandidates();
-      if (!isCurrentRequest()) {
+      if (shouldAbort()) {
         return;
       }
       if (await shouldKeepDisplayedConversation()) {
         return;
       }
-      if (!isCurrentRequest()) {
+      if (shouldAbort()) {
         return;
       }
       if (newChatRequestedRef.current) {
@@ -186,10 +209,16 @@ export const useProjectSwitchAutoSelect = ({
 
       const target = candidates[0];
       if (!target) {
+        if (shouldAbort()) {
+          return;
+        }
         handleNewChatRef.current();
         return;
       }
 
+      if (shouldAbort()) {
+        return;
+      }
       const record = target.record;
       await handleSelectConversationRef.current(
         target.conversationId,

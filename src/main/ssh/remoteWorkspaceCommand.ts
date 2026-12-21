@@ -12,6 +12,7 @@ import {
   executeSshCommand,
   isSshPathWithinRoot,
   listSshDirectory,
+  assertSshReadBoundary,
   parseSshUrl,
   readSshFile,
   readSshFileWithVersion,
@@ -243,7 +244,7 @@ export const withSshSession = async <T>(
   options?: { signal?: AbortSignal },
 ): Promise<T> => {
   const parsedPath = parseSshUrl(workspacePath);
-  const profile = sshConnectionManager.retain(
+  const profile = await sshConnectionManager.retainWhenReady(
     getSshWorkspaceProfileId(workspacePath),
   );
   if (!profile?.sessionId) {
@@ -3306,6 +3307,24 @@ const dispatchRemoteWorkspaceOperation = async (
   args: RemoteWorkspaceCommandArgs,
   signal?: AbortSignal,
 ): Promise<Record<string, unknown>> => {
+  if (args.workspaceRoot) {
+    const readTarget =
+      operation === "grep-search" || operation === "grep-find"
+        ? args.path
+        : operation === "filesystem-read" || operation === "filesystem-replace_edit"
+          ? args.filePath
+          : operation === "filesystem-copy"
+            ? args.sourceFilePath
+            : undefined;
+    if (typeof readTarget === "string" && readTarget !== args.workspaceRoot) {
+      const root = resolveAuthorizedWorkspaceRoot(readTarget, args.workspaceRoot);
+      await withSshSession(
+        readTarget,
+        (sessionId, path) => assertSshReadBoundary(sessionId, path, root, signal),
+        { signal },
+      );
+    }
+  }
   switch (operation) {
     case "filesystem-read":
       return executeFilesystemRead(args, signal);

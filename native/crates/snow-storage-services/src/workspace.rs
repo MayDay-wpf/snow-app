@@ -279,9 +279,7 @@ pub fn copy_files_into_directory(
     )
 }
 
-/// 文件名 / 内容搜索。项目属于关联项目组时，搜索覆盖组内所有根目录：
-/// 兄弟根的相对路径带上「目录名/」前缀，主根结果保持相对路径不变。
-/// `linked=false`（如 `@:项目/` 显式限定某个成员）时只搜索给定根目录。
+/// 手机端同步入口只处理本地目录。
 pub fn search_files(
     root_dir: String,
     query: String,
@@ -300,21 +298,23 @@ pub fn search_files(
     services::fs_explorer::search_files_linked(&root_dir, &query, &linked_roots)
 }
 
-pub fn search_file_contents(
+pub async fn search_workspace_files(
     root_dir: String,
     query: String,
     linked: bool,
+    content_only: bool,
 ) -> Result<Vec<services::fs_explorer::FileSearchResult>> {
-    let linked_roots = if linked {
-        resolve_linked_project_roots_for_path(root_dir.clone()).unwrap_or_default()
+    let roots = if linked {
+        let path = root_dir.clone();
+        tokio::task::spawn_blocking(move || resolve_linked_project_roots_for_path(path))
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .unwrap_or_default()
     } else {
         Vec::new()
     };
-
-    if linked_roots.is_empty() {
-        return services::fs_explorer::search_file_contents(&root_dir, &query);
-    }
-    services::fs_explorer::search_file_contents_linked(&root_dir, &query, &linked_roots)
+    services::fs_explorer::search_workspace_roots(root_dir, query, roots, content_only).await
 }
 
 pub fn read_file_content(file_path: String) -> Result<services::fs_explorer::FileContentResult> {

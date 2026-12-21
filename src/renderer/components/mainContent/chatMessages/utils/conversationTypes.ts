@@ -497,6 +497,8 @@ export type ConversationSessionRef = {
   startedInBackground?: boolean;
   /** Whether WorkFlow Mode was active when this session was last used. */
   workflowMode: boolean;
+  /** 蜂群模式（会话级，与 goal/workflow 互斥）。 */
+  swarmMode: boolean;
   /** Whether Goal Mode was active when this session was last used. */
   goalMode: boolean;
   /** Goal Mode token budget in effect for this session (per-conversation
@@ -526,6 +528,7 @@ export type GlobalModeDefaults = {
   goalMode: boolean;
   worktreeMode: boolean;
   workflowMode: boolean;
+  swarmMode: boolean;
   goalModeTokenBudget: number;
 };
 
@@ -556,6 +559,7 @@ export type RollbackConversationState = ConversationInputRuntimeState & {
   goalMode: boolean;
   worktreeMode: boolean;
   workflowMode: boolean;
+  swarmMode: boolean;
   goalModeTokenBudget: number;
 };
 
@@ -859,6 +863,8 @@ export type ConversationContextValue = {
   isUpdatingWorktreeMode: boolean;
   workflowMode: boolean;
   isUpdatingWorkflowMode: boolean;
+  swarmMode: boolean;
+  isUpdatingSwarmMode: boolean;
   goalModeTokenBudget: number;
   /** 无会话时预选的 WorkTree ID，新会话发送首条消息时自动完成绑定。 */
   pendingWorktreeId: string | null;
@@ -954,6 +960,7 @@ export type ConversationContextValue = {
   worktreeModeRef: RefValue<boolean>;
   pendingWorktreeIdRef: RefValue<string | null>;
   workflowModeRef: RefValue<boolean>;
+  swarmModeRef: RefValue<boolean>;
   /** Global Goal/WorkTree/WorkFlow Mode defaults (persisted settings). New and
    *  never-configured conversations inherit these; switches never write them. */
   globalModeDefaultsRef: RefValue<GlobalModeDefaults>;
@@ -1015,6 +1022,8 @@ export type ConversationContextValue = {
   setIsUpdatingWorktreeMode: Dispatch<SetStateAction<boolean>>;
   setWorkflowModeState: Dispatch<SetStateAction<boolean>>;
   setIsUpdatingWorkflowMode: Dispatch<SetStateAction<boolean>>;
+  setSwarmModeState: Dispatch<SetStateAction<boolean>>;
+  setIsUpdatingSwarmMode: Dispatch<SetStateAction<boolean>>;
   setGoalModeTokenBudgetState: Dispatch<SetStateAction<number>>;
   setPendingToolAuthorizations: Dispatch<SetStateAction<ToolCallInfo[]>>;
   setActivePendingMessages: Dispatch<SetStateAction<string[]>>;
@@ -1079,6 +1088,7 @@ export type SessionRuntimeSnapshot = {
   worktreeId: string | null | undefined;
   goalMode: boolean;
   workflowMode: boolean;
+  swarmMode: boolean;
   goalModeTokenBudget: number;
   checkpointIds: string[];
   isSending: boolean;
@@ -1101,6 +1111,8 @@ export type UseChatConversationResult = {
   /** 当前视图会话 key（真实 id 或新会话槽位 key；随 setActiveId 更新）。
    *  远控通道用它定位“所见 pending 队列”的真实归属（含槽位迁移解析）。 */
   activeSessionKeyRef: RefValue<string | undefined>;
+  /** 显式选择/新建会话的请求序号：自动选中据此识别期间是否发生过显式选择。 */
+  selectionRequestIdRef: RefValue<number>;
   /** 待发送队列存储（会话 key -> 队列）：远控通道在操作失败时据此输出
    *  现场摘要（诊断用）。 */
   pendingQueueRef: RefValue<Map<string, PendingQueueItem[]>>;
@@ -1339,6 +1351,10 @@ export type UseChatConversationResult = {
   isUpdatingWorkflowMode: boolean;
   setWorkflowMode: (enabled: boolean, sessionKey?: string) => Promise<void>;
   refreshWorkflowMode: (sessionKey?: string) => Promise<boolean>;
+  swarmMode: boolean;
+  isUpdatingSwarmMode: boolean;
+  setSwarmMode: (enabled: boolean, sessionKey?: string) => Promise<void>;
+  refreshSwarmMode: (sessionKey?: string) => Promise<boolean>;
   goalModeTokenBudget: number;
   setGoalModeTokenBudget: (
     budget: number,

@@ -165,6 +165,8 @@ const normalizeResponsesApiRequest = (value: unknown): ResponsesApiRequest => {
       typeof source.workflowMode === "boolean"
         ? source.workflowMode
         : undefined,
+    swarmMode:
+      typeof source.swarmMode === "boolean" ? source.swarmMode : undefined,
     executionWorkspaceRoot:
       typeof source.executionWorkspaceRoot === "string" &&
       source.executionWorkspaceRoot.trim()

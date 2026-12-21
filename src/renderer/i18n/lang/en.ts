@@ -854,6 +854,8 @@ export const en = {
   "memory.clearConfirm":
     "Permanently delete ALL {{count}} memories of this project? This cannot be undone.",
   "memory.clearGlobal": "Clear cross-project memories",
+  "memory.clearFiltered": "Delete filtered memories",
+  "memory.clearFilteredConfirm": "Permanently delete all {{count}} memories matching the current filters? This cannot be undone.",
   "memory.clearGlobalConfirm":
     "Permanently delete ALL {{count}} cross-project memories? They will no longer be injected into any project. This cannot be undone.",
   "memory.promoteToGlobal": "Promote to cross-project",
@@ -924,6 +926,12 @@ export const en = {
   "sidebar.archivedChatDeleteMatchedConfirm":
     'Permanently delete all {{count}} archived conversations matching "{{keyword}}"? This cannot be undone.',
   "sidebar.subAgent": "Sub-agent",
+  "sidebar.subAgentList.showMore": "Show {{count}} more",
+  "sidebar.subAgentList.showFewer": "Show fewer",
+  "sidebar.subAgentList.total": "{{count}} sub-agents in total",
+  "sidebar.toggleConversationTree": "Toggle sub-agents and workflow nodes",
+  "sidebar.toggleConversationTreeWithCount":
+    "Toggle sub-agents and workflow nodes ({{count}} sub-agents)",
   "sidebar.workflowNode": "Workflow node",
   "sidebar.workflowMode": "Workflow mode",
   "chat.greetingWithProject": "What would you like to work on in {{name}}?",
@@ -1930,6 +1938,12 @@ export const en = {
   "toolCall.appControl.blockedPatternsOperation.add": "Add rules",
   "toolCall.appControl.blockedPatternsOperation.remove": "Remove rules",
   "toolCall.appControl.blockedPatternsOperation.replace": "Replace rules",
+  "toolCall.swarm.published": "Published",
+  "toolCall.swarm.publishedPost": "Published as post #{{id}}",
+  "toolCall.swarm.error.noConversation":
+    "The swarm board needs a saved conversation",
+  "toolCall.swarm.error.permissionDenied":
+    "This sub-agent does not belong to a swarm-mode conversation",
   "toolCall.codebase.name": "codebase",
   "toolCall.codebase.query": "Query",
   "toolCall.codebase.topN": "Top N",
@@ -2243,6 +2257,8 @@ export const en = {
   "toolCall.decision.type.score": "score",
   "toolNames.workflow-workflow-generate": "Generate workflow",
   "toolNames.workflow-workflow-resume": "Resume workflow",
+  "toolNames.swarm-publish": "Post to swarm board",
+  "toolNames.swarm-read": "Read swarm board",
   "toolCall.common.fromCache": "Reused",
   "toolCall.common.fromCacheHint":
     "Reused prior result for identical call without re-reading physical file",
@@ -5379,6 +5395,24 @@ export const en = {
   "plusMenu.workflowModeDescription":
     "Visually orchestrate multi-node workflows",
   "plusMenu.workflowModeActive": "WorkFlow Mode active",
+  "plusMenu.swarmMode": "Swarm Mode",
+  "plusMenu.swarmModeDescription":
+    "Delegates work to parallel sub-agents with a shared live board",
+  "plusMenu.swarmModeActive": "Swarm Mode active",
+  "swarmBoard.placeholder":
+    "Post to the swarm board; every agent receives it on its next turn",
+  "swarmBoard.placeholderDisabled":
+    "Send the first message to start posting to the swarm board",
+  "swarmBoard.publish": "Publish",
+  "swarmBoard.title": "Swarm board",
+  "swarmBoard.expand": "Show all posts",
+  "swarmBoard.collapse": "Collapse post list",
+  "swarmBoard.expandBoard": "Expand board",
+  "swarmBoard.collapseBoard": "Collapse board",
+  "swarmBoard.authorUser": "Me",
+  "swarmBoard.authorMain": "Orchestrator",
+  "swarmBoard.authorSubAgent": "Sub-agent",
+  "swarmBoard.delete": "Delete post",
   "plusMenu.goalMode": "Goal Mode",
   "plusMenu.goalModeDescription": "Persistent goal-driven loop",
   "plusMenu.goalBudgetTitle": "Token Budget",

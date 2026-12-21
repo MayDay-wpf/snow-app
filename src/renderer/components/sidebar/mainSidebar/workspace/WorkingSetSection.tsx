@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { DragEvent } from "react";
 import {
   Archive,
   ArchiveRestore,
@@ -406,6 +407,14 @@ export function WorkingSetSection({
   const openNewTab = useCallback((directoryId: string): void => {
     workspaceCommands.openProject({ directoryId, mode: "new-tab" });
   }, []);
+
+  const handleRowDragStart = (
+    event: DragEvent<HTMLDivElement>,
+    directoryId: string,
+  ): void => {
+    event.dataTransfer.effectAllowed = "copyMove";
+    event.dataTransfer.setData("text/plain", directoryId);
+  };
 
   const startRename = useCallback(
     (directory: WorkspaceDirectoryRecord): void => {
@@ -833,6 +842,8 @@ export function WorkingSetSection({
                 key={directoryId}
                 role="button"
                 tabIndex={0}
+                draggable={editValue === null}
+                onDragStart={(event) => handleRowDragStart(event, directoryId)}
                 className={`ws-project-row${isActive ? " is-active" : ""}${
                   editValue !== null ? " editing" : ""
                 }`}

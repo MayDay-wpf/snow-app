@@ -4,7 +4,15 @@ import { toolsZhTW } from "./tools";
 export const zhTW: Record<string, string> = {
   // 頂欄 / 連線狀態
   "remote.topbar.connecting": "正在連線 Snow…",
-  "remote.topbar.secureLan": "安全區域網路連線",
+  "remote.connection.live": "即時同步",
+  "remote.connection.polling": "定時同步",
+  "remote.connection.stale": "上次同步的內容",
+  "remote.connection.offline": "連線中斷，正在自動重新連線",
+  "remote.connection.noNetwork": "網路已中斷，連網後自動重新連線",
+  "remote.connection.retry": "立即重試",
+  "remote.connection.retrying": "重試中…",
+  "remote.connection.restored": "已恢復連線",
+  "remote.connection.wait": "請等待連線恢復後再操作",
   "remote.topbar.history": "對話歷史",
 
   // 空態與斷線
@@ -165,6 +173,7 @@ export const zhTW: Record<string, string> = {
   "remote.modes.lite": "精簡",
   "remote.modes.worktree": "WorkTree",
   "remote.modes.workflow": "WorkFlow",
+  "remote.modes.swarm": "蜂群",
   "remote.modes.goal": "目標",
   "remote.modes.goalBudget": "Token 預算",
   "remote.modes.goalBudgetUnlimited": "無上限",
@@ -176,6 +185,7 @@ export const zhTW: Record<string, string> = {
     "WorkTree 模式已啟用，在隔離的 git 分支中開發",
   "remote.modes.workflowDescription":
     "WorkFlow 模式已啟用，視覺化編排多節點工作流程",
+  "remote.modes.swarmDescription": "蜂群模式已啟用，多個子代理分工並行協作",
   "remote.modes.goalDescription": "Goal 模式已啟用，持續追求目標",
   "remote.appSettings.sectionTitle": "應用",
   "remote.appSettings.toolCorrection": "自動糾錯",
@@ -400,6 +410,28 @@ export const zhTW: Record<string, string> = {
   // 工作階段選擇
   "remote.threads.title": "選擇工作階段",
   "remote.threads.close": "關閉",
+  "remote.threads.manage": "管理工作階段：{{name}}",
+  "remote.threads.rename": "重新命名",
+  "remote.threads.name": "工作階段名稱",
+  "remote.threads.pin": "置頂",
+  "remote.threads.unpin": "取消置頂",
+  "remote.threads.pinned": "已置頂",
+  "remote.threads.unpinned": "已取消置頂",
+  "remote.threads.renamed": "已重新命名工作階段",
+  "remote.threads.cancel": "取消",
+  "remote.threads.save": "儲存",
+  "remote.threads.saving": "正在儲存…",
+  "remote.threads.invalidName":
+    "請輸入有效的工作階段名稱，最多 {{limit}} 個字元。",
+  "remote.threads.unavailable": "工作階段狀態已變更，請重新整理後再試。",
+  "remote.threads.saveFailed": "儲存失敗，請稍後再試。",
+  "remote.threads.conflictTitle":
+    "這個工作階段剛在另一台裝置上被修改，現在叫「{{name}}」。你輸入的內容還在，再按儲存就會使用你的名稱。",
+  "remote.threads.conflictPin":
+    "這個工作階段剛在另一台裝置上被修改，現在{{state}}。如果仍要修改，請再按一次。",
+  "remote.threads.search": "搜尋已載入的工作階段",
+  "remote.threads.clearSearch": "清除搜尋",
+  "remote.threads.noResults": "已載入的工作階段中沒有相符的結果",
   "remote.threads.empty": "暫無工作階段",
   "remote.threads.otherWorkspace": "其他工作區",
   "remote.threads.untitled": "未命名工作階段",
@@ -428,7 +460,8 @@ export const zhTW: Record<string, string> = {
   "remote.settings.title": "設定",
   "remote.settings.open": "開啟設定",
   "remote.settings.transcript": "工作階段記錄",
-  "remote.settings.transcriptHint": "控制工具呼叫與思考在工作階段中的呈現方式。",
+  "remote.settings.transcriptHint":
+    "控制工具呼叫與思考在工作階段中的呈現方式。",
   "remote.settings.transcriptClassic": "經典",
   "remote.settings.transcriptClassicHint": "完整工具卡",
   "remote.settings.transcriptChips": "簡潔",

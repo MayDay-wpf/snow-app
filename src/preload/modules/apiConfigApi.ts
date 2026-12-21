@@ -11,6 +11,7 @@ import type {
   CodebaseSettingsInput,
   ConversationModesResult,
   ConversationRuntimeConfig,
+  SwarmBoardPost,
   DailyUsageBreakdown,
   DetectedTerminal,
   ImportSnowCliApiConfigsResult,
@@ -168,6 +169,7 @@ export const apiConfigApi = {
     worktreeMode: boolean | null,
     workflowMode: boolean | null,
     goalModeTokenBudget: number | null,
+    swarmMode: boolean | null = null,
   ): Promise<void> =>
     ipcRenderer.invoke(
       "settings:set-conversation-modes",
@@ -176,7 +178,25 @@ export const apiConfigApi = {
       worktreeMode,
       workflowMode,
       goalModeTokenBudget,
+      swarmMode,
     ),
+  publishSwarmBoardPost: (
+    conversationId: string,
+    content: string,
+    topic?: string,
+  ): Promise<SwarmBoardPost> =>
+    ipcRenderer.invoke("swarm:publish-post", conversationId, content, topic),
+  listSwarmBoardPosts: (
+    conversationId: string,
+    afterId?: number,
+    limit?: number,
+  ): Promise<SwarmBoardPost[]> =>
+    ipcRenderer.invoke("swarm:list-posts", conversationId, afterId, limit),
+  deleteSwarmBoardPost: (
+    conversationId: string,
+    postId: number,
+  ): Promise<void> =>
+    ipcRenderer.invoke("swarm:delete-post", conversationId, postId),
   getConversationRuntimeConfig: (
     conversationId: string,
   ): Promise<ConversationRuntimeConfig> =>

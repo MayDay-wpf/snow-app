@@ -113,6 +113,18 @@ export type ConversationModesResult = {
   worktreeMode: boolean | null;
   workflowMode: boolean | null;
   goalModeTokenBudget: number | null;
+  swarmMode: boolean | null;
+};
+
+/** 蜂群看板帖子。authorKind: user | main | sub_agent。 */
+export type SwarmBoardPost = {
+  id: number;
+  authorKind: string;
+  authorConversationId: string;
+  authorLabel: string;
+  topic: string;
+  content: string;
+  createdAt: number;
 };
 
 export type WorkflowNodeSessionRecord = {

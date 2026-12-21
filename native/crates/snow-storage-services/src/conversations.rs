@@ -41,6 +41,7 @@ pub fn set_conversation_modes(
     worktree_mode: Option<bool>,
     workflow_mode: Option<bool>,
     goal_mode_token_budget: Option<i64>,
+    swarm_mode: Option<bool>,
 ) -> Result<()> {
     let database_path = ensure_database_file()?;
     services::chat_conversations::set_conversation_modes(
@@ -50,6 +51,7 @@ pub fn set_conversation_modes(
         worktree_mode,
         workflow_mode,
         goal_mode_token_budget,
+        swarm_mode,
     )
 }
 
@@ -356,6 +358,36 @@ pub fn update_conversation_status(conversation_id: String, status: String) -> Re
 pub fn rename_conversation(conversation_id: String, title: String) -> Result<()> {
     let database_path = ensure_database_file()?;
     services::chat_conversations::rename_conversation(&database_path, &conversation_id, &title)
+}
+
+pub fn rename_conversation_checked(
+    conversation_id: String,
+    title: String,
+    expected_title: String,
+    expected_summary: String,
+) -> Result<bool> {
+    let database_path = ensure_database_file()?;
+    services::chat_conversations::rename_conversation_checked(
+        &database_path,
+        &conversation_id,
+        &expected_title,
+        &expected_summary,
+        &title,
+    )
+}
+
+pub fn update_conversation_status_checked(
+    conversation_id: String,
+    status: String,
+    expected_status: String,
+) -> Result<bool> {
+    let database_path = ensure_database_file()?;
+    services::chat_conversations::update_conversation_status_checked(
+        &database_path,
+        &conversation_id,
+        &expected_status,
+        &status,
+    )
 }
 
 pub fn update_conversation_api_profile(

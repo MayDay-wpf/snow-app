@@ -56,6 +56,10 @@ export const ChatInput = ({
   isUpdatingWorkflowMode = false,
   onWorkflowModeChange,
   onRefreshWorkflowMode,
+  swarmMode = false,
+  isUpdatingSwarmMode = false,
+  onSwarmModeChange,
+  onRefreshSwarmMode,
   goalModeTokenBudget = 2000000,
   onGoalModeTokenBudgetChange,
   autoFormatEnabled = false,
@@ -140,6 +144,10 @@ export const ChatInput = ({
       isUpdatingWorkflowMode={isUpdatingWorkflowMode}
       onWorkflowModeChange={onWorkflowModeChange}
       onRefreshWorkflowMode={onRefreshWorkflowMode}
+      swarmMode={swarmMode}
+      isUpdatingSwarmMode={isUpdatingSwarmMode}
+      onSwarmModeChange={onSwarmModeChange}
+      onRefreshSwarmMode={onRefreshSwarmMode}
       goalModeTokenBudget={goalModeTokenBudget}
       onGoalModeTokenBudgetChange={onGoalModeTokenBudgetChange}
       autoFormatEnabled={autoFormatEnabled}

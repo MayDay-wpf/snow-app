@@ -22,6 +22,7 @@ pub mod project_memories;
 pub mod project_memories_api;
 pub mod remote_host;
 pub mod storage_locations;
+pub mod swarm;
 pub mod system_prompt_snapshots;
 pub mod system_prompts;
 pub mod tags;

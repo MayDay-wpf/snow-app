@@ -21,7 +21,7 @@ import {
 } from "./taskHistory";
 import { useI18n } from "../../../../i18n";
 import { notifyConversationWorktreeChanged } from "../../../../utils/conversationWorktreeEvents";
-import { acquireSshWorkspaceLease } from "../../../../ssh/sshConnectionStore";
+import { acquireProjectSshLeases } from "../../../../ssh/sshConnectionStore";
 import type { ChatInputSendOptions } from "../../chatInput/types";
 import { settleInProgressNativeToolActivities } from "../../../../../shared/nativeTools";
 import {
@@ -203,6 +203,7 @@ const persistConversationSelection = async (
         sessionRef.worktreeMode,
         sessionRef.workflowMode,
         sessionRef.goalModeTokenBudget,
+        sessionRef.swarmMode,
       );
       if (sessionRef.worktreeId) {
         await window.snow.setConversationWorktree(
@@ -1142,6 +1143,9 @@ export const useAgentLoop = (params: UseAgentLoopParams) => {
                 goalMode: iterRef?.goalMode ?? ctx.goalModeRef.current,
                 worktreeMode: effectiveWorktreeMode,
                 workflowMode: effectiveWorkflowMode,
+                swarmMode: effectiveWorkflowMode
+                  ? false
+                  : (iterRef?.swarmMode ?? ctx.swarmModeRef.current),
                 executionWorkspaceRoot: effectiveExecutionWorkspaceRoot,
                 worktreeId: effectiveWorktreeId ?? undefined,
               },
@@ -2358,17 +2362,18 @@ export const useAgentLoop = (params: UseAgentLoopParams) => {
             // 日志失败不影响收尾
           });
       };
-      // 运行期持有 SSH 工作区连接：定时任务、后台回合、切走项目后的工具调用
-      // 都依赖它；本地项目返回 null，不产生任何额外开销。
+      // 运行期间独立持有连接，切走项目不会中断后台访问。
       let releaseWorkspaceLease: (() => void) | null = null;
       void (async (): Promise<void> => {
-        releaseWorkspaceLease = await acquireSshWorkspaceLease(
+        releaseWorkspaceLease = await acquireProjectSshLeases(
           directoryIdToPath(sessionDirId) ?? ctx.directoryPath,
+          sessionWorktreeMode ? undefined : sessionDirId,
         );
         await initCheckpointAndRun();
       })()
         .catch(reportRunError)
         .finally(async () => {
+          let hasActiveDelegation = false;
           const ref = ctx.sessionsRefData.current.get(finalSessionKey);
           // Catch a steer arriving after the final response's boundary check.
           // Closing admission synchronously after this loop makes inputs arriving
@@ -2595,7 +2600,11 @@ export const useAgentLoop = (params: UseAgentLoopParams) => {
           if (ownsSession && !runFailed() && !isRunCancelled(finalSessionKey)) {
             if (parentTaskId) {
               try {
-                await closeSubAgentParentIfIdle(finalSessionKey, parentTaskId);
+                const idleClosed = await closeSubAgentParentIfIdle(
+                  finalSessionKey,
+                  parentTaskId,
+                );
+                hasActiveDelegation = idleClosed === false;
               } catch (error) {
                 console.error("[sub-agent-inbox] idle close failed", {
                   code: "PERSISTENCE_ERROR",
@@ -2645,10 +2654,13 @@ export const useAgentLoop = (params: UseAgentLoopParams) => {
           // mark it as completed so the sidebar shows a dot indicator.
           // 用户主动停止（abort）不算「后台会话跑完」：与下方 notifyAiComplete
           // 保持同一口径，避免手动打断后侧栏仍亮「有新内容 / 已完成」圆点。
+          // 仍有活跃子代理或待唤醒事件时任务尚未结束（如蜂群模式等待子代理），
+          // 不能标记为完成，否则侧栏会显示完成态并与运行中区块重复。
           if (
             !isPendingSessionKey(finalSessionKey) &&
             finalSessionKey !== ctx.activeConversationIdRef.current &&
-            !isRunCancelled(finalSessionKey)
+            !isRunCancelled(finalSessionKey) &&
+            !hasActiveDelegation
           ) {
             ctx.updateSessionField(finalSessionKey, "hasNewContent", true);
             ctx.setCompletedConversationIds((prev: Set<string>) => {
@@ -2664,7 +2676,8 @@ export const useAgentLoop = (params: UseAgentLoopParams) => {
           // 如果用户正在看应用，主进程会自动跳过通知，不会打扰。
           if (
             !isPendingSessionKey(finalSessionKey) &&
-            !isRunCancelled(finalSessionKey)
+            !isRunCancelled(finalSessionKey) &&
+            !hasActiveDelegation
           ) {
             const sessionState = ctx.sessionsRef.current?.[finalSessionKey];
             ctx.notifyAiComplete({
