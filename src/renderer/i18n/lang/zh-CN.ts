@@ -175,6 +175,11 @@ export const zhCN = {
   "sidebar.createCollection": "新建合集",
   "sidebar.createCollectionDescription":
     "创建合集收纳项目，成员默认关联（可被 AI 访问），可在右键菜单断开关联",
+  "sidebar.addProjectCollectionLabel": "添加到合集",
+  "sidebar.addProjectCollectionNone": "不加入合集",
+  "sidebar.addProjectCollectionNew": "新建合集…",
+  "sidebar.addProjectNewCollectionNameLabel": "新合集名称",
+  "sidebar.addProjectNewCollectionNameRequired": "请先填写新合集的名称。",
   "sidebar.createCollectionTitle": "新建合集",
   "sidebar.createCollectionDialogDescription":
     "合集用于将项目收纳成组。把项目拖到合集上即可加入——加入后项目只在合集中显示，不再出现在外层列表。项目本身不会被改动。",
@@ -195,6 +200,7 @@ export const zhCN = {
     "确定要删除这个合集吗？其中的项目不会受到影响。",
   "sidebar.deleteCollectionError": "删除合集失败",
   "sidebar.addToCollectionError": "将项目加入合集失败",
+  "sidebar.addToCollectionMissing": "目标合集已不存在。",
   "sidebar.reorderCollectionMembersError": "调整合集内项目顺序失败",
   "sidebar.reorderCollectionsError": "调整合集顺序失败",
   "sidebar.removeFromCollection": "移出合集",

@@ -170,24 +170,45 @@ export function useProjectCollections({
   /** 把目录加入指定合集（右键合集「添加项目」流程的收尾，追加到成员末尾）。 */
   const addProjectToCollection = useCallback(
     async (collectionId: string, directoryId: string): Promise<boolean> => {
-      const collection = collections.find(
-        (item) => item.collectionId === collectionId,
-      );
-      if (!collection || collection.memberDirectoryIds.includes(directoryId)) {
-        return false;
-      }
-
       setIsSavingDirectory(true);
       setDirectoryError(null);
 
+      const maxAttempts = 3;
       try {
-        const nextCollections = await window.snow.moveProjectToCollection(
-          collectionId,
-          directoryId,
-          [...collection.memberDirectoryIds, directoryId],
-        );
-        setCollections(nextCollections);
-        return true;
+        // 写入前重新读取最新合集：后台克隆 / SSH / 菜单等来源可能并行收尾，
+        // 不能用渲染层过期的 collections 快照拼全量成员；并发冲突时重读重试。
+        for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+          const latestCollections = await window.snow.listProjectCollections();
+          const collection = latestCollections.find(
+            (item) => item.collectionId === collectionId,
+          );
+          if (!collection) {
+            setDirectoryError(
+              t("sidebar.addToCollectionMissing", {
+                defaultValue: "The target collection no longer exists.",
+              }),
+            );
+            return false;
+          }
+          if (collection.memberDirectoryIds.includes(directoryId)) {
+            return false;
+          }
+
+          try {
+            const nextCollections = await window.snow.moveProjectToCollection(
+              collectionId,
+              directoryId,
+              [...collection.memberDirectoryIds, directoryId],
+            );
+            setCollections(nextCollections);
+            return true;
+          } catch (error) {
+            if (attempt === maxAttempts) {
+              throw error;
+            }
+          }
+        }
+        return false;
       } catch (error) {
         setDirectoryError(
           error instanceof Error
@@ -201,7 +222,7 @@ export function useProjectCollections({
         setIsSavingDirectory(false);
       }
     },
-    [collections, setDirectoryError, setIsSavingDirectory, t],
+    [setDirectoryError, setIsSavingDirectory, t],
   );
 
   /** 切换成员的「参与关联」：断连后该目录仍留在合集里，只是不参与关联。 */

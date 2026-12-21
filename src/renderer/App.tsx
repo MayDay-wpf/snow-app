@@ -654,8 +654,11 @@ export const App = (): React.JSX.Element => {
   // 编辑远程目录连接：非空时向导进入编辑模式（预填原连接信息）
   const [sshEditTarget, setSshEditTarget] =
     useState<WorkspaceDirectoryRecord | null>(null);
-  // SSH 向导取消回调：向导经合集右键「添加项目」打开时需要清理目标合集
-  const sshWizardCanceledRef = useRef<(() => void) | null>(null);
+  // SSH 向导回调：取消/失败时清理、成功后收尾（合集右键「添加项目」流程需要）
+  const sshWizardCallbacksRef = useRef<{
+    onCanceled?: () => void;
+    onCompleted?: (directoryId?: string) => void;
+  } | null>(null);
   const [showCloseConfirm, setShowCloseConfirm] = useState(false);
   // 关闭确认弹窗的「不再询问」勾选：勾选后点退出/最小化会把对应行为
   // 写入设置，之后主进程 close 拦截直接自动执行，不再弹出确认。
@@ -1238,8 +1241,13 @@ export const App = (): React.JSX.Element => {
   );
 
   const handleOpenSshWizard = useCallback(
-    (options?: { onCanceled?: () => void }): void => {
-      sshWizardCanceledRef.current = options?.onCanceled ?? null;
+    (
+      options?: {
+        onCanceled?: () => void;
+        onCompleted?: (directoryId?: string) => void;
+      },
+    ): void => {
+      sshWizardCallbacksRef.current = options ?? null;
       setShowSshWizard(true);
     },
     [],
@@ -1248,13 +1256,14 @@ export const App = (): React.JSX.Element => {
   const handleSshWizardConfirm = useCallback(
     async (sshUrl: string): Promise<void> => {
       setShowSshWizard(false);
-      const notifyCanceled = sshWizardCanceledRef.current;
-      sshWizardCanceledRef.current = null;
+      const callbacks = sshWizardCallbacksRef.current;
+      sshWizardCallbacksRef.current = null;
       const trimmedPath = sshUrl.trim();
+      const directoryId = `ssh:${trimmedPath}`;
       const name = trimmedPath.replace(/^ssh:\/\//, "") || trimmedPath;
       try {
         await window.snow.upsertWorkspaceDirectory({
-          directoryId: `ssh:${trimmedPath}`,
+          directoryId,
           name,
           path: trimmedPath,
           kind: "ssh",
@@ -1262,9 +1271,12 @@ export const App = (): React.JSX.Element => {
           sortOrder: 0,
           source: "manual",
         });
+        // 添加成功即流程结束：通知发起方按目录 id 显式收尾（列表已有同名
+        // ssh 目录时不会出现新增项，不能只靠列表变化收尾）。
+        callbacks?.onCompleted?.(directoryId);
       } catch (error) {
         // 添加失败即流程结束：通知发起方清理一次性状态后再向上抛出
-        notifyCanceled?.();
+        callbacks?.onCanceled?.();
         throw error;
       }
     },
@@ -1273,8 +1285,8 @@ export const App = (): React.JSX.Element => {
 
   const handleSshWizardCancel = useCallback((): void => {
     setShowSshWizard(false);
-    sshWizardCanceledRef.current?.();
-    sshWizardCanceledRef.current = null;
+    sshWizardCallbacksRef.current?.onCanceled?.();
+    sshWizardCallbacksRef.current = null;
   }, []);
 
   const handleEditSshConnection = useCallback(
