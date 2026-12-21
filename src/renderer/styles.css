@@ -36301,23 +36301,146 @@ body.is-right-pane-resizing-y * {
   justify-content: center;
   width: 32px;
   height: 32px;
-  border-radius: var(--radius-sm);
   flex-shrink: 0;
 }
 
 .task-manager-stat-icon.is-boxes {
-  background: var(--accent-green-bg);
   color: var(--accent-green-text);
 }
 
 .task-manager-stat-icon.is-mem {
-  background: color-mix(in srgb, var(--accent-color) 16%, transparent);
-  color: var(--accent-color);
+  color: var(--accent-blue-text);
 }
 
 .task-manager-stat-icon.is-cpu {
-  background: var(--accent-amber-bg);
   color: var(--accent-amber-text);
+}
+
+.task-manager-stat-icon svg {
+  display: block;
+  overflow: visible;
+}
+
+/* 概览卡片动态图标：星轨公转、液面流动、光核脉冲 */
+.task-manager-stat-icon .tm-stat-orbit-ring {
+  opacity: 0.3;
+}
+
+.task-manager-stat-icon .tm-stat-orbit {
+  transform-box: view-box;
+  transform-origin: 50% 50%;
+  animation: tm-stat-orbit-spin 10s linear infinite;
+}
+
+.task-manager-stat-icon .tm-stat-star {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: tm-stat-star-breathe 2.4s ease-in-out infinite;
+}
+
+.task-manager-stat-icon .tm-stat-star.is-2 {
+  animation-delay: -0.8s;
+}
+
+.task-manager-stat-icon .tm-stat-star.is-3 {
+  animation-delay: -1.6s;
+}
+
+.task-manager-stat-icon .tm-stat-core {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: tm-stat-core-breathe 2.4s ease-in-out infinite;
+}
+
+.task-manager-stat-icon .tm-stat-wave {
+  animation: tm-stat-wave-flow 2.8s linear infinite;
+}
+
+.task-manager-stat-icon .tm-stat-wave.is-front {
+  opacity: 0.82;
+}
+
+.task-manager-stat-icon .tm-stat-wave.is-back {
+  opacity: 0.32;
+  animation-duration: 4.2s;
+  animation-delay: -1.4s;
+}
+
+.task-manager-stat-icon .tm-stat-bubble {
+  animation: tm-stat-bubble-rise 3.2s ease-in-out infinite;
+}
+
+.task-manager-stat-icon .tm-stat-circuit {
+  opacity: 0.32;
+}
+
+.task-manager-stat-icon .tm-stat-signal {
+  animation: tm-stat-signal-flow 2.4s linear infinite;
+}
+
+/* 停止自动采样时图标静止，与采样状态点保持一致 */
+.task-manager:not(.is-sampling-active) .task-manager-stat-icon * {
+  animation-play-state: paused;
+}
+
+@keyframes tm-stat-orbit-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes tm-stat-star-breathe {
+  0%,
+  100% {
+    transform: scale(0.82);
+  }
+  50% {
+    transform: scale(1.08);
+  }
+}
+
+@keyframes tm-stat-core-breathe {
+  0%,
+  100% {
+    transform: scale(0.88);
+    opacity: 0.78;
+  }
+  50% {
+    transform: scale(1.06);
+    opacity: 1;
+  }
+}
+
+@keyframes tm-stat-wave-flow {
+  to {
+    transform: translateX(-9px);
+  }
+}
+
+@keyframes tm-stat-bubble-rise {
+  0% {
+    transform: translateY(2.2px);
+    opacity: 0;
+  }
+  25% {
+    opacity: 0.85;
+  }
+  100% {
+    transform: translateY(-5.6px);
+    opacity: 0;
+  }
+}
+
+@keyframes tm-stat-signal-flow {
+  to {
+    stroke-dashoffset: -1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .task-manager-stat-icon * {
+    animation: none;
+  }
 }
 
 .task-manager-stat-info {
