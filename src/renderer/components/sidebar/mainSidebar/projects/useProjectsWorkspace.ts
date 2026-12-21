@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState } from "react";
 
 import type { WorkspaceDirectoryRecord } from "../../../../../preload";
+import type { SshWizardOptions } from "../../types";
 import { useChatConversationContext } from "../../../mainContent/chatMessages";
 import { useDirectoryDragDrop } from "./useDirectoryDragDrop";
 import { useProjectAddFlow } from "./useProjectAddFlow";
@@ -13,7 +14,7 @@ type UseProjectsWorkspaceOptions = {
     directory: WorkspaceDirectoryRecord | null,
   ) => void;
   onSwitchingDirectoryChange: (isSwitchingDirectory: boolean) => void;
-  onOpenSshWizard?: () => void;
+  onOpenSshWizard?: (options?: SshWizardOptions) => void;
 };
 
 export function useProjectsWorkspace({
@@ -112,6 +113,7 @@ export function useProjectsWorkspace({
   const [isProjectGridOpen, setIsProjectGridOpen] = useState(false);
 
   const isAddDialogsOpen =
+    addFlow.isAddMenuOpen ||
     addFlow.isCreateProjectOpen ||
     addFlow.isAddLocalDialogOpen ||
     addFlow.isCloneRepoOpen ||

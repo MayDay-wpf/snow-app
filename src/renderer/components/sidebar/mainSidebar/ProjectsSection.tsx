@@ -10,6 +10,7 @@ import { useMemo } from "react";
 import { useI18n } from "../../../i18n";
 import type { WorkspaceDirectoryRecord } from "../../../../preload";
 import { Tooltip } from "../../common/Tooltip";
+import type { SshWizardOptions } from "../types";
 import { CloneTaskList } from "./projects/CloneTaskList";
 import { ProjectsDialogs } from "./projects/ProjectsDialogs";
 import { SidebarCollapse } from "./SidebarCollapse";
@@ -33,7 +34,7 @@ type ProjectsSectionProps = {
   onSwitchingDirectoryChange: (isSwitchingDirectory: boolean) => void;
   onSwitchContent?: (content: "main" | "explorer") => void;
   onSwitchToExplorer?: (directoryId: string) => void;
-  onOpenSshWizard?: () => void;
+  onOpenSshWizard?: (options?: SshWizardOptions) => void;
   /** 编辑远程目录的连接信息（登录信息 / 端口 / 远程目录） */
   onEditSshConnection?: (directory: WorkspaceDirectoryRecord) => void;
   /** 会话区域是否已收起：收起时项目列表撑满剩余高度 */

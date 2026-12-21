@@ -192,6 +192,12 @@ export const en = {
   "sidebar.createCollection": "Create collection",
   "sidebar.createCollectionDescription":
     "Create a collection to organize projects — members are linked by default (accessible to AI) and can be unlinked from the right-click menu",
+  "sidebar.addProjectCollectionLabel": "Add to collection",
+  "sidebar.addProjectCollectionNone": "Do not add to a collection",
+  "sidebar.addProjectCollectionNew": "New collection…",
+  "sidebar.addProjectNewCollectionNameLabel": "New collection name",
+  "sidebar.addProjectNewCollectionNameRequired":
+    "Enter a name for the new collection first.",
   "sidebar.createCollectionTitle": "Create a new collection",
   "sidebar.createCollectionDialogDescription":
     "A collection organizes projects into a group. Drag a project onto the collection to add it — it then appears only inside the collection, not in the list above it. The project itself is untouched.",
@@ -212,6 +218,7 @@ export const en = {
     "Are you sure you want to delete this collection? Projects inside it are not affected.",
   "sidebar.deleteCollectionError": "Failed to delete collection",
   "sidebar.addToCollectionError": "Failed to add project to collection",
+  "sidebar.addToCollectionMissing": "The target collection no longer exists.",
   "sidebar.reorderCollectionMembersError":
     "Failed to reorder projects in collection",
   "sidebar.reorderCollectionsError": "Failed to reorder collections",

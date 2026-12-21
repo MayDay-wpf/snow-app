@@ -175,6 +175,11 @@ export const zhTW = {
   "sidebar.createCollection": "新增合集",
   "sidebar.createCollectionDescription":
     "建立合集收納專案，成員預設關聯（可被 AI 存取），可在右鍵選單斷開關聯",
+  "sidebar.addProjectCollectionLabel": "加入合集",
+  "sidebar.addProjectCollectionNone": "不加入合集",
+  "sidebar.addProjectCollectionNew": "新增合集…",
+  "sidebar.addProjectNewCollectionNameLabel": "新合集名稱",
+  "sidebar.addProjectNewCollectionNameRequired": "請先填寫新合集的名稱。",
   "sidebar.createCollectionTitle": "新增合集",
   "sidebar.createCollectionDialogDescription":
     "合集用於將專案收納成群組。把專案拖到合集上即可加入——加入後專案只在合集中顯示，不再出現在外層列表。專案本身不會被更動。",
@@ -195,6 +200,7 @@ export const zhTW = {
     "確定要刪除這個合集嗎？其中的專案不會受到影響。",
   "sidebar.deleteCollectionError": "刪除合集失敗",
   "sidebar.addToCollectionError": "將專案加入合集失敗",
+  "sidebar.addToCollectionMissing": "目標合集已不存在。",
   "sidebar.reorderCollectionMembersError": "調整合集內專案順序失敗",
   "sidebar.reorderCollectionsError": "調整合集順序失敗",
   "sidebar.removeFromCollection": "移出合集",

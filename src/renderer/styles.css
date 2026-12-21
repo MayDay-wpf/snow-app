@@ -4743,6 +4743,31 @@ body.is-panel-resizing * {
   background: var(--border-light);
 }
 
+/* 「添加项目时同时加入合集」：新建合集卡片下方的合集选择区 */
+.project-action-collection-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 0 10px 4px;
+}
+
+.project-action-collection-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.project-action-collection-label {
+  color: var(--text-tertiary);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+/* 选择区内的输入框与下拉同高，避免相邻两行的字段高度不一致 */
+.project-action-collection-picker .form-dialog-input {
+  padding: 7px 10px;
+}
+
 /* ===== 项目网格视图对话框（项目多时的全量浏览入口） ===== */
 
 .form-dialog-card.project-grid-dialog-card {
