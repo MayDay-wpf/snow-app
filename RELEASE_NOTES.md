@@ -1,5 +1,24 @@
 # Release Notes
 
+## v0.6.7
+
+### New Features
+
+- **SSH Connection Test**: the SSH wizard gains a test-connection button with success feedback.
+- **Adding Projects to Collections**: a new project can be added into an existing collection or create one inline when it is added to the sidebar.
+- **Unified Workspace Paths and Cross-SSH Search**: local and SSH workspaces share one path resolution and boundary validation flow; linked project groups can include SSH members with concurrent grep/find and file search across roots. File mentions, the project browser and explorer support SSH root directories, and the `@:` directive disambiguates same-name projects.
+- **Task Manager Indicators**: the task manager adds dynamic indicator icons and a responsive list layout.
+- **Swarm Board**: posts expand in place, the board refreshes once streaming ends, and `swarm-publish` runs in parallel so posts appear without waiting for sub-agents.
+
+### Improvements
+
+- CustomSelect dropdowns auto-flip and clamp using measured content height.
+- Collection options render with colored icons, and the swarm icon switches to the lucide-lab variant.
+- The Git panel loads status first and fetches commit stats only when a commit tooltip opens.
+- Remote name search uses `find -iname` with escaped wildcards, and remote paths get realpath boundary checks.
+- Sub-agent count and acceptance badges use a standardized 18px height.
+- The license is now MIT + NO CLAUDE (MITNC-1.0).
+
 ## v0.6.6
 
 ### New Features
