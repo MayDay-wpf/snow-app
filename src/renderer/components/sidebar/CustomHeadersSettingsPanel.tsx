@@ -33,13 +33,15 @@ export function CustomHeadersSettingsPanel(): React.JSX.Element {
   const [isLoading, setIsLoading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isTransferring, setIsTransferring] = useState(false);
+  const [isExporting, setIsExporting] = useState(false);
   const [draft, setDraft] = useState<SchemeDraft | null>(null);
   const [pendingImport, setPendingImport] =
     useState<PendingSchemeImport | null>(null);
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
 
-  const isBusy = isLoading || isSaving || isTransferring;
+  const isBusy =
+    isLoading || isSaving || isTransferring || isExporting;
 
   const load = useCallback(async () => {
     setIsLoading(true);
@@ -186,7 +188,7 @@ export function CustomHeadersSettingsPanel(): React.JSX.Element {
   };
 
   const handleExport = async () => {
-    setIsTransferring(true);
+    setIsExporting(true);
     setError("");
     setStatus("");
 
@@ -218,7 +220,7 @@ export function CustomHeadersSettingsPanel(): React.JSX.Element {
             }),
       );
     } finally {
-      setIsTransferring(false);
+      setIsExporting(false);
     }
   };
 
@@ -467,7 +469,11 @@ export function CustomHeadersSettingsPanel(): React.JSX.Element {
           type="button"
           disabled={isBusy}
         >
-          <Upload size={15} />
+          {isExporting ? (
+            <Loader2 size={15} className="spin" />
+          ) : (
+            <Upload size={15} />
+          )}
           <span>
             {t("settings.customHeadersExport", {
               defaultValue: "Export schemes",
