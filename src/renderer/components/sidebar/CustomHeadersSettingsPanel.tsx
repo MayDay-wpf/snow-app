@@ -1,8 +1,10 @@
-import { Download, Loader2, Plus } from "lucide-react";
+import { Download, Loader2, Plus, Upload } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { useI18n } from "../../i18n";
+import type { ConfigTransferImportOutcome } from "../../../preload";
 import { AutoDismissNotice } from "../AutoDismissNotice";
 import { Modal } from "../common/Modal";
+import { ImportConflictModal } from "./apiSettings/ImportConflictModal";
 import {
   CustomHeadersEditor,
   CustomHeadersEditorActions,
@@ -18,16 +20,26 @@ import {
 } from "./customHeaders/customHeadersUtils";
 import type { CustomHeaderScheme, SchemeDraft } from "./customHeaders/types";
 
+/** 导入文件中与现有方案同名的待确认状态。 */
+type PendingSchemeImport = {
+  filePath: string;
+  totalCount: number;
+  conflictNames: string[];
+};
+
 export function CustomHeadersSettingsPanel(): React.JSX.Element {
   const { t } = useI18n();
   const [schemes, setSchemes] = useState<CustomHeaderScheme[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [isTransferring, setIsTransferring] = useState(false);
   const [draft, setDraft] = useState<SchemeDraft | null>(null);
+  const [pendingImport, setPendingImport] =
+    useState<PendingSchemeImport | null>(null);
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
 
-  const isBusy = isLoading || isSaving;
+  const isBusy = isLoading || isSaving || isTransferring;
 
   const load = useCallback(async () => {
     setIsLoading(true);
@@ -77,6 +89,136 @@ export function CustomHeadersSettingsPanel(): React.JSX.Element {
       );
     } finally {
       setIsLoading(false);
+    }
+  };
+
+  /** 把导入结果拼成一条状态提示（覆盖/副本/忽略条目数按需追加）。 */
+  const buildImportStatus = (outcome: ConfigTransferImportOutcome): string => {
+    let message = t("settings.customHeadersImportFileSuccess", {
+      defaultValue: "Imported {count} custom header scheme(s).",
+    }).replace("{count}", String(outcome.importedCount));
+
+    if (outcome.overwrittenCount > 0) {
+      message += ` ${t("settings.customHeadersImportOverwriteCount", {
+        defaultValue: "Overwrote {count} same-name scheme(s).",
+      }).replace("{count}", String(outcome.overwrittenCount))}`;
+    }
+    if (outcome.renamedCount > 0) {
+      message += ` ${t("settings.customHeadersImportRenamedCount", {
+        defaultValue: "Kept {count} as new copies.",
+      }).replace("{count}", String(outcome.renamedCount))}`;
+    }
+    if (outcome.skippedCount > 0) {
+      message += ` ${t("settings.customHeadersImportSkippedCount", {
+        defaultValue: "Skipped {count} unrecognized entries.",
+      }).replace("{count}", String(outcome.skippedCount))}`;
+    }
+
+    return message;
+  };
+
+  const applyImport = async (
+    filePath: string,
+    conflictStrategy: "overwrite" | "duplicate",
+  ) => {
+    setIsTransferring(true);
+    setError("");
+    setStatus("");
+
+    try {
+      const result = await window.snow.importCustomHeaderSchemesFile(
+        filePath,
+        conflictStrategy,
+      );
+      setSchemes(result.items);
+      setDraft(null);
+      setPendingImport(null);
+      setStatus(buildImportStatus(result.outcome));
+    } catch (e) {
+      setError(
+        e instanceof Error
+          ? e.message
+          : t("settings.customHeadersImportFileError", {
+              defaultValue: "Failed to import custom header schemes",
+            }),
+      );
+    } finally {
+      setIsTransferring(false);
+    }
+  };
+
+  const handleImportFile = async () => {
+    setIsTransferring(true);
+    setError("");
+    setStatus("");
+
+    try {
+      const result = await window.snow.pickCustomHeaderImportFile();
+      if (result.canceled || !result.preview) {
+        return;
+      }
+
+      const existingNames = new Set(schemes.map((scheme) => scheme.name));
+      const conflictNames = result.preview.names.filter((name) =>
+        existingNames.has(name),
+      );
+      if (conflictNames.length > 0) {
+        setPendingImport({
+          filePath: result.filePath,
+          totalCount: result.preview.names.length,
+          conflictNames,
+        });
+        return;
+      }
+
+      await applyImport(result.filePath, "overwrite");
+    } catch (e) {
+      setError(
+        e instanceof Error
+          ? e.message
+          : t("settings.customHeadersImportFileError", {
+              defaultValue: "Failed to import custom header schemes",
+            }),
+      );
+    } finally {
+      setIsTransferring(false);
+    }
+  };
+
+  const handleExport = async () => {
+    setIsTransferring(true);
+    setError("");
+    setStatus("");
+
+    try {
+      const result = await window.snow.exportCustomHeaderSchemesFile();
+      if (result.canceled) {
+        return;
+      }
+
+      setStatus(
+        `${t("settings.customHeadersExportSuccess", {
+          defaultValue: "Exported {count} custom header scheme(s) to {path}.",
+        })
+          .replace("{count}", String(result.exportedCount))
+          .replace("{path}", result.filePath)} ${t(
+          "settings.customHeadersExportValuesWarning",
+          {
+            defaultValue:
+              "The exported file contains header values in plain text. Keep it safe.",
+          },
+        )}`,
+      );
+    } catch (e) {
+      setError(
+        e instanceof Error
+          ? e.message
+          : t("settings.customHeadersExportError", {
+              defaultValue: "Failed to export custom header schemes",
+            }),
+      );
+    } finally {
+      setIsTransferring(false);
     }
   };
 
@@ -271,7 +413,7 @@ export function CustomHeadersSettingsPanel(): React.JSX.Element {
     <div className="api-settings-page" role="region">
       <CustomHeadersSummary schemes={schemes} />
 
-      <div className="api-settings-actions">
+      <div className="api-settings-actions api-settings-actions-quad">
         <button
           className="api-settings-action-btn primary"
           onClick={() => void handleImport()}
@@ -299,6 +441,36 @@ export function CustomHeadersSettingsPanel(): React.JSX.Element {
           <span>
             {t("settings.customHeadersAddNew", {
               defaultValue: "Add scheme",
+            })}
+          </span>
+        </button>
+        <button
+          className="api-settings-action-btn secondary"
+          onClick={() => void handleImportFile()}
+          type="button"
+          disabled={isBusy}
+        >
+          {isTransferring ? (
+            <Loader2 size={15} className="spin" />
+          ) : (
+            <Download size={15} />
+          )}
+          <span>
+            {t("settings.customHeadersImportFile", {
+              defaultValue: "Import schemes",
+            })}
+          </span>
+        </button>
+        <button
+          className="api-settings-action-btn secondary"
+          onClick={() => void handleExport()}
+          type="button"
+          disabled={isBusy}
+        >
+          <Upload size={15} />
+          <span>
+            {t("settings.customHeadersExport", {
+              defaultValue: "Export schemes",
             })}
           </span>
         </button>
@@ -381,6 +553,27 @@ export function CustomHeadersSettingsPanel(): React.JSX.Element {
           />
         )}
       </Modal>
+
+      <ImportConflictModal
+        open={pendingImport !== null}
+        title={t("settings.customHeadersImportPreviewTitle", {
+          defaultValue: "Import custom header schemes",
+        })}
+        description={t("settings.customHeadersImportPreviewInfo", {
+          defaultValue:
+            "{count} scheme(s) in the file, {conflict} share a name with an existing scheme.",
+        })}
+        totalCount={pendingImport?.totalCount ?? 0}
+        conflictNames={pendingImport?.conflictNames ?? []}
+        isBusy={isTransferring}
+        onCancel={() => setPendingImport(null)}
+        onDuplicate={() =>
+          pendingImport && void applyImport(pendingImport.filePath, "duplicate")
+        }
+        onOverwrite={() =>
+          pendingImport && void applyImport(pendingImport.filePath, "overwrite")
+        }
+      />
     </div>
   );
 }

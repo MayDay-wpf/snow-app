@@ -3402,6 +3402,20 @@ export const zhCN = {
   "settings.systemPromptNameRequired": "请填写提示词名称。",
   "settings.systemPromptDeleteSuccess": "已删除系统提示词。",
   "settings.systemPromptDeleteError": "删除系统提示词失败",
+  "settings.systemPromptImportFile": "导入提示词",
+  "settings.systemPromptExport": "导出提示词",
+  "settings.systemPromptExportSuccess":
+    "已导出 {count} 个系统提示词到 {path}。",
+  "settings.systemPromptExportError": "导出系统提示词失败",
+  "settings.systemPromptImportFileSuccess": "已导入 {count} 个系统提示词。",
+  "settings.systemPromptImportFileError": "导入系统提示词失败",
+  "settings.systemPromptImportOverwriteCount": "覆盖了 {count} 个同名提示词。",
+  "settings.systemPromptImportRenamedCount": "另存了 {count} 个同名副本。",
+  "settings.systemPromptImportSkippedCount":
+    "忽略了 {count} 个无法识别的条目。",
+  "settings.systemPromptImportPreviewTitle": "导入系统提示词",
+  "settings.systemPromptImportPreviewInfo":
+    "文件中有 {count} 条提示词，其中 {conflict} 条与现有提示词同名。",
   "settings.personalizationSettings": "个性化与规则",
   "settings.personalizationTitle": "个性化与规则",
   "settings.personalizationSettingsInfo":
@@ -3420,6 +3434,23 @@ export const zhCN = {
   "settings.customHeadersSaveError": "保存自定义请求头失败",
   "settings.customHeadersDeleteSuccess": "已删除自定义请求头方案。",
   "settings.customHeadersDeleteError": "删除自定义请求头失败",
+  "settings.customHeadersImportFile": "导入方案",
+  "settings.customHeadersExport": "导出方案",
+  "settings.customHeadersExportSuccess":
+    "已导出 {count} 个自定义请求头方案到 {path}。",
+  "settings.customHeadersExportValuesWarning":
+    "导出的文件包含明文请求头值，请妥善保管。",
+  "settings.customHeadersExportError": "导出自定义请求头失败",
+  "settings.customHeadersImportFileSuccess":
+    "已导入 {count} 个自定义请求头方案。",
+  "settings.customHeadersImportFileError": "导入自定义请求头失败",
+  "settings.customHeadersImportOverwriteCount": "覆盖了 {count} 个同名方案。",
+  "settings.customHeadersImportRenamedCount": "另存了 {count} 个同名副本。",
+  "settings.customHeadersImportSkippedCount":
+    "忽略了 {count} 个无法识别的条目。",
+  "settings.customHeadersImportPreviewTitle": "导入自定义请求头",
+  "settings.customHeadersImportPreviewInfo":
+    "文件中有 {count} 个方案，其中 {conflict} 个与现有方案同名。",
   "settings.customHeadersSchemeCount": "方案数",
   "settings.customHeadersActiveScheme": "已启用方案",
   "settings.customHeadersHeaderCount": "请求头数",

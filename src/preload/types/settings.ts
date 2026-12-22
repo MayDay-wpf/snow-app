@@ -643,6 +643,43 @@ export type CustomHeaderSchemeRecord = CustomHeaderSchemeInput & {
   updatedAt: string;
 };
 
+/** 列表型配置（系统提示词 / 自定义请求头）导出文件结果。 */
+export type ConfigTransferExportFileResult = {
+  canceled: boolean;
+  filePath: string;
+  exportedCount: number;
+};
+
+/** 列表型配置导入预览。 */
+export type ConfigTransferImportPreview = {
+  /** 文件中可识别的条目名称（按文件顺序）。 */
+  names: string[];
+  skippedCount: number;
+};
+
+export type ConfigTransferImportPickResult = {
+  canceled: boolean;
+  filePath: string;
+  preview: ConfigTransferImportPreview | null;
+};
+
+export type ConfigTransferImportOutcome = {
+  importedCount: number;
+  overwrittenCount: number;
+  renamedCount: number;
+  skippedCount: number;
+};
+
+export type SystemPromptImportApplyResult = {
+  outcome: ConfigTransferImportOutcome;
+  items: SystemPromptItemRecord[];
+};
+
+export type CustomHeaderImportApplyResult = {
+  outcome: ConfigTransferImportOutcome;
+  items: CustomHeaderSchemeRecord[];
+};
+
 export type CustomCommandScope = "global" | "project";
 export type CustomCommandType = "prompt" | "bash";
 

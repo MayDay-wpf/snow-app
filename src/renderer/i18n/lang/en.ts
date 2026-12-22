@@ -3596,6 +3596,22 @@ export const en = {
   "settings.systemPromptNameRequired": "Prompt name is required.",
   "settings.systemPromptDeleteSuccess": "Deleted system prompt.",
   "settings.systemPromptDeleteError": "Failed to delete system prompt",
+  "settings.systemPromptImportFile": "Import prompts",
+  "settings.systemPromptExport": "Export prompts",
+  "settings.systemPromptExportSuccess":
+    "Exported {count} system prompt(s) to {path}.",
+  "settings.systemPromptExportError": "Failed to export system prompts",
+  "settings.systemPromptImportFileSuccess":
+    "Imported {count} system prompt(s).",
+  "settings.systemPromptImportFileError": "Failed to import system prompts",
+  "settings.systemPromptImportOverwriteCount":
+    "Overwrote {count} same-name prompt(s).",
+  "settings.systemPromptImportRenamedCount": "Kept {count} as new copies.",
+  "settings.systemPromptImportSkippedCount":
+    "Skipped {count} unrecognized entries.",
+  "settings.systemPromptImportPreviewTitle": "Import system prompts",
+  "settings.systemPromptImportPreviewInfo":
+    "{count} prompt(s) in the file, {conflict} share a name with an existing prompt.",
   "settings.personalizationSettings": "Personalization & rules",
   "settings.personalizationTitle": "Personalization & rules",
   "settings.personalizationSettingsInfo":
@@ -3614,6 +3630,25 @@ export const en = {
   "settings.customHeadersSaveError": "Failed to save custom headers",
   "settings.customHeadersDeleteSuccess": "Deleted custom header scheme.",
   "settings.customHeadersDeleteError": "Failed to delete custom headers",
+  "settings.customHeadersImportFile": "Import schemes",
+  "settings.customHeadersExport": "Export schemes",
+  "settings.customHeadersExportSuccess":
+    "Exported {count} custom header scheme(s) to {path}.",
+  "settings.customHeadersExportValuesWarning":
+    "The exported file contains header values in plain text. Keep it safe.",
+  "settings.customHeadersExportError": "Failed to export custom header schemes",
+  "settings.customHeadersImportFileSuccess":
+    "Imported {count} custom header scheme(s).",
+  "settings.customHeadersImportFileError":
+    "Failed to import custom header schemes",
+  "settings.customHeadersImportOverwriteCount":
+    "Overwrote {count} same-name scheme(s).",
+  "settings.customHeadersImportRenamedCount": "Kept {count} as new copies.",
+  "settings.customHeadersImportSkippedCount":
+    "Skipped {count} unrecognized entries.",
+  "settings.customHeadersImportPreviewTitle": "Import custom header schemes",
+  "settings.customHeadersImportPreviewInfo":
+    "{count} scheme(s) in the file, {conflict} share a name with an existing scheme.",
   "settings.customHeadersSchemeCount": "Schemes",
   "settings.customHeadersActiveScheme": "Active scheme",
   "settings.customHeadersHeaderCount": "Headers",

@@ -218,6 +218,27 @@ export type ApiConfigExportResult = {
   fileName: string;
 };
 
+/** 列表型配置（系统提示词 / 自定义请求头）导出结果。 */
+export type ConfigListExportResult = {
+  content: string;
+  exportedCount: number;
+  fileName: string;
+};
+
+/** 列表型配置导入预览（不写库）。 */
+export type ConfigListImportPreview = {
+  names: string[];
+  skippedCount: number;
+};
+
+/** 列表型配置导入执行结果。 */
+export type ConfigListImportOutcome = {
+  importedCount: number;
+  overwrittenCount: number;
+  renamedCount: number;
+  skippedCount: number;
+};
+
 /** 支持批量迁移的非 LLM 配置类别。 */
 export type ModelConfigTransferKind =
   "imagegen" | "decision" | "embedding" | "reranking";
@@ -3037,9 +3058,25 @@ export type NativeBridge = ImageGenerationNativeApi & {
   listSystemPrompts: () => Promise<SystemPromptItemRecord[]>;
   upsertSystemPrompt: (item: SystemPromptItemInput) => Promise<void>;
   deleteSystemPrompt: (promptId: string) => Promise<void>;
+  exportSystemPrompts: () => Promise<ConfigListExportResult>;
+  inspectSystemPromptImport: (
+    payloadJson: string,
+  ) => Promise<ConfigListImportPreview>;
+  importSystemPrompts: (
+    payloadJson: string,
+    conflictStrategy: string,
+  ) => Promise<ConfigListImportOutcome>;
   listCustomHeaderSchemes: () => Promise<CustomHeaderSchemeRecord[]>;
   upsertCustomHeaderScheme: (item: CustomHeaderSchemeInput) => Promise<void>;
   deleteCustomHeaderScheme: (schemeId: string) => Promise<void>;
+  exportCustomHeaderSchemes: () => Promise<ConfigListExportResult>;
+  inspectCustomHeaderImport: (
+    payloadJson: string,
+  ) => Promise<ConfigListImportPreview>;
+  importCustomHeaderSchemes: (
+    payloadJson: string,
+    conflictStrategy: string,
+  ) => Promise<ConfigListImportOutcome>;
   listCustomCommands: (projectId?: string) => Promise<CustomCommandRecord[]>;
   upsertCustomCommand: (item: CustomCommandInput) => Promise<void>;
   deleteCustomCommand: (commandId: string) => Promise<void>;

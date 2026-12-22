@@ -1,8 +1,10 @@
-import { Download, Loader2, Plus } from "lucide-react";
+import { Download, Loader2, Plus, Upload } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { AutoDismissNotice } from "../AutoDismissNotice";
 import { Modal } from "../common/Modal";
 import { useI18n } from "../../i18n";
+import type { ConfigTransferImportOutcome } from "../../../preload";
+import { ImportConflictModal } from "./apiSettings/ImportConflictModal";
 import {
   SystemPromptEditor,
   SystemPromptEditorActions,
@@ -12,15 +14,25 @@ import { SystemPromptSummary } from "./systemPrompt/SystemPromptSummary";
 import { EMPTY_SYSTEM_PROMPT_DRAFT } from "./systemPrompt/systemPromptConstants";
 import type { PromptDraft, SystemPromptItem } from "./systemPrompt/types";
 
+/** 导入文件中与现有提示词同名的待确认状态。 */
+type PendingPromptImport = {
+  filePath: string;
+  totalCount: number;
+  conflictNames: string[];
+};
+
 export function SystemPromptSettingsPanel(): React.JSX.Element {
   const { t } = useI18n();
   const [prompts, setPrompts] = useState<SystemPromptItem[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [isTransferring, setIsTransferring] = useState(false);
   const [draft, setDraft] = useState<PromptDraft | null>(null);
+  const [pendingImport, setPendingImport] =
+    useState<PendingPromptImport | null>(null);
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
-  const isBusy = isLoading || isSaving;
+  const isBusy = isLoading || isSaving || isTransferring;
 
   const load = useCallback(async () => {
     setIsLoading(true);
@@ -70,6 +82,130 @@ export function SystemPromptSettingsPanel(): React.JSX.Element {
       );
     } finally {
       setIsLoading(false);
+    }
+  };
+
+  /** 把导入结果拼成一条状态提示（覆盖/副本/忽略条目数按需追加）。 */
+  const buildImportStatus = (outcome: ConfigTransferImportOutcome): string => {
+    let message = t("settings.systemPromptImportFileSuccess", {
+      defaultValue: "Imported {count} prompt(s).",
+    }).replace("{count}", String(outcome.importedCount));
+
+    if (outcome.overwrittenCount > 0) {
+      message += ` ${t("settings.systemPromptImportOverwriteCount", {
+        defaultValue: "Overwrote {count} same-name prompt(s).",
+      }).replace("{count}", String(outcome.overwrittenCount))}`;
+    }
+    if (outcome.renamedCount > 0) {
+      message += ` ${t("settings.systemPromptImportRenamedCount", {
+        defaultValue: "Kept {count} as new copies.",
+      }).replace("{count}", String(outcome.renamedCount))}`;
+    }
+    if (outcome.skippedCount > 0) {
+      message += ` ${t("settings.systemPromptImportSkippedCount", {
+        defaultValue: "Skipped {count} unrecognized entries.",
+      }).replace("{count}", String(outcome.skippedCount))}`;
+    }
+
+    return message;
+  };
+
+  const applyImport = async (
+    filePath: string,
+    conflictStrategy: "overwrite" | "duplicate",
+  ) => {
+    setIsTransferring(true);
+    setError("");
+    setStatus("");
+
+    try {
+      const result = await window.snow.importSystemPromptsFile(
+        filePath,
+        conflictStrategy,
+      );
+      setPrompts(result.items);
+      setDraft(null);
+      setPendingImport(null);
+      setStatus(buildImportStatus(result.outcome));
+    } catch (e) {
+      setError(
+        e instanceof Error
+          ? e.message
+          : t("settings.systemPromptImportFileError", {
+              defaultValue: "Failed to import system prompts",
+            }),
+      );
+    } finally {
+      setIsTransferring(false);
+    }
+  };
+
+  const handleImportFile = async () => {
+    setIsTransferring(true);
+    setError("");
+    setStatus("");
+
+    try {
+      const result = await window.snow.pickSystemPromptImportFile();
+      if (result.canceled || !result.preview) {
+        return;
+      }
+
+      const existingNames = new Set(prompts.map((prompt) => prompt.name));
+      const conflictNames = result.preview.names.filter((name) =>
+        existingNames.has(name),
+      );
+      if (conflictNames.length > 0) {
+        setPendingImport({
+          filePath: result.filePath,
+          totalCount: result.preview.names.length,
+          conflictNames,
+        });
+        return;
+      }
+
+      await applyImport(result.filePath, "overwrite");
+    } catch (e) {
+      setError(
+        e instanceof Error
+          ? e.message
+          : t("settings.systemPromptImportFileError", {
+              defaultValue: "Failed to import system prompts",
+            }),
+      );
+    } finally {
+      setIsTransferring(false);
+    }
+  };
+
+  const handleExport = async () => {
+    setIsTransferring(true);
+    setError("");
+    setStatus("");
+
+    try {
+      const result = await window.snow.exportSystemPromptsFile();
+      if (result.canceled) {
+        return;
+      }
+
+      setStatus(
+        t("settings.systemPromptExportSuccess", {
+          defaultValue: "Exported {count} system prompt(s) to {path}.",
+        })
+          .replace("{count}", String(result.exportedCount))
+          .replace("{path}", result.filePath),
+      );
+    } catch (e) {
+      setError(
+        e instanceof Error
+          ? e.message
+          : t("settings.systemPromptExportError", {
+              defaultValue: "Failed to export system prompts",
+            }),
+      );
+    } finally {
+      setIsTransferring(false);
     }
   };
 
@@ -218,7 +354,7 @@ export function SystemPromptSettingsPanel(): React.JSX.Element {
     <div className="api-settings-page" role="region">
       <SystemPromptSummary prompts={prompts} />
 
-      <div className="api-settings-actions">
+      <div className="api-settings-actions api-settings-actions-quad">
         <button
           className="api-settings-action-btn primary"
           onClick={() => void handleImport()}
@@ -246,6 +382,36 @@ export function SystemPromptSettingsPanel(): React.JSX.Element {
           <span>
             {t("settings.systemPromptAddNew", {
               defaultValue: "Add prompt",
+            })}
+          </span>
+        </button>
+        <button
+          className="api-settings-action-btn secondary"
+          onClick={() => void handleImportFile()}
+          type="button"
+          disabled={isBusy}
+        >
+          {isTransferring ? (
+            <Loader2 size={15} className="spin" />
+          ) : (
+            <Download size={15} />
+          )}
+          <span>
+            {t("settings.systemPromptImportFile", {
+              defaultValue: "Import prompts",
+            })}
+          </span>
+        </button>
+        <button
+          className="api-settings-action-btn secondary"
+          onClick={() => void handleExport()}
+          type="button"
+          disabled={isBusy}
+        >
+          <Upload size={15} />
+          <span>
+            {t("settings.systemPromptExport", {
+              defaultValue: "Export prompts",
             })}
           </span>
         </button>
@@ -329,6 +495,27 @@ export function SystemPromptSettingsPanel(): React.JSX.Element {
           />
         )}
       </Modal>
+
+      <ImportConflictModal
+        open={pendingImport !== null}
+        title={t("settings.systemPromptImportPreviewTitle", {
+          defaultValue: "Import system prompts",
+        })}
+        description={t("settings.systemPromptImportPreviewInfo", {
+          defaultValue:
+            "{count} prompt(s) in the file, {conflict} share a name with an existing prompt.",
+        })}
+        totalCount={pendingImport?.totalCount ?? 0}
+        conflictNames={pendingImport?.conflictNames ?? []}
+        isBusy={isTransferring}
+        onCancel={() => setPendingImport(null)}
+        onDuplicate={() =>
+          pendingImport && void applyImport(pendingImport.filePath, "duplicate")
+        }
+        onOverwrite={() =>
+          pendingImport && void applyImport(pendingImport.filePath, "overwrite")
+        }
+      />
     </div>
   );
 }

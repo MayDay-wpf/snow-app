@@ -11,6 +11,12 @@ pub(crate) use crate::storage::services::app_lock::{
 pub(crate) use crate::storage::services::api_config_transfer::{
     ApiConfigExportResult, ApiConfigImportOutcome, ApiConfigImportPreview,
 };
+pub(crate) use crate::storage::services::custom_header_transfer::{
+    CustomHeaderExportResult, CustomHeaderImportOutcome, CustomHeaderImportPreview,
+};
+pub(crate) use crate::storage::services::system_prompt_transfer::{
+    SystemPromptExportResult, SystemPromptImportOutcome, SystemPromptImportPreview,
+};
 pub(crate) use crate::storage::services::privacy_settings::{
     PrivacyApiConfig, PrivacyCustomRule, PrivacySettings, PrivacyToolResultsConfig,
 };

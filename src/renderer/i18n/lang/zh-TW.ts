@@ -3403,6 +3403,20 @@ export const zhTW = {
   "settings.systemPromptNameRequired": "請填寫提示詞名稱。",
   "settings.systemPromptDeleteSuccess": "已刪除系統提示詞。",
   "settings.systemPromptDeleteError": "刪除系統提示詞失敗",
+  "settings.systemPromptImportFile": "匯入提示詞",
+  "settings.systemPromptExport": "匯出提示詞",
+  "settings.systemPromptExportSuccess":
+    "已匯出 {count} 個系統提示詞到 {path}。",
+  "settings.systemPromptExportError": "匯出系統提示詞失敗",
+  "settings.systemPromptImportFileSuccess": "已匯入 {count} 個系統提示詞。",
+  "settings.systemPromptImportFileError": "匯入系統提示詞失敗",
+  "settings.systemPromptImportOverwriteCount": "覆蓋了 {count} 個同名提示詞。",
+  "settings.systemPromptImportRenamedCount": "另存了 {count} 個同名副本。",
+  "settings.systemPromptImportSkippedCount":
+    "忽略了 {count} 個無法識別的項目。",
+  "settings.systemPromptImportPreviewTitle": "匯入系統提示詞",
+  "settings.systemPromptImportPreviewInfo":
+    "檔案中有 {count} 條提示詞，其中 {conflict} 條與現有提示詞同名。",
   "settings.personalizationSettings": "個人化與規則",
   "settings.personalizationTitle": "個人化與規則",
   "settings.personalizationSettingsInfo":
@@ -3421,6 +3435,23 @@ export const zhTW = {
   "settings.customHeadersSaveError": "儲存自訂請求標頭失敗",
   "settings.customHeadersDeleteSuccess": "已刪除自訂請求標頭方案。",
   "settings.customHeadersDeleteError": "刪除自訂請求標頭失敗",
+  "settings.customHeadersImportFile": "匯入方案",
+  "settings.customHeadersExport": "匯出方案",
+  "settings.customHeadersExportSuccess":
+    "已匯出 {count} 個自訂請求標頭方案到 {path}。",
+  "settings.customHeadersExportValuesWarning":
+    "匯出的檔案包含明文請求標頭值，請妥善保管。",
+  "settings.customHeadersExportError": "匯出自訂請求標頭失敗",
+  "settings.customHeadersImportFileSuccess":
+    "已匯入 {count} 個自訂請求標頭方案。",
+  "settings.customHeadersImportFileError": "匯入自訂請求標頭失敗",
+  "settings.customHeadersImportOverwriteCount": "覆蓋了 {count} 個同名方案。",
+  "settings.customHeadersImportRenamedCount": "另存了 {count} 個同名副本。",
+  "settings.customHeadersImportSkippedCount":
+    "忽略了 {count} 個無法識別的項目。",
+  "settings.customHeadersImportPreviewTitle": "匯入自訂請求標頭",
+  "settings.customHeadersImportPreviewInfo":
+    "檔案中有 {count} 個方案，其中 {conflict} 個與現有方案同名。",
   "settings.customHeadersSchemeCount": "方案數",
   "settings.customHeadersActiveScheme": "已啟用方案",
   "settings.customHeadersHeaderCount": "請求標頭數",
