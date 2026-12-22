@@ -11,11 +11,11 @@ import type {
 } from "../utils/conversationTypes";
 import {
   PENDING_SESSION_KEY,
-  CHAT_MESSAGE_PAGE_SIZE,
   isPendingSessionKey,
   olderPageCursorOf,
   toMessageRecordRefs,
 } from "../utils/conversationTypes";
+import { resolveAdaptivePageSize } from "../utils/adaptivePaging";
 import {
   buildConversationMessages,
   deleteCheckpoints,
@@ -161,7 +161,7 @@ export const useConversationManagement = (
             window.snow.listChatMessagesPaginated(
               trimmedId,
               "",
-              CHAT_MESSAGE_PAGE_SIZE,
+              resolveAdaptivePageSize(),
             ),
             window.snow.getChatConversation(trimmedId),
             window.snow.getConversationModes(trimmedId).catch(() => null),
@@ -392,7 +392,7 @@ export const useConversationManagement = (
               window.snow.listChatMessagesPaginated(
                 trimmedId,
                 "",
-                CHAT_MESSAGE_PAGE_SIZE,
+                resolveAdaptivePageSize(),
               ),
               window.snow.getChatConversation(trimmedId),
               window.snow.getConversationModes(trimmedId).catch(() => null),
@@ -775,7 +775,7 @@ export const useConversationManagement = (
       const limit =
         typeof pageSize === "number" && pageSize > 0
           ? Math.floor(pageSize)
-          : CHAT_MESSAGE_PAGE_SIZE;
+          : resolveAdaptivePageSize();
       const conversationId = sessionKey ?? ctx.activeConversationIdRef.current;
       if (!conversationId) {
         return;
@@ -919,6 +919,7 @@ export const useConversationManagement = (
               messageRecords: combinedRecords,
               isLoadingOlderMessages: false,
               hasMoreMessages: page.hasMore,
+              olderPageVersion: (latestSession.olderPageVersion ?? 0) + 1,
               // 游标必须严格前进，否则下一轮会取回同一页（见 nextOlderCursorOf）。
               olderCursorId: nextOlderCursorOf(
                 combinedRecords,

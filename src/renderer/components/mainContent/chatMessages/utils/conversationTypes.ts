@@ -372,6 +372,8 @@ export type ConversationSessionState = {
   /** 消息窗口被裁剪后的向前翻页游标（库 id，取 id < 游标的记录）；
    *  缺省时退回 messageRecords[0].id。 */
   olderCursorId?: string;
+  /** 每成功写入一页更早历史 +1。 */
+  olderPageVersion?: number;
   isInitialHistoryLoaded: boolean;
   /** 会话缓存 TTL 的计时基准（Date.now() 毫秒时间戳）：查看会话或消息更新时刷新。 */
   lastAccessedAt: number;
@@ -1190,9 +1192,11 @@ export type UseChatConversationResult = {
   attentionRequiredConversationIds: Set<string>;
   isLoadingOlderMessages: boolean;
   hasMoreMessages: boolean;
+  /** 每成功写入一页更早历史 +1。 */
+  olderPageVersion: number;
   isInitialHistoryLoaded: boolean;
   isLoadingInitialHistory: boolean;
-  /** pageSize 缺省为 CHAT_MESSAGE_PAGE_SIZE；用户消息定位会放大页长减少轮次。
+  /** pageSize 缺省在极简模式按视口填充动态估算，其余模式为 CHAT_MESSAGE_PAGE_SIZE；用户消息定位会放大页长减少轮次。
    *  sessionKey 缺省为当前激活会话，会话面板传入自己绑定的会话。 */
   loadOlderMessages: (pageSize?: number, sessionKey?: string) => Promise<void>;
   handleSendMessage: (message: string, options: ChatInputSendOptions) => void;

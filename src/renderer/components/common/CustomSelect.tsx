@@ -62,6 +62,16 @@ type CustomSelectBaseProps = {
     onTrigger: (option: CustomSelectOption) => void;
   };
   /**
+   * 悬停选项时展开的二级菜单：`has` 标出带二级菜单的选项，`render` 返回面板内容，
+   * `close` 用于二级菜单内操作后关闭整个下拉。
+   */
+  optionSubmenu?: {
+    has: (option: CustomSelectOption) => boolean;
+    render: (option: CustomSelectOption, close: () => void) => React.ReactNode;
+    /** 二级菜单宽度（px），默认 220 */
+    width?: number;
+  };
+  /**
    * When true, a filter input is shown at the top of the dropdown; typing
    * narrows the visible options by label/value (case-insensitive). The
    * filter resets every time the dropdown opens.
@@ -106,6 +116,21 @@ type DropdownRect = {
 const MAX_DROPDOWN_HEIGHT = 240;
 const DROPDOWN_GAP = 4;
 const VIEWPORT_MARGIN = 8;
+const SUBMENU_GAP = 4;
+const SUBMENU_MAX_HEIGHT = 320;
+const SUBMENU_WIDTH = 220;
+const SUBMENU_CLOSE_DELAY = 160;
+
+type SubmenuState = {
+  option: CustomSelectOption;
+  anchor: HTMLElement;
+};
+
+type SubmenuRect = {
+  left: number;
+  top: number;
+  maxHeight: number;
+};
 
 const isSameDropdownRect = (
   previous: DropdownRect | null,
@@ -132,6 +157,7 @@ export function CustomSelect({
   renderOption,
   renderLabel,
   optionAction,
+  optionSubmenu,
   filterable = false,
   filterPlaceholder = "Filter...",
   noMatchText = "No matching options",
@@ -158,6 +184,11 @@ export function CustomSelect({
   const dropdownRef = useRef<HTMLDivElement>(null);
   const filterInputRef = useRef<HTMLInputElement>(null);
   const lastContentHeightRef = useRef(0);
+  const [submenu, setSubmenu] = useState<SubmenuState | null>(null);
+  const [submenuRect, setSubmenuRect] = useState<SubmenuRect | null>(null);
+  const submenuRef = useRef<HTMLDivElement>(null);
+  const submenuCloseTimerRef = useRef<number | null>(null);
+  const submenuWidth = optionSubmenu?.width ?? SUBMENU_WIDTH;
 
   useEffect(() => {
     if (portal) return;
@@ -175,6 +206,41 @@ export function CustomSelect({
 
   const usePortal = portal || autoPortal;
 
+  const clearSubmenuCloseTimer = useCallback((): void => {
+    if (submenuCloseTimerRef.current !== null) {
+      window.clearTimeout(submenuCloseTimerRef.current);
+      submenuCloseTimerRef.current = null;
+    }
+  }, []);
+
+  const resetSubmenu = useCallback((): void => {
+    clearSubmenuCloseTimer();
+    setSubmenu(null);
+    setSubmenuRect(null);
+  }, [clearSubmenuCloseTimer]);
+
+  const scheduleSubmenuClose = useCallback((): void => {
+    clearSubmenuCloseTimer();
+    submenuCloseTimerRef.current = window.setTimeout(() => {
+      submenuCloseTimerRef.current = null;
+      setSubmenu(null);
+      setSubmenuRect(null);
+    }, SUBMENU_CLOSE_DELAY);
+  }, [clearSubmenuCloseTimer]);
+
+  useEffect(() => {
+    if (!isOpen) {
+      resetSubmenu();
+    }
+  }, [isOpen, resetSubmenu]);
+
+  useEffect(
+    () => () => {
+      clearSubmenuCloseTimer();
+    },
+    [clearSubmenuCloseTimer],
+  );
+
   // Reset the filter and focus the input every time the dropdown opens.
   useEffect(() => {
     if (!isOpen || !filterable) return;
@@ -183,12 +249,17 @@ export function CustomSelect({
   }, [filterable, isOpen]);
 
   useEffect(() => {
+    resetSubmenu();
+  }, [filterText, resetSubmenu]);
+
+  useEffect(() => {
     if (!isOpen) return;
     const handleClickOutside = (e: MouseEvent) => {
       const target = e.target as Node;
       if (
         containerRef.current?.contains(target) ||
-        dropdownRef.current?.contains(target)
+        dropdownRef.current?.contains(target) ||
+        submenuRef.current?.contains(target)
       ) {
         return;
       }
@@ -197,6 +268,103 @@ export function CustomSelect({
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, [isOpen, changeOpen]);
+
+  const measureSubmenuRect = useCallback(
+    (anchor: HTMLElement, contentHeight?: number): SubmenuRect => {
+      const anchorRect = anchor.getBoundingClientRect();
+      const dropdownRect = dropdownRef.current?.getBoundingClientRect();
+      const height = Math.min(
+        contentHeight && contentHeight > 0 ? contentHeight : SUBMENU_MAX_HEIGHT,
+        SUBMENU_MAX_HEIGHT,
+      );
+      const rightEdge = Math.max(
+        anchorRect.right,
+        dropdownRect?.right ?? anchorRect.right,
+      );
+      let left = rightEdge + SUBMENU_GAP;
+      if (left + submenuWidth > window.innerWidth - VIEWPORT_MARGIN) {
+        const leftEdge = Math.min(
+          anchorRect.left,
+          dropdownRect?.left ?? anchorRect.left,
+        );
+        left = Math.max(VIEWPORT_MARGIN, leftEdge - SUBMENU_GAP - submenuWidth);
+      }
+      let top = anchorRect.top;
+      if (top + height > window.innerHeight - VIEWPORT_MARGIN) {
+        top = Math.max(
+          VIEWPORT_MARGIN,
+          window.innerHeight - VIEWPORT_MARGIN - height,
+        );
+      }
+      const maxHeight = Math.max(
+        96,
+        Math.min(
+          SUBMENU_MAX_HEIGHT,
+          window.innerHeight - top - VIEWPORT_MARGIN,
+        ),
+      );
+      return { left, top, maxHeight };
+    },
+    [submenuWidth],
+  );
+
+  // 面板挂载后按真实高度校正纵向位置，避免贴底时被裁切。
+  useLayoutEffect(() => {
+    if (!isOpen || !submenu) return;
+    const height = submenuRef.current?.scrollHeight ?? 0;
+    if (height <= 0) return;
+    const next = measureSubmenuRect(submenu.anchor, height);
+    setSubmenuRect((previous) =>
+      previous &&
+      previous.left === next.left &&
+      previous.top === next.top &&
+      previous.maxHeight === next.maxHeight
+        ? previous
+        : next,
+    );
+  }, [isOpen, submenu, measureSubmenuRect]);
+
+  useEffect(() => {
+    if (!isOpen || !submenu || !optionSubmenu) return;
+    const update = (): void => {
+      const height = submenuRef.current?.scrollHeight;
+      setSubmenuRect(measureSubmenuRect(submenu.anchor, height || undefined));
+    };
+    window.addEventListener("resize", update);
+    window.addEventListener("scroll", update, true);
+    return () => {
+      window.removeEventListener("resize", update);
+      window.removeEventListener("scroll", update, true);
+    };
+  }, [isOpen, submenu, measureSubmenuRect, optionSubmenu]);
+
+  const handleItemMouseEnter = useCallback(
+    (anchor: HTMLElement, option: CustomSelectOption): void => {
+      if (!optionSubmenu) return;
+      if (option.disabled || !optionSubmenu.has(option)) {
+        resetSubmenu();
+        return;
+      }
+      clearSubmenuCloseTimer();
+      setSubmenu({ option, anchor });
+      setSubmenuRect(measureSubmenuRect(anchor));
+    },
+    [clearSubmenuCloseTimer, measureSubmenuRect, optionSubmenu, resetSubmenu],
+  );
+
+  const handleItemMouseLeave = useCallback(
+    (option: CustomSelectOption): void => {
+      if (optionSubmenu?.has(option)) {
+        scheduleSubmenuClose();
+      }
+    },
+    [optionSubmenu, scheduleSubmenuClose],
+  );
+
+  const closeFromSubmenu = useCallback((): void => {
+    resetSubmenu();
+    changeOpen(false);
+  }, [changeOpen, resetSubmenu]);
 
   // 按视口边界测量下拉位置：下方放不下时优先向上展开，并按可用空间限制高度。
   const measureDropdownRect = useCallback(
@@ -363,13 +531,20 @@ export function CustomSelect({
       ) : null}
       {visibleOptions.map((opt) => {
         const actionContent = optionAction?.render(opt);
+        const itemClassName = `custom-select-item${opt.disabled ? " disabled" : ""}${
+          submenu?.option.value === opt.value ? " submenu-open" : ""
+        }`;
         if (!optionAction || !actionContent) {
           return (
             <button
               key={opt.value}
               type="button"
-              className={`custom-select-item${opt.disabled ? " disabled" : ""}`}
+              className={itemClassName}
               onClick={(event) => handleSelect(event, opt)}
+              onMouseEnter={(event) =>
+                handleItemMouseEnter(event.currentTarget, opt)
+              }
+              onMouseLeave={() => handleItemMouseLeave(opt)}
               disabled={opt.disabled}
             >
               {renderItemBody(opt)}
@@ -382,9 +557,13 @@ export function CustomSelect({
             role="button"
             tabIndex={opt.disabled ? -1 : 0}
             aria-disabled={opt.disabled || undefined}
-            className={`custom-select-item${opt.disabled ? " disabled" : ""}`}
+            className={itemClassName}
             onClick={(event) => handleSelect(event, opt)}
             onKeyDown={(event) => handleItemKeyDown(event, opt)}
+            onMouseEnter={(event) =>
+              handleItemMouseEnter(event.currentTarget, opt)
+            }
+            onMouseLeave={() => handleItemMouseLeave(opt)}
           >
             {renderItemBody(opt)}
             <button
@@ -456,6 +635,9 @@ export function CustomSelect({
                 className="custom-select-dropdown"
                 ref={dropdownRef}
                 style={{ maxHeight: dropdownRect.maxHeight }}
+                onScroll={() => {
+                  if (submenu) resetSubmenu();
+                }}
               >
                 {dropdownItems}
               </div>
@@ -467,10 +649,34 @@ export function CustomSelect({
               className="custom-select-dropdown"
               ref={dropdownRef}
               style={inlineDropdownStyle}
+              onScroll={() => {
+                if (submenu) resetSubmenu();
+              }}
             >
               {dropdownItems}
             </div>
           )}
+      {isOpen && submenu && submenuRect && optionSubmenu
+        ? createPortal(
+            <div
+              className="custom-select-submenu"
+              ref={submenuRef}
+              style={{
+                position: "fixed",
+                top: submenuRect.top,
+                left: submenuRect.left,
+                width: submenuWidth,
+                maxHeight: submenuRect.maxHeight,
+                zIndex: 100001,
+              }}
+              onMouseEnter={clearSubmenuCloseTimer}
+              onMouseLeave={scheduleSubmenuClose}
+            >
+              {optionSubmenu.render(submenu.option, closeFromSubmenu)}
+            </div>,
+            document.body,
+          )
+        : null}
     </div>
   );
 }

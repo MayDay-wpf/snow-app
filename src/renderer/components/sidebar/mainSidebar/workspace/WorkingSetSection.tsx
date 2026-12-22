@@ -48,7 +48,10 @@ import {
 } from "../../../../workspace/projectWorkspaceStore";
 import { workspaceCommands } from "../../../../workspace/workspaceCommands";
 import { ContextMenu, type ContextMenuItem } from "../../../common/ContextMenu";
-import { CustomSelect } from "../../../common/CustomSelect";
+import {
+  CustomSelect,
+  type CustomSelectOption,
+} from "../../../common/CustomSelect";
 import { Tooltip } from "../../../common/Tooltip";
 import { AllProjectsIcon } from "../../../icons/allProjectsIcon";
 import { FileManagerIcon } from "../../../icons/fileManagerIcons";
@@ -407,6 +410,69 @@ export function WorkingSetSection({
   const openNewTab = useCallback((directoryId: string): void => {
     workspaceCommands.openProject({ directoryId, mode: "new-tab" });
   }, []);
+
+  // 合集选项悬停展示二级菜单：列出合集中的目录，点击直接打开项目。
+  const spaceOptionSubmenu = useMemo(
+    () => ({
+      has: (option: CustomSelectOption): boolean =>
+        collectionById.has(option.value),
+      render: (
+        option: CustomSelectOption,
+        close: () => void,
+      ): React.ReactNode => {
+        const collection = collectionById.get(option.value);
+        if (!collection) {
+          return null;
+        }
+        const members: WorkspaceDirectoryRecord[] = [];
+        for (const directoryId of collection.memberDirectoryIds) {
+          const directory = directoryById.get(directoryId);
+          if (directory && !archivedIdSet.has(directoryId)) {
+            members.push(directory);
+          }
+        }
+        if (members.length === 0) {
+          return (
+            <div className="custom-select-empty">
+              {t("sidebar.collectionEmptyTree")}
+            </div>
+          );
+        }
+        return members.map((directory) => {
+          const isCurrent =
+            activeDirectory?.directoryId === directory.directoryId;
+          return (
+            <button
+              key={directory.directoryId}
+              type="button"
+              className={`custom-select-item ws-space-submenu-item${
+                isCurrent ? " is-active" : ""
+              }`}
+              title={directory.name}
+              onClick={() => {
+                openCurrent(directory.directoryId);
+                close();
+              }}
+            >
+              <ProjectRowIcon
+                directory={directory}
+                currentProject={isCurrent}
+              />
+              <span className="ws-space-submenu-name">{directory.name}</span>
+            </button>
+          );
+        });
+      },
+    }),
+    [
+      activeDirectory?.directoryId,
+      archivedIdSet,
+      collectionById,
+      directoryById,
+      openCurrent,
+      t,
+    ],
+  );
 
   const handleRowDragStart = (
     event: DragEvent<HTMLDivElement>,
@@ -792,6 +858,7 @@ export function WorkingSetSection({
             onChange={setSpaceFilter}
             dropdownMinWidth={190}
             optionAction={spaceOptionAction}
+            optionSubmenu={spaceOptionSubmenu}
             renderLabel={renderSpaceLabel}
             renderOption={renderSpaceOption}
           />

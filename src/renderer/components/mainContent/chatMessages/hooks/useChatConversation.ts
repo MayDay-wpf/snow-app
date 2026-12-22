@@ -1666,6 +1666,7 @@ export const useChatConversation = (
       attentionRequiredConversationIds,
       isLoadingOlderMessages: activeSession?.isLoadingOlderMessages ?? false,
       hasMoreMessages: activeSession?.hasMoreMessages ?? false,
+      olderPageVersion: activeSession?.olderPageVersion ?? 0,
       isInitialHistoryLoaded: activeSession?.isInitialHistoryLoaded ?? false,
       isLoadingInitialHistory,
       loadOlderMessages: conversationManagementApi.loadOlderMessages,

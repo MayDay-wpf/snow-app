@@ -8608,6 +8608,23 @@ body.is-panel-resizing * {
   width: 100%;
 }
 
+/* 选项二级菜单：body portal 定位，避免被下拉滚动容器裁剪 */
+.custom-select-submenu {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+  background: var(--bg-secondary);
+  box-shadow:
+    var(--island-shadow),
+    0 12px 32px rgba(0, 0, 0, 0.14),
+    0 2px 8px rgba(0, 0, 0, 0.1);
+}
+
 .custom-select-item {
   display: flex;
   align-items: center;
@@ -8625,7 +8642,8 @@ body.is-panel-resizing * {
   text-align: left;
 }
 
-.custom-select-item:hover {
+.custom-select-item:hover,
+.custom-select-item.submenu-open {
   background: var(--bg-hover);
 }
 
@@ -28734,9 +28752,19 @@ button.user-message-source:hover {
   color: var(--text-primary);
 }
 
+.swarm-board-post.is-expanded .swarm-board-post-toggle {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+
 .swarm-board-post.is-expanded .swarm-board-post-content {
+  flex-basis: 100%;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.swarm-board-post.is-expanded .swarm-board-post-delete {
+  align-self: flex-start;
 }
 
 .swarm-board-input-row {
