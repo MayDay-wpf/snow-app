@@ -1170,6 +1170,8 @@ body.is-panel-resizing * {
   padding: 6px 8px 8px 10px;
   overflow-x: hidden;
   overflow-y: auto;
+  /* 预留滚动条槽位：滚动条出现/消失时列表内容不横向跳动。 */
+  scrollbar-gutter: stable;
   scrollbar-width: thin;
   scrollbar-color: var(--scrollbar-thumb, rgba(100, 116, 139, 0.4)) transparent;
   overscroll-behavior: contain;

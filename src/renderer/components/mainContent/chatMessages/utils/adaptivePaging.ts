@@ -60,6 +60,36 @@ const measurePxPerRecord = (
   return { px: FALLBACK_RECORD_HEIGHT_PX, measured: false };
 };
 
+// 真实内容高度：.chat-area 被 flex 拉伸时 scrollHeight 会被钳到 clientHeight
+export const measureChatViewportContentHeight = (
+  container: HTMLElement,
+): number => {
+  if (container.scrollHeight > container.clientHeight + FILL_TOLERANCE_PX) {
+    return container.scrollHeight;
+  }
+  const containerRect = container.getBoundingClientRect();
+  if (containerRect.height <= 0) {
+    return container.scrollHeight;
+  }
+  let deepestBottom = 0;
+  Array.from(container.children).forEach((child) => {
+    const rect = child.getBoundingClientRect();
+    if (rect.height <= 0) {
+      return;
+    }
+    const bottom = rect.bottom - containerRect.top + container.scrollTop;
+    if (bottom > deepestBottom) {
+      deepestBottom = bottom;
+    }
+  });
+  if (deepestBottom <= 0) {
+    return container.scrollHeight;
+  }
+  const paddingBottom =
+    parseFloat(window.getComputedStyle(container).paddingBottom) || 0;
+  return deepestBottom + paddingBottom;
+};
+
 export const isMinimalTranscriptMode = (): boolean =>
   getToolCardStyle() === "minimal";
 
@@ -86,7 +116,8 @@ export const computeFillPageSize = ({
   if (viewport <= 0) {
     return 0;
   }
-  const missing = viewport - container.scrollHeight;
+  const contentHeight = measureChatViewportContentHeight(container);
+  const missing = viewport - contentHeight;
   if (missing <= FILL_TOLERANCE_PX) {
     return 0;
   }

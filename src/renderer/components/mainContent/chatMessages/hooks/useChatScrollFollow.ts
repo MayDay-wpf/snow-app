@@ -17,6 +17,7 @@ import {
   computeScrollPageSize,
   isMinimalTranscriptMode,
   loadedWindowSignature,
+  measureChatViewportContentHeight,
   rememberChatViewportMetrics,
 } from "../utils/adaptivePaging";
 import { registerMessageWindowViewGate } from "../utils/messageWindow";
@@ -964,6 +965,9 @@ export const useChatScrollFollow = ({
 
     let resizeRafId = 0;
     let lastScrollHeight = container.scrollHeight;
+    let lastContentHeight = isMinimalTranscriptMode()
+      ? measureChatViewportContentHeight(container)
+      : container.scrollHeight;
     let lastClientHeight = container.clientHeight;
     let lastClientWidth = container.clientWidth;
     // 宽度重排帧标记：展开/收起侧边面板、窗口缩放让消息重新折行，同一帧内
@@ -995,11 +999,18 @@ export const useChatScrollFollow = ({
 
       const nextScrollHeight = container.scrollHeight;
       const nextClientHeight = container.clientHeight;
+      const minimalTranscript = isMinimalTranscriptMode();
+      // 极简模式内容不足一屏/行高收敛时 scrollHeight 被钳成 clientHeight，需测量真实内容高度。
+      const nextContentHeight = minimalTranscript
+        ? measureChatViewportContentHeight(container)
+        : nextScrollHeight;
       const didGeometryChange =
         nextScrollHeight !== lastScrollHeight ||
-        nextClientHeight !== lastClientHeight;
+        nextClientHeight !== lastClientHeight ||
+        nextContentHeight !== lastContentHeight;
       lastScrollHeight = nextScrollHeight;
       lastClientHeight = nextClientHeight;
+      lastContentHeight = nextContentHeight;
 
       if (!didGeometryChange) {
         return;
@@ -1007,7 +1018,7 @@ export const useChatScrollFollow = ({
 
       // 极简模式：几何变化后复检补页；流式期间跳过（逐 chunk 量行代价高），
       // 流式结束由极简 layout effect 复检。
-      if (!isStreamingRef.current && isMinimalTranscriptMode()) {
+      if (!isStreamingRef.current && minimalTranscript) {
         rememberChatViewportMetrics(container, messagesRef.current);
         if (minimalAutoFillRafRef.current === 0) {
           minimalAutoFillRafRef.current = requestAnimationFrame(() => {
