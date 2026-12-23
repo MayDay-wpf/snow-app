@@ -1975,7 +1975,7 @@ export function GeneralSettingsPanel(): React.JSX.Element {
             <div className="settings-update-actions">
               <div className="settings-attach-budget-actions">
                 <button
-                  className="nav-item"
+                  className="api-settings-action-btn secondary"
                   onClick={() =>
                     writeSshIdleTimeout(SSH_IDLE_TIMEOUT_DEFAULT_SECS)
                   }
@@ -3051,7 +3051,7 @@ export function GeneralSettingsPanel(): React.JSX.Element {
             </strong>
           </div>
 
-          <div className="api-settings-form-body">
+          <div className="api-settings-form-body settings-session-grid">
             <div className="api-settings-form-section">
               <div className="api-settings-form-section-header">
                 <span className="api-settings-form-section-title">
@@ -3121,7 +3121,7 @@ export function GeneralSettingsPanel(): React.JSX.Element {
               <div className="settings-update-actions">
                 <div className="settings-attach-budget-actions">
                   <button
-                    className="nav-item"
+                    className="api-settings-action-btn secondary"
                     onClick={resetAttachBudgets}
                     type="button"
                   >
@@ -3245,7 +3245,7 @@ export function GeneralSettingsPanel(): React.JSX.Element {
               <div className="settings-update-actions">
                 <div className="settings-attach-budget-actions">
                   <button
-                    className="nav-item"
+                    className="api-settings-action-btn secondary"
                     onClick={resetConversationCacheTtl}
                     type="button"
                   >
@@ -3300,7 +3300,7 @@ export function GeneralSettingsPanel(): React.JSX.Element {
               <div className="settings-update-actions">
                 <div className="settings-attach-budget-actions">
                   <button
-                    className="nav-item"
+                    className="api-settings-action-btn secondary"
                     onClick={() =>
                       writeCheckpointRetention(
                         CHECKPOINT_ORPHAN_RETENTION_DEFAULT_DAYS,
@@ -3358,7 +3358,7 @@ export function GeneralSettingsPanel(): React.JSX.Element {
               <div className="settings-update-actions">
                 <div className="settings-attach-budget-actions">
                   <button
-                    className="nav-item"
+                    className="api-settings-action-btn secondary"
                     onClick={() =>
                       writeCheckpointRemoteScanTimeout(
                         CHECKPOINT_REMOTE_SCAN_TIMEOUT_DEFAULT_SECS,

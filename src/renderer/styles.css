@@ -7187,8 +7187,8 @@ body.is-panel-resizing * {
   gap: 10px;
   margin-top: 4px;
 }
-.settings-attach-budget-actions .nav-item {
-  width: auto;
+.settings-attach-budget-actions .api-settings-action-btn {
+  gap: 6px;
   padding: 4px 10px;
 }
 
@@ -10176,6 +10176,26 @@ body.is-panel-resizing * {
   .api-model-test-layout {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+/* 会话设置分区：面板宽度可调，按可用宽度自适应列数 */
+.api-settings-form-body.settings-session-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  align-items: start;
+  gap: 14px 20px;
+}
+
+.settings-session-grid > .api-settings-form-section {
+  min-width: 0;
+  margin-top: 0;
+}
+
+.settings-session-grid .settings-about-row .settings-number-input {
+  flex: 1 1 120px;
+  width: auto;
+  max-width: 240px;
+  min-width: 0;
 }
 
 .api-settings-form-section {

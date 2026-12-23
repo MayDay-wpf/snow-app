@@ -42,6 +42,15 @@
   padding: 0 10px 0 var(--traffic-light-safe-area);
 }
 
+/* 无边框平台与 macOS 原生全屏没有红绿灯，不预留安全区，避免 LOGO 被推到右侧 */
+:root[data-density="compact"] .app-shell.is-custom-frame .top-bar-left,
+:root[data-density="compact"]
+  .app-shell:not(.is-custom-frame)
+  .top-bar.is-native-fullscreen
+  .top-bar-left {
+  padding: 0 10px;
+}
+
 :root[data-density="compact"] .top-bar-main {
   gap: 8px;
   padding: 0 8px;
@@ -200,6 +209,13 @@
 }
 
 :root[data-density="compact"] .chat-item-icon {
+  width: 20px;
+  height: 20px;
+}
+
+/* 悬停出现的操作按钮与图标同高，避免行高从 26px 被撑到 28px 导致列表抖动 */
+:root[data-density="compact"] .chat-item-actions,
+:root[data-density="compact"] .chat-item-quick-action {
   width: 20px;
   height: 20px;
 }
@@ -484,12 +500,6 @@
 :root[data-density="compact"] .input-box {
   padding: 7px 10px;
   gap: 4px;
-}
-
-:root[data-density="compact"] .input-field {
-  line-height: 18px;
-  min-height: 18px;
-  max-height: 140px;
 }
 
 :root[data-density="compact"] .input-toolbar {
