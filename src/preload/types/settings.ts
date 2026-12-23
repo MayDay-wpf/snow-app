@@ -297,6 +297,7 @@ export type ThemeSettings = {
   mode: ThemeMode;
   presetId: string;
   layoutStyle: "island" | "layered" | "flush";
+  density: "default" | "compact";
   custom: CustomTheme;
   background: ThemeBackground;
   fontFamily: string;

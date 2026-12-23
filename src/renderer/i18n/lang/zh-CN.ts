@@ -4548,6 +4548,11 @@ export const zhCN = {
   "settings.themeLayoutStyleIsland": "孤岛",
   "settings.themeLayoutStyleLayered": "层叠",
   "settings.themeLayoutStyleFlush": "平铺",
+  "settings.themeDensity": "布局密度",
+  "settings.themeDensityInfo":
+    "默认保持现有留白与行高；紧凑压缩面板宽度、内边距与列表行高，在同样窗口里显示更多内容（不改变字体大小）。",
+  "settings.themeDensityDefault": "默认",
+  "settings.themeDensityCompact": "紧凑",
   "settings.themeTranscriptStyle": "会话记录",
   "settings.themeTranscriptStyleInfo":
     "控制工具调用在会话中的呈现方式：经典保留完整工具卡，简洁压成紧凑的胶囊工具行，极简隐藏思考并把工具合并为一个集合。快捷键 {{shortcut}} 可循环切换。",

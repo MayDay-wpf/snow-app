@@ -3,6 +3,9 @@ export type ThemeMode = "system" | "light" | "dark";
 /** 全局布局风格：孤岛（默认）、层叠（逐层覆盖）、平铺（贴边铺满、细线分隔）。 */
 export type ThemeLayoutStyle = "island" | "layered" | "flush";
 
+/** 布局密度：默认（现有留白）、紧凑（压缩留白与行高）。 */
+export type ThemeDensity = "default" | "compact";
+
 export type ThemePalette = {
   bgPrimary: string;
   bgSecondary: string;
@@ -123,6 +126,7 @@ export type ThemeSettings = {
   mode: ThemeMode;
   presetId: string;
   layoutStyle: ThemeLayoutStyle;
+  density: ThemeDensity;
   custom: CustomTheme;
   background: ThemeBackground;
   fontFamily: string;

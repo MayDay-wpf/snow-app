@@ -4551,6 +4551,11 @@ export const zhTW = {
   "settings.themeLayoutStyleIsland": "孤島",
   "settings.themeLayoutStyleLayered": "層疊",
   "settings.themeLayoutStyleFlush": "平鋪",
+  "settings.themeDensity": "佈局密度",
+  "settings.themeDensityInfo":
+    "預設維持現有留白與行高；緊湊壓縮面板寬度、內距與列表行高，在同樣視窗中顯示更多內容（不改變字體大小）。",
+  "settings.themeDensityDefault": "預設",
+  "settings.themeDensityCompact": "緊湊",
   "settings.themeTranscriptStyle": "會話記錄",
   "settings.themeTranscriptStyleInfo":
     "控制工具呼叫在會話中的呈現方式：經典保留完整工具卡，簡潔壓成緊湊的膠囊工具列，極簡隱藏思考並把工具合併為一個集合。快捷鍵 {{shortcut}} 可循環切換。",

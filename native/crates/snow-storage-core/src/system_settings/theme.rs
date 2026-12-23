@@ -449,6 +449,8 @@ pub struct ThemeSettings {
     pub mode: String,
     pub preset_id: String,
     pub layout_style: String,
+    /// 布局密度："default"（默认）| "compact"（紧凑）。
+    pub density: String,
     pub custom: CustomTheme,
     pub background: ThemeBackground,
     pub font_family: String,
@@ -478,6 +480,10 @@ impl ThemeSettings {
             };
         } else if !matches!(self.layout_style.as_str(), "island" | "layered" | "flush") {
             self.layout_style = "island".to_string();
+        }
+        self.density = self.density.trim().to_string();
+        if !matches!(self.density.as_str(), "default" | "compact") {
+            self.density = "default".to_string();
         }
         self.custom.normalize();
         self.background.normalize();

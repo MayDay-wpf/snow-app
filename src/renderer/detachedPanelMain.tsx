@@ -29,6 +29,7 @@ import "./themes/preset-wenjie.css";
 import "./themes/preset-rococo.css";
 import "./themes/layout-layered.css";
 import "./themes/layout-flush.css";
+import "./themes/layout-density.css";
 import type { WorkspaceDirectoryRecord } from "../preload";
 import type { DetachedPanelPayload } from "../shared/detachedPanel";
 import { I18nProvider, useI18n } from "./i18n";

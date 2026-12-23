@@ -5,6 +5,7 @@ import type {
   ThemeCarouselOrder,
   ThemeCharacterCard,
   ThemeChatStyle,
+  ThemeDensity,
   ThemeLayoutStyle,
   ThemePalette,
   ThemeRadius,
@@ -292,6 +293,7 @@ export const DEFAULT_THEME_SETTINGS: ThemeSettings = {
   mode: "system",
   presetId: DEFAULT_THEME_PRESET_ID,
   layoutStyle: "island",
+  density: "default",
   custom: {
     light: getPresetById(DEFAULT_THEME_PRESET_ID)?.light ?? emptyPalette(),
     dark: getPresetById(DEFAULT_THEME_PRESET_ID)?.dark ?? emptyPalette(),
@@ -651,6 +653,10 @@ export function applyChatStyleToDocument(chatStyle: ThemeChatStyle): void {
   setActiveChatStyle(chatStyle);
 }
 
+export function normalizeThemeDensity(value: unknown): ThemeDensity {
+  return toText(value) === "compact" ? "compact" : "default";
+}
+
 export function normalizeThemeSettings(value: unknown): ThemeSettings {
   const source = isRecord(value) ? value : {};
   const rawMode = toText(source.mode) || "system";
@@ -672,6 +678,7 @@ export function normalizeThemeSettings(value: unknown): ThemeSettings {
     mode,
     presetId,
     layoutStyle,
+    density: normalizeThemeDensity(source.density),
     custom: normalizeCustomTheme(source.custom),
     background: normalizeThemeBackground(source.background),
     fontFamily: toText(source.fontFamily),
@@ -738,6 +745,11 @@ export function applyThemePresetToDocument(presetId: string): void {
 /** Apply the global layout style so the layout style layer (island / layered) can react. */
 export function applyLayoutStyleToDocument(style: ThemeLayoutStyle): void {
   document.documentElement.setAttribute("data-layout-style", style);
+}
+
+/** 将布局密度写入根元素，紧凑方案由 layout-density.css 消费。 */
+export function applyDensityToDocument(density: ThemeDensity): void {
+  document.documentElement.setAttribute("data-density", density);
 }
 
 /**
@@ -953,6 +965,7 @@ export const applyThemeCacheToDocument = (): "light" | "dark" | null => {
   applyThemeModeToDocument(settings.mode);
   applyThemePresetToDocument(settings.presetId);
   applyLayoutStyleToDocument(settings.layoutStyle);
+  applyDensityToDocument(settings.density);
   const palette = resolveActivePalette(settings, isDark);
   applyPaletteToDocument(palette);
 

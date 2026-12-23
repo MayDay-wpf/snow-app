@@ -4832,6 +4832,11 @@ export const en = {
   "settings.themeLayoutStyleIsland": "Island",
   "settings.themeLayoutStyleLayered": "Layered",
   "settings.themeLayoutStyleFlush": "Flush",
+  "settings.themeDensity": "Layout density",
+  "settings.themeDensityInfo":
+    "Default keeps the current spacing and row heights. Compact narrows panels and reduces paddings and list rows so more fits on screen; font sizes are unchanged.",
+  "settings.themeDensityDefault": "Default",
+  "settings.themeDensityCompact": "Compact",
   "settings.themeTranscriptStyle": "Transcript display",
   "settings.themeTranscriptStyleInfo":
     "How tool calls appear in the transcript: Classic keeps full tool cards, Chips compacts them into pill rows, Minimal hides thinking and merges tools into one group. Press {{shortcut}} to cycle.",

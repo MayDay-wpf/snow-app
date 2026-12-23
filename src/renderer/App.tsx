@@ -49,7 +49,10 @@ import {
   toggleMessageTimeVisible,
 } from "./components/mainContent/chatMessages/utils/messageTimeVisibility";
 import { useAppControl } from "./hooks/useAppControl";
-import { setActiveSshWorkspace, useLinkedSshWorkspaces } from "./ssh/sshConnectionStore";
+import {
+  setActiveSshWorkspace,
+  useLinkedSshWorkspaces,
+} from "./ssh/sshConnectionStore";
 import { CONVERSATION_SELECTED_EVENT } from "./components/mainContent/chatMessages/hooks/useConversationManagement";
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
 import { requestEscapeAbort } from "./components/mainContent/chatInput/escapeAbortGuard";
@@ -83,6 +86,8 @@ const SIDEBAR_DEFAULT_WIDTH = 248;
 const RIGHT_PANEL_MIN_WIDTH = 280;
 const RIGHT_PANEL_MAX_WIDTH = 640;
 const RIGHT_PANEL_DEFAULT_WIDTH = 320;
+// 紧凑密度下侧栏 / 右面板的显示宽度缩放系数（持久化宽度仍是默认密度下的逻辑值）。
+const COMPACT_PANEL_SCALE = 0.9;
 // 右面板拖宽越过最大宽度此距离进入"待全屏区"，持续拖拽保持 500ms 后出现
 // 遮罩提示；此后不回拉、松开鼠标即进入全屏。
 const RIGHT_PANEL_FULLSCREEN_OVERDRAG = 56;
@@ -718,6 +723,9 @@ export const App = (): React.JSX.Element => {
   const isMacOS = navigator.userAgent.includes("Mac");
   const { t } = useI18n();
   const { themeSettings } = useTheme();
+  // 紧凑密度只缩放显示宽度，拖拽与持久化仍以逻辑宽度为准。
+  const panelDensityScale =
+    themeSettings.density === "compact" ? COMPACT_PANEL_SCALE : 1;
   useAppControl({ activeDirectory, setActiveMainView });
 
   // 切换会话时退出非聊天主视图（如独立页面），让主界面跟随会话回到聊天。
@@ -1241,12 +1249,10 @@ export const App = (): React.JSX.Element => {
   );
 
   const handleOpenSshWizard = useCallback(
-    (
-      options?: {
-        onCanceled?: () => void;
-        onCompleted?: (directoryId?: string) => void;
-      },
-    ): void => {
+    (options?: {
+      onCanceled?: () => void;
+      onCompleted?: (directoryId?: string) => void;
+    }): void => {
       sshWizardCallbacksRef.current = options ?? null;
       setShowSshWizard(true);
     },
@@ -1323,8 +1329,8 @@ export const App = (): React.JSX.Element => {
     .filter(Boolean)
     .join(" ");
   const panelSizeStyle: PanelSizeStyle = {
-    "--sidebar-width": `${sidebarWidth}px`,
-    "--right-panel-width": `${rightPanelWidth}px`,
+    "--sidebar-width": `${Math.round(sidebarWidth * panelDensityScale)}px`,
+    "--right-panel-width": `${Math.round(rightPanelWidth * panelDensityScale)}px`,
   };
 
   const startPanelResize = (
@@ -1357,15 +1363,20 @@ export const App = (): React.JSX.Element => {
     const panelVariable =
       target === "sidebar" ? "--sidebar-width" : "--right-panel-width";
     const startX = event.clientX;
-    const startWidth = target === "sidebar" ? sidebarWidth : rightPanelWidth;
+    // startWidth / minWidth / maxWidth 全部按显示像素参与拖拽，提交时再换算回逻辑宽度。
+    const startLogicalWidth =
+      target === "sidebar" ? sidebarWidth : rightPanelWidth;
+    const startWidth = Math.round(startLogicalWidth * panelDensityScale);
     const minWidth =
-      target === "sidebar" ? SIDEBAR_MIN_WIDTH : RIGHT_PANEL_MIN_WIDTH;
-    const maxWidth = getMaxPanelWidth(target, {
-      sidebarWidth,
-      rightPanelWidth,
-      isSidebarCollapsed,
-      isRightPanelCollapsed,
-    });
+      (target === "sidebar" ? SIDEBAR_MIN_WIDTH : RIGHT_PANEL_MIN_WIDTH) *
+      panelDensityScale;
+    const maxWidth =
+      getMaxPanelWidth(target, {
+        sidebarWidth,
+        rightPanelWidth,
+        isSidebarCollapsed,
+        isRightPanelCollapsed,
+      }) * panelDensityScale;
     const linkedFullscreenPanel =
       target === "sidebar" && isRightPanelFullscreen ? rightPanelElement : null;
     const floatingCardElement =
@@ -1537,13 +1548,16 @@ export const App = (): React.JSX.Element => {
       setCollapseHoldTarget(null);
       document.body.classList.remove("is-panel-resizing");
       resizerElement.classList.remove("is-active");
-      // 收起结束时保留拖拽前宽度，下次展开恢复原尺寸。
       const committedWidth = panelCollapsed ? startWidth : latestWidth;
-      shellElement.style.setProperty(panelVariable, `${committedWidth}px`);
+      const committedLogical = Math.round(committedWidth / panelDensityScale);
+      shellElement.style.setProperty(
+        panelVariable,
+        `${Math.round(committedLogical * panelDensityScale)}px`,
+      );
       if (target === "sidebar") {
-        setSidebarWidth(committedWidth);
+        setSidebarWidth(committedLogical);
       } else {
-        setRightPanelWidth(committedWidth);
+        setRightPanelWidth(committedLogical);
       }
       for (const entry of overrideStack) {
         if (entry.previous === "" && entry.priority === "") {

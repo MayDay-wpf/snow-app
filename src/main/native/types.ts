@@ -624,6 +624,7 @@ export type ThemeSettings = {
   mode: ThemeMode;
   presetId: string;
   layoutStyle: string;
+  density: string;
   custom: CustomTheme;
   background: ThemeBackground;
 };
