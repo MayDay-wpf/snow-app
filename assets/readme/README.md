@@ -17,7 +17,7 @@
 | `en/…`                                 | 以上素材的英文版本（文件名一致）                                                                               |
 | `screenshots/desktop-annotated.png`    | 主界面截图与中文三栏标注                                                                                       |
 | `screenshots/desktop-annotated.en.png` | 同一张主界面截图的英文三栏标注                                                                                 |
-| `screenshots/mobile-pair.png`          | 手机远控截图并排（中英文 README 共用）                                                                         |
+| `screenshots/mobile-pair.svg`          | 手机远控界面并排（中英文 README 共用，按 `src/mobile` 当前界面绘制）                                           |
 | `source/`                              | 生成脚本、Lucide 图标与调色板定义                                                                              |
 
 ## 功能文案的依据
@@ -68,5 +68,7 @@ python build_screenshots.py --reannotate             # 只重写已发布截图�
   或使用 README 中链接的 GitHub 附件原图。手机截图从 `docs/images/` 读取。
   `--reannotate` 不需要原始截图，直接改写 `screenshots/desktop-annotated*.png` 顶部的栏目标注；
   它按图片里现有的品牌色竖线定位，因此只适用于本脚本生成过的标注图。
+- `screenshots/mobile-pair.svg` 按 `src/mobile` 当前界面手工维护，直接编辑该矢量文件即可，
+  不再由 `build_screenshots.py` 拼接 `docs/images/` 中的旧截图生成。
 - `screenshots/desktop-annotated*.png` 的三栏标注坐标基于 3050×2116 的参考截图，
   更换截图尺寸时需同步调整 `build_screenshots.py` 中的 `LANES` 常量。

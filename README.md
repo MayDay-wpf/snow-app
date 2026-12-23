@@ -67,7 +67,7 @@ Tool approval and privacy masking decide what the AI may do and see. App lock is
 ## Continue on mobile
 
 <p align="center">
-  <img src="./assets/readme/screenshots/mobile-pair.png" width="640" alt="Snow App mobile remote control: conversation and streaming on the left, actions, modes and approvals on the right">
+  <img src="./assets/readme/screenshots/mobile-pair.svg" width="640" alt="Snow App mobile remote control: conversation and tool call on the left, actions and modes on the right">
 </p>
 
 Pair a phone from **Settings → Mobile Remote Control** and keep working from a mobile browser: switch workspaces and models, approve tools, answer questions, and send images or files. LAN pairing needs no cloud service; the optional public mode uses a self-hosted, authenticated TLS tunnel with one-time pairing, session revocation and sensitive-output redaction. See the [setup guide](docs/en/2-guides/23-mobile-public-remote-control.md).
