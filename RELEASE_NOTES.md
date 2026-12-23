@@ -1,5 +1,22 @@
 # Release Notes
 
+## v0.6.8
+
+### New Features
+
+- **Compact Layout Density**: theme settings gain a compact density option, with a refined session settings layout.
+- **Preset Import/Export**: system prompts and custom header schemes export to and import from JSON, with overwrite or duplicate conflict handling.
+- **Model Switching While Streaming**: the model can be changed while a response is still streaming.
+- **Sync-to-Async Sub-Agent Run**: an active sync sub-agent run can switch to async in place, preserving execution and queue state; the sub-agent card exposes the action.
+- **Minimal Mode Paging and Submenus**: minimal transcript mode pages adaptively by content density; select options gain hover submenus listing collection projects directly in the workspace sidebar.
+- **Mobile Threads**: long-press actions and a full-height PC drawer.
+
+### Bug Fixes
+
+- Self-process accessibility (AX) calls are dispatched to the main thread.
+- Long words in tool prompt panels no longer overflow.
+- Settings export shows a spinner and busy state.
+
 ## v0.6.7
 
 ### New Features
