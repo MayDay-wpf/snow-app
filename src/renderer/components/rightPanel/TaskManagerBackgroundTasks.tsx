@@ -13,6 +13,7 @@ import {
 import { useI18n } from "../../i18n";
 import { formatDisplayPath } from "../../utils/formatDisplayPath";
 import type { DetachedTaskInfo } from "../../../preload";
+import { TaskManagerBackgroundTaskIcon } from "./TaskManagerStatIcons";
 
 /** 徽章定位请求：nonce 区分同一任务的重复点击 */
 export type BackgroundTaskFocus = {
@@ -314,7 +315,7 @@ export function TaskManagerBackgroundTasks({
                     </button>
                   )}
                   <span className="task-manager-background-icon">
-                    <Terminal size={13} aria-hidden="true" />
+                    <TaskManagerBackgroundTaskIcon />
                   </span>
                   <div className="task-manager-background-main">
                     <span

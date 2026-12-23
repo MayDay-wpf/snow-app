@@ -291,7 +291,34 @@ impl Tree {
 
 static SCAN: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+fn focused_pid() -> Option<i32> {
+    let system = unsafe { Owned::take(AXUIElementCreateSystemWide()) }
+        .and_then(Owned::element)?;
+    if unsafe { AXUIElementSetMessagingTimeout(system.raw(), RPC_SECONDS) } != 0 {
+        return None;
+    }
+    let _timeout = Timeout(&system);
+    let app = system.attr("AXFocusedApplication", Instant::now() + BUDGET)
+        .and_then(Owned::element)?;
+    app.pid()
+}
+
 pub(super) fn scan(hit: Option<(i32, i32)>) -> Result<Vec<Node>, String> {
+    if !platform::has_input_permission() {
+        return Err(platform::input_permission_hint());
+    }
+    // 涉及本进程窗口时 AX 会在调用线程同步回调 Electron 的无障碍实现
+    // （Chromium 要求主线程），后台线程触发 SIGTRAP 闪退，整体切到主线程。
+    let self_pid = std::process::id() as i32;
+    let touches_self = focused_pid() == Some(self_pid)
+        || hit.is_some_and(|(x, y)| super::super::window::point_owned_by_self(x, y));
+    if touches_self {
+        return platform::run_on_main(move || scan_inner(hit));
+    }
+    scan_inner(hit)
+}
+
+fn scan_inner(hit: Option<(i32, i32)>) -> Result<Vec<Node>, String> {
     if !platform::has_input_permission() {
         return Err(platform::input_permission_hint());
     }
@@ -642,8 +669,8 @@ impl ScopedTree<'_> {
 pub(super) fn scoped(
     pid: u32, id: u32, action: Option<(&Node, Option<&str>)>,
 ) -> Result<Vec<Node>, String> {
-    // 本进程元素的 AX 动作会同步回调自身无障碍实现，须在主线程执行。
-    if action.is_some() && pid == std::process::id() {
+    // 本进程元素的 AX 调用会同步回调自身无障碍实现，须在主线程执行。
+    if pid == std::process::id() {
         return platform::run_on_main(move || scoped_inner(pid, id, action));
     }
     scoped_inner(pid, id, action)

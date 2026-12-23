@@ -171,3 +171,54 @@ export function TaskManagerCpuIcon({ size = 22 }: StatIconProps): JSX.Element {
     </svg>
   );
 }
+
+// 后台任务：终端窗口、命令提示符与常驻光标
+export function TaskManagerBackgroundTaskIcon({
+  size = 22,
+}: StatIconProps): JSX.Element {
+  return (
+    <svg
+      className="tm-bg-svg"
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      {...SVG_BASE}
+    >
+      <rect
+        x="3.25"
+        y="4.75"
+        width="17.5"
+        height="14.5"
+        rx="2.6"
+        strokeWidth={1.5}
+      />
+      <path d="M3.25 8.7 H20.75" strokeWidth={1.2} opacity={0.45} />
+      <circle
+        cx="6.1"
+        cy="6.75"
+        r="0.9"
+        fill="currentColor"
+        stroke="none"
+        opacity={0.85}
+      />
+      <circle
+        cx="8.8"
+        cy="6.75"
+        r="0.9"
+        fill="currentColor"
+        stroke="none"
+        opacity={0.5}
+      />
+      <circle
+        cx="11.5"
+        cy="6.75"
+        r="0.9"
+        fill="currentColor"
+        stroke="none"
+        opacity={0.3}
+      />
+      <path d="M7.1 11.5 L10.1 14.1 L7.1 16.7" strokeWidth={1.8} />
+      <path className="tm-bg-cursor" d="M12.7 16.7 H16.7" strokeWidth={1.8} />
+    </svg>
+  );
+}

@@ -36584,6 +36584,10 @@ body.is-right-pane-resizing-y * {
   .task-manager-stat-icon * {
     animation: none;
   }
+
+  .task-manager-background-icon .tm-bg-cursor {
+    animation: none;
+  }
 }
 
 .task-manager-stat-info {
@@ -37373,13 +37377,44 @@ body.is-right-pane-resizing-y * {
   width: 22px;
   height: 22px;
   flex-shrink: 0;
-  border-radius: var(--radius-sm);
   color: var(--accent-blue-text, #4a9eff);
-  background: color-mix(
-    in srgb,
-    var(--accent-blue-text, #4a9eff) 14%,
-    transparent
-  );
+}
+
+.task-manager-background-item.is-exited .task-manager-background-icon {
+  color: var(--text-muted);
+}
+
+.task-manager-background-icon svg {
+  display: block;
+}
+
+/* 窗口光标：运行中闪烁，已退出定格，停止采样时静止 */
+.task-manager-background-icon .tm-bg-cursor {
+  animation: tm-bg-cursor-blink 1.2s steps(2, jump-none) infinite;
+}
+
+.task-manager-background-item:nth-child(2n) .tm-bg-cursor {
+  animation-delay: -0.6s;
+}
+
+.task-manager-background-item.is-exited .tm-bg-cursor {
+  animation: none;
+  opacity: 0.4;
+}
+
+.task-manager:not(.is-sampling-active)
+  .task-manager-background-icon
+  .tm-bg-cursor {
+  animation-play-state: paused;
+}
+
+@keyframes tm-bg-cursor-blink {
+  0% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0.12;
+  }
 }
 
 .task-manager-background-main {
