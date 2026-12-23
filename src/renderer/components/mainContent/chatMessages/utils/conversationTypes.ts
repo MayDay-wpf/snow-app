@@ -2,6 +2,7 @@ import type {
   AutoSendRequest,
   BackgroundRunResult,
   ChatInputSendOptions,
+  ChatModelSelection,
   ConversationInputRuntimeState,
   RollbackWorkflowComposerState,
 } from "../../chatInput/types";
@@ -1066,6 +1067,7 @@ export type ConversationContextValue = {
   updateRuntimeInputState: (
     conversationId: string | undefined,
     state: ConversationInputRuntimeState,
+    nextSelection?: ChatModelSelection,
   ) => void;
 
   // 通知系统：AI 流程结束 / 敏感命令拦截 / 用户交互确认时触发系统通知
@@ -1247,10 +1249,7 @@ export type UseChatConversationResult = {
   /** 按会话 key 更新内存中的消息列表：工具卡片本地收口（见 BashToolCall）
    *  等渲染层组件据此回写自己所在会话的消息状态。 */
   updateSessionMessages: ConversationContextValue["updateSessionMessages"];
-  updateRuntimeInputState: (
-    conversationId: string | undefined,
-    state: ConversationInputRuntimeState,
-  ) => void;
+  updateRuntimeInputState: ConversationContextValue["updateRuntimeInputState"];
   /** 读取会话的内存态输入选择：输入区 hydration 时优先于数据库快照。 */
   getRuntimeInputState: (
     conversationId: string,

@@ -88,6 +88,16 @@ export type ChatInputSendOptions = {
   onRunSettled?: (result: BackgroundRunResult) => void;
 };
 
+export type ChatModelSelection = Pick<
+  ChatInputSendOptions,
+  | "model"
+  | "apiProfile"
+  | "thinkingStrength"
+  | "responsesFastMode"
+  | "responsesNativeToolsJson"
+  | "conversationRuntimeConfigOverride"
+>;
+
 /** 后台 run 的结束结果（定时任务工作流节点用）。 */
 export type BackgroundRunResult = {
   /** 真实会话 id；未能落库时为空。 */
@@ -135,8 +145,11 @@ export type ChatInputProps = {
   clearInputDraft?: (conversationId: string | undefined) => void;
   /** 回滚首条消息后新会话暂存的输入区配置。 */
   rollbackInputState?: ConversationInputRuntimeState | null;
-  /** 记录当前输入区配置，覆盖未发送前尚未写入会话记录的模型选择。 */
-  onRuntimeInputStateChange?: (state: ConversationInputRuntimeState) => void;
+  /** 仅运行中主动切换时传入下一次请求的配置。 */
+  onRuntimeInputStateChange?: (
+    state: ConversationInputRuntimeState,
+    nextSelection?: ChatModelSelection,
+  ) => void;
   /**
    * 读取会话的内存态输入选择（渠道/模型/思考强度/Fast Mode）。
    * 内存态是本次运行的权威值，hydration 时优先于数据库里的持久化快照。

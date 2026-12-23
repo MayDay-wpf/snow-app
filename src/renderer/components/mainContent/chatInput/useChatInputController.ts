@@ -45,8 +45,10 @@ import {
 import type {
   AutoSendRequest,
   ChatInputActions,
+  ChatInputProps,
   ChatInputSendOptions,
   ChatInputState,
+  ChatModelSelection,
   ConversationInputRuntimeState,
   ModelMenuView,
 } from "./types";
@@ -78,7 +80,7 @@ type UseChatInputControllerParams = {
   getInputDraft?: (conversationId: string | undefined) => string | undefined;
   clearInputDraft?: (conversationId: string | undefined) => void;
   rollbackInputState?: ConversationInputRuntimeState | null;
-  onRuntimeInputStateChange?: (state: ConversationInputRuntimeState) => void;
+  onRuntimeInputStateChange?: ChatInputProps["onRuntimeInputStateChange"];
   /**
    * 读取指定会话的内存态输入选择（渠道/模型/思考强度/Fast Mode）。
    * 内存态是本次运行的权威值：切换后尚未发送的选择必须在会话切换后保留，
@@ -437,31 +439,8 @@ export const useChatInputController = ({
     externalInputStateRevision,
   ]);
 
-  useEffect(() => {
-    if (isLoadingApiConfig || !onRuntimeInputStateChange) {
-      return;
-    }
-    // 当前目标还没 hydration 完成时不能回写：快照里的选择属于上一个目标，
-    // 写过去会把新会话/新会话的内存态污染成旧值。
-    if (hydratedTargetKey !== targetKey) {
-      return;
-    }
-    onRuntimeInputStateChange({
-      model: selectedModel,
-      apiProfile: selectedApiProfile,
-      thinkingStrength: thinkingOverride === "" ? null : thinkingOverride,
-      responsesFastMode: responsesFastModeOverride,
-    });
-  }, [
-    isLoadingApiConfig,
-    hydratedTargetKey,
-    targetKey,
-    onRuntimeInputStateChange,
-    responsesFastModeOverride,
-    selectedApiProfile,
-    selectedModel,
-    thinkingOverride,
-  ]);
+  // 只有主动选择能改动运行中的请求，恢复历史配置不能。
+  const selectionEditedRef = useRef(false);
 
   // 保持快照最新：输入区实例重建（新建会话 / 切换会话 / 项目切换）时
   // 直接按它渲染首帧，数据随后由 hydration 原地覆盖。
@@ -565,13 +544,6 @@ export const useChatInputController = ({
     void loadModels(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [runtimeApiConfig]);
-
-  useEffect(() => {
-    if (isStreaming && isModelMenuOpen) {
-      setIsModelMenuOpen(false);
-      setIsManualMode(false);
-    }
-  }, [isStreaming, isModelMenuOpen]);
 
   // 菜单关闭时重置二级视图
   useEffect(() => {
@@ -847,12 +819,79 @@ export const useChatInputController = ({
     setChatModelImageCapability({
       requestMethod,
       model: runtimeApiConfig.advancedModel ?? "",
-      imageGenerationEnabled: Boolean(responsesNativeToolsConfig.imageGeneration),
+      imageGenerationEnabled: Boolean(
+        responsesNativeToolsConfig.imageGeneration,
+      ),
     });
   }, [
     requestMethod,
     runtimeApiConfig,
     responsesNativeToolsConfig.imageGeneration,
+  ]);
+
+  // 手动发送与热切换共用请求参数；显式清空旧档案的工具覆盖。
+  const modelSelection = useMemo<ChatModelSelection>(
+    () => ({
+      model: selectedModel || undefined,
+      apiProfile: selectedApiProfile || undefined,
+      thinkingStrength: effectiveThinkingValue,
+      responsesFastMode: supportsFastMode ? responsesFastMode : null,
+      responsesNativeToolsJson:
+        responsesNativeToolsOverride !== null
+          ? serializeResponsesNativeToolsOverride(responsesNativeToolsOverride)
+          : undefined,
+      conversationRuntimeConfigOverride: {
+        thinkingStrength: thinkingOverride || null,
+        responsesFastMode: responsesFastModeOverride,
+      },
+    }),
+    [
+      selectedModel,
+      selectedApiProfile,
+      effectiveThinkingValue,
+      supportsFastMode,
+      responsesFastMode,
+      responsesNativeToolsOverride,
+      thinkingOverride,
+      responsesFastModeOverride,
+    ],
+  );
+
+  useLayoutEffect(() => {
+    if (isLoadingApiConfig || hydratedTargetKey !== targetKey) {
+      selectionEditedRef.current = false;
+      return;
+    }
+    const edited =
+      selectionEditedRef.current &&
+      isStreaming &&
+      !isAborting &&
+      !isSubAgentConversation;
+    // 档案没有默认模型时，等列表加载或手动选定后再切换。
+    selectionEditedRef.current = edited && !selectedModel;
+    const applyToRun = edited && selectedModel && selectedApiProfile;
+    onRuntimeInputStateChange?.(
+      {
+        model: selectedModel,
+        apiProfile: selectedApiProfile,
+        thinkingStrength: thinkingOverride || null,
+        responsesFastMode: responsesFastModeOverride,
+      },
+      applyToRun ? modelSelection : undefined,
+    );
+  }, [
+    isLoadingApiConfig,
+    hydratedTargetKey,
+    targetKey,
+    isStreaming,
+    isAborting,
+    isSubAgentConversation,
+    onRuntimeInputStateChange,
+    selectedModel,
+    selectedApiProfile,
+    thinkingOverride,
+    responsesFastModeOverride,
+    modelSelection,
   ]);
 
   const handleSend = useCallback(
@@ -868,35 +907,13 @@ export const useChatInputController = ({
         return;
       }
 
-      const effectiveResponsesNativeToolsJson =
-        responsesNativeToolsOverride !== null
-          ? serializeResponsesNativeToolsOverride(responsesNativeToolsOverride)
-          : undefined;
-
-      // The selected profile is conversation-scoped: for a brand-new
-      // conversation it is carried on the request so the backend binds the
-      // created conversation to this provider; for existing conversations the
-      // binding is already persisted and the backend resolves it automatically.
       onSend?.(trimmed, {
         origin,
         deliveryMode:
           isStreaming || isAborting
             ? (deliveryMode ?? busySendBehavior)
             : undefined,
-        model: selectedModel || undefined,
-        apiProfile: selectedApiProfile || undefined,
-        // Manual sends carry effective values so the agent loop captures the
-        // exact settings used by this turn. The snapshot is separate: null means
-        // the conversation follows the current profile default.
-        thinkingStrength: effectiveThinkingValue,
-        responsesFastMode: supportsFastMode ? responsesFastMode : null,
-        ...(effectiveResponsesNativeToolsJson !== undefined
-          ? { responsesNativeToolsJson: effectiveResponsesNativeToolsJson }
-          : {}),
-        conversationRuntimeConfigOverride: {
-          thinkingStrength: thinkingOverride === "" ? null : thinkingOverride,
-          responsesFastMode: responsesFastModeOverride,
-        },
+        ...modelSelection,
       });
       setValue("");
       // The message was handed off to the agent loop; the draft must not be
@@ -917,19 +934,12 @@ export const useChatInputController = ({
       apiConfigs.length,
       clearInputDraft,
       conversationId,
-      effectiveThinkingValue,
+      modelSelection,
       busySendBehavior,
       isStreaming,
       isAborting,
       runtimeApiConfig,
       onSend,
-      supportsFastMode,
-      responsesFastMode,
-      responsesFastModeOverride,
-      responsesNativeToolsOverride,
-      selectedApiProfile,
-      selectedModel,
-      thinkingOverride,
       value,
     ],
   );
@@ -1032,17 +1042,14 @@ export const useChatInputController = ({
 
   const handleSelectModel = useCallback(
     async (modelId: string) => {
+      if (modelId !== selectedModel) selectionEditedRef.current = true;
       setSelectedModel(modelId);
       setIsModelMenuOpen(false);
       setIsManualMode(false);
-      // Conversation-scoped model selection: the model is remembered on the
-      // conversation row by the backend on the next exchange. It intentionally
-      // does NOT mutate the profile's global advanced_model — that default
-      // stays editable in the API settings panel. Only the profile's context /
-      // output limits follow the selected model.
+      // 同步模型限额，不改档案默认模型。
       syncProfileModelLimits(modelId);
     },
-    [syncProfileModelLimits],
+    [selectedModel, syncProfileModelLimits],
   );
 
   const handleOpenManualMode = useCallback(() => {
@@ -1052,13 +1059,10 @@ export const useChatInputController = ({
 
   const handleConfirmManualModel = useCallback(async () => {
     const trimmed = manualValue.trim();
-    if (trimmed) {
-      setSelectedModel(trimmed);
-      syncProfileModelLimits(trimmed);
-    }
+    if (trimmed) return handleSelectModel(trimmed);
     setIsManualMode(false);
     setIsModelMenuOpen(false);
-  }, [manualValue, syncProfileModelLimits]);
+  }, [manualValue, handleSelectModel]);
 
   const handleManualKeyDown = useCallback(
     (event: React.KeyboardEvent<HTMLInputElement>) => {
@@ -1093,6 +1097,7 @@ export const useChatInputController = ({
         previousProfileName === selectedApiProfile &&
         previousProfileName !== savedProfileName;
       if (renamedSelected) {
+        selectionEditedRef.current = true;
         setSelectedApiProfile(savedProfileName);
         if (conversationId && !isSubAgentConversation) {
           // 渠道被重命名后，已持久化的旧绑定名会失效；这里同步修复一次，
@@ -1154,9 +1159,9 @@ export const useChatInputController = ({
         return;
       }
 
-      // Invalidate an in-flight model request for the previous profile.
+      // 切换档案后忽略旧渠道尚未返回的模型列表。
       hydrationRequestTokenRef.current += 1;
-
+      selectionEditedRef.current = true;
       setSelectedApiProfile(profileName);
       setIsModelMenuOpen(false);
       setModelMenuView("root");
@@ -1174,17 +1179,18 @@ export const useChatInputController = ({
     [apiConfigs, selectedApiProfile],
   );
 
-  // Open the API profile picker (a sub-view of the model menu). Driven by the
-  // Alt+P / Ctrl+P shortcut; no-op while a conversation is streaming, for
-  // sub-agent conversations (their provider is fixed by the agent config),
-  // or when no API profile exists.
+  // 档案快捷键与选择器使用相同的会话限制。
   const handleOpenApiProfileMenu = useCallback((): void => {
-    if (isStreaming || isSubAgentConversation || apiConfigs.length === 0) {
+    if (
+      isSubAgentConversation ||
+      apiConfigs.length === 0 ||
+      !runtimeApiConfig
+    ) {
       return;
     }
     setIsModelMenuOpen(true);
     setModelMenuView("apiProfile");
-  }, [apiConfigs.length, isStreaming, isSubAgentConversation]);
+  }, [apiConfigs.length, isSubAgentConversation, runtimeApiConfig]);
 
   useEffect(() => {
     return shortcutEvents.on("open-api-profile-menu", handleOpenApiProfileMenu);
@@ -1221,10 +1227,11 @@ export const useChatInputController = ({
       }
 
       // 进度条连续调节，选择后保持菜单打开
+      if (nextValue !== thinkingOverride) selectionEditedRef.current = true;
       setThinkingOverride(nextValue);
       setThinkingError(null);
     },
-    [runtimeApiConfig],
+    [runtimeApiConfig, thinkingOverride],
   );
 
   const handleSelectResponsesFastMode = useCallback(
