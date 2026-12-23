@@ -1,0 +1,192 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="932" height="940" viewBox="0 0 932 940" role="img" aria-labelledby="t d" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif">
+  <title id="t">Snow Remote mobile interface</title>
+  <desc id="d">Two phones showing the current Snow Remote mobile UI: a conversation with tool activity on the left, and the actions and modes sheet on the right.</desc>
+  <defs>
+    <clipPath id="phoneClip">
+      <rect width="390" height="844" rx="26"/>
+    </clipPath>
+
+    <g id="i-panel-left"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/></g>
+    <g id="i-list-checks"><path d="M13 5h8"/><path d="M13 12h8"/><path d="M13 19h8"/><path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/></g>
+    <g id="i-message-square-plus"><path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"/><path d="M12 8v6"/><path d="M9 11h6"/></g>
+    <g id="i-copy"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></g>
+    <g id="i-file-pen"><path d="M12.659 22H18a2 2 0 0 0 2-2V8a2.4 2.4 0 0 0-.706-1.706l-3.588-3.588A2.4 2.4 0 0 0 14 2H6a2 2 0 0 0-2 2v9.34"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10.378 12.622a1 1 0 0 1 3 3.003L8.36 20.637a2 2 0 0 1-.854.506l-2.867.837a.5.5 0 0 1-.62-.62l.836-2.869a2 2 0 0 1 .506-.853z"/></g>
+    <g id="i-undo-2"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/></g>
+    <g id="i-chevron-down"><path d="m6 9 6 6 6-6"/></g>
+    <g id="i-brain-circuit"><path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"/><path d="M9 13a4.5 4.5 0 0 0 3-4"/><path d="M6.003 5.125A3 3 0 0 0 6.401 6.5"/><path d="M3.477 10.896a4 4 0 0 1 .585-.396"/><path d="M6 18a4 4 0 0 1-1.967-.516"/><path d="M12 13h4"/><path d="M12 18h6a2 2 0 0 1 2 2v1"/><path d="M12 8h8"/><path d="M16 8V5a2 2 0 0 1 2-2"/><circle cx="16" cy="13" r=".5"/><circle cx="18" cy="3" r=".5"/><circle cx="20" cy="21" r=".5"/><circle cx="20" cy="8" r=".5"/></g>
+    <g id="i-git-branch"><path d="M15 6a9 9 0 0 0-9 9V3"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/></g>
+    <g id="i-git-fork"><circle cx="12" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><circle cx="18" cy="6" r="3"/><path d="M18 9v2c0 .6-.4 1-1 1H7c-.6 0-1-.4-1-1V9"/><path d="M12 12v3"/></g>
+    <g id="i-plus"><path d="M5 12h14"/><path d="M12 5v14"/></g>
+    <g id="i-arrow-up"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></g>
+    <g id="i-image-plus"><path d="M16 5h6"/><path d="M19 2v6"/><path d="M21 11.5V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7.5"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/><circle cx="9" cy="9" r="2"/></g>
+    <g id="i-file-plus"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M9 15h6"/><path d="M12 18v-6"/></g>
+    <g id="i-sparkles"><path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z"/><path d="M20 2v4"/><path d="M22 4h-4"/><circle cx="4" cy="20" r="2"/></g>
+    <g id="i-blocks"><path d="M10 22V7a1 1 0 0 0-1-1H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5a1 1 0 0 0-1-1H2"/><rect x="14" y="2" width="8" height="8" rx="1"/></g>
+    <g id="i-command"><path d="M15 6v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3"/></g>
+    <g id="i-palette"><path d="M12 22a1 1 0 0 1 0-20 10 9 0 0 1 10 9 5 5 0 0 1-5 5h-2.25a1.75 1.75 0 0 0-1.4 2.8l.3.4a1.75 1.75 0 0 1-1.4 2.8z"/><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/></g>
+    <g id="i-sliders-horizontal"><path d="M10 5H3"/><path d="M12 19H3"/><path d="M14 3v4"/><path d="M16 17v4"/><path d="M21 12h-9"/><path d="M21 19h-5"/><path d="M21 5h-7"/><path d="M8 10v4"/><path d="M8 12H3"/></g>
+    <g id="i-drill"><path d="M10 18a1 1 0 0 1 1 1v2a1 1 0 0 1-1 1H5a3 3 0 0 1-3-3 1 1 0 0 1 1-1z"/><path d="M13 10H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1l-.81 3.242a1 1 0 0 1-.97.758H8"/><path d="M14 4h3a1 1 0 0 1 1 1v2a1 1 0 0 1-1 1h-3"/><path d="M18 6h4"/><path d="m5 10-2 8"/><path d="m7 18 2-8"/></g>
+    <g id="i-plug"><path d="M12 22v-5"/><path d="M15 8V2"/><path d="M17 8a1 1 0 0 1 1 1v4a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1z"/><path d="M9 8V2"/></g>
+    <g id="i-file-code"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 12.5 8 15l2 2.5"/><path d="m14 12.5 2 2.5-2 2.5"/></g>
+    <g id="i-activity"><path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/></g>
+
+    <g id="mobile-ui">
+      <rect width="390" height="844" fill="#0e0f12"/>
+
+      <!-- 顶栏 -->
+      <rect width="390" height="54" fill="#090a0d"/>
+      <line x1="0" y1="54.5" x2="390" y2="54.5" stroke="#ffffff" stroke-opacity=".18"/>
+      <circle cx="27" cy="26.5" r="17" fill="#ffffff" fill-opacity=".09" stroke="#ffffff" stroke-opacity=".106"/>
+      <use href="#i-panel-left" transform="translate(19 18.5) scale(0.6667)" fill="none" stroke="#f5f7fa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      <circle cx="53" cy="18.3" r="8" fill="#71e6a5" fill-opacity=".12"/>
+      <circle cx="53" cy="18.3" r="4" fill="#71e6a5"/>
+      <text x="64" y="22.6" font-size="14" font-weight="700" fill="#f5f7fa">Mobile remote polish</text>
+      <text x="64" y="41.5" font-size="11" fill="#959ba6">Periodic sync · snow-app</text>
+
+      <!-- 上下文环 -->
+      <circle cx="283" cy="26.5" r="17" fill="#ffffff" fill-opacity=".045" stroke="#ffffff" stroke-opacity=".106"/>
+      <circle cx="283" cy="26.5" r="12.75" fill="none" stroke="#ffffff" stroke-opacity=".105" stroke-width="2.5"/>
+      <circle cx="283" cy="26.5" r="12.75" fill="none" stroke="#3b82f6" stroke-width="2.5" stroke-dasharray="5.608 74.503" stroke-dashoffset="0" transform="rotate(-90 283 26.5)"/>
+      <circle cx="283" cy="26.5" r="12.75" fill="none" stroke="#22c55e" stroke-width="2.5" stroke-dasharray="1.202 78.909" stroke-dashoffset="-5.608" transform="rotate(-90 283 26.5)"/>
+      <circle cx="283" cy="26.5" r="12.75" fill="none" stroke="#f59e0b" stroke-width="2.5" stroke-dasharray="3.204 76.907" stroke-dashoffset="-6.81" transform="rotate(-90 283 26.5)"/>
+      <circle cx="283" cy="26.5" r="12.75" fill="none" stroke="#a855f7" stroke-width="2.5" stroke-dasharray="8.011 72.1" stroke-dashoffset="-10.014" transform="rotate(-90 283 26.5)"/>
+      <text x="283" y="29.3" text-anchor="middle" font-size="8" font-weight="600" fill="#959ba6">23%</text>
+
+      <!-- 待办与新建 -->
+      <circle cx="323" cy="26.5" r="17" fill="#ffffff" fill-opacity=".09" stroke="#ffffff" stroke-opacity=".106"/>
+      <use href="#i-list-checks" transform="translate(315 18.5) scale(0.6667)" fill="none" stroke="#f5f7fa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      <circle cx="334" cy="15.5" r="8" fill="#e5484d"/>
+      <text x="334" y="18.8" text-anchor="middle" font-size="9" font-weight="700" fill="#ffffff">2</text>
+      <circle cx="363" cy="26.5" r="17" fill="#ffffff" fill-opacity=".09" stroke="#ffffff" stroke-opacity=".106"/>
+      <use href="#i-message-square-plus" transform="translate(355 18.5) scale(0.6667)" fill="none" stroke="#f5f7fa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+
+      <!-- 用户消息 -->
+      <path d="M83 68 H358 A19 19 0 0 1 377 87 V128.3 A5 5 0 0 1 372 133.3 H83 A19 19 0 0 1 64 114.3 V87 A19 19 0 0 1 83 68 Z" fill="#2a2c33" stroke="#ffffff" stroke-opacity=".055"/>
+      <text x="77" y="94" font-size="14" fill="#f5f7fa">Check the project status and summarize</text>
+      <text x="77" y="116.7" font-size="14" fill="#f5f7fa">this mobile remote fix.</text>
+      <text x="235.5" y="157.5" font-size="10" fill="#626974">09:38 AM</text>
+      <use href="#i-copy" transform="translate(295.5 145.8) scale(0.625)" fill="none" stroke="#626974" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      <use href="#i-file-pen" transform="translate(325.5 145.8) scale(0.625)" fill="none" stroke="#626974" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      <use href="#i-undo-2" transform="translate(355.5 145.8) scale(0.625)" fill="none" stroke="#626974" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+
+      <!-- 助手消息 -->
+      <circle cx="16" cy="197.7" r="7" fill="#78a8ff" fill-opacity=".18"/>
+      <circle cx="16" cy="197.7" r="3" fill="#78a8ff"/>
+      <text x="27" y="202.2" font-size="12" fill="#828894">Thought for 2s</text>
+
+      <text x="13" y="236.4" font-size="17" font-weight="700" fill="#f5f7fa">Checks complete</text>
+      <circle cx="25.5" cy="262.2" r="2.2" fill="#f5f7fa"/>
+      <text x="35" y="266.6" font-size="14" fill="#f5f7fa">Phone browser controls the real Snow session on</text>
+      <text x="35" y="289.3" font-size="14" fill="#f5f7fa">desktop</text>
+      <circle cx="25.5" cy="310.8" r="2.2" fill="#f5f7fa"/>
+      <text x="35" y="315.4" font-size="14" fill="#f5f7fa">Supports text, image and file attachments</text>
+      <circle cx="25.5" cy="337.5" r="2.2" fill="#f5f7fa"/>
+      <text x="35" y="342.1" font-size="14" fill="#f5f7fa">Switch models, thinking, modes and permissions</text>
+      <circle cx="25.5" cy="365.2" r="2.2" fill="#f5f7fa"/>
+      <text x="35" y="369.3" font-size="14" fill="#f5f7fa">Connect by LAN QR code or your own HTTPS</text>
+      <text x="35" y="392" font-size="14" fill="#f5f7fa">domain</text>
+
+      <rect x="13" y="410.5" width="3" height="47.3" fill="#455166"/>
+      <text x="29" y="428.7" font-size="14" fill="#bdc3ce">Sessions stay on your desktop; no extra app on the</text>
+      <text x="29" y="451.4" font-size="14" fill="#bdc3ce">phone.</text>
+
+      <line x1="13.5" y1="465.8" x2="13.5" y2="501.8" stroke="#34383f"/>
+      <rect x="24" y="465.8" width="353" height="36" rx="11" fill="#16181d" stroke="#ffffff" stroke-opacity=".106"/>
+      <circle cx="38.5" cy="483.8" r="3.5" fill="#71e6a5"/>
+      <use href="#i-plug" transform="translate(49 477.8) scale(0.5)" fill="none" stroke="#626974" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="65" y="488.1" font-size="12" font-weight="650" fill="#b6bbc4">bash</text>
+      <text x="101" y="487.2" font-size="10" fill="#626974">Done</text>
+      <path d="M132.5 481.3 L136.5 485.3 L140.5 481.3" fill="none" stroke="#626974" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+
+      <text x="15" y="530" font-size="10" fill="#626974">09:38 AM</text>
+      <use href="#i-file-code" transform="translate(75 518.3) scale(0.625)" fill="none" stroke="#626974" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      <use href="#i-copy" transform="translate(105 518.3) scale(0.625)" fill="none" stroke="#626974" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      <use href="#i-git-fork" transform="translate(135 518.3) scale(0.625)" fill="none" stroke="#626974" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      <use href="#i-activity" transform="translate(165 518.3) scale(0.625)" fill="none" stroke="#626974" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+
+      <!-- 输入区 -->
+      <rect x="0" y="735" width="390" height="109" fill="#0e0f12"/>
+
+      <rect x="12" y="741" width="131.7" height="30" rx="15" fill="#ffffff" fill-opacity=".045" stroke="#ffffff" stroke-opacity=".106"/>
+      <text x="22" y="758.8" font-size="10" font-weight="600" fill="#f5f7fa">GPT-5.6</text>
+      <line x1="70.4" y1="748.6" x2="70.4" y2="763.4" stroke="#ffffff" stroke-opacity=".105"/>
+      <use href="#i-brain-circuit" transform="translate(76.4 750.5) scale(0.4583)" fill="none" stroke="#959ba6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="91.4" y="759.4" font-size="10" fill="#959ba6">High</text>
+      <use href="#i-chevron-down" transform="translate(121.7 750) scale(0.5)" fill="none" stroke="#626974" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+
+      <rect x="149.7" y="741" width="122.9" height="30" rx="15" fill="#ffffff" fill-opacity=".045" stroke="#ffffff" stroke-opacity=".106"/>
+      <use href="#i-git-branch" transform="translate(159.7 750) scale(0.5)" fill="none" stroke="#f5f7fa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="177.7" y="759.2" font-size="10" font-weight="600" fill="#f5f7fa">main</text>
+      <text x="206.7" y="759" font-size="9.5" fill="#71e6a5">↑1</text>
+      <rect x="222.7" y="748" width="16" height="16" rx="8" fill="#f5f7fa" fill-opacity=".08"/>
+      <text x="230.7" y="759.4" text-anchor="middle" font-size="9.5" fill="#f5f7fa">3</text>
+      <use href="#i-chevron-down" transform="translate(244.7 750.5) scale(0.4583)" fill="none" stroke="#626974" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+
+      <rect x="10" y="778" width="370" height="52" rx="25" fill="#16181d" stroke="#ffffff" stroke-opacity=".11"/>
+      <circle cx="36" cy="804" r="20" fill="#ffffff" fill-opacity=".09"/>
+      <use href="#i-plus" transform="translate(26 794) scale(0.8333)" fill="none" stroke="#f5f7fa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="64" y="810" font-size="14" fill="#707680">@ files, # skills</text>
+      <circle cx="354" cy="804" r="20" fill="#f5f7fa"/>
+      <use href="#i-arrow-up" transform="translate(346 796) scale(0.6667)" fill="none" stroke="#0e0f12" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+  </defs>
+
+  <rect width="932" height="940" fill="#FFFFFF"/>
+
+  <g transform="translate(48 48)" clip-path="url(#phoneClip)">
+    <use href="#mobile-ui"/>
+  </g>
+
+  <g transform="translate(494 48)" clip-path="url(#phoneClip)">
+    <use href="#mobile-ui"/>
+
+    <!-- 操作面板 -->
+    <g id="action-sheet">
+      <rect x="16" y="319" width="360" height="457" rx="16" fill="#16181d" stroke="#ffffff" stroke-opacity=".106"/>
+
+      <use href="#i-image-plus" transform="translate(35 337.5) scale(0.625)" fill="none" stroke="#959ba6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="60" y="349.6" font-size="13" fill="#f5f7fa">Add image</text>
+
+      <use href="#i-file-plus" transform="translate(35 375.5) scale(0.625)" fill="none" stroke="#959ba6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="60" y="387.6" font-size="13" fill="#f5f7fa">Add file</text>
+
+      <use href="#i-message-square-plus" transform="translate(35 413.5) scale(0.625)" fill="none" stroke="#959ba6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="60" y="425.6" font-size="13" fill="#f5f7fa">New chat</text>
+
+      <line x1="33" y1="445.5" x2="359" y2="445.5" stroke="#ffffff" stroke-opacity=".105"/>
+
+      <use href="#i-list-checks" transform="translate(35 462.5) scale(0.625)" fill="none" stroke="#959ba6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="60" y="474.6" font-size="13" fill="#f5f7fa">TODO List</text>
+
+      <use href="#i-sparkles" transform="translate(35 500.5) scale(0.625)" fill="none" stroke="#959ba6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="60" y="512.6" font-size="13" fill="#f5f7fa">Skills</text>
+
+      <use href="#i-blocks" transform="translate(35 538.5) scale(0.625)" fill="none" stroke="#959ba6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="60" y="550.6" font-size="13" fill="#f5f7fa">MCP</text>
+
+      <use href="#i-command" transform="translate(35 576.5) scale(0.625)" fill="none" stroke="#959ba6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="60" y="588.6" font-size="13" fill="#f5f7fa">Command panel</text>
+
+      <use href="#i-palette" transform="translate(35 614.5) scale(0.625)" color="#959ba6" fill="none" stroke="#959ba6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="60" y="626.6" font-size="13" fill="#f5f7fa">Appearance</text>
+
+      <line x1="33" y1="646.5" x2="359" y2="646.5" stroke="#ffffff" stroke-opacity=".105"/>
+
+      <use href="#i-sliders-horizontal" transform="translate(35 663.5) scale(0.625)" fill="none" stroke="#959ba6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="60" y="675.6" font-size="13" fill="#f5f7fa">Modes</text>
+      <text x="333" y="674.6" text-anchor="end" font-size="11" fill="#959ba6">None enabled</text>
+      <use href="#i-chevron-down" transform="translate(342 664) scale(0.5833)" fill="none" stroke="#959ba6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+
+      <line x1="33" y1="693.5" x2="359" y2="693.5" stroke="#ffffff" stroke-opacity=".105"/>
+      <text x="35" y="714.5" font-size="10" font-weight="650" fill="#626974">App</text>
+
+      <use href="#i-drill" transform="translate(35 738.5) scale(0.625)" fill="none" stroke="#959ba6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="60" y="750.6" font-size="13" fill="#f5f7fa">Auto tool correction</text>
+      <rect x="315" y="734" width="42" height="24" rx="12" fill="#f5f7fa"/>
+      <circle cx="344" cy="745" r="9" fill="#0e0f12"/>
+    </g>
+  </g>
+
+  <rect x="48" y="48" width="390" height="844" rx="26" fill="none" stroke="#E5E7EB" stroke-width="2"/>
+  <rect x="494" y="48" width="390" height="844" rx="26" fill="none" stroke="#E5E7EB" stroke-width="2"/>
+</svg>
