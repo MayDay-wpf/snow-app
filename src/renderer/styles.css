@@ -17772,7 +17772,9 @@ img.tcg-plugin-icon {
 
 .tool-call-user-question-custom {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
+  min-width: 0;
 }
 
 .tool-call-user-question-label {
@@ -17786,6 +17788,7 @@ img.tcg-plugin-icon {
 .tool-call-user-question-custom-form {
   display: flex;
   gap: 6px;
+  min-width: 0;
 }
 
 .tool-call-user-question-custom-input {
@@ -17801,7 +17804,7 @@ img.tcg-plugin-icon {
   color: var(--text-primary);
   font: 12px/1.4 var(--app-font-family, var(--font-sans));
   white-space: pre-wrap;
-  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
   outline: none;
 }
 
@@ -45114,6 +45117,7 @@ body.is-git-pane-resizing :is(.git-panel-changes, .git-panel-graph) {
 
 .tool-authorization-prompt {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
   margin-top: 12px;
   padding: 10px 12px;
@@ -45163,11 +45167,14 @@ body.is-git-pane-resizing :is(.git-panel-changes, .git-panel-graph) {
 
 .tool-authorization-prompt-list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
+  min-width: 0;
 }
 
 .tool-authorization-prompt-item {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   min-width: 0;
   padding: 8px 10px;
@@ -45350,6 +45357,7 @@ body.is-git-pane-resizing :is(.git-panel-changes, .git-panel-graph) {
 
 .tool-authorization-rejection-reason {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 4px;
   min-width: 0;
 }
@@ -45357,6 +45365,7 @@ body.is-git-pane-resizing :is(.git-panel-changes, .git-panel-graph) {
 .tool-authorization-rejection-input {
   position: relative;
   width: 100%;
+  min-width: 0;
   min-height: 54px;
   max-height: 180px;
   overflow-y: auto;
@@ -45367,7 +45376,7 @@ body.is-git-pane-resizing :is(.git-panel-changes, .git-panel-graph) {
   color: var(--text-primary);
   font: 12px/1.45 var(--app-font-family, var(--font-sans));
   white-space: pre-wrap;
-  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
   outline: none;
 }
 
