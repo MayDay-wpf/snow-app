@@ -26699,6 +26699,39 @@ img.tool-call-plugin-origin-icon {
 }
 
 /* Sub-Agent Tool Call */
+.tcn.tool-call-sub-agent
+  > .tcn-header:has(.tool-call-sub-agent-async > button) {
+  max-width: 100%;
+  min-height: 26px;
+  height: auto;
+  padding-block: 2px;
+}
+
+.tcn-meta:has(> .tool-call-sub-agent-async > button) {
+  max-width: 55%;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.tool-call-sub-agent-async {
+  display: contents;
+}
+
+.tool-call-sub-agent-async svg {
+  pointer-events: none;
+}
+
+.tool-call-sub-agent[open] .tool-call-sub-agent-async > [role="alert"] {
+  display: none;
+}
+
+.tool-call-sub-agent-async > [role="alert"] {
+  color: var(--accent-red-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .tool-call-sub-agent-count {
   display: inline-flex;
   align-items: center;

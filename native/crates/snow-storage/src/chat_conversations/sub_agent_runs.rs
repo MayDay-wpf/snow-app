@@ -487,6 +487,12 @@ fn check_request_command(command: &Value, input: &Value) -> Result<()> {
     }
     Ok(())
 }
+fn project_run_mode(run: &Value, receipt: &mut Value) {
+    receipt["executionMode"] = run["executionMode"].clone();
+    if let Some(change) = run.get("executionModeChange") {
+        receipt["executionModeChange"] = change.clone();
+    }
+}
 fn replay(db: &Connection, command: &Value, input: &Value) -> Result<Option<Value>> {
     check_request_command(command, input)?;
     let operation = text(input, "operation")?;
@@ -536,7 +542,7 @@ fn replay(db: &Connection, command: &Value, input: &Value) -> Result<Option<Valu
             }
             let run = load_run(db, id(&receipt, "runId")?)?;
             receipt["created"] = json!(false);
-            receipt["executionMode"] = run["executionMode"].clone();
+            project_run_mode(&run, &mut receipt);
             if receipt["kind"] == "accepted" {
                 receipt["runStatus"] = run["status"].clone();
             } else if receipt["kind"] == "message_queued" {
@@ -817,9 +823,10 @@ fn queue_message(db: &Connection, command: &Value) -> Result<Value> {
     let acceptance = command.get("acceptance").map(Value::to_string);
     db.execute("INSERT INTO sub_agent_run_messages(message_id,run_id,text,acceptance_json,created_at) VALUES(?1,?2,?3,?4,?5)",
         params![message_id,run_id,message,acceptance,now]).map_err(persistence)?;
-    let receipt = json!({"success":true,"kind":"message_queued","runId":run_id,"conversationId":child,
+    let mut receipt = json!({"success":true,"kind":"message_queued","runId":run_id,"conversationId":child,
         "messageId":message_id,"requestId":id(command,"requestId")?,"queuedAt":now,"created":true,
-        "executionMode":run["executionMode"],"deliveryStatus":"queued"});
+        "deliveryStatus":"queued"});
+    project_run_mode(&run, &mut receipt);
     store_request(db, command, &input, &receipt)?;
     Ok(receipt)
 }
@@ -875,6 +882,47 @@ fn take_messages(db: &Connection, command: &Value) -> Result<Value> {
     }
     Ok(json!({"success":true,"kind":"messages","messages":messages}))
 }
+fn switch_async(db: &Connection, command: &Value) -> Result<Value> {
+    let previous = scoped_run(db, command)?;
+    check_owner(&previous, command)?;
+    if text(&previous, "executionMode")? == "async"
+        || !matches!(status(&previous)?, "queued" | "running" | "waiting_input")
+    {
+        return Ok(json!({"success":true,"kind":"transition","changed":false,"run":previous}));
+    }
+    let (project, parent) = scope(command)?;
+    check_execution_gate(db, &previous)?;
+    task_open(db, project, parent, id(&previous, "parentTaskId")?)?;
+    let nested: bool = db
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM workflow_node_sessions WHERE conversation_id=?1)
+                 OR EXISTS(SELECT 1 FROM sub_agent_sessions WHERE conversation_id=?1)",
+            [parent],
+            |row| row.get(0),
+        )
+        .map_err(persistence)?;
+    if nested {
+        return Err(fault(
+            "UNSUPPORTED_EXECUTION_MODE",
+            "async requires a main parent",
+        ));
+    }
+    // Preserve the execution, queue position and pending input.
+    let mut next = previous.clone();
+    next["executionMode"] = json!("async");
+    next["executionModeChange"] = json!({
+        "from": "sync", "to": "async", "source": "user",
+        "notice": "The user manually switched this run from sync to async. This is the same run, not a new dispatch."
+    });
+    let changed = save_run(db, &previous, &mut next)?;
+    let run = if changed {
+        next
+    } else {
+        load_run(db, id(command, "runId")?)?
+    };
+    Ok(json!({"success":true,"kind":"transition","changed":changed,"run":run}))
+}
+
 fn transition(db: &Connection, command: &Value) -> Result<Value> {
     let previous = scoped_run(db, command)?;
     check_owner(&previous, command)?;
@@ -1951,6 +1999,7 @@ pub fn sub_agent_run_command(database_path: &Path, command: &Value) -> Result<Va
         "release_rollback" => rollback::release(&transaction, command),
         "mark_rollback_restoring" => rollback::mark_restoring(&transaction, command),
         "take_messages" => take_messages(&transaction, command),
+        "switch_async" => switch_async(&transaction, command),
         "transition" => transition(&transaction, command),
         "settle" => settle(&transaction, command),
         "get" => get(&transaction, command),

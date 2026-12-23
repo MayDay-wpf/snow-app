@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { releaseSubAgentSyncWait } from "./subAgentRunRegistry";
 
 import type {
   SubAgentCancelReceipt,
@@ -129,6 +130,21 @@ export const useSubAgentRunResult = (
     error: key && snapshot.key === key ? snapshot.error : null,
     refresh,
   };
+};
+export const requestSubAgentRunAsync = async (
+  run: SubAgentRunRecord,
+): Promise<void> => {
+  const { projectId, parentConversationId, runId } = run;
+  const result = await window.snow.subAgentRunCommand({
+    op: "switch_async",
+    scope: { projectId, parentConversationId },
+    runId,
+  });
+  if (result.kind !== "transition" || result.run.runId !== runId)
+    throw new Error("PERSISTENCE_ERROR: invalid async switch receipt");
+  if (result.run.executionMode !== "async")
+    throw new Error("INVALID_TRANSITION: run can no longer switch to async");
+  releaseSubAgentSyncWait(result.run);
 };
 export const requestSubAgentRunCancel = (
   parentId: string,

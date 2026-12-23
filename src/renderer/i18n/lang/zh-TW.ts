@@ -1290,6 +1290,7 @@ export const zhTW = {
   "subAgentRun.unavailableTools": "不可用工具及原因",
   "subAgentRun.viewResult": "查看分頁結果",
   "subAgentRun.handleInput": "前往子會話處理",
+  "subAgentRun.switchToAsync": "非同步執行",
   "subAgentRun.cancel": "請求取消執行",
   "subAgentRun.cancel.requested": "取消請求已受理，尚未確認停止。",
   "subAgentRun.cancel.confirmed": "已確認取消；不會撤銷既有副作用。",

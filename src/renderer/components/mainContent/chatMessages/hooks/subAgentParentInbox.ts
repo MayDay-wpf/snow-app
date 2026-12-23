@@ -26,6 +26,7 @@ import {
   cancelOwnedSubAgentRun,
   hasOwnedSubAgentRun,
   notifySubAgentRunChanges,
+  releaseSubAgentSyncWait,
   requestOwnedSubAgentRunCancel,
   type SubAgentRunPersistence,
 } from "./subAgentRunRegistry";
@@ -829,10 +830,12 @@ const drainOwnedCancellations = async (
       continue;
     }
     for (const run of runs) {
+      if (!ownerScopes.has(run.runId) || !hasOwnedSubAgentRun(run.runId))
+        continue;
+      // Reconcile even if the switch IPC reply was lost.
+      releaseSubAgentSyncWait(run);
       if (
         (run.status !== "cancelling" && run.status !== "cancelled") ||
-        !ownerScopes.has(run.runId) ||
-        !hasOwnedSubAgentRun(run.runId) ||
         cancellationDrains.has(run.runId)
       )
         continue;

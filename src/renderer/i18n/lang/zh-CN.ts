@@ -1289,6 +1289,7 @@ export const zhCN = {
   "subAgentRun.unavailableTools": "不可用工具及原因",
   "subAgentRun.viewResult": "查看分页结果",
   "subAgentRun.handleInput": "去子会话处理",
+  "subAgentRun.switchToAsync": "异步执行",
   "subAgentRun.cancel": "请求取消运行",
   "subAgentRun.cancel.requested": "取消请求已受理，尚未确认停止。",
   "subAgentRun.cancel.confirmed": "已确认取消；不会撤销既有副作用。",

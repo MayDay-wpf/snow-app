@@ -1375,6 +1375,7 @@ export const en = {
   "subAgentRun.unavailableTools": "Unavailable tools and reasons",
   "subAgentRun.viewResult": "View paginated result",
   "subAgentRun.handleInput": "Handle in child conversation",
+  "subAgentRun.switchToAsync": "Run asynchronously",
   "subAgentRun.cancel": "Request run cancellation",
   "subAgentRun.cancel.requested":
     "Cancellation accepted, but stopping is not yet confirmed.",
