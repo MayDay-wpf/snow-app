@@ -1,4 +1,5 @@
-/* 操作按钮与会话选择按钮并列，时间移到预览行，为窄屏标题留出空间。 */
+/* 操作按钮与会话选择按钮并列，时间移到预览行，为窄屏标题留出空间。
+   移动端不显示按钮，改成长按会话条目打开操作菜单；PC 端按钮收进条目内。 */
 .thread-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -12,6 +13,8 @@
 }
 .thread-row .thread-item {
   min-width: 0;
+  -webkit-touch-callout: none;
+  user-select: none;
 }
 .thread-pin-mark {
   display: inline-flex;
@@ -23,7 +26,7 @@
   height: 13px;
 }
 .thread-manage {
-  display: grid;
+  display: none;
   place-items: center;
   width: 40px;
   height: 44px;
@@ -161,4 +164,30 @@
 }
 #threadActionError:empty {
   display: none;
+}
+
+/* PC 端：菜单按钮收进条目右侧内部（绝对定位覆盖在条目内），不再单独占列。 */
+@media (min-width: 900px) {
+  .thread-row {
+    position: relative;
+    display: block;
+  }
+  .thread-row .thread-item {
+    padding-right: 44px;
+  }
+  .thread-manage {
+    display: grid;
+    position: absolute;
+    top: 50%;
+    right: 4px;
+    z-index: 1;
+    width: 34px;
+    height: 34px;
+    border-radius: 9px;
+    transform: translateY(-50%);
+  }
+  .thread-manage:hover {
+    background: var(--panel2);
+    color: var(--text);
+  }
 }

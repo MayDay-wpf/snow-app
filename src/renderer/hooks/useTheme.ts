@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import {
   applyBackgroundToDocument,
   applyChatStyleToDocument,
+  applyDensityToDocument,
   applyFontFamilyToDocument,
   applyLayoutStyleToDocument,
   applyPaletteToDocument,
@@ -44,6 +45,7 @@ export const useTheme = (): {
       applyThemeModeToDocument(settings.mode);
       applyThemePresetToDocument(settings.presetId);
       applyLayoutStyleToDocument(settings.layoutStyle);
+      applyDensityToDocument(settings.density);
       const palette = resolveActivePalette(settings, isDark);
       applyPaletteToDocument(palette);
 

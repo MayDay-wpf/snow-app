@@ -175,6 +175,11 @@ export const zhTW = {
   "sidebar.createCollection": "新增合集",
   "sidebar.createCollectionDescription":
     "建立合集收納專案，成員預設關聯（可被 AI 存取），可在右鍵選單斷開關聯",
+  "sidebar.addProjectCollectionLabel": "加入合集",
+  "sidebar.addProjectCollectionNone": "不加入合集",
+  "sidebar.addProjectCollectionNew": "新增合集…",
+  "sidebar.addProjectNewCollectionNameLabel": "新合集名稱",
+  "sidebar.addProjectNewCollectionNameRequired": "請先填寫新合集的名稱。",
   "sidebar.createCollectionTitle": "新增合集",
   "sidebar.createCollectionDialogDescription":
     "合集用於將專案收納成群組。把專案拖到合集上即可加入——加入後專案只在合集中顯示，不再出現在外層列表。專案本身不會被更動。",
@@ -195,6 +200,7 @@ export const zhTW = {
     "確定要刪除這個合集嗎？其中的專案不會受到影響。",
   "sidebar.deleteCollectionError": "刪除合集失敗",
   "sidebar.addToCollectionError": "將專案加入合集失敗",
+  "sidebar.addToCollectionMissing": "目標合集已不存在。",
   "sidebar.reorderCollectionMembersError": "調整合集內專案順序失敗",
   "sidebar.reorderCollectionsError": "調整合集順序失敗",
   "sidebar.removeFromCollection": "移出合集",
@@ -339,6 +345,8 @@ export const zhTW = {
   "sidebar.sshCancel": "取消",
   "sidebar.sshBack": "上一步",
   "sidebar.sshConnect": "連線",
+  "sidebar.sshTestConnection": "測試連線",
+  "sidebar.sshTestConnectionSuccess": "連線成功",
   "sidebar.sshConfirm": "確認",
   "sidebar.directoryDetails": "瀏覽檔案",
   "sidebar.directoryActionActivate": "設為活動目錄",
@@ -804,7 +812,8 @@ export const zhTW = {
     "確定永久刪除本專案的全部 {{count}} 條記憶嗎？此操作無法復原。",
   "memory.clearGlobal": "清空跨專案記憶",
   "memory.clearFiltered": "刪除篩選結果",
-  "memory.clearFilteredConfirm": "確定永久刪除符合目前篩選條件的全部 {{count}} 筆記憶嗎？此操作無法復原。",
+  "memory.clearFilteredConfirm":
+    "確定永久刪除符合目前篩選條件的全部 {{count}} 筆記憶嗎？此操作無法復原。",
   "memory.clearGlobalConfirm":
     "確定永久刪除全部 {{count}} 條跨專案記憶嗎？刪除後不再注入任何專案，且無法復原。",
   "memory.promoteToGlobal": "提升為跨專案",
@@ -1281,6 +1290,7 @@ export const zhTW = {
   "subAgentRun.unavailableTools": "不可用工具及原因",
   "subAgentRun.viewResult": "查看分頁結果",
   "subAgentRun.handleInput": "前往子會話處理",
+  "subAgentRun.switchToAsync": "非同步執行",
   "subAgentRun.cancel": "請求取消執行",
   "subAgentRun.cancel.requested": "取消請求已受理，尚未確認停止。",
   "subAgentRun.cancel.confirmed": "已確認取消；不會撤銷既有副作用。",
@@ -3394,6 +3404,20 @@ export const zhTW = {
   "settings.systemPromptNameRequired": "請填寫提示詞名稱。",
   "settings.systemPromptDeleteSuccess": "已刪除系統提示詞。",
   "settings.systemPromptDeleteError": "刪除系統提示詞失敗",
+  "settings.systemPromptImportFile": "匯入提示詞",
+  "settings.systemPromptExport": "匯出提示詞",
+  "settings.systemPromptExportSuccess":
+    "已匯出 {count} 個系統提示詞到 {path}。",
+  "settings.systemPromptExportError": "匯出系統提示詞失敗",
+  "settings.systemPromptImportFileSuccess": "已匯入 {count} 個系統提示詞。",
+  "settings.systemPromptImportFileError": "匯入系統提示詞失敗",
+  "settings.systemPromptImportOverwriteCount": "覆蓋了 {count} 個同名提示詞。",
+  "settings.systemPromptImportRenamedCount": "另存了 {count} 個同名副本。",
+  "settings.systemPromptImportSkippedCount":
+    "忽略了 {count} 個無法識別的項目。",
+  "settings.systemPromptImportPreviewTitle": "匯入系統提示詞",
+  "settings.systemPromptImportPreviewInfo":
+    "檔案中有 {count} 條提示詞，其中 {conflict} 條與現有提示詞同名。",
   "settings.personalizationSettings": "個人化與規則",
   "settings.personalizationTitle": "個人化與規則",
   "settings.personalizationSettingsInfo":
@@ -3412,6 +3436,23 @@ export const zhTW = {
   "settings.customHeadersSaveError": "儲存自訂請求標頭失敗",
   "settings.customHeadersDeleteSuccess": "已刪除自訂請求標頭方案。",
   "settings.customHeadersDeleteError": "刪除自訂請求標頭失敗",
+  "settings.customHeadersImportFile": "匯入方案",
+  "settings.customHeadersExport": "匯出方案",
+  "settings.customHeadersExportSuccess":
+    "已匯出 {count} 個自訂請求標頭方案到 {path}。",
+  "settings.customHeadersExportValuesWarning":
+    "匯出的檔案包含明文請求標頭值，請妥善保管。",
+  "settings.customHeadersExportError": "匯出自訂請求標頭失敗",
+  "settings.customHeadersImportFileSuccess":
+    "已匯入 {count} 個自訂請求標頭方案。",
+  "settings.customHeadersImportFileError": "匯入自訂請求標頭失敗",
+  "settings.customHeadersImportOverwriteCount": "覆蓋了 {count} 個同名方案。",
+  "settings.customHeadersImportRenamedCount": "另存了 {count} 個同名副本。",
+  "settings.customHeadersImportSkippedCount":
+    "忽略了 {count} 個無法識別的項目。",
+  "settings.customHeadersImportPreviewTitle": "匯入自訂請求標頭",
+  "settings.customHeadersImportPreviewInfo":
+    "檔案中有 {count} 個方案，其中 {conflict} 個與現有方案同名。",
   "settings.customHeadersSchemeCount": "方案數",
   "settings.customHeadersActiveScheme": "已啟用方案",
   "settings.customHeadersHeaderCount": "請求標頭數",
@@ -4510,6 +4551,11 @@ export const zhTW = {
   "settings.themeLayoutStyleIsland": "孤島",
   "settings.themeLayoutStyleLayered": "層疊",
   "settings.themeLayoutStyleFlush": "平鋪",
+  "settings.themeDensity": "佈局密度",
+  "settings.themeDensityInfo":
+    "預設維持現有留白與行高；緊湊壓縮面板寬度、內距與列表行高，在同樣視窗中顯示更多內容（不改變字體大小）。",
+  "settings.themeDensityDefault": "預設",
+  "settings.themeDensityCompact": "緊湊",
   "settings.themeTranscriptStyle": "會話記錄",
   "settings.themeTranscriptStyleInfo":
     "控制工具呼叫在會話中的呈現方式：經典保留完整工具卡，簡潔壓成緊湊的膠囊工具列，極簡隱藏思考並把工具合併為一個集合。快捷鍵 {{shortcut}} 可循環切換。",

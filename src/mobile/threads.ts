@@ -669,8 +669,10 @@ const applySavedThread = (
       "[data-thread-actions]",
     ),
   ).find((row) => row.dataset.threadActions === conversationId);
-  (button ?? $("closeSheet")).focus({ preventScroll: true });
-  button?.scrollIntoView({ block: "nearest" });
+  // 移动端菜单按钮不显示（改为长按），焦点回退到抽屉关闭按钮。
+  const visibleButton = button && button.offsetParent !== null ? button : null;
+  (visibleButton ?? $("closeSheet")).focus({ preventScroll: true });
+  visibleButton?.scrollIntoView({ block: "nearest" });
 };
 
 /** 会话选择列表渲染（由 main.ts 每轮快照调用）。 */
@@ -933,6 +935,83 @@ export const initThreads = (ctx: AppContext): void => {
   $("scrim").onclick = () => {
     closeOverlays(false);
   };
+  // 移动端长按会话条目打开操作菜单；PC 端使用条目内的菜单按钮。
+  let pressTimer = 0;
+  let pressItem: HTMLElement | null = null;
+  let pressX = 0;
+  let pressY = 0;
+  const isWideLayout = (): boolean =>
+    window.matchMedia("(min-width: 900px)").matches;
+  const cancelLongPress = (): void => {
+    if (pressTimer) window.clearTimeout(pressTimer);
+    pressTimer = 0;
+    pressItem = null;
+  };
+  // 长按触发后吞掉紧随其后的 click，避免选中会话或误关刚弹出的菜单。
+  const swallowNextClick = (): void => {
+    let timeout = 0;
+    function done(): void {
+      window.clearTimeout(timeout);
+      document.removeEventListener("click", swallow, true);
+    }
+    function swallow(event: Event): void {
+      event.preventDefault();
+      event.stopPropagation();
+      done();
+    }
+    timeout = window.setTimeout(done, 600);
+    document.addEventListener("click", swallow, true);
+  };
+  list.addEventListener("pointerdown", (event) => {
+    if (isWideLayout() || !event.isPrimary) return;
+    const target = event.target as HTMLElement;
+    if (
+      target.closest(
+        "[data-thread-actions], [data-toggle-children], [data-toggle-group], [data-load-more]",
+      )
+    ) {
+      return;
+    }
+    const item = target.closest<HTMLElement>(".thread-item");
+    if (!item) return;
+    cancelLongPress();
+    pressItem = item;
+    pressX = event.clientX;
+    pressY = event.clientY;
+    pressTimer = window.setTimeout(() => {
+      const conversationId = pressItem?.dataset.conversation ?? "";
+      cancelLongPress();
+      if (!conversationId) return;
+      const conversation = findConversation(lastState, conversationId);
+      if (!conversation || !canManageThread(conversation)) return;
+      swallowNextClick();
+      openActions(conversationId);
+    }, 500);
+  });
+  list.addEventListener("pointermove", (event) => {
+    if (!pressItem) return;
+    if (Math.hypot(event.clientX - pressX, event.clientY - pressY) > 10) {
+      cancelLongPress();
+    }
+  });
+  list.addEventListener("pointerup", cancelLongPress);
+  list.addEventListener("pointercancel", cancelLongPress);
+  list.addEventListener("pointerleave", cancelLongPress);
+  // 移动端长按条目时拦截系统文本选择 / 上下文菜单，并兜底打开操作菜单。
+  list.addEventListener("contextmenu", (event) => {
+    if (isWideLayout()) return;
+    const item = (event.target as HTMLElement).closest<HTMLElement>(
+      ".thread-item",
+    );
+    if (!item) return;
+    event.preventDefault();
+    cancelLongPress();
+    const conversationId = item.dataset.conversation ?? "";
+    const conversation = findConversation(lastState, conversationId);
+    if (!conversation || !canManageThread(conversation)) return;
+    swallowNextClick();
+    openActions(conversationId);
+  });
   list.onclick = async (event) => {
     const target = event.target as HTMLElement;
     const manage = target.closest<HTMLButtonElement>("[data-thread-actions]");

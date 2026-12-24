@@ -1,7 +1,10 @@
 import { ipcRenderer } from "electron";
 import type {
+  ConfigTransferExportFileResult,
+  ConfigTransferImportPickResult,
   CustomCommandInput,
   CustomCommandRecord,
+  CustomHeaderImportApplyResult,
   CustomHeaderSchemeInput,
   CustomHeaderSchemeRecord,
   DecisionModelEntry,
@@ -37,6 +40,7 @@ import type {
   SensitiveOperationCheckRecord,
   SubAgentConfigInput,
   SubAgentConfigRecord,
+  SystemPromptImportApplyResult,
   SystemPromptItemInput,
   SystemPromptItemRecord,
 } from "../types";
@@ -56,6 +60,22 @@ export const configApi = {
     ipcRenderer.invoke("system-prompts:delete", promptId),
   importSnowCliSystemPromptConfig: (): Promise<SystemPromptItemRecord[]> =>
     ipcRenderer.invoke("system-prompts:import-snow-cli"),
+  /** 导出全部系统提示词为 JSON 迁移文件，返回保存结果。 */
+  exportSystemPromptsFile: (): Promise<ConfigTransferExportFileResult> =>
+    ipcRenderer.invoke("system-prompts:export-file"),
+  /** 选择系统提示词导入文件并返回预览（不写库）。 */
+  pickSystemPromptImportFile: (): Promise<ConfigTransferImportPickResult> =>
+    ipcRenderer.invoke("system-prompts:pick-import-file"),
+  /** 按同名冲突策略导入系统提示词，返回导入结果与最新列表。 */
+  importSystemPromptsFile: (
+    filePath: string,
+    conflictStrategy: "overwrite" | "duplicate",
+  ): Promise<SystemPromptImportApplyResult> =>
+    ipcRenderer.invoke(
+      "system-prompts:import-file",
+      filePath,
+      conflictStrategy,
+    ),
   listCustomHeaderSchemes: (): Promise<CustomHeaderSchemeRecord[]> =>
     ipcRenderer.invoke("custom-header-schemes:list"),
   upsertCustomHeaderScheme: (
@@ -68,6 +88,22 @@ export const configApi = {
     ipcRenderer.invoke("custom-header-schemes:delete", schemeId),
   importSnowCliCustomHeadersConfig: (): Promise<CustomHeaderSchemeRecord[]> =>
     ipcRenderer.invoke("custom-header-schemes:import-snow-cli"),
+  /** 导出全部自定义请求头方案为 JSON 迁移文件，返回保存结果。 */
+  exportCustomHeaderSchemesFile: (): Promise<ConfigTransferExportFileResult> =>
+    ipcRenderer.invoke("custom-header-schemes:export-file"),
+  /** 选择自定义请求头导入文件并返回预览（不写库）。 */
+  pickCustomHeaderImportFile: (): Promise<ConfigTransferImportPickResult> =>
+    ipcRenderer.invoke("custom-header-schemes:pick-import-file"),
+  /** 按同名冲突策略导入自定义请求头方案，返回导入结果与最新列表。 */
+  importCustomHeaderSchemesFile: (
+    filePath: string,
+    conflictStrategy: "overwrite" | "duplicate",
+  ): Promise<CustomHeaderImportApplyResult> =>
+    ipcRenderer.invoke(
+      "custom-header-schemes:import-file",
+      filePath,
+      conflictStrategy,
+    ),
   listCustomCommands: (projectId?: string): Promise<CustomCommandRecord[]> =>
     ipcRenderer.invoke("custom-commands:list", projectId),
   upsertCustomCommand: (item: CustomCommandInput): Promise<void> =>

@@ -26,6 +26,7 @@ struct RunFact {
     task_id: String,
     status: String,
     mode: String,
+    user_switched_async: bool,
     agent_id: String,
     agent_name: String,
     group: Option<String>,
@@ -163,7 +164,8 @@ pub(super) fn load_host_ledger(
          EXISTS(SELECT 1 FROM json_each(json_extract(r.record_json,'$.snapshot.toolsJson'))
                 WHERE value IN ('*','sub-agents-sendMessage')),
          (json_type(r.record_json,'$.outcome')='object'),e.status,
-         COALESCE(length(json_extract(r.record_json,'$.outcome.summary')),0) > 16000
+         COALESCE(length(json_extract(r.record_json,'$.outcome.summary')),0) > 16000,
+         json_extract(r.record_json,'$.executionModeChange.source') IS 'user'
          FROM sub_agent_runs r JOIN sub_agent_sessions s ON s.conversation_id=r.conversation_id
           AND s.parent_conversation_id=r.parent_conversation_id
          JOIN chat_conversations c ON c.conversation_id=r.conversation_id AND c.directory_id=r.project_id
@@ -187,6 +189,7 @@ pub(super) fn load_host_ledger(
                 result_ready: row.get::<_, Option<bool>>(9)?.unwrap_or(false),
                 delivery: row.get(10)?,
                 paged: row.get(11)?,
+                user_switched_async: row.get(12)?,
             })
         })
         .map_err(read_error("runs_query"))?
@@ -250,7 +253,7 @@ pub(super) fn load_host_ledger(
             .iter()
             .take(MAX_ITEMS)
             .map(|run| {
-                json!({
+                let mut item = json!({
                     "conversationId":run.conversation_id,"runId":run.run_id,
                     "parentTaskId":run.task_id,"status":run.status,"executionMode":run.mode,
                     "agentId":run.agent_id,"role":run.agent_name,
@@ -258,7 +261,11 @@ pub(super) fn load_host_ledger(
                     "resultLocator":if has_result_reader && terminal(&run.status) && run.result_ready {
                         Some(json!({"tool":"sub-agents-getResult","runId":run.run_id,"offset":0}))
                     } else {None},"delivery":run.delivery
-                })
+                });
+                if run.user_switched_async && run.mode == "async" {
+                    item["executionModeChange"] = json!({"from":"sync","to":"async","source":"user"});
+                }
+                item
             })
             .collect::<Vec<_>>();
         let omitted = runs.len().saturating_sub(items.len());

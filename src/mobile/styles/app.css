@@ -2164,14 +2164,17 @@ textarea:focus-visible {
   border-style: solid;
 }
 @media (min-width: 900px) {
+  /* PC 端：抽屉贴左撑满整屏高度，不再作为浮动卡片 */
   .sheet {
-    left: 12px;
-    top: calc(64px + env(safe-area-inset-top));
-    bottom: 12px;
+    left: 0;
+    top: 0;
+    bottom: 0;
     width: 360px;
     padding-top: 0;
-    border: 1px solid var(--line);
-    border-radius: 16px;
+    border-top: 0;
+    border-bottom: 0;
+    border-radius: 0;
+    box-shadow: none;
   }
   .timeline {
     padding-left: 28px;

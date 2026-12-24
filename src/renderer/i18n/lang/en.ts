@@ -192,6 +192,12 @@ export const en = {
   "sidebar.createCollection": "Create collection",
   "sidebar.createCollectionDescription":
     "Create a collection to organize projects — members are linked by default (accessible to AI) and can be unlinked from the right-click menu",
+  "sidebar.addProjectCollectionLabel": "Add to collection",
+  "sidebar.addProjectCollectionNone": "Do not add to a collection",
+  "sidebar.addProjectCollectionNew": "New collection…",
+  "sidebar.addProjectNewCollectionNameLabel": "New collection name",
+  "sidebar.addProjectNewCollectionNameRequired":
+    "Enter a name for the new collection first.",
   "sidebar.createCollectionTitle": "Create a new collection",
   "sidebar.createCollectionDialogDescription":
     "A collection organizes projects into a group. Drag a project onto the collection to add it — it then appears only inside the collection, not in the list above it. The project itself is untouched.",
@@ -212,6 +218,7 @@ export const en = {
     "Are you sure you want to delete this collection? Projects inside it are not affected.",
   "sidebar.deleteCollectionError": "Failed to delete collection",
   "sidebar.addToCollectionError": "Failed to add project to collection",
+  "sidebar.addToCollectionMissing": "The target collection no longer exists.",
   "sidebar.reorderCollectionMembersError":
     "Failed to reorder projects in collection",
   "sidebar.reorderCollectionsError": "Failed to reorder collections",
@@ -364,6 +371,8 @@ export const en = {
   "sidebar.sshCancel": "Cancel",
   "sidebar.sshBack": "Back",
   "sidebar.sshConnect": "Connect",
+  "sidebar.sshTestConnection": "Test connection",
+  "sidebar.sshTestConnectionSuccess": "Connection successful",
   "sidebar.sshConfirm": "Confirm",
   "sidebar.directoryDetails": "Browse files",
   "sidebar.directoryActionActivate": "Set as active",
@@ -855,7 +864,8 @@ export const en = {
     "Permanently delete ALL {{count}} memories of this project? This cannot be undone.",
   "memory.clearGlobal": "Clear cross-project memories",
   "memory.clearFiltered": "Delete filtered memories",
-  "memory.clearFilteredConfirm": "Permanently delete all {{count}} memories matching the current filters? This cannot be undone.",
+  "memory.clearFilteredConfirm":
+    "Permanently delete all {{count}} memories matching the current filters? This cannot be undone.",
   "memory.clearGlobalConfirm":
     "Permanently delete ALL {{count}} cross-project memories? They will no longer be injected into any project. This cannot be undone.",
   "memory.promoteToGlobal": "Promote to cross-project",
@@ -1365,6 +1375,7 @@ export const en = {
   "subAgentRun.unavailableTools": "Unavailable tools and reasons",
   "subAgentRun.viewResult": "View paginated result",
   "subAgentRun.handleInput": "Handle in child conversation",
+  "subAgentRun.switchToAsync": "Run asynchronously",
   "subAgentRun.cancel": "Request run cancellation",
   "subAgentRun.cancel.requested":
     "Cancellation accepted, but stopping is not yet confirmed.",
@@ -3586,6 +3597,22 @@ export const en = {
   "settings.systemPromptNameRequired": "Prompt name is required.",
   "settings.systemPromptDeleteSuccess": "Deleted system prompt.",
   "settings.systemPromptDeleteError": "Failed to delete system prompt",
+  "settings.systemPromptImportFile": "Import prompts",
+  "settings.systemPromptExport": "Export prompts",
+  "settings.systemPromptExportSuccess":
+    "Exported {count} system prompt(s) to {path}.",
+  "settings.systemPromptExportError": "Failed to export system prompts",
+  "settings.systemPromptImportFileSuccess":
+    "Imported {count} system prompt(s).",
+  "settings.systemPromptImportFileError": "Failed to import system prompts",
+  "settings.systemPromptImportOverwriteCount":
+    "Overwrote {count} same-name prompt(s).",
+  "settings.systemPromptImportRenamedCount": "Kept {count} as new copies.",
+  "settings.systemPromptImportSkippedCount":
+    "Skipped {count} unrecognized entries.",
+  "settings.systemPromptImportPreviewTitle": "Import system prompts",
+  "settings.systemPromptImportPreviewInfo":
+    "{count} prompt(s) in the file, {conflict} share a name with an existing prompt.",
   "settings.personalizationSettings": "Personalization & rules",
   "settings.personalizationTitle": "Personalization & rules",
   "settings.personalizationSettingsInfo":
@@ -3604,6 +3631,25 @@ export const en = {
   "settings.customHeadersSaveError": "Failed to save custom headers",
   "settings.customHeadersDeleteSuccess": "Deleted custom header scheme.",
   "settings.customHeadersDeleteError": "Failed to delete custom headers",
+  "settings.customHeadersImportFile": "Import schemes",
+  "settings.customHeadersExport": "Export schemes",
+  "settings.customHeadersExportSuccess":
+    "Exported {count} custom header scheme(s) to {path}.",
+  "settings.customHeadersExportValuesWarning":
+    "The exported file contains header values in plain text. Keep it safe.",
+  "settings.customHeadersExportError": "Failed to export custom header schemes",
+  "settings.customHeadersImportFileSuccess":
+    "Imported {count} custom header scheme(s).",
+  "settings.customHeadersImportFileError":
+    "Failed to import custom header schemes",
+  "settings.customHeadersImportOverwriteCount":
+    "Overwrote {count} same-name scheme(s).",
+  "settings.customHeadersImportRenamedCount": "Kept {count} as new copies.",
+  "settings.customHeadersImportSkippedCount":
+    "Skipped {count} unrecognized entries.",
+  "settings.customHeadersImportPreviewTitle": "Import custom header schemes",
+  "settings.customHeadersImportPreviewInfo":
+    "{count} scheme(s) in the file, {conflict} share a name with an existing scheme.",
   "settings.customHeadersSchemeCount": "Schemes",
   "settings.customHeadersActiveScheme": "Active scheme",
   "settings.customHeadersHeaderCount": "Headers",
@@ -4786,6 +4832,11 @@ export const en = {
   "settings.themeLayoutStyleIsland": "Island",
   "settings.themeLayoutStyleLayered": "Layered",
   "settings.themeLayoutStyleFlush": "Flush",
+  "settings.themeDensity": "Layout density",
+  "settings.themeDensityInfo":
+    "Default keeps the current spacing and row heights. Compact narrows panels and reduces paddings and list rows so more fits on screen; font sizes are unchanged.",
+  "settings.themeDensityDefault": "Default",
+  "settings.themeDensityCompact": "Compact",
   "settings.themeTranscriptStyle": "Transcript display",
   "settings.themeTranscriptStyleInfo":
     "How tool calls appear in the transcript: Classic keeps full tool cards, Chips compacts them into pill rows, Minimal hides thinking and merges tools into one group. Press {{shortcut}} to cycle.",

@@ -62,14 +62,20 @@ export function ProjectsDialogs({
   return (
     <>
       <AddDirectoryMenuDialog
+        collections={collections}
+        collectionChoice={addFlow.collectionChoice}
+        error={directoryError}
         onAddLocalDirectory={() =>
           addFlow.handleAddDirectoryModeSelect("local")
         }
         onAddSshDirectory={() => addFlow.handleAddDirectoryModeSelect("ssh")}
         onCloneRepository={addFlow.handleCloneRepoModeOpen}
         onClose={addFlow.closeAddMenu}
+        onCollectionChoiceChange={addFlow.setCollectionChoice}
         onCreateCollection={addFlow.handleCreateCollectionModeOpen}
         onCreateProject={addFlow.handleCreateProjectModeOpen}
+        onNewCollectionNameChange={addFlow.setNewCollectionName}
+        newCollectionName={addFlow.newCollectionName}
         open={addFlow.isAddMenuOpen}
         showCreateCollection={addFlow.collectionAddTargetId === null}
       />
@@ -156,7 +162,7 @@ export function ProjectsDialogs({
       />
 
       <CloneRepositoryDialog
-        error={addFlow.cloneError}
+        error={addFlow.cloneError ?? directoryError}
         isAborting={addFlow.isCloneAborting}
         isSubmitting={addFlow.isCloneSubmitting}
         onAbort={addFlow.handleAbortActiveClone}

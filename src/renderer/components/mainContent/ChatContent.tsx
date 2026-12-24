@@ -27,6 +27,7 @@ import { shortcutEvents } from "../shortcutEvents";
 import { ChatFloatIsland } from "./ChatFloatIsland";
 import { ChatFloatHeaderStatus } from "./ChatFloatHeaderStatus";
 import { ChatInput } from "./ChatInput";
+import type { ChatInputProps } from "./chatInput/types";
 import { EmptyChatGreeting } from "./EmptyChatGreeting";
 import { ChatMessageList, useChatConversationContext } from "./chatMessages";
 import { ConfirmDialog } from "../common/ConfirmDialog";
@@ -164,11 +165,11 @@ const ChatContentBody = ({
     upsertedConversation,
   } = useChatConversationContext();
   const { t } = useI18n();
-  const handleRuntimeInputStateChange = useCallback(
-    (
-      state: import("./chatInput/types").ConversationInputRuntimeState,
-    ): void => {
-      updateRuntimeInputState(activeConversationId, state);
+  const handleRuntimeInputStateChange = useCallback<
+    NonNullable<ChatInputProps["onRuntimeInputStateChange"]>
+  >(
+    (state, nextSelection) => {
+      updateRuntimeInputState(activeConversationId, state, nextSelection);
     },
     [activeConversationId, updateRuntimeInputState],
   );

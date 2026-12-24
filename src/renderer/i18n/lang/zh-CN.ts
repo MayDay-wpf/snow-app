@@ -175,6 +175,11 @@ export const zhCN = {
   "sidebar.createCollection": "新建合集",
   "sidebar.createCollectionDescription":
     "创建合集收纳项目，成员默认关联（可被 AI 访问），可在右键菜单断开关联",
+  "sidebar.addProjectCollectionLabel": "添加到合集",
+  "sidebar.addProjectCollectionNone": "不加入合集",
+  "sidebar.addProjectCollectionNew": "新建合集…",
+  "sidebar.addProjectNewCollectionNameLabel": "新合集名称",
+  "sidebar.addProjectNewCollectionNameRequired": "请先填写新合集的名称。",
   "sidebar.createCollectionTitle": "新建合集",
   "sidebar.createCollectionDialogDescription":
     "合集用于将项目收纳成组。把项目拖到合集上即可加入——加入后项目只在合集中显示，不再出现在外层列表。项目本身不会被改动。",
@@ -195,6 +200,7 @@ export const zhCN = {
     "确定要删除这个合集吗？其中的项目不会受到影响。",
   "sidebar.deleteCollectionError": "删除合集失败",
   "sidebar.addToCollectionError": "将项目加入合集失败",
+  "sidebar.addToCollectionMissing": "目标合集已不存在。",
   "sidebar.reorderCollectionMembersError": "调整合集内项目顺序失败",
   "sidebar.reorderCollectionsError": "调整合集顺序失败",
   "sidebar.removeFromCollection": "移出合集",
@@ -338,6 +344,8 @@ export const zhCN = {
   "sidebar.sshCancel": "取消",
   "sidebar.sshBack": "上一步",
   "sidebar.sshConnect": "连接",
+  "sidebar.sshTestConnection": "测试连接",
+  "sidebar.sshTestConnectionSuccess": "连接成功",
   "sidebar.sshConfirm": "确认",
   "sidebar.directoryDetails": "浏览文件",
   "sidebar.directoryActionActivate": "设为活动目录",
@@ -803,7 +811,8 @@ export const zhCN = {
     "确定永久删除本项目的全部 {{count}} 条记忆吗？此操作不可撤销。",
   "memory.clearGlobal": "清空跨项目记忆",
   "memory.clearFiltered": "删除筛选结果",
-  "memory.clearFilteredConfirm": "确定永久删除符合当前筛选条件的全部 {{count}} 条记忆吗？此操作无法撤销。",
+  "memory.clearFilteredConfirm":
+    "确定永久删除符合当前筛选条件的全部 {{count}} 条记忆吗？此操作无法撤销。",
   "memory.clearGlobalConfirm":
     "确定永久删除全部 {{count}} 条跨项目记忆吗？删除后不再注入任何项目，且不可撤销。",
   "memory.promoteToGlobal": "提升为跨项目",
@@ -1280,6 +1289,7 @@ export const zhCN = {
   "subAgentRun.unavailableTools": "不可用工具及原因",
   "subAgentRun.viewResult": "查看分页结果",
   "subAgentRun.handleInput": "去子会话处理",
+  "subAgentRun.switchToAsync": "异步执行",
   "subAgentRun.cancel": "请求取消运行",
   "subAgentRun.cancel.requested": "取消请求已受理，尚未确认停止。",
   "subAgentRun.cancel.confirmed": "已确认取消；不会撤销既有副作用。",
@@ -3393,6 +3403,20 @@ export const zhCN = {
   "settings.systemPromptNameRequired": "请填写提示词名称。",
   "settings.systemPromptDeleteSuccess": "已删除系统提示词。",
   "settings.systemPromptDeleteError": "删除系统提示词失败",
+  "settings.systemPromptImportFile": "导入提示词",
+  "settings.systemPromptExport": "导出提示词",
+  "settings.systemPromptExportSuccess":
+    "已导出 {count} 个系统提示词到 {path}。",
+  "settings.systemPromptExportError": "导出系统提示词失败",
+  "settings.systemPromptImportFileSuccess": "已导入 {count} 个系统提示词。",
+  "settings.systemPromptImportFileError": "导入系统提示词失败",
+  "settings.systemPromptImportOverwriteCount": "覆盖了 {count} 个同名提示词。",
+  "settings.systemPromptImportRenamedCount": "另存了 {count} 个同名副本。",
+  "settings.systemPromptImportSkippedCount":
+    "忽略了 {count} 个无法识别的条目。",
+  "settings.systemPromptImportPreviewTitle": "导入系统提示词",
+  "settings.systemPromptImportPreviewInfo":
+    "文件中有 {count} 条提示词，其中 {conflict} 条与现有提示词同名。",
   "settings.personalizationSettings": "个性化与规则",
   "settings.personalizationTitle": "个性化与规则",
   "settings.personalizationSettingsInfo":
@@ -3411,6 +3435,23 @@ export const zhCN = {
   "settings.customHeadersSaveError": "保存自定义请求头失败",
   "settings.customHeadersDeleteSuccess": "已删除自定义请求头方案。",
   "settings.customHeadersDeleteError": "删除自定义请求头失败",
+  "settings.customHeadersImportFile": "导入方案",
+  "settings.customHeadersExport": "导出方案",
+  "settings.customHeadersExportSuccess":
+    "已导出 {count} 个自定义请求头方案到 {path}。",
+  "settings.customHeadersExportValuesWarning":
+    "导出的文件包含明文请求头值，请妥善保管。",
+  "settings.customHeadersExportError": "导出自定义请求头失败",
+  "settings.customHeadersImportFileSuccess":
+    "已导入 {count} 个自定义请求头方案。",
+  "settings.customHeadersImportFileError": "导入自定义请求头失败",
+  "settings.customHeadersImportOverwriteCount": "覆盖了 {count} 个同名方案。",
+  "settings.customHeadersImportRenamedCount": "另存了 {count} 个同名副本。",
+  "settings.customHeadersImportSkippedCount":
+    "忽略了 {count} 个无法识别的条目。",
+  "settings.customHeadersImportPreviewTitle": "导入自定义请求头",
+  "settings.customHeadersImportPreviewInfo":
+    "文件中有 {count} 个方案，其中 {conflict} 个与现有方案同名。",
   "settings.customHeadersSchemeCount": "方案数",
   "settings.customHeadersActiveScheme": "已启用方案",
   "settings.customHeadersHeaderCount": "请求头数",
@@ -4507,6 +4548,11 @@ export const zhCN = {
   "settings.themeLayoutStyleIsland": "孤岛",
   "settings.themeLayoutStyleLayered": "层叠",
   "settings.themeLayoutStyleFlush": "平铺",
+  "settings.themeDensity": "布局密度",
+  "settings.themeDensityInfo":
+    "默认保持现有留白与行高；紧凑压缩面板宽度、内边距与列表行高，在同样窗口里显示更多内容（不改变字体大小）。",
+  "settings.themeDensityDefault": "默认",
+  "settings.themeDensityCompact": "紧凑",
   "settings.themeTranscriptStyle": "会话记录",
   "settings.themeTranscriptStyleInfo":
     "控制工具调用在会话中的呈现方式：经典保留完整工具卡，简洁压成紧凑的胶囊工具行，极简隐藏思考并把工具合并为一个集合。快捷键 {{shortcut}} 可循环切换。",

@@ -15,6 +15,7 @@ import {
   BACKGROUND_IMAGE_LIMIT,
   applyBackgroundToDocument,
   applyChatStyleToDocument,
+  applyDensityToDocument,
   applyFontFamilyToDocument,
   applyLayoutStyleToDocument,
   applyPaletteToDocument,
@@ -37,6 +38,7 @@ import {
 import type {
   ThemeBackground,
   ThemeCharacterCard,
+  ThemeDensity,
   ThemeLayoutStyle,
   ThemeMode,
   ThemePalette,
@@ -57,6 +59,7 @@ import { ThemeTypographySection } from "./themeSettings/ThemeTypographySection";
 import { ThemeRadiusSection } from "./themeSettings/ThemeRadiusSection";
 import { ThemeModeSelector } from "./themeSettings/ThemeModeSelector";
 import { ThemeLayoutStyleSelector } from "./themeSettings/ThemeLayoutStyleSelector";
+import { ThemeDensitySelector } from "./themeSettings/ThemeDensitySelector";
 import { ThemeTranscriptStyleSelector } from "./themeSettings/ThemeTranscriptStyleSelector";
 import { ThemeWorkspaceLayoutSelector } from "./themeSettings/ThemeWorkspaceLayoutSelector";
 import { TOOL_CARD_STYLE_SHORTCUT_KEY } from "../../utils/toolCardStyle";
@@ -254,6 +257,7 @@ export function ThemeSettingsPanel(): React.JSX.Element {
     applyThemeModeToDocument(form.mode);
     applyThemePresetToDocument(form.presetId);
     applyLayoutStyleToDocument(form.layoutStyle);
+    applyDensityToDocument(form.density);
     const palette = resolveActivePalette(form, effectiveDark);
     applyPaletteToDocument(palette);
 
@@ -297,6 +301,10 @@ export function ThemeSettingsPanel(): React.JSX.Element {
 
   const handleLayoutStyleChange = (layoutStyle: ThemeLayoutStyle): void => {
     setForm((previous: ThemeSettings) => ({ ...previous, layoutStyle }));
+  };
+
+  const handleDensityChange = (density: ThemeDensity): void => {
+    setForm((previous: ThemeSettings) => ({ ...previous, density }));
   };
 
   const handlePresetSelect = (presetId: string): void => {
@@ -976,6 +984,27 @@ export function ThemeSettingsPanel(): React.JSX.Element {
               layoutStyle={form.layoutStyle}
               disabled={busy}
               onChange={handleLayoutStyleChange}
+            />
+          </div>
+
+          <div className="api-settings-form-section">
+            <div className="api-settings-form-section-header">
+              <strong className="api-settings-form-section-title">
+                {t("settings.themeDensity", {
+                  defaultValue: "Layout density",
+                })}
+                <ApiSettingsHintIcon
+                  hint={t("settings.themeDensityInfo", {
+                    defaultValue:
+                      "Default keeps the current spacing and row heights. Compact narrows panels and reduces paddings and list rows so more fits on screen; font sizes are unchanged.",
+                  })}
+                />
+              </strong>
+            </div>
+            <ThemeDensitySelector
+              density={form.density}
+              disabled={busy}
+              onChange={handleDensityChange}
             />
           </div>
 

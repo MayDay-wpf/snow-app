@@ -88,3 +88,14 @@ pub fn window_at_point(x: i32, y: i32) -> Option<WindowInfo> {
         .find(|window| covers_point(window, x, y))
         .and_then(to_info)
 }
+
+/// 目标点最上层窗口是否属于当前进程。
+pub fn point_owned_by_self(x: i32, y: i32) -> bool {
+    Window::all()
+        .ok()
+        .and_then(|windows| {
+            windows.iter().find(|window| covers_point(window, x, y))
+                .and_then(|window| window.pid().ok())
+        })
+        .is_some_and(|pid| pid == std::process::id())
+}

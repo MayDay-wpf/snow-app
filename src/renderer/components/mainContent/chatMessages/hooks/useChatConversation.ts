@@ -430,17 +430,27 @@ export const useChatConversation = (
   const runtimeInputStateRef = useRef<
     Record<string, ConversationInputRuntimeState>
   >({});
-  const updateRuntimeInputState = useCallback(
-    (
-      conversationId: string | undefined,
-      state: ConversationContextValue["runtimeInputStateRef"]["current"][string],
-    ): void => {
-      runtimeInputStateRef.current[
-        conversationId ?? ctx.activeSessionKeyRef.current ?? PENDING_SESSION_KEY
-      ] = state;
-    },
-    [],
-  );
+  const updateRuntimeInputState = useCallback<
+    ConversationContextValue["updateRuntimeInputState"]
+  >((conversationId, state, nextSelection) => {
+    const key =
+      conversationId ?? activeSessionKeyRef.current ?? PENDING_SESSION_KEY;
+    runtimeInputStateRef.current[key] = state;
+    if (!nextSelection) return;
+    const session = sessionsRefData.current.get(key);
+    if (
+      !session?.isSending ||
+      !session.activeSendOptions ||
+      session.isAbortRequested
+    ) {
+      return;
+    }
+    // 替换快照，不修改正在流式输出的请求或已排队的消息。
+    session.activeSendOptions = {
+      ...session.activeSendOptions,
+      ...nextSelection,
+    };
+  }, []);
   /**
    * 读取会话的内存态输入选择（渠道/模型/思考强度/Fast Mode）。
    * 内存态是本次运行的权威值：切换后尚未发送的选择必须在会话切换后保留，
@@ -1666,6 +1676,7 @@ export const useChatConversation = (
       attentionRequiredConversationIds,
       isLoadingOlderMessages: activeSession?.isLoadingOlderMessages ?? false,
       hasMoreMessages: activeSession?.hasMoreMessages ?? false,
+      olderPageVersion: activeSession?.olderPageVersion ?? 0,
       isInitialHistoryLoaded: activeSession?.isInitialHistoryLoaded ?? false,
       isLoadingInitialHistory,
       loadOlderMessages: conversationManagementApi.loadOlderMessages,

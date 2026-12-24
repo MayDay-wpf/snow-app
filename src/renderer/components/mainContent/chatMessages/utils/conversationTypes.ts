@@ -2,6 +2,7 @@ import type {
   AutoSendRequest,
   BackgroundRunResult,
   ChatInputSendOptions,
+  ChatModelSelection,
   ConversationInputRuntimeState,
   RollbackWorkflowComposerState,
 } from "../../chatInput/types";
@@ -372,6 +373,8 @@ export type ConversationSessionState = {
   /** 消息窗口被裁剪后的向前翻页游标（库 id，取 id < 游标的记录）；
    *  缺省时退回 messageRecords[0].id。 */
   olderCursorId?: string;
+  /** 每成功写入一页更早历史 +1。 */
+  olderPageVersion?: number;
   isInitialHistoryLoaded: boolean;
   /** 会话缓存 TTL 的计时基准（Date.now() 毫秒时间戳）：查看会话或消息更新时刷新。 */
   lastAccessedAt: number;
@@ -1064,6 +1067,7 @@ export type ConversationContextValue = {
   updateRuntimeInputState: (
     conversationId: string | undefined,
     state: ConversationInputRuntimeState,
+    nextSelection?: ChatModelSelection,
   ) => void;
 
   // 通知系统：AI 流程结束 / 敏感命令拦截 / 用户交互确认时触发系统通知
@@ -1190,9 +1194,11 @@ export type UseChatConversationResult = {
   attentionRequiredConversationIds: Set<string>;
   isLoadingOlderMessages: boolean;
   hasMoreMessages: boolean;
+  /** 每成功写入一页更早历史 +1。 */
+  olderPageVersion: number;
   isInitialHistoryLoaded: boolean;
   isLoadingInitialHistory: boolean;
-  /** pageSize 缺省为 CHAT_MESSAGE_PAGE_SIZE；用户消息定位会放大页长减少轮次。
+  /** pageSize 缺省在极简模式按视口填充动态估算，其余模式为 CHAT_MESSAGE_PAGE_SIZE；用户消息定位会放大页长减少轮次。
    *  sessionKey 缺省为当前激活会话，会话面板传入自己绑定的会话。 */
   loadOlderMessages: (pageSize?: number, sessionKey?: string) => Promise<void>;
   handleSendMessage: (message: string, options: ChatInputSendOptions) => void;
@@ -1243,10 +1249,7 @@ export type UseChatConversationResult = {
   /** 按会话 key 更新内存中的消息列表：工具卡片本地收口（见 BashToolCall）
    *  等渲染层组件据此回写自己所在会话的消息状态。 */
   updateSessionMessages: ConversationContextValue["updateSessionMessages"];
-  updateRuntimeInputState: (
-    conversationId: string | undefined,
-    state: ConversationInputRuntimeState,
-  ) => void;
+  updateRuntimeInputState: ConversationContextValue["updateRuntimeInputState"];
   /** 读取会话的内存态输入选择：输入区 hydration 时优先于数据库快照。 */
   getRuntimeInputState: (
     conversationId: string,

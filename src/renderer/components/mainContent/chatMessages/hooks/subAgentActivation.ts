@@ -127,6 +127,7 @@ import { isSubAgentTerminal } from "../../../../../shared/subAgentRuns";
 import {
   notifySubAgentRunChanges,
   readSubAgentRunResult,
+  releaseSubAgentSyncWait,
   requestOwnedSubAgentRunCancel,
   startOwnedSubAgentRun,
 } from "./subAgentRunRegistry";
@@ -1694,12 +1695,11 @@ const replaySubAgentReceipt = async (
     );
   if (executionMode === "async")
     return JSON.stringify({ ...receipt, executionMode, created: false });
-  if (receipt.kind === "accepted") {
-    const result = JSON.parse(
-      await awaitSettledSubAgentResult(persistence, scope, receipt.runId),
-    );
-    return JSON.stringify(result);
-  }
+  if (receipt.kind === "accepted")
+    return awaitSettledSubAgentResult(persistence, scope, {
+      ...receipt,
+      created: false,
+    });
   return JSON.stringify({
     ...receipt,
     executionMode,
@@ -2389,6 +2389,7 @@ const dispatchPreparedSubAgentRun = async (
         !ctx.sessionsRefData.current.get(actualConversationId)?.forceSendAbort,
       ));
   const publish = (run: SubAgentRunRecord): void => {
+    releaseSubAgentSyncWait(run);
     runPersistence.onCommitted(run);
     notifySubAgentRunChanges();
   };
@@ -2462,13 +2463,14 @@ const dispatchPreparedSubAgentRun = async (
     ownerId,
   );
   subAgentSessionOwners.set(actualConversationId, ownerId);
-  const promise = startOwnedSubAgentRun(
+  void startOwnedSubAgentRun(
     ownerId,
     async () => {
       try {
         state.run = (
           await readSubAgentRunResult(runPersistence, scope, ownerId)
         ).run;
+        releaseSubAgentSyncWait(state.run);
         if (isSubAgentTerminal(state.run.status)) {
           publish(state.run);
           finishSubAgentSession(actual, ownerId, state.run);
@@ -2736,7 +2738,7 @@ const dispatchPreparedSubAgentRun = async (
     },
   );
   if (receipt.executionMode === "async") return JSON.stringify(receipt);
-  return promise;
+  return awaitSettledSubAgentResult(runPersistence, scope, receipt);
 };
 
 const createSubAgentResume =

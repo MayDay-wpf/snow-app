@@ -110,3 +110,67 @@ pub async fn delete_custom_header_scheme(scheme_id: String) -> napi::Result<()> 
         .await
         .map_err(map_spawn_error)?
 }
+
+/// 导出全部系统提示词为迁移文档，文件写入由主进程完成。
+#[napi]
+pub async fn export_system_prompts() -> napi::Result<SystemPromptExportResult> {
+    tokio::task::spawn_blocking(crate::storage::export_system_prompts)
+        .await
+        .map_err(map_spawn_error)?
+}
+
+/// 解析系统提示词导入文件并返回预览信息（不写库）。
+#[napi]
+pub async fn inspect_system_prompt_import(
+    payload_json: String,
+) -> napi::Result<SystemPromptImportPreview> {
+    tokio::task::spawn_blocking(move || crate::storage::inspect_system_prompt_import(payload_json))
+        .await
+        .map_err(map_spawn_error)?
+}
+
+/// 执行系统提示词导入；conflict_strategy 为 "overwrite" 或 "duplicate"。
+#[napi]
+pub async fn import_system_prompts(
+    payload_json: String,
+    conflict_strategy: String,
+) -> napi::Result<SystemPromptImportOutcome> {
+    tokio::task::spawn_blocking(move || {
+        crate::storage::import_system_prompts(payload_json, conflict_strategy)
+    })
+    .await
+    .map_err(map_spawn_error)?
+}
+
+/// 导出全部自定义请求头方案为迁移文档，文件写入由主进程完成。
+#[napi]
+pub async fn export_custom_header_schemes() -> napi::Result<CustomHeaderExportResult> {
+    tokio::task::spawn_blocking(crate::storage::export_custom_header_schemes)
+        .await
+        .map_err(map_spawn_error)?
+}
+
+/// 解析自定义请求头导入文件并返回预览信息（不写库）。
+#[napi]
+pub async fn inspect_custom_header_import(
+    payload_json: String,
+) -> napi::Result<CustomHeaderImportPreview> {
+    tokio::task::spawn_blocking(move || {
+        crate::storage::inspect_custom_header_import(payload_json)
+    })
+    .await
+    .map_err(map_spawn_error)?
+}
+
+/// 执行自定义请求头导入；conflict_strategy 为 "overwrite" 或 "duplicate"。
+#[napi]
+pub async fn import_custom_header_schemes(
+    payload_json: String,
+    conflict_strategy: String,
+) -> napi::Result<CustomHeaderImportOutcome> {
+    tokio::task::spawn_blocking(move || {
+        crate::storage::import_custom_header_schemes(payload_json, conflict_strategy)
+    })
+    .await
+    .map_err(map_spawn_error)?
+}

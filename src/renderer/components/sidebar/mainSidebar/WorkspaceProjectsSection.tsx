@@ -1,6 +1,7 @@
 import { useCallback, useMemo } from "react";
 
 import type { WorkspaceDirectoryRecord } from "../../../../preload";
+import type { SshWizardOptions } from "../types";
 import {
   archiveProject,
   restoreProject,
@@ -20,7 +21,7 @@ type ProjectsSectionProps = {
     directory: WorkspaceDirectoryRecord | null,
   ) => void;
   onSwitchingDirectoryChange: (isSwitchingDirectory: boolean) => void;
-  onOpenSshWizard?: () => void;
+  onOpenSshWizard?: (options?: SshWizardOptions) => void;
   onEditSshConnection?: (directory: WorkspaceDirectoryRecord) => void;
   /** 在项目资源管理器中浏览文件 */
   onSwitchToExplorer?: (directoryId: string) => void;

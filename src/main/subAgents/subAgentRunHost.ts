@@ -17,6 +17,7 @@ const mutations = new Set([
   "accept",
   "queue_message",
   "take_messages",
+  "switch_async",
   "transition",
   "settle",
   "cancel",
@@ -186,10 +187,16 @@ export const registerSubAgentRunHost = (native: NativeBridge): void => {
       } as SubAgentRunCommand;
       // 普通主会话可派发同步/异步子代理；Workflow 节点只允许同步派发。
       const isWorkflowNode = parent.conversationType === "workflow_node";
+      const isMainParent =
+        parent.conversationType === "main" && !parent.parentConversationId;
+      if (command.op === "switch_async" && !isMainParent)
+        throw new Error(
+          "UNSUPPORTED_EXECUTION_MODE: only ordinary parent conversations can switch to async",
+        );
       if (
         (command.op === "accept" || command.op === "queue_message") &&
         !isWorkflowNode &&
-        (parent.conversationType !== "main" || parent.parentConversationId)
+        !isMainParent
       )
         throw new Error(
           "UNSUPPORTED_EXECUTION_MODE: sub-agent dispatch requires an ordinary parent conversation or a workflow node",
@@ -250,10 +257,13 @@ export const registerSubAgentRunHost = (native: NativeBridge): void => {
       // Reuse existing detached conversation ownership; queries and old-owner
       // settlement/cancellation remain available, but main cannot create a new
       // execution or consume parent input while that conversation is detached.
-      if (
+      const detachedElsewhere =
         !isDetachedPanelWebContents(event.sender) &&
-        getDetachedConversationIds().includes(parentId) &&
+        getDetachedConversationIds().includes(parentId);
+      if (
+        detachedElsewhere &&
         (command.op === "accept" ||
+          command.op === "switch_async" ||
           command.op === "queue_message" ||
           command.op === "receive" ||
           command.op === "acknowledge_wake" ||
@@ -333,6 +343,23 @@ export const registerSubAgentRunHost = (native: NativeBridge): void => {
           // Reporting must never replace the original command failure.
         }
         throw error;
+      }
+      if (
+        command.op === "list" &&
+        raw.kind === "runs" &&
+        Array.isArray(raw.runs)
+      ) {
+        for (const run of raw.runs) {
+          if (!record(run)) continue;
+          run.canSwitchToAsync =
+            isMainParent &&
+            !detachedElsewhere &&
+            run.ownerInstanceId === owner.id &&
+            run.executionMode === "sync" &&
+            (run.status === "queued" ||
+              run.status === "running" ||
+              run.status === "waiting_input");
+        }
       }
       // Capacity checks and lost CAS transitions are read-only receipts. Do not
       // invalidate their own subscription: that would turn host waiting into an

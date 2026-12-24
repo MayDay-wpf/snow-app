@@ -1,4 +1,5 @@
 import type {
+  SubAgentAccepted,
   SubAgentRunError,
   SubAgentRunRecord,
   SubAgentRunScope,
@@ -6,9 +7,10 @@ import type {
 import { isSubAgentTerminal } from "../../../../../shared/subAgentRuns";
 import type { SubAgentRunPersistence } from "./subAgentRunRegistry";
 import {
-  getOwnedSubAgentRunResult,
   hasOwnedSubAgentRun,
   readSubAgentRunResult,
+  switchedSubAgentReceipt,
+  waitForOwnedSubAgentDispatch,
   waitForSubAgentRuns,
 } from "./subAgentRunRegistry";
 
@@ -33,20 +35,33 @@ const settledResult = (run: SubAgentRunRecord): string => {
   });
 };
 
-/** Sync replays wait for the same durable run and return the current result envelope. */
+/** Sync calls and replays wait until settlement or a committed async switch. */
 const awaitSettledSubAgentResult = async (
   persistence: SubAgentRunPersistence,
   scope: SubAgentRunScope,
-  runId: string,
+  receipt: SubAgentAccepted,
 ): Promise<string> => {
-  if (hasOwnedSubAgentRun(runId)) return getOwnedSubAgentRunResult(runId);
+  const { runId } = receipt;
+  if (hasOwnedSubAgentRun(runId)) return waitForOwnedSubAgentDispatch(receipt);
   let page = await readSubAgentRunResult(persistence, scope, runId, 0, 64000);
-  while (!isSubAgentTerminal(page.run.status)) {
+  while (
+    page.run.executionMode === "sync" &&
+    !isSubAgentTerminal(page.run.status)
+  ) {
     page = (
-      await waitForSubAgentRuns(persistence, scope, [runId], "all", 120000)
+      await waitForSubAgentRuns(
+        persistence,
+        scope,
+        [runId],
+        "all",
+        120000,
+        true,
+      )
     ).results[0];
   }
   const run = page.run;
+  if (run.executionMode === "async")
+    return switchedSubAgentReceipt(receipt, run);
   if (!run.outcome)
     throw new Error("PERSISTENCE_ERROR: terminal run has no outcome");
   if (page.summaryPage) {

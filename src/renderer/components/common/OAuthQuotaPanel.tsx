@@ -351,7 +351,6 @@ export const OAuthQuotaPanel = ({
           >
             <CustomSelect
               portal
-              autoFlip
               dropdownMinWidth={112}
               ariaLabel={t("taskManager.autoRefresh")}
               title={t("taskManager.autoRefresh")}

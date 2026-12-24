@@ -1170,6 +1170,8 @@ body.is-panel-resizing * {
   padding: 6px 8px 8px 10px;
   overflow-x: hidden;
   overflow-y: auto;
+  /* 预留滚动条槽位：滚动条出现/消失时列表内容不横向跳动。 */
+  scrollbar-gutter: stable;
   scrollbar-width: thin;
   scrollbar-color: var(--scrollbar-thumb, rgba(100, 116, 139, 0.4)) transparent;
   overscroll-behavior: contain;
@@ -4743,6 +4745,59 @@ body.is-panel-resizing * {
   background: var(--border-light);
 }
 
+/* 「添加项目时同时加入合集」：新建合集卡片下方的合集选择区 */
+.project-action-collection-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 0 10px 4px;
+}
+
+.project-action-collection-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.project-action-collection-label {
+  color: var(--text-tertiary);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+/* 合集选择项：图标 + 名称，图标按合集颜色染色 */
+.project-action-collection-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.project-action-collection-option > svg {
+  flex: none;
+}
+
+.project-action-collection-option > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project-action-collection-option-icon.is-none {
+  color: var(--text-muted);
+}
+
+.project-action-collection-option-icon.is-new {
+  color: var(--accent-color);
+}
+
+/* 选择区内的输入框与下拉同高，避免相邻两行的字段高度不一致 */
+.project-action-collection-picker .form-dialog-input {
+  padding: 7px 10px;
+}
+
 /* ===== 项目网格视图对话框（项目多时的全量浏览入口） ===== */
 
 .form-dialog-card.project-grid-dialog-card {
@@ -7132,8 +7187,8 @@ body.is-panel-resizing * {
   gap: 10px;
   margin-top: 4px;
 }
-.settings-attach-budget-actions .nav-item {
-  width: auto;
+.settings-attach-budget-actions .api-settings-action-btn {
+  gap: 6px;
   padding: 4px 10px;
 }
 
@@ -8555,6 +8610,23 @@ body.is-panel-resizing * {
   width: 100%;
 }
 
+/* 选项二级菜单：body portal 定位，避免被下拉滚动容器裁剪 */
+.custom-select-submenu {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+  background: var(--bg-secondary);
+  box-shadow:
+    var(--island-shadow),
+    0 12px 32px rgba(0, 0, 0, 0.14),
+    0 2px 8px rgba(0, 0, 0, 0.1);
+}
+
 .custom-select-item {
   display: flex;
   align-items: center;
@@ -8572,7 +8644,8 @@ body.is-panel-resizing * {
   text-align: left;
 }
 
-.custom-select-item:hover {
+.custom-select-item:hover,
+.custom-select-item.submenu-open {
   background: var(--bg-hover);
 }
 
@@ -10103,6 +10176,26 @@ body.is-panel-resizing * {
   .api-model-test-layout {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+/* 会话设置分区：面板宽度可调，按可用宽度自适应列数 */
+.api-settings-form-body.settings-session-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  align-items: start;
+  gap: 14px 20px;
+}
+
+.settings-session-grid > .api-settings-form-section {
+  min-width: 0;
+  margin-top: 0;
+}
+
+.settings-session-grid .settings-about-row .settings-number-input {
+  flex: 1 1 120px;
+  width: auto;
+  max-width: 240px;
+  min-width: 0;
 }
 
 .api-settings-form-section {
@@ -17699,7 +17792,9 @@ img.tcg-plugin-icon {
 
 .tool-call-user-question-custom {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
+  min-width: 0;
 }
 
 .tool-call-user-question-label {
@@ -17713,6 +17808,7 @@ img.tcg-plugin-icon {
 .tool-call-user-question-custom-form {
   display: flex;
   gap: 6px;
+  min-width: 0;
 }
 
 .tool-call-user-question-custom-input {
@@ -17728,7 +17824,7 @@ img.tcg-plugin-icon {
   color: var(--text-primary);
   font: 12px/1.4 var(--app-font-family, var(--font-sans));
   white-space: pre-wrap;
-  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
   outline: none;
 }
 
@@ -26623,6 +26719,39 @@ img.tool-call-plugin-origin-icon {
 }
 
 /* Sub-Agent Tool Call */
+.tcn.tool-call-sub-agent
+  > .tcn-header:has(.tool-call-sub-agent-async > button) {
+  max-width: 100%;
+  min-height: 26px;
+  height: auto;
+  padding-block: 2px;
+}
+
+.tcn-meta:has(> .tool-call-sub-agent-async > button) {
+  max-width: 55%;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.tool-call-sub-agent-async {
+  display: contents;
+}
+
+.tool-call-sub-agent-async svg {
+  pointer-events: none;
+}
+
+.tool-call-sub-agent[open] .tool-call-sub-agent-async > [role="alert"] {
+  display: none;
+}
+
+.tool-call-sub-agent-async > [role="alert"] {
+  color: var(--accent-red-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .tool-call-sub-agent-count {
   display: inline-flex;
   align-items: center;
@@ -28590,6 +28719,10 @@ button.user-message-source:hover {
   max-height: 240px;
 }
 
+.swarm-board-posts.has-expanded {
+  max-height: 320px;
+}
+
 .swarm-board-post {
   display: flex;
   align-items: baseline;
@@ -28600,6 +28733,27 @@ button.user-message-source:hover {
   line-height: 1.5;
   color: var(--text-secondary);
   transition: background-color 0.12s ease;
+}
+
+.swarm-board-post-toggle {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  font: inherit;
+  line-height: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.swarm-board-post-toggle:focus-visible {
+  outline: 1px solid var(--accent-color);
+  outline-offset: 1px;
 }
 
 .swarm-board-post:hover {
@@ -28656,9 +28810,19 @@ button.user-message-source:hover {
   color: var(--text-primary);
 }
 
-.swarm-board-posts.is-expanded .swarm-board-post-content {
+.swarm-board-post.is-expanded .swarm-board-post-toggle {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+
+.swarm-board-post.is-expanded .swarm-board-post-content {
+  flex-basis: 100%;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.swarm-board-post.is-expanded .swarm-board-post-delete {
+  align-self: flex-start;
 }
 
 .swarm-board-input-row {
@@ -28750,7 +28914,6 @@ button.user-message-source:hover {
 .tool-call-swarm-content {
   padding: 7px 10px;
   border: 1px solid var(--border-light);
-  border-left: 2px solid var(--accent-color);
   border-radius: var(--radius-sm);
   background: var(--bg-secondary);
   font-size: 12px;
@@ -36301,23 +36464,150 @@ body.is-right-pane-resizing-y * {
   justify-content: center;
   width: 32px;
   height: 32px;
-  border-radius: var(--radius-sm);
   flex-shrink: 0;
 }
 
 .task-manager-stat-icon.is-boxes {
-  background: var(--accent-green-bg);
   color: var(--accent-green-text);
 }
 
 .task-manager-stat-icon.is-mem {
-  background: color-mix(in srgb, var(--accent-color) 16%, transparent);
-  color: var(--accent-color);
+  color: var(--accent-blue-text);
 }
 
 .task-manager-stat-icon.is-cpu {
-  background: var(--accent-amber-bg);
   color: var(--accent-amber-text);
+}
+
+.task-manager-stat-icon svg {
+  display: block;
+  overflow: visible;
+}
+
+/* 概览卡片动态图标：星轨公转、液面流动、光核脉冲 */
+.task-manager-stat-icon .tm-stat-orbit-ring {
+  opacity: 0.3;
+}
+
+.task-manager-stat-icon .tm-stat-orbit {
+  transform-box: view-box;
+  transform-origin: 50% 50%;
+  animation: tm-stat-orbit-spin 10s linear infinite;
+}
+
+.task-manager-stat-icon .tm-stat-star {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: tm-stat-star-breathe 2.4s ease-in-out infinite;
+}
+
+.task-manager-stat-icon .tm-stat-star.is-2 {
+  animation-delay: -0.8s;
+}
+
+.task-manager-stat-icon .tm-stat-star.is-3 {
+  animation-delay: -1.6s;
+}
+
+.task-manager-stat-icon .tm-stat-core {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: tm-stat-core-breathe 2.4s ease-in-out infinite;
+}
+
+.task-manager-stat-icon .tm-stat-wave {
+  animation: tm-stat-wave-flow 2.8s linear infinite;
+}
+
+.task-manager-stat-icon .tm-stat-wave.is-front {
+  opacity: 0.82;
+}
+
+.task-manager-stat-icon .tm-stat-wave.is-back {
+  opacity: 0.32;
+  animation-duration: 4.2s;
+  animation-delay: -1.4s;
+}
+
+.task-manager-stat-icon .tm-stat-bubble {
+  animation: tm-stat-bubble-rise 3.2s ease-in-out infinite;
+}
+
+.task-manager-stat-icon .tm-stat-circuit {
+  opacity: 0.32;
+}
+
+.task-manager-stat-icon .tm-stat-signal {
+  animation: tm-stat-signal-flow 2.4s linear infinite;
+}
+
+/* 停止自动采样时图标静止，与采样状态点保持一致 */
+.task-manager:not(.is-sampling-active) .task-manager-stat-icon * {
+  animation-play-state: paused;
+}
+
+@keyframes tm-stat-orbit-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes tm-stat-star-breathe {
+  0%,
+  100% {
+    transform: scale(0.82);
+  }
+  50% {
+    transform: scale(1.08);
+  }
+}
+
+@keyframes tm-stat-core-breathe {
+  0%,
+  100% {
+    transform: scale(0.88);
+    opacity: 0.78;
+  }
+  50% {
+    transform: scale(1.06);
+    opacity: 1;
+  }
+}
+
+@keyframes tm-stat-wave-flow {
+  to {
+    transform: translateX(-9px);
+  }
+}
+
+@keyframes tm-stat-bubble-rise {
+  0% {
+    transform: translateY(2.2px);
+    opacity: 0;
+  }
+  25% {
+    opacity: 0.85;
+  }
+  100% {
+    transform: translateY(-5.6px);
+    opacity: 0;
+  }
+}
+
+@keyframes tm-stat-signal-flow {
+  to {
+    stroke-dashoffset: -1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .task-manager-stat-icon * {
+    animation: none;
+  }
+
+  .task-manager-background-icon .tm-bg-cursor {
+    animation: none;
+  }
 }
 
 .task-manager-stat-info {
@@ -37107,13 +37397,44 @@ body.is-right-pane-resizing-y * {
   width: 22px;
   height: 22px;
   flex-shrink: 0;
-  border-radius: var(--radius-sm);
   color: var(--accent-blue-text, #4a9eff);
-  background: color-mix(
-    in srgb,
-    var(--accent-blue-text, #4a9eff) 14%,
-    transparent
-  );
+}
+
+.task-manager-background-item.is-exited .task-manager-background-icon {
+  color: var(--text-muted);
+}
+
+.task-manager-background-icon svg {
+  display: block;
+}
+
+/* 窗口光标：运行中闪烁，已退出定格，停止采样时静止 */
+.task-manager-background-icon .tm-bg-cursor {
+  animation: tm-bg-cursor-blink 1.2s steps(2, jump-none) infinite;
+}
+
+.task-manager-background-item:nth-child(2n) .tm-bg-cursor {
+  animation-delay: -0.6s;
+}
+
+.task-manager-background-item.is-exited .tm-bg-cursor {
+  animation: none;
+  opacity: 0.4;
+}
+
+.task-manager:not(.is-sampling-active)
+  .task-manager-background-icon
+  .tm-bg-cursor {
+  animation-play-state: paused;
+}
+
+@keyframes tm-bg-cursor-blink {
+  0% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0.12;
+  }
 }
 
 .task-manager-background-main {
@@ -44884,6 +45205,7 @@ body.is-git-pane-resizing :is(.git-panel-changes, .git-panel-graph) {
 
 .tool-authorization-prompt {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
   margin-top: 12px;
   padding: 10px 12px;
@@ -44933,11 +45255,14 @@ body.is-git-pane-resizing :is(.git-panel-changes, .git-panel-graph) {
 
 .tool-authorization-prompt-list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
+  min-width: 0;
 }
 
 .tool-authorization-prompt-item {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   min-width: 0;
   padding: 8px 10px;
@@ -45120,6 +45445,7 @@ body.is-git-pane-resizing :is(.git-panel-changes, .git-panel-graph) {
 
 .tool-authorization-rejection-reason {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 4px;
   min-width: 0;
 }
@@ -45127,6 +45453,7 @@ body.is-git-pane-resizing :is(.git-panel-changes, .git-panel-graph) {
 .tool-authorization-rejection-input {
   position: relative;
   width: 100%;
+  min-width: 0;
   min-height: 54px;
   max-height: 180px;
   overflow-y: auto;
@@ -45137,7 +45464,7 @@ body.is-git-pane-resizing :is(.git-panel-changes, .git-panel-graph) {
   color: var(--text-primary);
   font: 12px/1.45 var(--app-font-family, var(--font-sans));
   white-space: pre-wrap;
-  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
   outline: none;
 }
 
@@ -54553,6 +54880,26 @@ body.ctrl-held [data-path] {
   gap: 8px;
   padding: 12px 16px;
   border-top: 1px solid var(--border-color);
+}
+
+.ssh-wizard-test-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-right: auto;
+  color: var(--accent-green-text);
+  font-size: 12px;
+  min-width: 0;
+}
+
+.ssh-wizard-test-status > svg {
+  flex: none;
+}
+
+.ssh-wizard-test-status > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .ssh-wizard-footer .api-settings-form-btn {

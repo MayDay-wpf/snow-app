@@ -67,7 +67,7 @@ Snow App 是一个桌面编码 Agent：你描述任务，它自己读代码、�
 ## 手机上继续
 
 <p align="center">
-  <img src="./assets/readme/screenshots/mobile-pair.png" width="640" alt="Snow App 手机远控：左侧为对话与流式输出，右侧为操作、模式与授权">
+  <img src="./assets/readme/screenshots/mobile-pair.svg" width="640" alt="Snow App 手机远控：左侧为会话与工具调用，右侧为操作与模式面板">
 </p>
 
 在「设置 → 手机远控」完成配对后，可以用手机浏览器继续当前会话：切换工作区与模型、审批工具、回答问题、发送图片与文件。局域网模式不依赖云服务；可选的公网模式使用自建的 TLS 鉴权隧道，支持一次性配对、会话撤销与敏感输出脱敏。详见[手机远控指南](docs/zh-CN/2-使用指南/23-手机公网远控.md)。

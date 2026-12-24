@@ -1,5 +1,41 @@
 # Release Notes
 
+## v0.6.8
+
+### New Features
+
+- **Compact Layout Density**: theme settings gain a compact density option, with a refined session settings layout.
+- **Preset Import/Export**: system prompts and custom header schemes export to and import from JSON, with overwrite or duplicate conflict handling.
+- **Model Switching While Streaming**: the model can be changed while a response is still streaming.
+- **Sync-to-Async Sub-Agent Run**: an active sync sub-agent run can switch to async in place, preserving execution and queue state; the sub-agent card exposes the action.
+- **Minimal Mode Paging and Submenus**: minimal transcript mode pages adaptively by content density; select options gain hover submenus listing collection projects directly in the workspace sidebar.
+- **Mobile Threads**: long-press actions and a full-height PC drawer.
+
+### Bug Fixes
+
+- Self-process accessibility (AX) calls are dispatched to the main thread.
+- Long words in tool prompt panels no longer overflow.
+- Settings export shows a spinner and busy state.
+
+## v0.6.7
+
+### New Features
+
+- **SSH Connection Test**: the SSH wizard gains a test-connection button with success feedback.
+- **Adding Projects to Collections**: a new project can be added into an existing collection or create one inline when it is added to the sidebar.
+- **Unified Workspace Paths and Cross-SSH Search**: local and SSH workspaces share one path resolution and boundary validation flow; linked project groups can include SSH members with concurrent grep/find and file search across roots. File mentions, the project browser and explorer support SSH root directories, and the `@:` directive disambiguates same-name projects.
+- **Task Manager Indicators**: the task manager adds dynamic indicator icons and a responsive list layout.
+- **Swarm Board**: posts expand in place, the board refreshes once streaming ends, and `swarm-publish` runs in parallel so posts appear without waiting for sub-agents.
+
+### Improvements
+
+- CustomSelect dropdowns auto-flip and clamp using measured content height.
+- Collection options render with colored icons, and the swarm icon switches to the lucide-lab variant.
+- The Git panel loads status first and fetches commit stats only when a commit tooltip opens.
+- Remote name search uses `find -iname` with escaped wildcards, and remote paths get realpath boundary checks.
+- Sub-agent count and acceptance badges use a standardized 18px height.
+- The license is now MIT + NO CLAUDE (MITNC-1.0).
+
 ## v0.6.6
 
 ### New Features

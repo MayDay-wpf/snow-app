@@ -1,4 +1,5 @@
 import type {
+  SubAgentAccepted,
   SubAgentCancelReceipt,
   SubAgentCancellationSource,
   SubAgentResultPage,
@@ -15,8 +16,15 @@ export type SubAgentRunPersistence = {
   onCommitted(run: SubAgentRunRecord): void;
 };
 
+type AsyncSwitch = Pick<SubAgentRunRecord, "status" | "executionModeChange">;
+
 type OwnedRun = {
   promise: Promise<string>;
+  // Only the parent tool can return early. Cancellation and drain still await promise.
+  asyncSwitch?: {
+    change: Promise<AsyncSwitch>;
+    release: (change: AsyncSwitch) => void;
+  };
   cancel: () => Promise<void>;
   stopPromise?: Promise<void>;
   finished: boolean;
@@ -131,6 +139,7 @@ export const startOwnedSubAgentRun = (
   // 终态后不会再调用 cancel：换成空实现，释放其闭包（运行状态、会话引用等）。
   const settle = (): void => {
     owner.finished = true;
+    owner.asyncSwitch = undefined;
     owner.cancel = settledCancel;
   };
   // This rejection observer is owned by the registry. The original promise
@@ -163,8 +172,43 @@ export const startOwnedSubAgentRun = (
   return promise;
 };
 
-export const getOwnedSubAgentRunResult = (runId: string): Promise<string> =>
-  requireOwner(runId).promise;
+export const releaseSubAgentSyncWait = (run: SubAgentRunRecord): void => {
+  if (run.executionMode !== "async") return;
+  const { status, executionModeChange } = run;
+  ownedRuns
+    .get(run.runId)
+    ?.asyncSwitch?.release({ status, executionModeChange });
+};
+
+export const switchedSubAgentReceipt = (
+  receipt: SubAgentAccepted,
+  { status, executionModeChange }: AsyncSwitch,
+): string =>
+  JSON.stringify({
+    ...receipt,
+    executionMode: "async",
+    executionModeChange,
+    runStatus: status,
+  });
+
+export const waitForOwnedSubAgentDispatch = (
+  receipt: SubAgentAccepted,
+): Promise<string> => {
+  const owner = requireOwner(receipt.runId);
+  if (!owner.asyncSwitch) {
+    let release!: (change: AsyncSwitch) => void;
+    const change = new Promise<AsyncSwitch>((resolve) => {
+      release = resolve;
+    });
+    owner.asyncSwitch = { change, release };
+  }
+  return Promise.race([
+    owner.promise,
+    owner.asyncSwitch.change.then((change) =>
+      switchedSubAgentReceipt(receipt, change),
+    ),
+  ]);
+};
 
 export const readSubAgentRunResult = async (
   persistence: SubAgentRunPersistence,
@@ -224,6 +268,7 @@ export const waitForSubAgentRuns = async (
   runIds: string[],
   mode: "any" | "all" = "any",
   timeoutMs = 30000,
+  releaseOnAsync = false,
 ): Promise<{ timedOut: boolean; results: SubAgentResultPage[] }> => {
   if (
     !runIds.length ||
@@ -259,11 +304,13 @@ export const waitForSubAgentRuns = async (
       const beforeRead = revision;
       // Check-subscribe-recheck closes the lost completion window.
       results = await readAll();
-      const terminal = results.map((result) =>
-        isSubAgentTerminal(result.run.status),
+      const ready = results.map(
+        ({ run }) =>
+          isSubAgentTerminal(run.status) ||
+          (releaseOnAsync && run.executionMode === "async"),
       );
       const satisfied =
-        mode === "all" ? terminal.every(Boolean) : terminal.some(Boolean);
+        mode === "all" ? ready.every(Boolean) : ready.some(Boolean);
       if (satisfied || Date.now() >= deadline) {
         return {
           timedOut: !satisfied,

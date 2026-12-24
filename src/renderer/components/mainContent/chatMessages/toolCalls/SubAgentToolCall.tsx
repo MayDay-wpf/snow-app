@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import type {
   SubAgentAccepted,
   SubAgentMessageQueued,
@@ -6,6 +7,7 @@ import type {
   SubAgentRunRecord,
 } from "../../../../../shared/subAgentRuns";
 import {
+  requestSubAgentRunAsync,
   requestSubAgentRunCancel,
   useSubAgentRuns,
 } from "../hooks/subAgentRuntimeClient";
@@ -17,6 +19,7 @@ import {
   CheckCircle2,
   CircleDot,
   Hourglass,
+  SendToBack,
   XCircle,
 } from "lucide-react";
 import { useI18n } from "../../../../i18n";
@@ -253,6 +256,7 @@ export const SubAgentToolCall = ({
         )
       : undefined;
   const runTone = run ? subAgentRunTone(run.status) : undefined;
+  const [asyncSlot, setAsyncSlot] = useState<HTMLSpanElement | null>(null);
   const acceptance =
     run?.outcome?.acceptance ??
     (parsedResult.type === "success" || parsedResult.type === "error"
@@ -459,6 +463,9 @@ export const SubAgentToolCall = ({
                 })}
               </span>
             ) : null}
+            {run?.canSwitchToAsync ? (
+              <span ref={setAsyncSlot} className="tool-call-sub-agent-async" />
+            ) : null}
           </>
         ) : null
       }
@@ -620,7 +627,7 @@ export const SubAgentToolCall = ({
 
         {/* Jump to sub-agent conversation - available even while running */}
         {run ? (
-          <SubAgentRunActions key={run.runId} run={run} />
+          <SubAgentRunActions key={run.runId} run={run} asyncSlot={asyncSlot} />
         ) : subConversationId ? (
           <button
             type="button"
@@ -641,8 +648,11 @@ export const SubAgentToolCall = ({
 /** Compact actions in the existing sub-agent card; messaging stays in its conversation. */
 export const SubAgentRunActions = ({
   run,
+  asyncSlot,
 }: {
   run: SubAgentRunRecord;
+  /** 主卡片挂到标题，运行详情不传时保留行内操作。 */
+  asyncSlot?: HTMLSpanElement | null;
 }): React.JSX.Element => {
   const { t } = useI18n();
   const { handleSelectConversation, activeConversationId } =
@@ -655,15 +665,24 @@ export const SubAgentRunActions = ({
     run.status === "queued" ||
     run.status === "running" ||
     run.status === "waiting_input";
-  const cancel = async (): Promise<void> => {
-    if (inFlight.current) return;
+  const canSwitchToAsync =
+    canCancel && run.executionMode === "sync" && run.canSwitchToAsync === true;
+  const actionsDisabled = busy || receipt !== null;
+  const handleAction = async (
+    action: "switchToAsync" | "cancel",
+  ): Promise<void> => {
+    if (inFlight.current || actionsDisabled) return;
     inFlight.current = true;
     setBusy(true);
     setError(null);
     try {
-      setReceipt(
-        await requestSubAgentRunCancel(run.parentConversationId, run.runId),
-      );
+      if (action === "switchToAsync") {
+        await requestSubAgentRunAsync(run);
+      } else {
+        setReceipt(
+          await requestSubAgentRunCancel(run.parentConversationId, run.runId),
+        );
+      }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
@@ -679,8 +698,39 @@ export const SubAgentRunActions = ({
       setError(cause instanceof Error ? cause.message : String(cause));
     }
   };
+  const errorText = error ? localizeToolError(t, error) : null;
+  const asyncButton = canSwitchToAsync ? (
+    <button
+      type="button"
+      className={
+        asyncSlot ? "tool-call-bash-detach" : "tool-call-sub-agent-jump"
+      }
+      disabled={actionsDisabled}
+      onClick={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        void handleAction("switchToAsync");
+      }}
+    >
+      <SendToBack size={12} aria-hidden="true" />
+      {t("subAgentRun.switchToAsync")}
+    </button>
+  ) : null;
   return (
     <>
+      {asyncSlot && asyncButton
+        ? createPortal(
+            <>
+              {asyncButton}
+              {errorText ? (
+                <span role="alert" title={errorText}>
+                  {errorText}
+                </span>
+              ) : null}
+            </>,
+            asyncSlot,
+          )
+        : null}
       <div className="tool-call-sub-agent-actions">
         <button
           type="button"
@@ -694,12 +744,13 @@ export const SubAgentRunActions = ({
               : "toolCall.subAgent.jumpToConversation",
           )}
         </button>
+        {asyncSlot === undefined ? asyncButton : null}
         {canCancel ? (
           <button
             type="button"
             className="tool-call-sub-agent-jump"
-            disabled={busy || receipt !== null}
-            onClick={() => void cancel()}
+            disabled={actionsDisabled}
+            onClick={() => void handleAction("cancel")}
           >
             <XCircle size={12} aria-hidden="true" />
             {t("subAgentRun.cancel")}
@@ -711,10 +762,10 @@ export const SubAgentRunActions = ({
           </span>
         ) : null}
       </div>
-      {error ? (
+      {errorText ? (
         <div className="tool-call-error" role="alert">
           <AlertCircle size={12} aria-hidden="true" />
-          <span>{localizeToolError(t, error)}</span>
+          <span>{errorText}</span>
         </div>
       ) : null}
     </>

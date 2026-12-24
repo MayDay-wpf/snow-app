@@ -513,13 +513,12 @@ export const ModelSelector = ({
     <div className="model-selector" ref={dropdownRef}>
       <button
         className={`toolbar-btn model ${modelError ? "model-error" : ""}${
-          isStreaming || isSubAgentConversation ? " is-disabled" : ""
+          isSubAgentConversation ? " is-disabled" : ""
         }`}
         aria-label={labels.selectModel}
         aria-expanded={isModelMenuOpen}
         onClick={handleToggleModelMenu}
         disabled={
-          isStreaming ||
           isSubAgentConversation ||
           effectiveApiConfigs.length === 0 ||
           !runtimeApiConfig
@@ -590,9 +589,10 @@ export const ModelSelector = ({
               title=""
               role="button"
               aria-label={t("chat.fastMode")}
+              aria-disabled={isStreaming || isLoadingApiConfig}
               onClick={(event) => {
                 event.stopPropagation();
-                if (!isLoadingApiConfig) {
+                if (!isStreaming && !isLoadingApiConfig) {
                   handleOpenMenuView("fastMode");
                 }
               }}
@@ -810,7 +810,10 @@ export const ModelSelector = ({
             </div>
           )}
           {displayView === "root" && (
-            <OAuthQuotaPanel config={selectedApiConfig} refresh={quotaRefresh} />
+            <OAuthQuotaPanel
+              config={selectedApiConfig}
+              refresh={quotaRefresh}
+            />
           )}
           {displayView === "apiProfile" && (
             <>

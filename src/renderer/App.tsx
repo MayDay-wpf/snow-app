@@ -49,7 +49,10 @@ import {
   toggleMessageTimeVisible,
 } from "./components/mainContent/chatMessages/utils/messageTimeVisibility";
 import { useAppControl } from "./hooks/useAppControl";
-import { setActiveSshWorkspace, useLinkedSshWorkspaces } from "./ssh/sshConnectionStore";
+import {
+  setActiveSshWorkspace,
+  useLinkedSshWorkspaces,
+} from "./ssh/sshConnectionStore";
 import { CONVERSATION_SELECTED_EVENT } from "./components/mainContent/chatMessages/hooks/useConversationManagement";
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
 import { requestEscapeAbort } from "./components/mainContent/chatInput/escapeAbortGuard";
@@ -83,6 +86,8 @@ const SIDEBAR_DEFAULT_WIDTH = 248;
 const RIGHT_PANEL_MIN_WIDTH = 280;
 const RIGHT_PANEL_MAX_WIDTH = 640;
 const RIGHT_PANEL_DEFAULT_WIDTH = 320;
+// 紧凑密度下侧栏 / 右面板的显示宽度缩放系数（持久化宽度仍是默认密度下的逻辑值）。
+const COMPACT_PANEL_SCALE = 0.9;
 // 右面板拖宽越过最大宽度此距离进入"待全屏区"，持续拖拽保持 500ms 后出现
 // 遮罩提示；此后不回拉、松开鼠标即进入全屏。
 const RIGHT_PANEL_FULLSCREEN_OVERDRAG = 56;
@@ -654,8 +659,11 @@ export const App = (): React.JSX.Element => {
   // 编辑远程目录连接：非空时向导进入编辑模式（预填原连接信息）
   const [sshEditTarget, setSshEditTarget] =
     useState<WorkspaceDirectoryRecord | null>(null);
-  // SSH 向导取消回调：向导经合集右键「添加项目」打开时需要清理目标合集
-  const sshWizardCanceledRef = useRef<(() => void) | null>(null);
+  // SSH 向导回调：取消/失败时清理、成功后收尾（合集右键「添加项目」流程需要）
+  const sshWizardCallbacksRef = useRef<{
+    onCanceled?: () => void;
+    onCompleted?: (directoryId?: string) => void;
+  } | null>(null);
   const [showCloseConfirm, setShowCloseConfirm] = useState(false);
   // 关闭确认弹窗的「不再询问」勾选：勾选后点退出/最小化会把对应行为
   // 写入设置，之后主进程 close 拦截直接自动执行，不再弹出确认。
@@ -715,6 +723,9 @@ export const App = (): React.JSX.Element => {
   const isMacOS = navigator.userAgent.includes("Mac");
   const { t } = useI18n();
   const { themeSettings } = useTheme();
+  // 紧凑密度只缩放显示宽度，拖拽与持久化仍以逻辑宽度为准。
+  const panelDensityScale =
+    themeSettings.density === "compact" ? COMPACT_PANEL_SCALE : 1;
   useAppControl({ activeDirectory, setActiveMainView });
 
   // 切换会话时退出非聊天主视图（如独立页面），让主界面跟随会话回到聊天。
@@ -1238,8 +1249,11 @@ export const App = (): React.JSX.Element => {
   );
 
   const handleOpenSshWizard = useCallback(
-    (options?: { onCanceled?: () => void }): void => {
-      sshWizardCanceledRef.current = options?.onCanceled ?? null;
+    (options?: {
+      onCanceled?: () => void;
+      onCompleted?: (directoryId?: string) => void;
+    }): void => {
+      sshWizardCallbacksRef.current = options ?? null;
       setShowSshWizard(true);
     },
     [],
@@ -1248,13 +1262,14 @@ export const App = (): React.JSX.Element => {
   const handleSshWizardConfirm = useCallback(
     async (sshUrl: string): Promise<void> => {
       setShowSshWizard(false);
-      const notifyCanceled = sshWizardCanceledRef.current;
-      sshWizardCanceledRef.current = null;
+      const callbacks = sshWizardCallbacksRef.current;
+      sshWizardCallbacksRef.current = null;
       const trimmedPath = sshUrl.trim();
+      const directoryId = `ssh:${trimmedPath}`;
       const name = trimmedPath.replace(/^ssh:\/\//, "") || trimmedPath;
       try {
         await window.snow.upsertWorkspaceDirectory({
-          directoryId: `ssh:${trimmedPath}`,
+          directoryId,
           name,
           path: trimmedPath,
           kind: "ssh",
@@ -1262,9 +1277,12 @@ export const App = (): React.JSX.Element => {
           sortOrder: 0,
           source: "manual",
         });
+        // 添加成功即流程结束：通知发起方按目录 id 显式收尾（列表已有同名
+        // ssh 目录时不会出现新增项，不能只靠列表变化收尾）。
+        callbacks?.onCompleted?.(directoryId);
       } catch (error) {
         // 添加失败即流程结束：通知发起方清理一次性状态后再向上抛出
-        notifyCanceled?.();
+        callbacks?.onCanceled?.();
         throw error;
       }
     },
@@ -1273,8 +1291,8 @@ export const App = (): React.JSX.Element => {
 
   const handleSshWizardCancel = useCallback((): void => {
     setShowSshWizard(false);
-    sshWizardCanceledRef.current?.();
-    sshWizardCanceledRef.current = null;
+    sshWizardCallbacksRef.current?.onCanceled?.();
+    sshWizardCallbacksRef.current = null;
   }, []);
 
   const handleEditSshConnection = useCallback(
@@ -1311,8 +1329,8 @@ export const App = (): React.JSX.Element => {
     .filter(Boolean)
     .join(" ");
   const panelSizeStyle: PanelSizeStyle = {
-    "--sidebar-width": `${sidebarWidth}px`,
-    "--right-panel-width": `${rightPanelWidth}px`,
+    "--sidebar-width": `${Math.round(sidebarWidth * panelDensityScale)}px`,
+    "--right-panel-width": `${Math.round(rightPanelWidth * panelDensityScale)}px`,
   };
 
   const startPanelResize = (
@@ -1345,15 +1363,20 @@ export const App = (): React.JSX.Element => {
     const panelVariable =
       target === "sidebar" ? "--sidebar-width" : "--right-panel-width";
     const startX = event.clientX;
-    const startWidth = target === "sidebar" ? sidebarWidth : rightPanelWidth;
+    // startWidth / minWidth / maxWidth 全部按显示像素参与拖拽，提交时再换算回逻辑宽度。
+    const startLogicalWidth =
+      target === "sidebar" ? sidebarWidth : rightPanelWidth;
+    const startWidth = Math.round(startLogicalWidth * panelDensityScale);
     const minWidth =
-      target === "sidebar" ? SIDEBAR_MIN_WIDTH : RIGHT_PANEL_MIN_WIDTH;
-    const maxWidth = getMaxPanelWidth(target, {
-      sidebarWidth,
-      rightPanelWidth,
-      isSidebarCollapsed,
-      isRightPanelCollapsed,
-    });
+      (target === "sidebar" ? SIDEBAR_MIN_WIDTH : RIGHT_PANEL_MIN_WIDTH) *
+      panelDensityScale;
+    const maxWidth =
+      getMaxPanelWidth(target, {
+        sidebarWidth,
+        rightPanelWidth,
+        isSidebarCollapsed,
+        isRightPanelCollapsed,
+      }) * panelDensityScale;
     const linkedFullscreenPanel =
       target === "sidebar" && isRightPanelFullscreen ? rightPanelElement : null;
     const floatingCardElement =
@@ -1525,13 +1548,16 @@ export const App = (): React.JSX.Element => {
       setCollapseHoldTarget(null);
       document.body.classList.remove("is-panel-resizing");
       resizerElement.classList.remove("is-active");
-      // 收起结束时保留拖拽前宽度，下次展开恢复原尺寸。
       const committedWidth = panelCollapsed ? startWidth : latestWidth;
-      shellElement.style.setProperty(panelVariable, `${committedWidth}px`);
+      const committedLogical = Math.round(committedWidth / panelDensityScale);
+      shellElement.style.setProperty(
+        panelVariable,
+        `${Math.round(committedLogical * panelDensityScale)}px`,
+      );
       if (target === "sidebar") {
-        setSidebarWidth(committedWidth);
+        setSidebarWidth(committedLogical);
       } else {
-        setRightPanelWidth(committedWidth);
+        setRightPanelWidth(committedLogical);
       }
       for (const entry of overrideStack) {
         if (entry.previous === "" && entry.priority === "") {

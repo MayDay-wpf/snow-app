@@ -1,0 +1,1086 @@
+/* ===== Compact Layout Density =====
+   通过 html[data-density="compact"] 开启：统一压缩留白、行高与结构尺寸，
+   不改变字体字号（字号由排版设置独立控制）。必须在布局风格与主题预设之后引入。 */
+
+:root[data-density="compact"] {
+  --header-height: 44px;
+  --compact-header-height: var(--header-height);
+}
+
+/* ==========================================================================
+   1. 外壳 / 顶栏 / 标签
+   ========================================================================== */
+
+:root[data-density="compact"] .app-layout {
+  padding: 0 6px 6px;
+}
+
+:root[data-density="compact"][data-layout-style] .app-layout {
+  padding: 0 6px 6px;
+}
+
+:root[data-density="compact"] .panel-resizer {
+  width: 6px;
+  min-width: 6px;
+}
+
+:root[data-density="compact"] .top-bar {
+  gap: 6px;
+  height: calc(var(--header-height) + 12px);
+  min-height: calc(var(--header-height) + 12px);
+  padding: 6px;
+}
+
+:root[data-density="compact"][data-layout-style="island"] .top-bar {
+  gap: 6px;
+  height: calc(var(--header-height) + 12px);
+  min-height: calc(var(--header-height) + 12px);
+  padding: 6px;
+}
+
+:root[data-density="compact"] .top-bar-left {
+  padding: 0 10px 0 var(--traffic-light-safe-area);
+}
+
+/* 无边框平台与 macOS 原生全屏没有红绿灯，不预留安全区，避免 LOGO 被推到右侧 */
+:root[data-density="compact"] .app-shell.is-custom-frame .top-bar-left,
+:root[data-density="compact"]
+  .app-shell:not(.is-custom-frame)
+  .top-bar.is-native-fullscreen
+  .top-bar-left {
+  padding: 0 10px;
+}
+
+:root[data-density="compact"] .top-bar-main {
+  gap: 8px;
+  padding: 0 8px;
+}
+
+:root[data-density="compact"] .top-bar-right {
+  gap: 6px;
+  padding: 0 4px;
+}
+
+:root[data-density="compact"] .top-bar-main-leading {
+  gap: 4px;
+}
+
+:root[data-density="compact"] .top-bar-main-trailing,
+:root[data-density="compact"] .top-bar-global-actions {
+  gap: 4px;
+}
+
+:root[data-density="compact"] .top-bar-sidebar-actions,
+:root[data-density="compact"] .top-bar-right-actions {
+  gap: 2px;
+}
+
+:root[data-density="compact"] .top-bar-settings-action {
+  padding: 4px 8px;
+}
+
+:root[data-density="compact"] .project-tabs-bar {
+  height: 26px;
+  gap: 4px;
+}
+
+:root[data-density="compact"] .project-tabs-scroll {
+  gap: 2px;
+  padding: 0;
+}
+
+:root[data-density="compact"] .project-tabs-tab {
+  height: 24px;
+  min-width: 104px;
+  padding: 0 3px 0 6px;
+  gap: 4px;
+}
+
+:root[data-density="compact"] .main-header {
+  padding: 0 10px;
+}
+
+:root[data-density="compact"] .header-actions {
+  gap: 4px;
+}
+
+/* ==========================================================================
+   2. 侧栏
+   ========================================================================== */
+
+:root[data-density="compact"] .sidebar-top {
+  padding: 6px 8px 2px;
+}
+
+:root[data-density="compact"] .window-controls {
+  height: 22px;
+  margin-bottom: 4px;
+}
+
+:root[data-density="compact"] .sidebar-action-bar {
+  gap: 2px;
+}
+
+:root[data-density="compact"] .sidebar-content-header {
+  padding: 4px 6px;
+}
+
+:root[data-density="compact"] .sidebar-nav,
+:root[data-density="compact"] .section-list {
+  gap: 0;
+}
+
+:root[data-density="compact"] .nav-item {
+  gap: 8px;
+  padding: 4px 6px;
+}
+
+:root[data-density="compact"] .sidebar-section {
+  margin-top: 6px;
+  padding: 0 4px 0 6px;
+}
+
+:root[data-density="compact"] .section-header {
+  margin-bottom: 0;
+  padding: 0 2px;
+}
+
+:root[data-density="compact"] .sidebar-search-bar {
+  padding: 4px 6px 0;
+}
+
+:root[data-density="compact"] .sidebar-footer {
+  padding: 4px 8px 6px;
+}
+
+:root[data-density="compact"] .sidebar-footer-row {
+  gap: 4px;
+}
+
+:root[data-density="compact"] .sidebar-footer-row .nav-item {
+  padding: 4px 6px;
+}
+
+:root[data-density="compact"] .sidebar-user-guide-btn {
+  padding: 4px;
+}
+
+:root[data-density="compact"] .sidebar-top-actions {
+  gap: 4px;
+  padding: 4px 6px;
+}
+
+:root[data-density="compact"] .sidebar-command-trigger {
+  height: 26px;
+  padding: 0 7px;
+  gap: 5px;
+}
+
+:root[data-density="compact"] .sidebar-new-chat-square {
+  width: 26px;
+  height: 26px;
+}
+
+:root[data-density="compact"] .sidebar-tool-dock-shell {
+  padding: 2px 6px 4px;
+}
+
+:root[data-density="compact"] .sidebar-more-items-inner {
+  margin-left: 8px;
+  padding-left: 4px;
+}
+
+:root[data-density="compact"] .sidebar-help-menu {
+  padding: 2px;
+  margin-bottom: 4px;
+}
+
+:root[data-density="compact"] .sidebar-help-menu-item {
+  padding: 4px 6px;
+  gap: 6px;
+}
+
+/* 会话行 */
+:root[data-density="compact"] .chat-item {
+  min-height: 26px;
+  padding: 3px 3px 3px 5px;
+  margin-bottom: 0;
+  gap: 6px;
+}
+
+:root[data-density="compact"] .chat-item-icon {
+  width: 20px;
+  height: 20px;
+}
+
+/* 悬停出现的操作按钮与图标同高，避免行高从 26px 被撑到 28px 导致列表抖动 */
+:root[data-density="compact"] .chat-item-actions,
+:root[data-density="compact"] .chat-item-quick-action {
+  width: 20px;
+  height: 20px;
+}
+
+:root[data-density="compact"] .chat-time-group-header {
+  padding: 5px 6px 1px;
+}
+
+:root[data-density="compact"] .chat-multi-select-bar {
+  padding: 3px 6px;
+  gap: 3px;
+}
+
+:root[data-density="compact"] .sub-agent-list-item,
+:root[data-density="compact"] .workflow-node-list-item {
+  padding: 3px 6px;
+  gap: 5px;
+}
+
+/* 项目 / 合集 / 文件树 */
+:root[data-density="compact"] .list-item {
+  padding: 4px 6px;
+  gap: 6px;
+}
+
+:root[data-density="compact"] .workspace-directory-list .list-item {
+  min-height: 24px;
+}
+
+:root[data-density="compact"] .project-collection-toggle {
+  min-height: 24px;
+  gap: 4px;
+}
+
+:root[data-density="compact"] .project-collection-empty {
+  padding: 3px 6px 4px 16px;
+}
+
+:root[data-density="compact"] .tree-project-row {
+  min-height: 24px;
+  padding: 2px 6px 2px 0;
+  gap: 4px;
+}
+
+:root[data-density="compact"] .tree-project-row-edit {
+  min-height: 24px;
+}
+
+:root[data-density="compact"] .tree-chevron-btn {
+  width: 14px;
+  height: 22px;
+}
+
+:root[data-density="compact"] .sidebar-tree-list {
+  padding-bottom: 6px;
+  --tree-sticky-row-height: 24px;
+}
+
+:root[data-density="compact"] .tree-project-chats {
+  padding-top: 1px;
+  padding-bottom: 1px;
+}
+
+:root[data-density="compact"] .tree-project-chats .chat-item {
+  gap: 4px;
+  padding-left: 5px;
+  padding-right: 5px;
+}
+
+:root[data-density="compact"] .tree-project-chats .sub-agent-list-item,
+:root[data-density="compact"] .tree-project-chats .workflow-node-list-item {
+  padding: 3px 5px;
+}
+
+:root[data-density="compact"] .explorer-tree-row {
+  height: 22px;
+  padding: 0 4px 0 6px;
+  gap: 2px;
+}
+
+/* 工作台侧栏 */
+:root[data-density="compact"] .ws-projects {
+  gap: 2px;
+}
+
+:root[data-density="compact"] .ws-projects-header {
+  height: 22px;
+}
+
+:root[data-density="compact"] .ws-space-filter .custom-select {
+  max-width: 132px;
+}
+
+:root[data-density="compact"] .ws-projects-list {
+  max-height: 190px;
+}
+
+:root[data-density="compact"] .ws-project-row,
+:root[data-density="compact"] .ws-all-projects {
+  height: 26px;
+  padding: 0 5px;
+  gap: 5px;
+}
+
+:root[data-density="compact"] .ws-running {
+  margin-top: 5px;
+  padding: 0 4px 0 6px;
+}
+
+:root[data-density="compact"] .ws-running-header {
+  height: 20px;
+}
+
+:root[data-density="compact"] .ws-running-list {
+  max-height: 150px;
+}
+
+:root[data-density="compact"] .ws-running-row {
+  height: 24px;
+  padding: 0 5px;
+  gap: 5px;
+}
+
+:root[data-density="compact"] .ws-tool-dock {
+  gap: 3px;
+}
+
+:root[data-density="compact"] .ws-tool-dock-item {
+  height: 38px;
+}
+
+/* ==========================================================================
+   3. 聊天区与消息流
+   ========================================================================== */
+
+:root[data-density="compact"] .chat-area {
+  padding: 10px 14px 35px;
+  --chat-area-gap: 12px;
+}
+
+:root[data-density="compact"] .chat-message-track {
+  gap: 14px;
+}
+
+:root[data-density="compact"] .chat-message-group {
+  gap: 6px;
+}
+
+:root[data-density="compact"] .chat-message-hook-container {
+  gap: 6px;
+}
+
+:root[data-density="compact"] .chat-stream-indicator-slot {
+  min-height: 26px;
+  padding-top: 6px;
+}
+
+:root[data-density="compact"] .ai-message {
+  gap: 8px;
+}
+
+:root[data-density="compact"] .ai-message h2 {
+  margin-bottom: 12px;
+}
+
+:root[data-density="compact"] .ai-message h3 {
+  margin-bottom: 8px;
+}
+
+:root[data-density="compact"] .ai-message p {
+  margin-bottom: 10px;
+}
+
+:root[data-density="compact"] .ai-message ol {
+  gap: 10px;
+  padding-left: 22px;
+}
+
+:root[data-density="compact"] .ai-message ul {
+  margin-bottom: 10px;
+  padding-left: 20px;
+}
+
+:root[data-density="compact"] .ai-message pre,
+:root[data-density="compact"] .ai-message blockquote {
+  margin-bottom: 10px;
+}
+
+:root[data-density="compact"] .ai-message-section {
+  margin-top: 14px;
+}
+
+:root[data-density="compact"] .user-message-row {
+  gap: 6px;
+}
+
+:root[data-density="compact"] .user-message-bubble {
+  padding: 8px 14px;
+}
+
+:root[data-density="compact"] .chat-im-row {
+  gap: 8px;
+}
+
+:root[data-density="compact"] .chat-im-avatar {
+  width: 28px;
+  height: 28px;
+}
+
+:root[data-density="compact"] .ai-message-footer-inner {
+  gap: 8px;
+}
+
+:root[data-density="compact"] .chat-message-tool {
+  padding: 8px 10px;
+}
+
+:root[data-density="compact"] .tool-message-header {
+  margin-bottom: 4px;
+}
+
+:root[data-density="compact"] .thinking-block {
+  margin-bottom: 10px;
+}
+
+:root[data-density="compact"] .thinking-block-body p {
+  margin-bottom: 6px;
+}
+
+:root[data-density="compact"] .tcg {
+  margin-bottom: 4px;
+}
+
+:root[data-density="compact"] .tcg-toggle {
+  padding: 1px 0;
+}
+
+:root[data-density="compact"] .tcg-list {
+  padding-left: 16px;
+  --tcn-pad-left: 6.5px;
+}
+
+:root[data-density="compact"] .tcn-header {
+  height: 24px;
+  padding: 2px 5px 2px 6px;
+  gap: 5px;
+}
+
+:root[data-density="compact"] .tcn-body {
+  padding: 4px 0 6px;
+  gap: 5px;
+}
+
+:root[data-density="compact"] .chat-empty-greeting {
+  margin-bottom: 18px;
+  padding: 0 14px;
+}
+
+:root[data-density="compact"] .chat-empty-greeting-logo {
+  height: 44px;
+}
+
+:root[data-density="compact"] .chat-empty-quick-actions {
+  --quick-gap: 8px;
+  margin-top: 64px;
+}
+
+:root[data-density="compact"] .chat-empty-quick-card {
+  padding: 12px 14px;
+}
+
+:root[data-density="compact"] .chat-empty-worktrees-section {
+  margin-top: 18px;
+  gap: 8px;
+}
+
+/* 输入区 */
+:root[data-density="compact"] .input-area {
+  padding: 8px 8px 0;
+}
+
+:root[data-density="compact"] .input-box {
+  padding: 7px 10px;
+  gap: 4px;
+}
+
+:root[data-density="compact"] .input-toolbar {
+  padding: 0 1px;
+}
+
+:root[data-density="compact"] .toolbar-left,
+:root[data-density="compact"] .toolbar-right {
+  gap: 3px;
+}
+
+:root[data-density="compact"] .toolbar-btn {
+  padding: 4px 6px;
+  gap: 4px;
+}
+
+:root[data-density="compact"] .pending-messages-area {
+  margin: 0 36px;
+  padding: 2px 6px;
+}
+
+:root[data-density="compact"] .pending-message-item {
+  min-height: 24px;
+  gap: 6px;
+  padding: 1px 3px 1px 6px;
+}
+
+:root[data-density="compact"] .plus-menu-dropdown {
+  padding: 2px;
+}
+
+:root[data-density="compact"] .plus-menu-item {
+  padding: 5px 6px;
+  gap: 6px;
+}
+
+:root[data-density="compact"] .plus-menu-section-title {
+  padding: 4px 6px 2px;
+}
+
+:root[data-density="compact"] .plus-menu-section-divider {
+  margin: 3px 6px;
+}
+
+/* ==========================================================================
+   4. 右侧面板
+   ========================================================================== */
+
+:root[data-density="compact"] .right-panel-content-wrapper {
+  --rp-tabbar-h: 25px;
+}
+
+:root[data-density="compact"] .right-panel-tab-list {
+  padding: 2px 4px;
+}
+
+:root[data-density="compact"] .right-panel-tab-actions {
+  padding: 2px 4px;
+}
+
+:root[data-density="compact"] .right-panel-tab-item {
+  padding: 2px 6px;
+  gap: 3px;
+}
+
+:root[data-density="compact"] .right-panel-tab-title,
+:root[data-density="compact"] .conversation-tab-switcher-trigger {
+  max-width: 104px;
+}
+
+:root[data-density="compact"] .right-panel-conversation {
+  padding-bottom: 6px;
+}
+
+:root[data-density="compact"] .right-panel-conversation-todo {
+  padding: 1px 6px;
+}
+
+:root[data-density="compact"] .explorer-header {
+  gap: 6px;
+  padding: 4px 6px;
+}
+
+:root[data-density="compact"] .explorer-toolbar {
+  gap: 4px;
+  padding: 2px 6px 0;
+}
+
+:root[data-density="compact"] .explorer-root-path {
+  font-size: 10px;
+}
+
+:root[data-density="compact"] .git-graph-toolbar {
+  height: 26px;
+  padding: 0 6px 0 8px;
+  gap: 6px;
+}
+
+:root[data-density="compact"] .git-graph-toolbar .git-action-btn {
+  width: 22px;
+  height: 22px;
+}
+
+:root[data-density="compact"] .git-graph-new-commits {
+  top: 26px;
+}
+
+:root[data-density="compact"] .git-graph-row {
+  min-height: 24px;
+  padding: 0 8px;
+  gap: 6px;
+}
+
+:root[data-density="compact"] .browser-toolbar {
+  gap: 3px;
+  padding: 4px 6px;
+}
+
+:root[data-density="compact"] .browser-nav-btn {
+  width: 24px;
+  height: 24px;
+}
+
+:root[data-density="compact"] .browser-address-bar {
+  height: 24px;
+  padding: 0 7px;
+}
+
+:root[data-density="compact"] .file-viewer-header {
+  padding: 4px 8px;
+  gap: 4px;
+}
+
+:root[data-density="compact"] .diff-viewer-header {
+  padding: 4px 8px;
+}
+
+:root[data-density="compact"] .detached-panel-titlebar {
+  height: 38px;
+  padding-left: 10px;
+}
+
+:root[data-density="compact"] .detached-conversation-body {
+  padding-bottom: 8px;
+}
+
+/* ==========================================================================
+   5. 设置页与表单
+   ========================================================================== */
+
+:root[data-density="compact"] .settings-panel {
+  gap: 6px;
+  padding: 5px 6px;
+}
+
+:root[data-density="compact"] .settings-list {
+  gap: 1px;
+}
+
+:root[data-density="compact"] .settings-item {
+  gap: 6px;
+  padding: 5px 6px;
+}
+
+:root[data-density="compact"] .api-settings-form-body {
+  gap: 10px;
+}
+
+:root[data-density="compact"] .api-settings-form-section {
+  gap: 6px;
+  margin-top: 2px;
+}
+
+:root[data-density="compact"] .api-settings-form-section-title {
+  padding-bottom: 1px;
+}
+
+:root[data-density="compact"] .api-settings-manual-form {
+  gap: 8px;
+  margin-bottom: 8px;
+  padding: 8px;
+}
+
+:root[data-density="compact"] .api-settings-form-options,
+:root[data-density="compact"] .api-settings-form-actions {
+  gap: 6px;
+}
+
+:root[data-density="compact"] .api-settings-form-grid {
+  gap: 6px;
+}
+
+:root[data-density="compact"]
+  .api-settings-form-grid.api-settings-form-grid-responsive {
+  gap: 8px;
+}
+
+:root[data-density="compact"]
+  .api-settings-form-grid-responsive
+  .api-settings-field
+  > input:not([type="checkbox"]):not([type="range"]),
+:root[data-density="compact"]
+  .api-settings-form-grid-responsive
+  .custom-select-trigger {
+  min-height: 28px;
+}
+
+:root[data-density="compact"] .api-settings-field {
+  gap: 3px;
+}
+
+:root[data-density="compact"]
+  .api-settings-field
+  input:not([type="checkbox"]):not([type="range"]),
+:root[data-density="compact"] .api-settings-field select,
+:root[data-density="compact"]
+  .api-settings-field
+  textarea.api-settings-field-textarea {
+  padding: 5px 7px;
+}
+
+:root[data-density="compact"] .api-settings-action-btn,
+:root[data-density="compact"] .api-settings-form-btn {
+  gap: 6px;
+  padding: 6px 9px;
+}
+
+:root[data-density="compact"] .api-settings-table th,
+:root[data-density="compact"] .api-settings-table td {
+  padding: 6px 8px;
+}
+
+:root[data-density="compact"] .segmented-tabs {
+  --segmented-inset: 2px;
+  gap: 3px;
+}
+
+:root[data-density="compact"] .segmented-tabs--spaced {
+  margin-bottom: 8px;
+}
+
+:root[data-density="compact"] .segmented-tab {
+  gap: 4px;
+  padding: 4px 6px;
+}
+
+:root[data-density="compact"] .custom-select-trigger {
+  padding: 5px 7px;
+  gap: 4px;
+}
+
+:root[data-density="compact"] .custom-select-dropdown,
+:root[data-density="compact"] .custom-select-submenu {
+  gap: 1px;
+  padding: 4px;
+}
+
+:root[data-density="compact"] .custom-select-item {
+  padding: 4px 6px;
+  gap: 6px;
+}
+
+:root[data-density="compact"] .range-slider {
+  gap: 4px;
+}
+
+/* 主题设置页 */
+:root[data-density="compact"] .theme-settings-page {
+  padding: 12px;
+}
+
+:root[data-density="compact"] .theme-settings-page .theme-settings-form,
+:root[data-density="compact"] .theme-settings-page .api-settings-form-body {
+  gap: 10px;
+}
+
+:root[data-density="compact"] .theme-settings-page .api-settings-form-section {
+  gap: 8px;
+  padding: 12px;
+}
+
+:root[data-density="compact"] .theme-settings-page .api-settings-form-actions {
+  padding: 0;
+}
+
+:root[data-density="compact"] .theme-mode-selector {
+  gap: 6px;
+  margin-top: 6px;
+}
+
+:root[data-density="compact"] .theme-mode-option {
+  gap: 6px;
+  padding: 8px 10px;
+}
+
+:root[data-density="compact"] .theme-mode-selector-even .theme-mode-option {
+  min-width: 88px;
+}
+
+:root[data-density="compact"] .theme-preset-grid {
+  gap: 8px;
+  margin-top: 8px;
+}
+
+:root[data-density="compact"] .theme-preset-card {
+  gap: 6px;
+  padding: 8px;
+}
+
+:root[data-density="compact"] .theme-preset-swatches {
+  height: 24px;
+}
+
+:root[data-density="compact"] .theme-custom-edit-action {
+  margin-top: 6px;
+}
+
+:root[data-density="compact"] .theme-custom-editor-tabs {
+  padding: 6px 8px;
+}
+
+:root[data-density="compact"] .theme-color-editor {
+  gap: 12px;
+  padding: 10px;
+}
+
+:root[data-density="compact"] .theme-color-group {
+  gap: 6px;
+}
+
+:root[data-density="compact"] .theme-color-grid {
+  gap: 6px;
+}
+
+:root[data-density="compact"] .theme-color-inputs {
+  gap: 4px;
+}
+
+:root[data-density="compact"] .theme-background-source {
+  gap: 6px;
+  margin: 6px 0;
+}
+
+:root[data-density="compact"] .theme-background-source-option {
+  gap: 4px;
+  padding: 4px 10px;
+}
+
+:root[data-density="compact"] .theme-background-actions {
+  gap: 6px;
+}
+
+:root[data-density="compact"] .theme-background-actions.row {
+  margin-bottom: 6px;
+}
+
+:root[data-density="compact"] .theme-background-grid {
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+:root[data-density="compact"] .theme-background-carousel {
+  gap: 6px;
+  margin-top: 10px;
+  padding-top: 8px;
+}
+
+:root[data-density="compact"] .theme-font-input-row {
+  gap: 6px;
+  padding: 4px 8px;
+}
+
+:root[data-density="compact"] .theme-font-quick-grid {
+  gap: 4px;
+  margin-top: 6px;
+}
+
+:root[data-density="compact"] .theme-typography-grid {
+  column-gap: 12px;
+  row-gap: 8px;
+}
+
+:root[data-density="compact"] .theme-typography-number-input {
+  width: 66px;
+  padding: 4px 6px;
+}
+
+:root[data-density="compact"] .theme-stream-cursor-type-select {
+  margin-top: 6px;
+}
+
+:root[data-density="compact"] .theme-stream-cursor-icon-grid {
+  gap: 4px;
+  margin-top: 6px;
+}
+
+:root[data-density="compact"] .theme-stream-cursor-icon-btn {
+  height: 34px;
+}
+
+:root[data-density="compact"] .theme-stream-cursor-preview {
+  width: 48px;
+  height: 48px;
+}
+
+:root[data-density="compact"] .theme-stream-cursor-live-preview {
+  min-height: 40px;
+  margin-top: 6px;
+  padding: 6px 10px;
+}
+
+:root[data-density="compact"] .theme-preview {
+  gap: 8px;
+  margin-top: 8px;
+  padding: 10px;
+}
+
+:root[data-density="compact"] .theme-preview-body {
+  gap: 8px;
+  min-height: 96px;
+}
+
+:root[data-density="compact"] .theme-preview-sidebar {
+  width: 116px;
+  padding: 5px;
+  gap: 3px;
+}
+
+:root[data-density="compact"] .theme-preview-main {
+  gap: 6px;
+}
+
+:root[data-density="compact"] .theme-character-card {
+  gap: 8px;
+  margin-top: 8px;
+  padding: 10px 12px;
+}
+
+:root[data-density="compact"] .theme-character-card-body,
+:root[data-density="compact"] .theme-character-card-edit {
+  gap: 8px;
+}
+
+:root[data-density="compact"] .theme-character-card-fields,
+:root[data-density="compact"] .theme-character-card-edit-grid {
+  gap: 8px 14px;
+}
+
+:root[data-density="compact"] .theme-ai-color-modal {
+  gap: 10px;
+}
+
+/* ==========================================================================
+   6. 弹窗与菜单
+   ========================================================================== */
+
+:root[data-density="compact"] .app-modal-overlay {
+  padding: 16px;
+}
+
+:root[data-density="compact"] .app-modal-dialog {
+  max-width: calc(100vw - 32px);
+  max-height: calc(100vh - 32px);
+}
+
+:root[data-density="compact"] .app-modal-header {
+  gap: 10px;
+  padding: 10px 12px;
+}
+
+:root[data-density="compact"] .app-modal-body {
+  padding: 12px;
+}
+
+:root[data-density="compact"] .app-modal-footer {
+  gap: 6px;
+  padding: 8px 12px;
+}
+
+:root[data-density="compact"] .context-menu {
+  padding: 2px;
+}
+
+:root[data-density="compact"] .context-menu-item {
+  gap: 6px;
+  padding: 4px 6px;
+}
+
+:root[data-density="compact"] .context-menu-separator {
+  margin: 2px 4px;
+}
+
+:root[data-density="compact"] .context-menu-separator.labeled {
+  margin: 4px 6px 1px;
+}
+
+:root[data-density="compact"] .chat-item-menu {
+  padding: 2px;
+}
+
+:root[data-density="compact"] .chat-item-menu-item {
+  gap: 6px;
+  padding: 4px 6px;
+}
+
+/* ==========================================================================
+   7. 布局风格兼容（层叠 / 平铺）
+   ========================================================================== */
+
+:root[data-density="compact"][data-layout-style="layered"] {
+  --layered-header-height: calc(var(--header-height) - 6px);
+  --layered-header-pad-top: 2px;
+}
+
+:root[data-density="compact"][data-layout-style="layered"] .app-layout {
+  padding: 0 4px 4px !important;
+}
+
+:root[data-density="compact"][data-layout-style="layered"] .top-bar {
+  padding: var(--layered-header-pad-top) 4px 0 !important;
+}
+
+:root[data-density="compact"][data-layout-style="layered"]
+  .app-shell:not(.right-panel-fullscreen)
+  .main-content {
+  padding-top: 6px !important;
+  padding-bottom: 6px !important;
+}
+
+:root[data-density="compact"][data-layout-style="layered"]
+  .sidebar-content-wrapper {
+  padding-right: 8px;
+}
+
+:root[data-density="compact"][data-layout-style="layered"] .sidebar-search-bar {
+  padding-top: 2px !important;
+}
+
+:root[data-density="compact"][data-layout-style="layered"] .sidebar-footer {
+  padding: 3px 8px 3px !important;
+}
+
+:root[data-density="compact"][data-layout-style="layered"]
+  .sidebar-footer-row
+  .nav-item {
+  padding: 3px 6px !important;
+}
+
+:root[data-density="compact"][data-layout-style="layered"]
+  .app-shell:not(.right-panel-fullscreen)
+  .input-area {
+  padding-right: 4px !important;
+}
+
+:root[data-density="compact"][data-layout-style="flush"]:not(
+    [data-theme-preset="compact"]
+  )
+  .app-shell:not(.right-panel-fullscreen)
+  .main-content {
+  padding-top: 6px !important;
+  padding-bottom: 6px !important;
+}
+
+:root[data-density="compact"][data-layout-style="flush"]
+  .app-shell.right-panel-fullscreen.chat-float-enabled:not(.sidebar-collapsed) {
+  --chat-float-region-left: calc(var(--sidebar-width) + 7px);
+}
+
+:root[data-density="compact"]
+  .app-shell.right-panel-fullscreen.chat-float-enabled:not(.sidebar-collapsed) {
+  --chat-float-region-left: calc(var(--sidebar-width) + 14px);
+}
+
+/* 顶栏 / 面板宽度在布局风格里的硬编码间隙同步收紧 */
+:root[data-density="compact"] .app-shell.right-panel-collapsed .top-bar,
+:root[data-density="compact"]
+  .app-shell.sidebar-collapsed.right-panel-collapsed
+  .top-bar {
+  grid-template-columns: var(--sidebar-width) minmax(0, 1fr) 41px;
+}
+
+:root[data-density="compact"] .top-bar .window-controls-buttons {
+  gap: 0;
+}

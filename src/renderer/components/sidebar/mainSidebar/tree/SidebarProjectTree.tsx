@@ -29,6 +29,7 @@ import { useDirectoryPagination } from "../projects/useDirectoryPagination";
 import { useProjectsWorkspace } from "../projects/useProjectsWorkspace";
 import { useSidebarOnlyRunningPinnedChats } from "../sidebarChatFilter";
 import { useSidebarDisplayMode } from "../sidebarDisplayMode";
+import type { SshWizardOptions } from "../../types";
 import type { CrossProjectNotificationGroup } from "../useCrossProjectNotifications";
 import { TreeCollectionNode } from "./TreeCollectionNode";
 import { TreeProjectNode } from "./TreeProjectNode";
@@ -44,7 +45,7 @@ type SidebarProjectTreeProps = {
     directory: WorkspaceDirectoryRecord | null,
   ) => void;
   onSwitchToExplorer?: (directoryId: string) => void;
-  onOpenSshWizard?: () => void;
+  onOpenSshWizard?: (options?: SshWizardOptions) => void;
   /** 编辑远程目录的连接信息（登录信息 / 端口 / 远程目录） */
   onEditSshConnection?: (directory: WorkspaceDirectoryRecord) => void;
   onSwitchingDirectoryChange: (isSwitchingDirectory: boolean) => void;

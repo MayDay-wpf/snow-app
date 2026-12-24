@@ -7,6 +7,12 @@ use super::services;
 use super::services::api_config_transfer::{
     ApiConfigExportResult, ApiConfigImportOutcome, ApiConfigImportPreview,
 };
+use super::services::custom_header_transfer::{
+    CustomHeaderExportResult, CustomHeaderImportOutcome, CustomHeaderImportPreview,
+};
+use super::services::system_prompt_transfer::{
+    SystemPromptExportResult, SystemPromptImportOutcome, SystemPromptImportPreview,
+};
 
 pub fn list_api_configs() -> Result<Vec<ApiConfigRecord>> {
     let database_path = ensure_database_file()?;
@@ -91,4 +97,46 @@ pub fn upsert_custom_header_scheme(item: CustomHeaderSchemeInput) -> Result<()> 
 pub fn delete_custom_header_scheme(scheme_id: String) -> Result<()> {
     let database_path = ensure_database_file()?;
     services::custom_header_schemes::delete_custom_header_scheme(&database_path, &scheme_id)
+}
+
+pub fn export_system_prompts() -> Result<SystemPromptExportResult> {
+    let database_path = ensure_database_file()?;
+    services::system_prompt_transfer::export_system_prompts(&database_path)
+}
+
+pub fn inspect_system_prompt_import(payload_json: String) -> Result<SystemPromptImportPreview> {
+    services::system_prompt_transfer::inspect_system_prompt_import(&payload_json)
+}
+
+pub fn import_system_prompts(
+    payload_json: String,
+    conflict_strategy: String,
+) -> Result<SystemPromptImportOutcome> {
+    let database_path = ensure_database_file()?;
+    services::system_prompt_transfer::import_system_prompts(
+        &database_path,
+        &payload_json,
+        &conflict_strategy,
+    )
+}
+
+pub fn export_custom_header_schemes() -> Result<CustomHeaderExportResult> {
+    let database_path = ensure_database_file()?;
+    services::custom_header_transfer::export_custom_header_schemes(&database_path)
+}
+
+pub fn inspect_custom_header_import(payload_json: String) -> Result<CustomHeaderImportPreview> {
+    services::custom_header_transfer::inspect_custom_header_import(&payload_json)
+}
+
+pub fn import_custom_header_schemes(
+    payload_json: String,
+    conflict_strategy: String,
+) -> Result<CustomHeaderImportOutcome> {
+    let database_path = ensure_database_file()?;
+    services::custom_header_transfer::import_custom_header_schemes(
+        &database_path,
+        &payload_json,
+        &conflict_strategy,
+    )
 }

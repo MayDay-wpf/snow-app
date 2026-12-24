@@ -392,6 +392,7 @@ export const useChatSessionScope = (
     isAborting: session?.isAborting ?? false,
     isLoadingOlderMessages: session?.isLoadingOlderMessages ?? false,
     hasMoreMessages: session?.hasMoreMessages ?? false,
+    olderPageVersion: session?.olderPageVersion ?? 0,
     isInitialHistoryLoaded: isLoaded,
     isLoadingInitialHistory: !isLoaded && !loadFailed,
     streamTokenCount: session?.streamTokenCount ?? 0,

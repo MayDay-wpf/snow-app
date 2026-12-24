@@ -1,5 +1,6 @@
-import { ipcMain } from "electron";
+import { BrowserWindow, dialog, ipcMain } from "electron";
 import { spawn } from "node:child_process";
+import { readFile, writeFile } from "node:fs/promises";
 import { isAbsolute, win32 } from "node:path";
 import type { NativeBridge } from "../../native/types";
 import type { AuxiliaryRequestOptions } from "../../../shared/auxiliaryRequest";
@@ -133,6 +134,52 @@ const readModelId = (modelId: unknown): string => {
   return modelId.trim();
 };
 
+/** 同名冲突处理策略：覆盖既有配置 / 另存为新副本。 */
+const IMPORT_CONFLICT_STRATEGIES = ["overwrite", "duplicate"] as const;
+type ImportConflictStrategy = (typeof IMPORT_CONFLICT_STRATEGIES)[number];
+
+const isImportConflictStrategy = (
+  value: unknown,
+): value is ImportConflictStrategy =>
+  typeof value === "string" &&
+  IMPORT_CONFLICT_STRATEGIES.includes(value as ImportConflictStrategy);
+
+const pickWindowFor = (
+  event: Electron.IpcMainInvokeEvent,
+): BrowserWindow | null => BrowserWindow.fromWebContents(event.sender);
+
+const readImportFileContent = async (
+  filePath: string,
+  label: string,
+): Promise<string> => {
+  try {
+    return await readFile(filePath, "utf-8");
+  } catch (error) {
+    throw new Error(
+      `Failed to read ${label} import file: ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    );
+  }
+};
+
+const readRequiredImportPath = (value: unknown): string => {
+  if (typeof value !== "string" || !value.trim()) {
+    throw new Error("Import file path is required");
+  }
+  return value.trim();
+};
+
+const readRequiredConflictStrategy = (
+  value: unknown,
+  label: string,
+): ImportConflictStrategy => {
+  if (!isImportConflictStrategy(value)) {
+    throw new Error(`Unsupported ${label} import strategy: ${String(value)}`);
+  }
+  return value;
+};
+
 export const registerConfigHandlers = (native: NativeBridge): void => {
   ipcMain.handle("lsp-resource-policy:get", async () =>
     JSON.parse(await native.getLspResourcePolicy()),
@@ -161,6 +208,58 @@ export const registerConfigHandlers = (native: NativeBridge): void => {
   ipcMain.handle("system-prompts:import-snow-cli", () =>
     readSnowCliSystemPromptConfig(native),
   );
+  ipcMain.handle("system-prompts:export-file", async (event) => {
+    const { content, exportedCount, fileName } =
+      await native.exportSystemPrompts();
+    const options: Electron.SaveDialogOptions = {
+      title: "Export system prompts",
+      defaultPath: fileName,
+      filters: [{ name: "JSON", extensions: ["json"] }],
+    };
+    const browserWindow = pickWindowFor(event);
+    const result = browserWindow
+      ? await dialog.showSaveDialog(browserWindow, options)
+      : await dialog.showSaveDialog(options);
+    if (result.canceled || !result.filePath) {
+      return { canceled: true, filePath: "", exportedCount: 0 };
+    }
+    await writeFile(result.filePath, content, "utf-8");
+    return { canceled: false, filePath: result.filePath, exportedCount };
+  });
+  ipcMain.handle("system-prompts:pick-import-file", async (event) => {
+    const options: Electron.OpenDialogOptions = {
+      title: "Import system prompts",
+      properties: ["openFile"],
+      filters: [{ name: "JSON", extensions: ["json"] }],
+    };
+    const browserWindow = pickWindowFor(event);
+    const result = browserWindow
+      ? await dialog.showOpenDialog(browserWindow, options)
+      : await dialog.showOpenDialog(options);
+    if (result.canceled || result.filePaths.length === 0) {
+      return { canceled: true, filePath: "", preview: null };
+    }
+    const filePath = result.filePaths[0];
+    const preview = await native.inspectSystemPromptImport(
+      await readImportFileContent(filePath, "system prompt"),
+    );
+    return { canceled: false, filePath, preview };
+  });
+  ipcMain.handle(
+    "system-prompts:import-file",
+    async (_event, filePath: unknown, conflictStrategy: unknown) => {
+      const targetPath = readRequiredImportPath(filePath);
+      const strategy = readRequiredConflictStrategy(
+        conflictStrategy,
+        "system prompt",
+      );
+      const outcome = await native.importSystemPrompts(
+        await readImportFileContent(targetPath, "system prompt"),
+        strategy,
+      );
+      return { outcome, items: await native.listSystemPrompts() };
+    },
+  );
 
   // ===== Custom Header Schemes =====
   ipcMain.handle("custom-header-schemes:list", () =>
@@ -185,6 +284,58 @@ export const registerConfigHandlers = (native: NativeBridge): void => {
   );
   ipcMain.handle("custom-header-schemes:import-snow-cli", () =>
     readSnowCliCustomHeadersConfig(native),
+  );
+  ipcMain.handle("custom-header-schemes:export-file", async (event) => {
+    const { content, exportedCount, fileName } =
+      await native.exportCustomHeaderSchemes();
+    const options: Electron.SaveDialogOptions = {
+      title: "Export custom header schemes",
+      defaultPath: fileName,
+      filters: [{ name: "JSON", extensions: ["json"] }],
+    };
+    const browserWindow = pickWindowFor(event);
+    const result = browserWindow
+      ? await dialog.showSaveDialog(browserWindow, options)
+      : await dialog.showSaveDialog(options);
+    if (result.canceled || !result.filePath) {
+      return { canceled: true, filePath: "", exportedCount: 0 };
+    }
+    await writeFile(result.filePath, content, "utf-8");
+    return { canceled: false, filePath: result.filePath, exportedCount };
+  });
+  ipcMain.handle("custom-header-schemes:pick-import-file", async (event) => {
+    const options: Electron.OpenDialogOptions = {
+      title: "Import custom header schemes",
+      properties: ["openFile"],
+      filters: [{ name: "JSON", extensions: ["json"] }],
+    };
+    const browserWindow = pickWindowFor(event);
+    const result = browserWindow
+      ? await dialog.showOpenDialog(browserWindow, options)
+      : await dialog.showOpenDialog(options);
+    if (result.canceled || result.filePaths.length === 0) {
+      return { canceled: true, filePath: "", preview: null };
+    }
+    const filePath = result.filePaths[0];
+    const preview = await native.inspectCustomHeaderImport(
+      await readImportFileContent(filePath, "custom header"),
+    );
+    return { canceled: false, filePath, preview };
+  });
+  ipcMain.handle(
+    "custom-header-schemes:import-file",
+    async (_event, filePath: unknown, conflictStrategy: unknown) => {
+      const targetPath = readRequiredImportPath(filePath);
+      const strategy = readRequiredConflictStrategy(
+        conflictStrategy,
+        "custom header",
+      );
+      const outcome = await native.importCustomHeaderSchemes(
+        await readImportFileContent(targetPath, "custom header"),
+        strategy,
+      );
+      return { outcome, items: await native.listCustomHeaderSchemes() };
+    },
   );
 
   // ===== Custom Commands =====

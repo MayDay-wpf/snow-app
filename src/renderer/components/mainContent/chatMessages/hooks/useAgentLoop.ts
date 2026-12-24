@@ -997,6 +997,23 @@ export const useAgentLoop = (params: UseAgentLoopParams) => {
             }
           }
 
+          // 暂停恢复后、压缩检查前，按会话接收最新选择。
+          const iterRef = ctx.sessionsRefData.current.get(effectiveKey);
+          const nextOptions = iterRef?.activeSendOptions;
+          if (nextOptions && nextOptions !== capturedOptions) {
+            capturedOptions = nextOptions;
+            if (!isPendingSessionKey(effectiveKey)) {
+              void persistConversationSelection(effectiveKey, nextOptions);
+            }
+            ctx.updateSessionMessages(effectiveKey, (messages) =>
+              messages.map((message) =>
+                message.id === currentAssistantMessageId
+                  ? { ...message, model: nextOptions.model }
+                  : message,
+              ),
+            );
+          }
+
           // 统一自动压缩闸门：主循环所有「确认要发起下一次请求」的入口（新发送、
           // 工具续跑、插话续跑、Goal 自动续跑、晚到插话、队列回合）都在这里汇合，
           // 因此阈值检查不再依赖各分支自己的「循环是否继续」推断。
@@ -1052,7 +1069,6 @@ export const useAgentLoop = (params: UseAgentLoopParams) => {
           // ref (falling back to the global defaults for safety), never from
           // the live global refs — another conversation toggling its modes
           // must not alter the behaviour of a background-running loop.
-          const iterRef = ctx.sessionsRefData.current.get(effectiveKey);
           const effectiveWorktreeMode =
             iterRef?.worktreeMode ?? ctx.worktreeModeRef.current;
           const effectiveWorktreeId = iterRef?.startedInBackground
@@ -1232,6 +1248,13 @@ export const useAgentLoop = (params: UseAgentLoopParams) => {
               // 在 migrateSession 之后会被赋值为真实 conversationId）。
               const migratingPendingKey = effectiveKey;
 
+              // 首次响应返回前切换的选择也要随临时会话迁移。
+              const inputState = ctx.runtimeInputStateRef.current[effectiveKey];
+              if (inputState && ref?.activeSendOptions !== capturedOptions) {
+                ctx.runtimeInputStateRef.current[response.conversationId] =
+                  inputState;
+              }
+              delete ctx.runtimeInputStateRef.current[effectiveKey];
               migrateSubAgentParentTask(effectiveKey, response.conversationId);
               ctx.migrateSession(effectiveKey, response.conversationId);
               const currentSession = ctx.sessionsRefData.current.get(

@@ -12,6 +12,14 @@ import {
   createStreamGrowthSmoother,
   type StreamGrowthSmoother,
 } from "../components/streamGrowthSmoother";
+import {
+  computeFillPageSize,
+  computeScrollPageSize,
+  isMinimalTranscriptMode,
+  loadedWindowSignature,
+  measureChatViewportContentHeight,
+  rememberChatViewportMetrics,
+} from "../utils/adaptivePaging";
 import { registerMessageWindowViewGate } from "../utils/messageWindow";
 import {
   readScrollPosition,
@@ -19,11 +27,13 @@ import {
   clearScrollPosition,
   consumeScrollToBottomOnOpen,
 } from "../utils/scrollMemory";
-import { getToolCardStyle } from "../../../../utils/toolCardStyle";
+import { useToolCardStyle } from "../../../../utils/toolCardStyle";
 
 type PendingScrollRestore = {
   conversationId: string;
   requestId: number;
+  /** 发起翻页时的更早页版本：版本前进即说明新页已写入。 */
+  pageVersion: number;
 
   firstMessageId: string | undefined;
   /** 恢复收敛轮次计数（防御性上限）。 */
@@ -74,9 +84,9 @@ const SCROLL_FAST_VELOCITY_PX_PER_MS = 1.2;
 const SCROLL_VELOCITY_STALE_MS = 130;
 // 滚动停下后补查的延迟：略大于上面的有效期，第一次到点就能判定为已停下。
 const SCROLL_SETTLE_RECHECK_MS = 150;
-// 极简模式的默认页长：折叠后一页常常只有几十像素高，用 10 条的页长会让用户
-// 每滚一点就撞一次顶部、频繁触发翻页与滚动恢复（观感就是卡涩 + 位置回跳）。
-const MINIMAL_TRANSCRIPT_PAGE_SIZE = 40;
+// 极简模式视口填充续页：单轮尝试上限与无视觉进展轮次上限。
+const AUTO_FILL_MAX_ROUNDS = 12;
+const AUTO_FILL_STALL_LIMIT = 2;
 
 const measureAnchorContentOffset = (
   container: HTMLDivElement,
@@ -237,10 +247,12 @@ export const useChatScrollFollow = ({
     isLoadingOlderMessages,
     isInitialHistoryLoaded,
     isLoadingInitialHistory,
+    olderPageVersion,
     loadOlderMessages,
     pendingToolAuthorizations,
     handleSendMessage,
   } = useChatConversationContext();
+  const toolCardStyle = useToolCardStyle();
 
   const [showScrollToBottom, setShowScrollToBottom] = useState(false);
   const hasMessages = messages.length > 0;
@@ -257,6 +269,7 @@ export const useChatScrollFollow = ({
     scrollTop: 0,
   });
   const activeConversationIdRef = useRef(activeConversationId);
+  const olderPageVersionRef = useRef(olderPageVersion);
   const previousActiveConversationIdRef = useRef(activeConversationId);
   const previousChatRenderKeyRef = useRef(chatRenderKey);
   const previousChatProjectKeyRef = useRef(chatProjectKey);
@@ -297,6 +310,16 @@ export const useChatScrollFollow = ({
   // 自动续页：上一轮基线高度 + 连续未长高轮次。
   const autoFillStartHeightRef = useRef(0);
   const autoFillStallRef = useRef(0);
+  // 极简模式视口填充状态（不复用旧自动续页 refs）。
+  const minimalAutoFillSignatureRef = useRef("");
+  const minimalAutoFillVersionRef = useRef(0);
+  const minimalAutoFillRoundRef = useRef(0);
+  const minimalAutoFillStallRef = useRef(0);
+  const minimalAutoFillViewportRef = useRef(0);
+  const minimalAutoFillTokenRef = useRef(0);
+  const minimalAutoFillRafRef = useRef(0);
+  const attemptAutoFillRef = useRef<() => void>(() => {});
+  const previousToolCardStyleRef = useRef(toolCardStyle);
   const hasMessagesRef = useRef(hasMessages);
   const hasMoreMessagesRef = useRef(hasMoreMessages);
   // 会话层的「更早一页正在取」标志：看门狗据此区分「真在途」与「守卫卡死」。
@@ -313,7 +336,12 @@ export const useChatScrollFollow = ({
   // 显式跟随宽限窗口（时间戳）：期间 RO 钉底视同流式输出。
   const followGraceUntilRef = useRef(0);
   const previousIsStreamingRef = useRef(isStreaming);
+  const isInitialHistoryLoadedRef = useRef(isInitialHistoryLoaded);
+  isInitialHistoryLoadedRef.current = isInitialHistoryLoaded;
+  const isLoadingInitialHistoryRef = useRef(isLoadingInitialHistory);
+  isLoadingInitialHistoryRef.current = isLoadingInitialHistory;
   activeConversationIdRef.current = activeConversationId;
+  olderPageVersionRef.current = olderPageVersion;
   hasMessagesRef.current = hasMessages;
   hasMoreMessagesRef.current = hasMoreMessages;
   isLoadingOlderMessagesRef.current = isLoadingOlderMessages;
@@ -737,6 +765,16 @@ export const useChatScrollFollow = ({
 
     autoFillStartHeightRef.current = 0;
     autoFillStallRef.current = 0;
+    minimalAutoFillSignatureRef.current = "";
+    minimalAutoFillVersionRef.current = 0;
+    minimalAutoFillRoundRef.current = 0;
+    minimalAutoFillStallRef.current = 0;
+    minimalAutoFillViewportRef.current = 0;
+    minimalAutoFillTokenRef.current += 1;
+    if (minimalAutoFillRafRef.current !== 0) {
+      cancelAnimationFrame(minimalAutoFillRafRef.current);
+      minimalAutoFillRafRef.current = 0;
+    }
     topPagingRetryAtRef.current = 0;
     scrollSampleRef.current = { top: 0, at: 0, velocity: 0 };
     scrollSettleAtRef.current = 0;
@@ -927,6 +965,9 @@ export const useChatScrollFollow = ({
 
     let resizeRafId = 0;
     let lastScrollHeight = container.scrollHeight;
+    let lastContentHeight = isMinimalTranscriptMode()
+      ? measureChatViewportContentHeight(container)
+      : container.scrollHeight;
     let lastClientHeight = container.clientHeight;
     let lastClientWidth = container.clientWidth;
     // 宽度重排帧标记：展开/收起侧边面板、窗口缩放让消息重新折行，同一帧内
@@ -958,14 +999,33 @@ export const useChatScrollFollow = ({
 
       const nextScrollHeight = container.scrollHeight;
       const nextClientHeight = container.clientHeight;
+      const minimalTranscript = isMinimalTranscriptMode();
+      // 极简模式内容不足一屏/行高收敛时 scrollHeight 被钳成 clientHeight，需测量真实内容高度。
+      const nextContentHeight = minimalTranscript
+        ? measureChatViewportContentHeight(container)
+        : nextScrollHeight;
       const didGeometryChange =
         nextScrollHeight !== lastScrollHeight ||
-        nextClientHeight !== lastClientHeight;
+        nextClientHeight !== lastClientHeight ||
+        nextContentHeight !== lastContentHeight;
       lastScrollHeight = nextScrollHeight;
       lastClientHeight = nextClientHeight;
+      lastContentHeight = nextContentHeight;
 
       if (!didGeometryChange) {
         return;
+      }
+
+      // 极简模式：几何变化后复检补页；流式期间跳过（逐 chunk 量行代价高），
+      // 流式结束由极简 layout effect 复检。
+      if (!isStreamingRef.current && minimalTranscript) {
+        rememberChatViewportMetrics(container, messagesRef.current);
+        if (minimalAutoFillRafRef.current === 0) {
+          minimalAutoFillRafRef.current = requestAnimationFrame(() => {
+            minimalAutoFillRafRef.current = 0;
+            attemptAutoFillRef.current();
+          });
+        }
       }
 
       if (
@@ -1067,6 +1127,10 @@ export const useChatScrollFollow = ({
       if (widthReflowRafId !== 0) {
         cancelAnimationFrame(widthReflowRafId);
       }
+      if (minimalAutoFillRafRef.current !== 0) {
+        cancelAnimationFrame(minimalAutoFillRafRef.current);
+        minimalAutoFillRafRef.current = 0;
+      }
       container.removeEventListener("load", scheduleResizeCheck, true);
       mutationObserver.disconnect();
       resizeObserver.disconnect();
@@ -1077,6 +1141,7 @@ export const useChatScrollFollow = ({
     isChatAreaRendered,
     pinToBottom,
     syncScrollButtonVisibility,
+    toolCardStyle,
   ]);
 
   useLayoutEffect(() => {
@@ -1249,6 +1314,7 @@ export const useChatScrollFollow = ({
       pendingScrollRestoreRef.current = {
         conversationId,
         requestId,
+        pageVersion: olderPageVersionRef.current,
         firstMessageId: messagesRef.current[0]?.id,
         rounds: 0,
       };
@@ -1256,20 +1322,21 @@ export const useChatScrollFollow = ({
       startScrollRestoreWatchdog();
 
       try {
-        // 极简模式折叠后一页常常只有几十像素高，10 条的默认页长会让用户每滚
-        // 一点就撞一次顶部、频繁触发翻页与滚动恢复；这里按当前显示模式加大
-        // 默认页长（定位等显式传入页长的调用不受影响）。
+        // 极简模式按当前一屏内容估算页长（显式传 pageSize 的定位调用不受影响）。
         const effectivePageSize =
           typeof pageSize === "number"
             ? pageSize
-            : getToolCardStyle() === "minimal"
-              ? MINIMAL_TRANSCRIPT_PAGE_SIZE
+            : isMinimalTranscriptMode()
+              ? computeScrollPageSize({
+                  container,
+                  messages: messagesRef.current,
+                })
               : undefined;
         await loadOlderMessages(effectivePageSize);
       } finally {
         // 正常路径由下方的恢复 layout effect 在「新页 commit」的渲染周期内
         // 消费 pending（paint 前校正，视觉零扰动）。此超时仅作兜底：新页为
-        // 空/加载异常导致 firstMessageId 始终未变时，清理状态防止
+        // 空/加载异常导致版本与首条 id 均未变化时，清理状态防止
         // isLoadingOlderWithScrollRef 卡死翻页。requestId 不匹配说明期间
         // 发起了新一轮翻页，交由新轮回收，本轮只唤醒等待方。
         window.setTimeout(() => {
@@ -1288,6 +1355,96 @@ export const useChatScrollFollow = ({
     },
     [finishScrollRestore, loadOlderMessages, startScrollRestoreWatchdog],
   );
+
+  // 极简模式按视口填充续页：按剩余空间取页长，进度签名判定视觉停滞。
+  const attemptAutoFill = useCallback((): void => {
+    if (!isMinimalTranscriptMode()) {
+      return;
+    }
+    const container = scrollRef.current;
+    if (
+      !container ||
+      !activeConversationIdRef.current ||
+      !isChatAreaRenderedRef.current ||
+      !isInitialHistoryLoadedRef.current ||
+      isLoadingInitialHistoryRef.current ||
+      isLoadingOlderMessagesRef.current ||
+      isStreamingRef.current ||
+      !hasMoreMessagesRef.current ||
+      !hasMessagesRef.current ||
+      pendingScrollRestoreRef.current !== null ||
+      isLoadingOlderWithScrollRef.current
+    ) {
+      return;
+    }
+
+    rememberChatViewportMetrics(container, messagesRef.current);
+    const pageVersion = olderPageVersionRef.current;
+
+    // 视口高度变化（全屏/窗口放大）带来新的待填空间，重置轮次计数。
+    if (container.clientHeight !== minimalAutoFillViewportRef.current) {
+      minimalAutoFillViewportRef.current = container.clientHeight;
+      minimalAutoFillRoundRef.current = 0;
+      minimalAutoFillStallRef.current = 0;
+      minimalAutoFillSignatureRef.current = "";
+      minimalAutoFillVersionRef.current = 0;
+    }
+
+    const limit = computeFillPageSize({
+      container,
+      messages: messagesRef.current,
+    });
+    if (limit <= 0) {
+      minimalAutoFillRoundRef.current = 0;
+      minimalAutoFillStallRef.current = 0;
+      minimalAutoFillSignatureRef.current = loadedWindowSignature(
+        container,
+        messagesRef.current,
+      );
+      minimalAutoFillVersionRef.current = pageVersion;
+      return;
+    }
+
+    const signature = loadedWindowSignature(container, messagesRef.current);
+    // 签名与页版本都未前进才算停滞；纯 tool 页版本前进仍续页。
+    if (
+      signature === minimalAutoFillSignatureRef.current &&
+      pageVersion === minimalAutoFillVersionRef.current
+    ) {
+      minimalAutoFillStallRef.current += 1;
+      if (minimalAutoFillStallRef.current >= AUTO_FILL_STALL_LIMIT) {
+        return;
+      }
+    } else {
+      minimalAutoFillStallRef.current = 0;
+    }
+
+    if (minimalAutoFillRoundRef.current >= AUTO_FILL_MAX_ROUNDS) {
+      return;
+    }
+
+    minimalAutoFillSignatureRef.current = signature;
+    minimalAutoFillVersionRef.current = pageVersion;
+    minimalAutoFillRoundRef.current += 1;
+    const token = ++minimalAutoFillTokenRef.current;
+
+    void handleLoadOlderWithScroll(limit)
+      .catch(() => undefined)
+      .finally(() => {
+        if (minimalAutoFillTokenRef.current !== token) {
+          return;
+        }
+        // 纯 tool/被折叠页可能不触发 React effect，显式复检续上。
+        if (minimalAutoFillRafRef.current !== 0) {
+          cancelAnimationFrame(minimalAutoFillRafRef.current);
+        }
+        minimalAutoFillRafRef.current = requestAnimationFrame(() => {
+          minimalAutoFillRafRef.current = 0;
+          attemptAutoFillRef.current();
+        });
+      });
+  }, [handleLoadOlderWithScroll]);
+  attemptAutoFillRef.current = attemptAutoFill;
 
   /** 当前是否处于快速滚动中（速度采样超过有效期即视为已停下）。 */
   const isScrollingFast = useCallback((): boolean => {
@@ -1430,7 +1587,8 @@ export const useChatScrollFollow = ({
       !container ||
       !activeConversationId ||
       pendingRestore.conversationId !== activeConversationId ||
-      messages[0]?.id === pendingRestore.firstMessageId
+      (olderPageVersion === pendingRestore.pageVersion &&
+        messages[0]?.id === pendingRestore.firstMessageId)
     ) {
       return;
     }
@@ -1463,11 +1621,66 @@ export const useChatScrollFollow = ({
   }, [
     messages,
     activeConversationId,
+    olderPageVersion,
     restoreTick,
     finishScrollRestore,
     applyAnchorCorrection,
   ]);
 
+  // 切换会话记录样式后重置分页状态：旧模式的轮次与停滞计数不能抑制新模式。
+  useLayoutEffect(() => {
+    if (previousToolCardStyleRef.current === toolCardStyle) {
+      return;
+    }
+    previousToolCardStyleRef.current = toolCardStyle;
+    autoFillStartHeightRef.current = 0;
+    autoFillStallRef.current = 0;
+    minimalAutoFillSignatureRef.current = "";
+    minimalAutoFillRoundRef.current = 0;
+    minimalAutoFillStallRef.current = 0;
+    minimalAutoFillViewportRef.current = 0;
+    minimalAutoFillVersionRef.current = 0;
+    minimalAutoFillTokenRef.current += 1;
+  }, [toolCardStyle]);
+
+  // 极简模式视口填充复检：消息落定、页版本前进或视图变化后按剩余高度续页。
+  useLayoutEffect(() => {
+    if (!isMinimalTranscriptMode()) {
+      return;
+    }
+    const container = scrollRef.current;
+    if (
+      !container ||
+      !activeConversationId ||
+      !isChatAreaRendered ||
+      !isInitialHistoryLoaded ||
+      isLoadingInitialHistory ||
+      isLoadingOlderMessages ||
+      isStreaming ||
+      !hasMoreMessages ||
+      messages.length === 0 ||
+      pendingScrollRestoreRef.current !== null ||
+      isLoadingOlderWithScrollRef.current
+    ) {
+      return;
+    }
+    attemptAutoFillRef.current();
+  }, [
+    activeConversationId,
+    chatRenderKey,
+    hasMoreMessages,
+    isChatAreaRendered,
+    isInitialHistoryLoaded,
+    isLoadingInitialHistory,
+    isLoadingOlderMessages,
+    isStreaming,
+    messages,
+    olderPageVersion,
+    restoreTick,
+    toolCardStyle,
+  ]);
+
+  // 非极简模式的自动续页（极简模式由上面的视口填充逻辑接管）。
   // 内容不足一屏时容器不可滚动，scroll 事件永不触发，唯一的分页入口
   // （handleChatScroll 的顶部阈值）就此死锁：首屏只取 CHAT_MESSAGE_PAGE_SIZE
   // 条 DB 记录，其中 role=tool 记录会被折叠进上一条 assistant，渲染高度可能
@@ -1475,6 +1688,9 @@ export const useChatScrollFollow = ({
   // 直到出现滚动条或没有更多；连续两轮没让内容长高则停止，避免把整段历史
   // 全部拉进内存。
   useLayoutEffect(() => {
+    if (isMinimalTranscriptMode()) {
+      return;
+    }
     const container = scrollRef.current;
     if (
       !container ||
@@ -1519,6 +1735,7 @@ export const useChatScrollFollow = ({
     messages.length,
     restoreTick,
     handleLoadOlderWithScroll,
+    toolCardStyle,
   ]);
 
   const markUserScrollIntent = useCallback((direction: number): void => {
@@ -1884,6 +2101,11 @@ export const useChatScrollFollow = ({
         window.clearTimeout(scrollSettleTimerRef.current);
         scrollSettleTimerRef.current = 0;
       }
+      if (minimalAutoFillRafRef.current !== 0) {
+        cancelAnimationFrame(minimalAutoFillRafRef.current);
+        minimalAutoFillRafRef.current = 0;
+      }
+      minimalAutoFillTokenRef.current += 1;
       stopScrollRestoreWatchdog();
     };
   }, [stopScrollRestoreWatchdog]);

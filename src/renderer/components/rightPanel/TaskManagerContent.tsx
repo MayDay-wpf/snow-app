@@ -4,11 +4,9 @@ import {
   ArrowDown,
   ArrowUp,
   Bell,
-  Boxes,
   Cpu,
   Layers,
   Loader2,
-  MemoryStick,
   RefreshCw,
   Search,
   Terminal,
@@ -43,6 +41,11 @@ import {
   useUsageTrend,
 } from "./TaskManagerTrend";
 import { TaskManagerProcessTable } from "./TaskManagerProcessTable";
+import {
+  TaskManagerCpuIcon,
+  TaskManagerMemoryIcon,
+  TaskManagerProcessIcon,
+} from "./TaskManagerStatIcons";
 import { TaskManagerSessions } from "./TaskManagerSessions";
 import {
   TaskManagerBackgroundTasks,
@@ -618,7 +621,9 @@ export const TaskManagerContent = ({
   const time = (value: number): string =>
     new Date(value).toLocaleTimeString(locale);
   return (
-    <div className="task-manager">
+    <div
+      className={`task-manager${autoRefresh && !hidden ? " is-sampling-active" : ""}`}
+    >
       {/* 顶部指标概览卡片 */}
       <div
         className="task-manager-summary"
@@ -630,7 +635,7 @@ export const TaskManagerContent = ({
           onClick={() => setActiveTab("processes")}
         >
           <div className="task-manager-stat-icon is-boxes">
-            <Boxes size={16} aria-hidden="true" />
+            <TaskManagerProcessIcon />
           </div>
           <div className="task-manager-stat-info">
             <span className="task-manager-stat-label">
@@ -651,7 +656,7 @@ export const TaskManagerContent = ({
           onClick={() => setActiveTab("performance")}
         >
           <div className="task-manager-stat-icon is-mem">
-            <MemoryStick size={16} aria-hidden="true" />
+            <TaskManagerMemoryIcon />
           </div>
           <div className="task-manager-stat-info">
             <span className="task-manager-stat-label">
@@ -667,7 +672,7 @@ export const TaskManagerContent = ({
           <MiniSparkline
             samples={usageSamples}
             metric="memory"
-            color="var(--accent-color)"
+            color="var(--accent-blue-text)"
           />
         </button>
 
@@ -677,7 +682,7 @@ export const TaskManagerContent = ({
           onClick={() => setActiveTab("performance")}
         >
           <div className="task-manager-stat-icon is-cpu">
-            <Cpu size={16} aria-hidden="true" />
+            <TaskManagerCpuIcon />
           </div>
           <div className="task-manager-stat-info">
             <span className="task-manager-stat-label">

@@ -158,6 +158,12 @@ export type SubAgentExecutionSnapshot = {
   /** Explicit per-delegation collaboration, further restricted by configured tools. */
   collaborationGroup?: string;
 };
+type SubAgentModeChange = {
+  from: "sync";
+  to: "async";
+  source: "user";
+  notice: string;
+};
 export type SubAgentRunRecord = SubAgentRunScope & {
   runId: string;
   conversationId: string;
@@ -168,6 +174,9 @@ export type SubAgentRunRecord = SubAgentRunScope & {
   ownerInstanceId: string;
   version: number;
   executionMode: SubAgentExecutionMode;
+  executionModeChange?: SubAgentModeChange;
+  /** Window-specific capability, projected only on list responses. */
+  canSwitchToAsync?: boolean;
   status: SubAgentRunStatus;
   cancellation?: SubAgentCancellation;
   summary: string;
@@ -189,8 +198,9 @@ export type SubAgentAccepted = {
   conversationId: string;
   runStatus: SubAgentRunStatus;
   requestId: string;
-  /** Captured effective host policy for this exact admission. */
+  /** Effective run mode, including any user override after admission. */
   executionMode: SubAgentExecutionMode;
+  executionModeChange?: SubAgentModeChange;
   /** false for an idempotent replay: do not start another execution. */
   created: boolean;
 };
@@ -205,6 +215,7 @@ export type SubAgentMessageQueued = {
   created: boolean;
   /** Mode of the exact recipient run, not the current global setting. */
   executionMode: SubAgentExecutionMode;
+  executionModeChange?: SubAgentModeChange;
   deliveryStatus: "queued";
 };
 export type SubAgentEvent = SubAgentRunScope & {
@@ -281,7 +292,7 @@ export type SubAgentRunCommand =
       acceptance?: SubAgentRunAcceptance;
     }
   | {
-      op: "take_messages";
+      op: "take_messages" | "switch_async";
       scope: SubAgentRunScope;
       runId: string;
       ownerInstanceId?: string;

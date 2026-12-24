@@ -86,6 +86,30 @@
   white-space: nowrap;
 }
 
+.ws-space-submenu-item {
+  justify-content: flex-start;
+  gap: 8px;
+  height: 28px;
+  padding: 0 6px;
+  border-radius: var(--radius-sm);
+}
+
+.ws-space-submenu-item.is-active {
+  background: var(--bg-active);
+}
+
+.ws-space-submenu-item .list-icon {
+  flex: none;
+}
+
+.ws-space-submenu-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .ws-icon-btn {
   display: inline-flex;
   align-items: center;
