@@ -4418,10 +4418,10 @@ export const en = {
   "settings.storageTab": "Storage & resources",
   "settings.backupTitle": "Data backup",
   "settings.backupInfo":
-    "Back up app data to a local folder or Cloudflare R2. Blocks are content-addressed, so later backups only upload what changed.",
+    "Back up app data to a local folder or cloud storage (Cloudflare R2 / Tencent Cloud COS / Alibaba Cloud OSS). Blocks are content-addressed, so later backups only upload what changed.",
   "settings.backupTargetKind": "Backup location",
   "settings.backupTargetKindInfo":
-    "Back up to a local folder or a Cloudflare R2 bucket. Each location keeps its own backup list.",
+    "Back up to a local folder or cloud storage (Cloudflare R2 / Tencent Cloud COS / Alibaba Cloud OSS); each location keeps its own backup list.",
   "settings.backupTargetLocal": "Local folder",
   "settings.backupTargetR2": "Cloudflare R2",
   "settings.backupR2Title": "Cloudflare R2",
@@ -4440,6 +4440,41 @@ export const en = {
   "settings.backupR2Saved": "Cloudflare R2 settings saved.",
   "settings.backupR2TestOk": "Connected to Cloudflare R2.",
   "settings.backupR2TestFailed": "Cloudflare R2 connection failed: {{error}}",
+  "settings.backupTargetCos": "Tencent Cloud COS",
+  "settings.backupTargetOss": "Alibaba Cloud OSS",
+  "settings.backupCloudSaved": "{{provider}} settings saved.",
+  "settings.backupCloudTestOk": "Connected to {{provider}}.",
+  "settings.backupCloudTestFailed": "{{provider}} connection failed: {{error}}",
+  "settings.backupScheduleNeedCloud":
+    "Save the {{provider}} settings to enable automatic backups.",
+  "settings.backupCosTitle": "Tencent Cloud COS",
+  "settings.backupCosInfo":
+    "Create a COS bucket in the Tencent Cloud console and prepare a SecretId/SecretKey with read and write access to the bucket. Credentials are stored only in the local database.",
+  "settings.backupCosRegion": "Region",
+  "settings.backupCosRegionPlaceholder": "e.g. ap-guangzhou",
+  "settings.backupCosBucket": "Bucket (with APPID)",
+  "settings.backupCosBucketPlaceholder": "examplebucket-1250000000",
+  "settings.backupCosSecretId": "SecretId",
+  "settings.backupCosSecretKey": "SecretKey",
+  "settings.backupOssTitle": "Alibaba Cloud OSS",
+  "settings.backupOssInfo":
+    "Create an OSS bucket in the Alibaba Cloud console and prepare an AccessKey with read and write access. Credentials are stored only in the local database. For new accounts activated after 2025-03-20, data API calls to mainland China buckets through the default public endpoint are blocked; fill in a bound custom domain or an internal bucket domain below.",
+  "settings.backupOssRegion": "Region",
+  "settings.backupOssRegionPlaceholder": "e.g. cn-hangzhou",
+  "settings.backupOssBucket": "Bucket",
+  "settings.backupOssBucketPlaceholder": "snow-app-backup",
+  "settings.backupOssAccessKeyId": "AccessKey ID",
+  "settings.backupOssAccessKeySecret": "AccessKey Secret",
+  "settings.backupPrefix": "Path prefix (optional)",
+  "settings.backupPrefixPlaceholder":
+    "e.g. laptop; backups go under <prefix>/snow-app-backup/",
+  "settings.backupEndpoint": "Custom bucket domain (optional)",
+  "settings.backupEndpointInfo":
+    "Leave empty to use the official default endpoint. You can enter a custom or internal domain bound to this bucket (e.g. https://backup.example.com; the protocol is optional).",
+  "settings.backupEndpointPlaceholderCos":
+    "https://examplebucket-1250000000.cos.ap-guangzhou.myqcloud.com",
+  "settings.backupEndpointPlaceholderOss":
+    "https://snow-app-backup.s3.oss-cn-hangzhou.aliyuncs.com",
   "settings.backupScheduleNeedR2":
     "Save the Cloudflare R2 settings to enable automatic backups.",
   "settings.backupTargetDir": "Backup folder",

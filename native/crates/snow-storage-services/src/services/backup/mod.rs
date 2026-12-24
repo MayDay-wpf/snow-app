@@ -1,10 +1,10 @@
-//! 应用数据备份：本地目录与 Cloudflare R2 两种后端。
+//! 应用数据备份：本地目录与 Cloudflare R2 / 腾讯云 COS / 阿里云 OSS 后端。
 //!
 //! 备份单元是 `.snowapp` 的一致性视图：两个 SQLite 库经 Online Backup API
 //! 落成页序对齐的副本，其余资源按 8 MB 内容寻址分块。相同内容的块在目标
 //! 只存一份，因此第二次之后的备份只写入发生变化的块。
 //!
-//! 两种后端共用同一套 key 空间（本地为目录，R2 为对象 key）：
+//! 各后端共用同一套 key 空间（本地为目录，云端为对象 key）：
 //!
 //! ```text
 //! <target>/snow-app-backup/
@@ -19,8 +19,8 @@ mod journal;
 mod local;
 mod manifest;
 mod progress;
-mod r2;
 mod restore;
+mod s3;
 mod snapshot;
 mod source;
 mod store;
@@ -39,18 +39,22 @@ use self::manifest::{
     generate_backup_id, BackupManifest, ManifestFile, ReuseIndex, MANIFEST_VERSION,
 };
 use self::progress::TaskProgress;
-use self::r2::R2Store;
+use self::s3::{Provider, S3Store};
 use self::snapshot::snapshot_databases;
 use self::source::SourceFile;
 use self::store::{validate_backup_id, BackupRepo};
 
 pub use self::progress::{task_progress, BackupTaskProgress};
-pub use self::r2::{get_r2_config, set_r2_config, test_r2_config, BackupR2Config};
+pub use self::s3::{
+    get_cos_config, get_oss_config, get_r2_config, set_cos_config, set_oss_config, set_r2_config,
+    test_cos_config, test_oss_config, test_r2_config, BackupCosConfig, BackupOssConfig,
+    BackupR2Config,
+};
 
-/// 备份根目录名：位于用户选择的目标目录（或 R2 路径前缀）下。
+/// 备份根目录名：位于用户选择的目标目录（或云端路径前缀）下。
 pub(crate) const BACKUP_DIR_NAME: &str = "snow-app-backup";
 
-/// 备份目标：`kind` 为 local（本地目录，需提供 `dir`）或 r2（使用已保存的 R2 配置）。
+/// 备份目标：`kind` 为 local（本地目录，需提供 `dir`）或 r2 / cos / oss（使用已保存的云端配置）。
 #[napi(object)]
 pub struct BackupTarget {
     pub kind: String,
@@ -69,7 +73,9 @@ fn open_repo(target: &BackupTarget) -> Result<BackupRepo> {
                 .ok_or_else(|| Error::from_reason("Backup directory is required"))?;
             Ok(BackupRepo::new(Box::new(LocalStore::open(dir)?)))
         }
-        "r2" => Ok(BackupRepo::new(Box::new(R2Store::open()?))),
+        "r2" => Ok(BackupRepo::new(Box::new(S3Store::open(Provider::R2)?))),
+        "cos" => Ok(BackupRepo::new(Box::new(S3Store::open(Provider::Cos)?))),
+        "oss" => Ok(BackupRepo::new(Box::new(S3Store::open(Provider::Oss)?))),
         other => Err(Error::from_reason(format!(
             "Unknown backup target: {other}"
         ))),
@@ -131,9 +137,9 @@ pub struct BackupPendingTask {
     pub kind: String,
     /// 备份：正在生成的备份 id；删除：正在删除的备份 id。
     pub backup_id: String,
-    /// 任务开始时的备份位置：local | r2。
+    /// 任务开始时的备份位置：local | r2 | cos | oss。
     pub target_kind: String,
-    /// 本地备份目录（R2 为空）。
+    /// 本地备份目录（云端目标为空）。
     pub target_dir: Option<String>,
     /// 任务开始时间（Unix 毫秒）。
     pub started_at_ms: i64,

@@ -4161,10 +4161,10 @@ export const zhCN = {
   "settings.storageTab": "存储与资源",
   "settings.backupTitle": "数据备份",
   "settings.backupInfo":
-    "把应用数据备份到本地目录或 Cloudflare R2。数据按内容寻址分块去重，后续备份只上传变化的部分。",
+    "把应用数据备份到本地目录或云存储（Cloudflare R2 / 腾讯云 COS / 阿里云 OSS）。数据按内容寻址分块去重，后续备份只上传变化的部分。",
   "settings.backupTargetKind": "备份位置",
   "settings.backupTargetKindInfo":
-    "可备份到本地目录或 Cloudflare R2 存储桶，不同位置各自维护备份列表。",
+    "可备份到本地目录或云存储（Cloudflare R2 / 腾讯云 COS / 阿里云 OSS），不同位置各自维护备份列表。",
   "settings.backupTargetLocal": "本地目录",
   "settings.backupTargetR2": "Cloudflare R2",
   "settings.backupR2Title": "Cloudflare R2",
@@ -4183,6 +4183,41 @@ export const zhCN = {
   "settings.backupR2Saved": "Cloudflare R2 配置已保存。",
   "settings.backupR2TestOk": "已成功连接 Cloudflare R2。",
   "settings.backupR2TestFailed": "连接 Cloudflare R2 失败：{{error}}",
+  "settings.backupTargetCos": "腾讯云 COS",
+  "settings.backupTargetOss": "阿里云 OSS",
+  "settings.backupCloudSaved": "{{provider}} 配置已保存。",
+  "settings.backupCloudTestOk": "已成功连接 {{provider}}。",
+  "settings.backupCloudTestFailed": "连接 {{provider}} 失败：{{error}}",
+  "settings.backupScheduleNeedCloud":
+    "保存 {{provider}} 配置后可启用自动备份。",
+  "settings.backupCosTitle": "腾讯云 COS",
+  "settings.backupCosInfo":
+    "在腾讯云控制台创建 COS 存储桶，并准备具有存储桶读写权限的 SecretId / SecretKey。凭据只保存在本机数据库中。",
+  "settings.backupCosRegion": "地域",
+  "settings.backupCosRegionPlaceholder": "如 ap-guangzhou",
+  "settings.backupCosBucket": "存储桶（含 APPID）",
+  "settings.backupCosBucketPlaceholder": "examplebucket-1250000000",
+  "settings.backupCosSecretId": "SecretId",
+  "settings.backupCosSecretKey": "SecretKey",
+  "settings.backupOssTitle": "阿里云 OSS",
+  "settings.backupOssInfo":
+    "在阿里云控制台创建 OSS Bucket，并准备具有读写权限的 AccessKey。凭据只保存在本机数据库中。中国内地地域在 2025-03-20 后新开通的账号通过默认公网域名调用数据接口会被阻断，请填写已绑定的自定义域名或内网 Bucket 域名。",
+  "settings.backupOssRegion": "地域",
+  "settings.backupOssRegionPlaceholder": "如 cn-hangzhou",
+  "settings.backupOssBucket": "存储桶",
+  "settings.backupOssBucketPlaceholder": "snow-app-backup",
+  "settings.backupOssAccessKeyId": "AccessKey ID",
+  "settings.backupOssAccessKeySecret": "AccessKey Secret",
+  "settings.backupPrefix": "路径前缀（可选）",
+  "settings.backupPrefixPlaceholder":
+    "如 laptop，备份将写入 <前缀>/snow-app-backup/",
+  "settings.backupEndpoint": "自定义 Bucket 域名（可选）",
+  "settings.backupEndpointInfo":
+    "留空使用官方默认域名。可填写已绑定到该存储桶的自定义域名或内网域名（如 https://backup.example.com，可省略协议）。",
+  "settings.backupEndpointPlaceholderCos":
+    "https://examplebucket-1250000000.cos.ap-guangzhou.myqcloud.com",
+  "settings.backupEndpointPlaceholderOss":
+    "https://snow-app-backup.s3.oss-cn-hangzhou.aliyuncs.com",
   "settings.backupScheduleNeedR2": "保存 Cloudflare R2 配置后可启用自动备份。",
   "settings.backupTargetDir": "备份目录",
   "settings.backupTargetDirEmpty": "尚未选择备份目录。",

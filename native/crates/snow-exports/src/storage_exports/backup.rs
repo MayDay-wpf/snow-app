@@ -1,4 +1,4 @@
-//! 应用数据备份：本地目录与 Cloudflare R2 后端。
+//! 应用数据备份：本地目录与 Cloudflare R2 / 腾讯云 COS / 阿里云 OSS 后端。
 //!
 //! 所有入口都走 spawn_blocking：备份要读 GB 级数据库、逐块做哈希并上传，
 //! 放在 Node 主线程上会直接卡住窗口。
@@ -6,8 +6,8 @@
 use super::*;
 
 use crate::storage::services::backup::{
-    BackupCreateResult, BackupPendingTask, BackupPlan, BackupR2Config, BackupResumeResult,
-    BackupSummary, BackupTarget, BackupTaskProgress,
+    BackupCosConfig, BackupCreateResult, BackupOssConfig, BackupPendingTask, BackupPlan,
+    BackupR2Config, BackupResumeResult, BackupSummary, BackupTarget, BackupTaskProgress,
 };
 
 /// 返回备份 / 恢复任务的当前进度快照。
@@ -134,6 +134,54 @@ pub async fn backup_set_r2_config(config: BackupR2Config) -> napi::Result<()> {
 #[napi]
 pub async fn backup_test_r2_config(config: BackupR2Config) -> napi::Result<()> {
     tokio::task::spawn_blocking(move || crate::storage::services::backup::test_r2_config(config))
+        .await
+        .map_err(map_spawn_error)?
+}
+
+/// 读取已保存的腾讯云 COS 配置。
+#[napi]
+pub async fn backup_get_cos_config() -> napi::Result<BackupCosConfig> {
+    tokio::task::spawn_blocking(crate::storage::services::backup::get_cos_config)
+        .await
+        .map_err(map_spawn_error)?
+}
+
+/// 保存腾讯云 COS 配置。
+#[napi]
+pub async fn backup_set_cos_config(config: BackupCosConfig) -> napi::Result<()> {
+    tokio::task::spawn_blocking(move || crate::storage::services::backup::set_cos_config(config))
+        .await
+        .map_err(map_spawn_error)?
+}
+
+/// 用表单中的 COS 配置发起一次列举请求，验证凭据与存储桶可用。
+#[napi]
+pub async fn backup_test_cos_config(config: BackupCosConfig) -> napi::Result<()> {
+    tokio::task::spawn_blocking(move || crate::storage::services::backup::test_cos_config(config))
+        .await
+        .map_err(map_spawn_error)?
+}
+
+/// 读取已保存的阿里云 OSS 配置。
+#[napi]
+pub async fn backup_get_oss_config() -> napi::Result<BackupOssConfig> {
+    tokio::task::spawn_blocking(crate::storage::services::backup::get_oss_config)
+        .await
+        .map_err(map_spawn_error)?
+}
+
+/// 保存阿里云 OSS 配置。
+#[napi]
+pub async fn backup_set_oss_config(config: BackupOssConfig) -> napi::Result<()> {
+    tokio::task::spawn_blocking(move || crate::storage::services::backup::set_oss_config(config))
+        .await
+        .map_err(map_spawn_error)?
+}
+
+/// 用表单中的 OSS 配置发起一次列举请求，验证凭据与存储桶可用。
+#[napi]
+pub async fn backup_test_oss_config(config: BackupOssConfig) -> napi::Result<()> {
+    tokio::task::spawn_blocking(move || crate::storage::services::backup::test_oss_config(config))
         .await
         .map_err(map_spawn_error)?
 }

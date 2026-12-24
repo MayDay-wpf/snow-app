@@ -14,6 +14,8 @@ import {
   DEFAULT_BACKUP_SCHEDULE_RUNTIME,
   computeNextBackupAt,
   isBackupCancelledError,
+  isBackupCosConfigured,
+  isBackupOssConfigured,
   isBackupR2Configured,
   normalizeBackupKeep,
   normalizeBackupSchedule,
@@ -68,7 +70,7 @@ const readSetting = async (
 
 /**
  * 读取当前备份位置并组装备份目标；位置尚未配置完整（本地未选目录、
- * R2 缺凭据）时返回 null，自动备份据此暂停安排。
+ * 云备份缺凭据）时返回 null，自动备份据此暂停安排。
  */
 const resolveBackupTarget = async (
   native: NativeBridge,
@@ -79,6 +81,14 @@ const resolveBackupTarget = async (
   if (kind === "r2") {
     const config = await native.backupGetR2Config().catch(() => null);
     return isBackupR2Configured(config) ? { kind: "r2" } : null;
+  }
+  if (kind === "cos") {
+    const config = await native.backupGetCosConfig().catch(() => null);
+    return isBackupCosConfigured(config) ? { kind: "cos" } : null;
+  }
+  if (kind === "oss") {
+    const config = await native.backupGetOssConfig().catch(() => null);
+    return isBackupOssConfigured(config) ? { kind: "oss" } : null;
   }
   const dir = await readSetting(native, BACKUP_SETTINGS_CODES.targetDir);
   return dir ? { kind: "local", dir } : null;

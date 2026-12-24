@@ -1,7 +1,12 @@
 import type { AuxiliaryRequestOptions } from "../../shared/auxiliaryRequest";
 import type { ImageGenerationNativeApi } from "../../shared/imageGeneration";
 import type { HtmlPreviewDocument } from "../../shared/htmlPreview";
-import type { BackupR2Config, BackupTarget } from "../../shared/backupSchedule";
+import type {
+  BackupCosConfig,
+  BackupOssConfig,
+  BackupR2Config,
+  BackupTarget,
+} from "../../shared/backupSchedule";
 import type { MessageOrigin } from "../../preload/types/api";
 import type {
   ProxyProbeInput,
@@ -1779,9 +1784,9 @@ export type BackupPendingTask = {
   kind: string;
   /** 备份：正在生成的备份 id；删除：正在删除的备份 id */
   backupId: string;
-  /** 任务开始时的备份位置：local | r2 */
+  /** 任务开始时的备份位置：local | r2 | cos | oss */
   targetKind: string;
-  /** 本地备份目录（R2 为空） */
+  /** 本地备份目录（云端为空） */
   targetDir?: string | null;
   /** 任务开始时间（Unix 毫秒） */
   startedAtMs: number;
@@ -4377,6 +4382,18 @@ export type NativeBridge = ImageGenerationNativeApi & {
   backupSetR2Config: (config: BackupR2Config) => Promise<void>;
   /** 备份：测试 Cloudflare R2 连接（凭据与存储桶可用性） */
   backupTestR2Config: (config: BackupR2Config) => Promise<void>;
+  /** 备份：读取已保存的腾讯云 COS 配置 */
+  backupGetCosConfig: () => Promise<BackupCosConfig>;
+  /** 备份：保存腾讯云 COS 配置 */
+  backupSetCosConfig: (config: BackupCosConfig) => Promise<void>;
+  /** 备份：测试腾讯云 COS 连接 */
+  backupTestCosConfig: (config: BackupCosConfig) => Promise<void>;
+  /** 备份：读取已保存的阿里云 OSS 配置 */
+  backupGetOssConfig: () => Promise<BackupOssConfig>;
+  /** 备份：保存阿里云 OSS 配置 */
+  backupSetOssConfig: (config: BackupOssConfig) => Promise<void>;
+  /** 备份：测试阿里云 OSS 连接 */
+  backupTestOssConfig: (config: BackupOssConfig) => Promise<void>;
   /** 扫描本地数据分类的占用（daysList 为需要一并统计的天数档位，如 [7,15,30,90]） */
   scanCleanup: (daysList: number[]) => Promise<CleanupScanResult>;
   /** 删除选中的清理分类数据（maxAgeDays=0 表示删除分类目录下的全部内容） */

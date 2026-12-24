@@ -1,6 +1,8 @@
 import { ipcRenderer, type IpcRendererEvent } from "electron";
 import type {
+  BackupCosConfig,
   BackupCreateResult,
+  BackupOssConfig,
   BackupPendingTask,
   BackupPlan,
   BackupR2Config,
@@ -129,6 +131,30 @@ export const storageApi = {
   /** 备份：测试 Cloudflare R2 连接（凭据与存储桶可用性） */
   backupTestR2Config: (config: BackupR2Config): Promise<void> =>
     ipcRenderer.invoke("storage:backup-r2-test", config),
+
+  /** 备份：读取已保存的腾讯云 COS 配置 */
+  backupGetCosConfig: (): Promise<BackupCosConfig> =>
+    ipcRenderer.invoke("storage:backup-cos-get"),
+
+  /** 备份：保存腾讯云 COS 配置 */
+  backupSetCosConfig: (config: BackupCosConfig): Promise<void> =>
+    ipcRenderer.invoke("storage:backup-cos-set", config),
+
+  /** 备份：测试腾讯云 COS 连接 */
+  backupTestCosConfig: (config: BackupCosConfig): Promise<void> =>
+    ipcRenderer.invoke("storage:backup-cos-test", config),
+
+  /** 备份：读取已保存的阿里云 OSS 配置 */
+  backupGetOssConfig: (): Promise<BackupOssConfig> =>
+    ipcRenderer.invoke("storage:backup-oss-get"),
+
+  /** 备份：保存阿里云 OSS 配置 */
+  backupSetOssConfig: (config: BackupOssConfig): Promise<void> =>
+    ipcRenderer.invoke("storage:backup-oss-set", config),
+
+  /** 备份：测试阿里云 OSS 连接 */
+  backupTestOssConfig: (config: BackupOssConfig): Promise<void> =>
+    ipcRenderer.invoke("storage:backup-oss-test", config),
 
   /** 备份 / 恢复 / 删除任务的当前进度（读取 Rust 内存状态，供进度条轮询） */
   backupTaskProgress: (): Promise<BackupTaskProgress> =>

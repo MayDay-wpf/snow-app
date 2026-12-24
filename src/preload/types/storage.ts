@@ -3,6 +3,8 @@ export type StorageLocationKind = "checkpoint" | "upload";
 
 /** 自动备份计划与备份目标相关类型（定义在 shared，供主进程与界面共用）。 */
 export type {
+  BackupCosConfig,
+  BackupOssConfig,
   BackupR2Config,
   BackupScheduleMode,
   BackupScheduleRuntime,
@@ -162,9 +164,9 @@ export type BackupPendingTask = {
   kind: string;
   /** 备份：正在生成的备份 id；删除：正在删除的备份 id */
   backupId: string;
-  /** 任务开始时的备份位置：local | r2 */
+  /** 任务开始时的备份位置：local | r2 | cos | oss */
   targetKind: string;
-  /** 本地备份目录（R2 为空） */
+  /** 本地备份目录（云端为空） */
   targetDir?: string | null;
   /** 任务开始时间（Unix 毫秒） */
   startedAtMs: number;

@@ -178,7 +178,7 @@ const requiredExports = [
   "killProcessTree",
   // 内置浏览器 UA 对齐本机真实浏览器（读取 Chrome/Edge 版本号）
   "detectLocalBrowserVersion",
-  // 数据备份（本地目录 / Cloudflare R2：预估 / 创建 / 列表 / 恢复 / 删除 / 根目录 / 进度 / 中断任务续跑与放弃 / R2 配置）
+  // 数据备份（本地目录 / Cloudflare R2 / 腾讯云 COS / 阿里云 OSS：预估 / 创建 / 列表 / 恢复 / 删除 / 根目录 / 进度 / 中断任务续跑与放弃 / 云配置）
   "backupPlan",
   "backupCreate",
   "backupList",
@@ -193,6 +193,12 @@ const requiredExports = [
   "backupGetR2Config",
   "backupSetR2Config",
   "backupTestR2Config",
+  "backupGetCosConfig",
+  "backupSetCosConfig",
+  "backupTestCosConfig",
+  "backupGetOssConfig",
+  "backupSetOssConfig",
+  "backupTestOssConfig",
   // 插件 WebSocket 长连接（打开 / 发送 / 关闭 / 事件回调）
   "pluginWsOpen",
   "pluginWsSend",

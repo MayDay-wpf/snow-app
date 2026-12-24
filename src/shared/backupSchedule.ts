@@ -50,8 +50,8 @@ export const BACKUP_SETTINGS_CODES = {
   scheduleRuntimeName: "数据备份计划状态",
 } as const;
 
-/** 备份位置：local = 本地目录；r2 = Cloudflare R2。 */
-export type BackupTargetKind = "local" | "r2";
+/** 备份位置：local = 本地目录；r2 = Cloudflare R2；cos = 腾讯云 COS；oss = 阿里云 OSS。 */
+export type BackupTargetKind = "local" | "r2" | "cos" | "oss";
 
 /** 备份目标（与 Rust 侧 BackupTarget 一致）：本地目录需带 dir。 */
 export type BackupTarget = {
@@ -78,14 +78,49 @@ export type BackupR2Config = {
   prefix: string;
 };
 
+/** 腾讯云 COS 配置（读取与保存共用同一结构）。 */
+export type BackupCosConfig = {
+  region: string;
+  bucket: string;
+  accessKeyId: string;
+  secretAccessKey: string;
+  /** 存储桶内的路径前缀（可为空）。 */
+  prefix: string;
+  /** 自定义 Bucket 域名（可为空，留空使用官方默认域名）。 */
+  endpoint: string;
+};
+
+/** 阿里云 OSS 配置（字段与 COS 一致）。 */
+export type BackupOssConfig = BackupCosConfig;
+
 /** 把任意输入收敛成合法的备份位置，默认本地目录。 */
 export const normalizeBackupTargetKind = (value: unknown): BackupTargetKind =>
-  value === "r2" ? "r2" : "local";
+  value === "r2" || value === "cos" || value === "oss" ? value : "local";
 
 /** R2 配置是否完整（缺任一项都无法执行备份）。 */
 export const isBackupR2Configured = (config: BackupR2Config | null): boolean =>
   config !== null &&
   config.accountId !== "" &&
+  config.bucket !== "" &&
+  config.accessKeyId !== "" &&
+  config.secretAccessKey !== "";
+
+/** COS 配置是否完整（endpoint / prefix 可为空）。 */
+export const isBackupCosConfigured = (
+  config: BackupCosConfig | null,
+): boolean =>
+  config !== null &&
+  config.region !== "" &&
+  config.bucket !== "" &&
+  config.accessKeyId !== "" &&
+  config.secretAccessKey !== "";
+
+/** OSS 配置是否完整（endpoint / prefix 可为空）。 */
+export const isBackupOssConfigured = (
+  config: BackupOssConfig | null,
+): boolean =>
+  config !== null &&
+  config.region !== "" &&
   config.bucket !== "" &&
   config.accessKeyId !== "" &&
   config.secretAccessKey !== "";

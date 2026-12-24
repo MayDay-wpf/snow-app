@@ -23,6 +23,8 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
+  BackupCosConfig,
+  BackupOssConfig,
   BackupR2Config,
   BackupScheduleSettings,
   BackupScheduleState,
@@ -34,6 +36,8 @@ import {
   BACKUP_SETTINGS_CODES,
   DEFAULT_BACKUP_KEEP,
   DEFAULT_BACKUP_SCHEDULE,
+  isBackupCosConfigured,
+  isBackupOssConfigured,
   isBackupR2Configured,
   normalizeBackupKeep,
   normalizeBackupSchedule,
@@ -88,9 +92,10 @@ const BACKGROUND_TEXT: Record<
 };
 
 type BusyKind = "plan" | null;
-type R2BusyKind = "save" | "test" | null;
+/** 云存储保存 / 测试中的操作类型（R2 / COS / OSS 共用）。 */
+type CloudBusyKind = "save" | "test" | null;
 
-/** 弹出提示（R2 保存 / 测试、操作失败）。 */
+/** 弹出提示（云备份保存 / 测试、操作失败）。 */
 type ToastNotice = { message: string; tone: "success" | "error" };
 
 const EMPTY_R2_CONFIG: BackupR2Config = {
@@ -100,6 +105,16 @@ const EMPTY_R2_CONFIG: BackupR2Config = {
   secretAccessKey: "",
   prefix: "",
 };
+
+/** COS / OSS 空配置。 */
+const createEmptyCloudConfig = (): BackupCosConfig => ({
+  region: "",
+  bucket: "",
+  accessKeyId: "",
+  secretAccessKey: "",
+  prefix: "",
+  endpoint: "",
+});
 
 const formatTime = (timestampMs: number): string =>
   new Date(timestampMs).toLocaleString();
@@ -111,11 +126,187 @@ const readErrorMessage = (error: unknown): string =>
     "",
   );
 
+/** COS / OSS 表单文案（由调用处解析 i18n key）。 */
+type CloudBackupFormText = {
+  title: string;
+  info: string;
+  region: string;
+  regionPlaceholder: string;
+  bucket: string;
+  bucketPlaceholder: string;
+  accessKeyId: string;
+  secretAccessKey: string;
+  prefix: string;
+  prefixPlaceholder: string;
+  endpoint: string;
+  endpointPlaceholder: string;
+  endpointInfo: string;
+};
+
+/** COS / OSS 共用的凭据表单（结构与样式一致，仅文案不同）。 */
+function CloudBackupForm({
+  form,
+  busy,
+  disabled,
+  showSecret,
+  onToggleSecret,
+  onFieldChange,
+  onTest,
+  onSave,
+  text,
+}: {
+  form: BackupCosConfig;
+  busy: CloudBusyKind;
+  disabled: boolean;
+  showSecret: boolean;
+  onToggleSecret: () => void;
+  onFieldChange: (
+    field: keyof BackupCosConfig,
+  ) => (event: React.ChangeEvent<HTMLInputElement>) => void;
+  onTest: () => void;
+  onSave: () => void;
+  text: CloudBackupFormText;
+}): React.JSX.Element {
+  const { t } = useI18n();
+  return (
+    <div className="api-settings-form-section">
+      <div className="api-settings-form-section-header">
+        <span className="api-settings-form-section-title">
+          {text.title}
+          <ApiSettingsHintIcon hint={text.info} />
+        </span>
+      </div>
+      <div className="api-settings-form-grid">
+        <label className="api-settings-field">
+          <span>{text.region}</span>
+          <input
+            value={form.region}
+            onChange={onFieldChange("region")}
+            placeholder={text.regionPlaceholder}
+            autoComplete="off"
+            spellCheck={false}
+            disabled={disabled}
+          />
+        </label>
+        <label className="api-settings-field">
+          <span>{text.bucket}</span>
+          <input
+            value={form.bucket}
+            onChange={onFieldChange("bucket")}
+            placeholder={text.bucketPlaceholder}
+            autoComplete="off"
+            spellCheck={false}
+            disabled={disabled}
+          />
+        </label>
+        <label className="api-settings-field">
+          <span>{text.accessKeyId}</span>
+          <input
+            value={form.accessKeyId}
+            onChange={onFieldChange("accessKeyId")}
+            autoComplete="off"
+            spellCheck={false}
+            disabled={disabled}
+          />
+        </label>
+        <label className="api-settings-field">
+          <span>{text.secretAccessKey}</span>
+          <div className="api-settings-password-wrap">
+            <input
+              type={showSecret ? "text" : "password"}
+              value={form.secretAccessKey}
+              onChange={onFieldChange("secretAccessKey")}
+              autoComplete="new-password"
+              spellCheck={false}
+              disabled={disabled}
+            />
+            <button
+              type="button"
+              className="api-settings-password-toggle"
+              onClick={onToggleSecret}
+              disabled={disabled}
+              aria-label={text.secretAccessKey}
+              tabIndex={-1}
+            >
+              {showSecret ? <EyeOff size={14} /> : <Eye size={14} />}
+            </button>
+          </div>
+        </label>
+        <label className="api-settings-field wide">
+          <span>{text.prefix}</span>
+          <input
+            value={form.prefix}
+            onChange={onFieldChange("prefix")}
+            placeholder={text.prefixPlaceholder}
+            autoComplete="off"
+            spellCheck={false}
+            disabled={disabled}
+          />
+        </label>
+        <label className="api-settings-field wide">
+          <span>
+            {text.endpoint}
+            <ApiSettingsHintIcon hint={text.endpointInfo} />
+          </span>
+          <input
+            value={form.endpoint}
+            onChange={onFieldChange("endpoint")}
+            placeholder={text.endpointPlaceholder}
+            autoComplete="off"
+            spellCheck={false}
+            disabled={disabled}
+          />
+        </label>
+      </div>
+      <div className="api-settings-form-actions">
+        <button
+          type="button"
+          className="general-storage-action"
+          onClick={onTest}
+          disabled={disabled}
+        >
+          {busy === "test" ? (
+            <LoaderCircle
+              size={11}
+              strokeWidth={1.8}
+              className="tool-call-icon-spinning"
+              aria-hidden="true"
+            />
+          ) : (
+            <PlugZap size={11} strokeWidth={1.8} aria-hidden="true" />
+          )}
+          <span>
+            {t("settings.backupR2Test", { defaultValue: "Test connection" })}
+          </span>
+        </button>
+        <button
+          type="button"
+          className="general-storage-action"
+          onClick={onSave}
+          disabled={disabled}
+        >
+          {busy === "save" ? (
+            <LoaderCircle
+              size={11}
+              strokeWidth={1.8}
+              className="tool-call-icon-spinning"
+              aria-hidden="true"
+            />
+          ) : (
+            <Save size={11} strokeWidth={1.8} aria-hidden="true" />
+          )}
+          <span>{t("settings.backupR2Save", { defaultValue: "Save" })}</span>
+        </button>
+      </div>
+    </div>
+  );
+}
+
 /**
  * 数据备份设置区块（通用设置 → 存储与资源）。
  *
- * 备份位置（本地目录 / Cloudflare R2）、保留份数与自动备份计划保存在系统
- * 设置里；R2 凭据由 Rust 侧读写，可在界面切换明文查看。备份本身由 Rust 侧
+ * 备份位置（本地目录 / Cloudflare R2 / 腾讯云 COS / 阿里云 OSS）、保留份数与自动
+ * 备份计划保存在系统设置里；云存储凭据由 Rust 侧读写，可在界面切换明文查看。备份本身由 Rust 侧
  * 执行：SQLite 走 Online Backup API，资源文件按 8MB 内容寻址分块去重。
  * 手动备份 / 恢复 / 删除的任务状态在 backupTask 模块中，进度弹窗可切到后台，
  * 离开设置页也不会中断；备份与删除在应用退出后可继续或放弃。自动备份的计时
@@ -130,9 +321,22 @@ export function BackupSettingsSection(): React.JSX.Element {
   /** 已保存的 R2 配置（null 表示尚未读取） */
   const [r2Config, setR2Config] = useState<BackupR2Config | null>(null);
   const [r2Form, setR2Form] = useState<BackupR2Config>(EMPTY_R2_CONFIG);
-  const [r2Busy, setR2Busy] = useState<R2BusyKind>(null);
+  const [r2Busy, setR2Busy] = useState<CloudBusyKind>(null);
   const [toast, setToast] = useState<ToastNotice | null>(null);
   const [showR2Secret, setShowR2Secret] = useState(false);
+  /** 已保存的 COS / OSS 配置（null 表示尚未读取） */
+  const [cosConfig, setCosConfig] = useState<BackupCosConfig | null>(null);
+  const [cosForm, setCosForm] = useState<BackupCosConfig>(
+    createEmptyCloudConfig,
+  );
+  const [cosBusy, setCosBusy] = useState<CloudBusyKind>(null);
+  const [showCosSecret, setShowCosSecret] = useState(false);
+  const [ossConfig, setOssConfig] = useState<BackupOssConfig | null>(null);
+  const [ossForm, setOssForm] = useState<BackupOssConfig>(
+    createEmptyCloudConfig,
+  );
+  const [ossBusy, setOssBusy] = useState<CloudBusyKind>(null);
+  const [showOssSecret, setShowOssSecret] = useState(false);
   const [keep, setKeep] = useState(DEFAULT_BACKUP_KEEP);
   const [scheduleState, setScheduleState] =
     useState<BackupScheduleState | null>(null);
@@ -158,8 +362,14 @@ export function BackupSettingsSection(): React.JSX.Element {
     if (targetKind === "r2") {
       return isBackupR2Configured(r2Config) ? { kind: "r2" } : null;
     }
+    if (targetKind === "cos") {
+      return isBackupCosConfigured(cosConfig) ? { kind: "cos" } : null;
+    }
+    if (targetKind === "oss") {
+      return isBackupOssConfigured(ossConfig) ? { kind: "oss" } : null;
+    }
     return targetDir ? { kind: "local", dir: targetDir } : null;
-  }, [targetKind, targetDir, r2Config]);
+  }, [targetKind, targetDir, r2Config, cosConfig, ossConfig]);
 
   /** 事件回调里读取最新目标，避免订阅随目标变化重建。 */
   const targetRef = useRef<BackupTarget | null>(null);
@@ -169,6 +379,24 @@ export function BackupSettingsSection(): React.JSX.Element {
   }, [target]);
 
   const schedule = scheduleState?.settings ?? DEFAULT_BACKUP_SCHEDULE;
+
+  /** 云备份服务商名称（R2 / COS / OSS）。 */
+  const cloudProviderName = useCallback(
+    (kind: "r2" | "cos" | "oss"): string => {
+      if (kind === "cos") {
+        return t("settings.backupTargetCos", {
+          defaultValue: "Tencent Cloud COS",
+        });
+      }
+      if (kind === "oss") {
+        return t("settings.backupTargetOss", {
+          defaultValue: "Alibaba Cloud OSS",
+        });
+      }
+      return t("settings.backupTargetR2", { defaultValue: "Cloudflare R2" });
+    },
+    [t],
+  );
 
   const refreshList = useCallback(async (current: BackupTarget | null) => {
     if (!current) {
@@ -200,19 +428,28 @@ export function BackupSettingsSection(): React.JSX.Element {
     [t],
   );
 
-  // 读取已保存的备份位置、R2 配置、保留份数与自动备份计划。
+  // 读取已保存的备份位置、云存储配置（R2 / COS / OSS）、保留份数与自动备份计划。
   useEffect(() => {
     let cancelled = false;
     void (async () => {
       try {
-        const [savedKind, savedDir, savedKeep, savedR2, savedSchedule] =
-          await Promise.all([
-            window.snow.getSystemSettingValue(BACKUP_SETTINGS_CODES.targetKind),
-            window.snow.getSystemSettingValue(BACKUP_SETTINGS_CODES.targetDir),
-            window.snow.getSystemSettingValue(BACKUP_SETTINGS_CODES.keep),
-            window.snow.backupGetR2Config().catch(() => null),
-            window.snow.getBackupSchedule().catch(() => null),
-          ]);
+        const [
+          savedKind,
+          savedDir,
+          savedKeep,
+          savedR2,
+          savedCos,
+          savedOss,
+          savedSchedule,
+        ] = await Promise.all([
+          window.snow.getSystemSettingValue(BACKUP_SETTINGS_CODES.targetKind),
+          window.snow.getSystemSettingValue(BACKUP_SETTINGS_CODES.targetDir),
+          window.snow.getSystemSettingValue(BACKUP_SETTINGS_CODES.keep),
+          window.snow.backupGetR2Config().catch(() => null),
+          window.snow.backupGetCosConfig().catch(() => null),
+          window.snow.backupGetOssConfig().catch(() => null),
+          window.snow.getBackupSchedule().catch(() => null),
+        ]);
         if (cancelled) {
           return;
         }
@@ -223,6 +460,14 @@ export function BackupSettingsSection(): React.JSX.Element {
         if (savedR2) {
           setR2Config(savedR2);
           setR2Form(savedR2);
+        }
+        if (savedCos) {
+          setCosConfig(savedCos);
+          setCosForm(savedCos);
+        }
+        if (savedOss) {
+          setOssConfig(savedOss);
+          setOssForm(savedOss);
         }
         if (savedSchedule) {
           setScheduleState(savedSchedule);
@@ -321,6 +566,20 @@ export function BackupSettingsSection(): React.JSX.Element {
       setR2Form((current) => ({ ...current, [field]: value }));
     };
 
+  const updateCosField =
+    (field: keyof BackupCosConfig) =>
+    (event: React.ChangeEvent<HTMLInputElement>): void => {
+      const { value } = event.target;
+      setCosForm((current) => ({ ...current, [field]: value }));
+    };
+
+  const updateOssField =
+    (field: keyof BackupOssConfig) =>
+    (event: React.ChangeEvent<HTMLInputElement>): void => {
+      const { value } = event.target;
+      setOssForm((current) => ({ ...current, [field]: value }));
+    };
+
   const handleR2Save = async (): Promise<void> => {
     if (r2Busy) {
       return;
@@ -370,6 +629,120 @@ export function BackupSettingsSection(): React.JSX.Element {
       });
     } finally {
       setR2Busy(null);
+    }
+  };
+
+  const handleCosSave = async (): Promise<void> => {
+    if (cosBusy) {
+      return;
+    }
+    setCosBusy("save");
+    setToast(null);
+    try {
+      await window.snow.backupSetCosConfig(cosForm);
+      const saved = await window.snow.backupGetCosConfig();
+      setCosConfig(saved);
+      setCosForm(saved);
+      setToast({
+        tone: "success",
+        message: t("settings.backupCloudSaved", {
+          values: { provider: cloudProviderName("cos") },
+          defaultValue: "{{provider}} settings saved.",
+        }),
+      });
+      await rescheduleIfEnabled();
+    } catch (saveError) {
+      showError(saveError);
+    } finally {
+      setCosBusy(null);
+    }
+  };
+
+  const handleCosTest = async (): Promise<void> => {
+    if (cosBusy) {
+      return;
+    }
+    setCosBusy("test");
+    setToast(null);
+    try {
+      await window.snow.backupTestCosConfig(cosForm);
+      setToast({
+        tone: "success",
+        message: t("settings.backupCloudTestOk", {
+          values: { provider: cloudProviderName("cos") },
+          defaultValue: "Connected to {{provider}}.",
+        }),
+      });
+    } catch (testError) {
+      setToast({
+        tone: "error",
+        message: t("settings.backupCloudTestFailed", {
+          values: {
+            provider: cloudProviderName("cos"),
+            error: readErrorMessage(testError),
+          },
+          defaultValue: "{{provider}} connection failed: {{error}}",
+        }),
+      });
+    } finally {
+      setCosBusy(null);
+    }
+  };
+
+  const handleOssSave = async (): Promise<void> => {
+    if (ossBusy) {
+      return;
+    }
+    setOssBusy("save");
+    setToast(null);
+    try {
+      await window.snow.backupSetOssConfig(ossForm);
+      const saved = await window.snow.backupGetOssConfig();
+      setOssConfig(saved);
+      setOssForm(saved);
+      setToast({
+        tone: "success",
+        message: t("settings.backupCloudSaved", {
+          values: { provider: cloudProviderName("oss") },
+          defaultValue: "{{provider}} settings saved.",
+        }),
+      });
+      await rescheduleIfEnabled();
+    } catch (saveError) {
+      showError(saveError);
+    } finally {
+      setOssBusy(null);
+    }
+  };
+
+  const handleOssTest = async (): Promise<void> => {
+    if (ossBusy) {
+      return;
+    }
+    setOssBusy("test");
+    setToast(null);
+    try {
+      await window.snow.backupTestOssConfig(ossForm);
+      setToast({
+        tone: "success",
+        message: t("settings.backupCloudTestOk", {
+          values: { provider: cloudProviderName("oss") },
+          defaultValue: "Connected to {{provider}}.",
+        }),
+      });
+    } catch (testError) {
+      setToast({
+        tone: "error",
+        message: t("settings.backupCloudTestFailed", {
+          values: {
+            provider: cloudProviderName("oss"),
+            error: readErrorMessage(testError),
+          },
+          defaultValue: "{{provider}} connection failed: {{error}}",
+        }),
+      });
+    } finally {
+      setOssBusy(null);
     }
   };
 
@@ -447,14 +820,16 @@ export function BackupSettingsSection(): React.JSX.Element {
   const scheduleEnabled = schedule.mode !== "off" && target !== null;
   const scheduleStatus = ((): string => {
     if (!target) {
-      return targetKind === "r2"
-        ? t("settings.backupScheduleNeedR2", {
-            defaultValue:
-              "Save the Cloudflare R2 settings to enable automatic backups.",
-          })
-        : t("settings.backupScheduleNeedDir", {
-            defaultValue: "Choose a backup folder to enable automatic backups.",
-          });
+      if (targetKind !== "local") {
+        return t("settings.backupScheduleNeedCloud", {
+          values: { provider: cloudProviderName(targetKind) },
+          defaultValue:
+            "Save the {{provider}} settings to enable automatic backups.",
+        });
+      }
+      return t("settings.backupScheduleNeedDir", {
+        defaultValue: "Choose a backup folder to enable automatic backups.",
+      });
     }
     if (schedule.mode === "off") {
       return t("settings.backupScheduleOffInfo", {
@@ -711,7 +1086,7 @@ export function BackupSettingsSection(): React.JSX.Element {
             <ApiSettingsHintIcon
               hint={t("settings.backupInfo", {
                 defaultValue:
-                  "Back up app data to a local folder or Cloudflare R2. Blocks are content-addressed, so later backups only upload what changed.",
+                  "Back up app data to a local folder or a cloud bucket (R2 / COS / OSS). Blocks are content-addressed, so later backups only upload what changed.",
               })}
             />
           </span>
@@ -736,7 +1111,7 @@ export function BackupSettingsSection(): React.JSX.Element {
           <div className="api-settings-form-body">
             <div className="general-storage-row">
               <div className="general-storage-info">
-                {targetKind === "r2" ? (
+                {targetKind !== "local" ? (
                   <Cloud
                     size={14}
                     strokeWidth={1.8}
@@ -759,7 +1134,7 @@ export function BackupSettingsSection(): React.JSX.Element {
                     <ApiSettingsHintIcon
                       hint={t("settings.backupTargetKindInfo", {
                         defaultValue:
-                          "Back up to a local folder or a Cloudflare R2 bucket. Each location keeps its own backup list.",
+                          "Back up to a local folder or a cloud bucket (R2 / COS / OSS). Each location keeps its own backup list.",
                       })}
                     />
                   </span>
@@ -782,6 +1157,18 @@ export function BackupSettingsSection(): React.JSX.Element {
                           defaultValue: "Cloudflare R2",
                         }),
                       },
+                      {
+                        value: "cos",
+                        label: t("settings.backupTargetCos", {
+                          defaultValue: "Tencent Cloud COS",
+                        }),
+                      },
+                      {
+                        value: "oss",
+                        label: t("settings.backupTargetOss", {
+                          defaultValue: "Alibaba Cloud OSS",
+                        }),
+                      },
                     ]}
                     onChange={(value) => void handleTargetKindChange(value)}
                     disabled={isBusy}
@@ -793,7 +1180,7 @@ export function BackupSettingsSection(): React.JSX.Element {
               </div>
             </div>
 
-            {targetKind === "local" ? (
+            {targetKind === "local" && (
               <div className="general-storage-row">
                 <div className="general-storage-info">
                   <FolderCog
@@ -840,7 +1227,9 @@ export function BackupSettingsSection(): React.JSX.Element {
                   )}
                 </div>
               </div>
-            ) : (
+            )}
+
+            {targetKind === "r2" && (
               <div className="api-settings-form-section">
                 <div className="api-settings-form-section-header">
                   <span className="api-settings-form-section-title">
@@ -997,6 +1386,128 @@ export function BackupSettingsSection(): React.JSX.Element {
                   </button>
                 </div>
               </div>
+            )}
+
+            {targetKind === "cos" && (
+              <CloudBackupForm
+                form={cosForm}
+                busy={cosBusy}
+                disabled={cosBusy !== null || isBusy}
+                showSecret={showCosSecret}
+                onToggleSecret={() => setShowCosSecret((value) => !value)}
+                onFieldChange={updateCosField}
+                onTest={() => void handleCosTest()}
+                onSave={() => void handleCosSave()}
+                text={{
+                  title: t("settings.backupCosTitle", {
+                    defaultValue: "Tencent Cloud COS",
+                  }),
+                  info: t("settings.backupCosInfo", {
+                    defaultValue:
+                      "Create a COS bucket and an API key (SecretId / SecretKey) with read and write access in the Tencent Cloud console. Credentials are stored only in the local database.",
+                  }),
+                  region: t("settings.backupCosRegion", {
+                    defaultValue: "Region",
+                  }),
+                  regionPlaceholder: t("settings.backupCosRegionPlaceholder", {
+                    defaultValue: "e.g. ap-guangzhou",
+                  }),
+                  bucket: t("settings.backupCosBucket", {
+                    defaultValue: "Bucket",
+                  }),
+                  bucketPlaceholder: t("settings.backupCosBucketPlaceholder", {
+                    defaultValue: "e.g. snow-app-backup-1250000000",
+                  }),
+                  accessKeyId: t("settings.backupCosSecretId", {
+                    defaultValue: "SecretId",
+                  }),
+                  secretAccessKey: t("settings.backupCosSecretKey", {
+                    defaultValue: "SecretKey",
+                  }),
+                  prefix: t("settings.backupPrefix", {
+                    defaultValue: "Path prefix (optional)",
+                  }),
+                  prefixPlaceholder: t("settings.backupPrefixPlaceholder", {
+                    defaultValue:
+                      "e.g. laptop; backups go under <prefix>/snow-app-backup/",
+                  }),
+                  endpoint: t("settings.backupEndpoint", {
+                    defaultValue: "Bucket domain (optional)",
+                  }),
+                  endpointPlaceholder: t(
+                    "settings.backupEndpointPlaceholderCos",
+                    {
+                      defaultValue:
+                        "e.g. snow-app-backup-1250000000.cos.ap-guangzhou.myqcloud.com",
+                    },
+                  ),
+                  endpointInfo: t("settings.backupEndpointInfo", {
+                    defaultValue:
+                      "Leave empty to use the default endpoint. Enter a custom or internal domain bound to this bucket when the default is unavailable.",
+                  }),
+                }}
+              />
+            )}
+
+            {targetKind === "oss" && (
+              <CloudBackupForm
+                form={ossForm}
+                busy={ossBusy}
+                disabled={ossBusy !== null || isBusy}
+                showSecret={showOssSecret}
+                onToggleSecret={() => setShowOssSecret((value) => !value)}
+                onFieldChange={updateOssField}
+                onTest={() => void handleOssTest()}
+                onSave={() => void handleOssSave()}
+                text={{
+                  title: t("settings.backupOssTitle", {
+                    defaultValue: "Alibaba Cloud OSS",
+                  }),
+                  info: t("settings.backupOssInfo", {
+                    defaultValue:
+                      "Create an OSS bucket and an AccessKey pair with read and write access in the Alibaba Cloud console. For China mainland accounts activated after 2025-03-20, the default public domain is blocked; use a custom or internal bucket domain. Credentials are stored only in the local database.",
+                  }),
+                  region: t("settings.backupOssRegion", {
+                    defaultValue: "Region",
+                  }),
+                  regionPlaceholder: t("settings.backupOssRegionPlaceholder", {
+                    defaultValue: "e.g. cn-hangzhou",
+                  }),
+                  bucket: t("settings.backupOssBucket", {
+                    defaultValue: "Bucket",
+                  }),
+                  bucketPlaceholder: t("settings.backupOssBucketPlaceholder", {
+                    defaultValue: "e.g. snow-app-backup",
+                  }),
+                  accessKeyId: t("settings.backupOssAccessKeyId", {
+                    defaultValue: "AccessKey ID",
+                  }),
+                  secretAccessKey: t("settings.backupOssAccessKeySecret", {
+                    defaultValue: "AccessKey Secret",
+                  }),
+                  prefix: t("settings.backupPrefix", {
+                    defaultValue: "Path prefix (optional)",
+                  }),
+                  prefixPlaceholder: t("settings.backupPrefixPlaceholder", {
+                    defaultValue:
+                      "e.g. laptop; backups go under <prefix>/snow-app-backup/",
+                  }),
+                  endpoint: t("settings.backupEndpoint", {
+                    defaultValue: "Bucket domain (optional)",
+                  }),
+                  endpointPlaceholder: t(
+                    "settings.backupEndpointPlaceholderOss",
+                    {
+                      defaultValue:
+                        "e.g. snow-app-backup.s3.oss-cn-hangzhou.aliyuncs.com",
+                    },
+                  ),
+                  endpointInfo: t("settings.backupEndpointInfo", {
+                    defaultValue:
+                      "Leave empty to use the default endpoint. Enter a custom or internal domain bound to this bucket when the default is unavailable.",
+                  }),
+                }}
+              />
             )}
 
             <div className="general-storage-row">

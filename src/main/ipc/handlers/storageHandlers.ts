@@ -22,6 +22,8 @@ import type {
 } from "../../native/types";
 
 import type {
+  BackupCosConfig,
+  BackupOssConfig,
   BackupR2Config,
   BackupScheduleState,
   BackupTarget,
@@ -73,14 +75,14 @@ const requireBackupDirectory = (value: unknown): string => {
   return value.trim();
 };
 
-/** 备份目标：local 必须带非空目录；r2 使用 Rust 侧已保存的配置 */
+/** 备份目标：local 必须带非空目录；云备份使用 Rust 侧已保存的配置 */
 const requireBackupTarget = (value: unknown): BackupTarget => {
   const record =
     value !== null && typeof value === "object"
       ? (value as Record<string, unknown>)
       : {};
-  if (record.kind === "r2") {
-    return { kind: "r2" };
+  if (record.kind === "r2" || record.kind === "cos" || record.kind === "oss") {
+    return { kind: record.kind };
   }
   if (record.kind !== "local") {
     throw new Error("Invalid backup target");
@@ -102,6 +104,42 @@ const requireR2Config = (value: unknown): BackupR2Config => {
     accessKeyId: text(record.accessKeyId),
     secretAccessKey: text(record.secretAccessKey),
     prefix: text(record.prefix),
+  };
+};
+
+/** COS 配置表单：字段统一收敛为字符串，校验交给 Rust 侧 */
+const requireCosConfig = (value: unknown): BackupCosConfig => {
+  const record =
+    value !== null && typeof value === "object"
+      ? (value as Record<string, unknown>)
+      : {};
+  const text = (field: unknown): string =>
+    typeof field === "string" ? field.trim() : "";
+  return {
+    region: text(record.region),
+    bucket: text(record.bucket),
+    accessKeyId: text(record.accessKeyId),
+    secretAccessKey: text(record.secretAccessKey),
+    prefix: text(record.prefix),
+    endpoint: text(record.endpoint),
+  };
+};
+
+/** OSS 配置表单：字段与 COS 一致，校验交给 Rust 侧 */
+const requireOssConfig = (value: unknown): BackupOssConfig => {
+  const record =
+    value !== null && typeof value === "object"
+      ? (value as Record<string, unknown>)
+      : {};
+  const text = (field: unknown): string =>
+    typeof field === "string" ? field.trim() : "";
+  return {
+    region: text(record.region),
+    bucket: text(record.bucket),
+    accessKeyId: text(record.accessKeyId),
+    secretAccessKey: text(record.secretAccessKey),
+    prefix: text(record.prefix),
+    endpoint: text(record.endpoint),
   };
 };
 
@@ -364,6 +402,38 @@ export const registerStorageHandlers = (native: NativeBridge): void => {
     "storage:backup-r2-test",
     async (_event, config: unknown): Promise<void> =>
       native.backupTestR2Config(requireR2Config(config)),
+  );
+
+  ipcMain.handle("storage:backup-cos-get", async (): Promise<BackupCosConfig> =>
+    native.backupGetCosConfig(),
+  );
+
+  ipcMain.handle(
+    "storage:backup-cos-set",
+    async (_event, config: unknown): Promise<void> =>
+      native.backupSetCosConfig(requireCosConfig(config)),
+  );
+
+  ipcMain.handle(
+    "storage:backup-cos-test",
+    async (_event, config: unknown): Promise<void> =>
+      native.backupTestCosConfig(requireCosConfig(config)),
+  );
+
+  ipcMain.handle("storage:backup-oss-get", async (): Promise<BackupOssConfig> =>
+    native.backupGetOssConfig(),
+  );
+
+  ipcMain.handle(
+    "storage:backup-oss-set",
+    async (_event, config: unknown): Promise<void> =>
+      native.backupSetOssConfig(requireOssConfig(config)),
+  );
+
+  ipcMain.handle(
+    "storage:backup-oss-test",
+    async (_event, config: unknown): Promise<void> =>
+      native.backupTestOssConfig(requireOssConfig(config)),
   );
 
   ipcMain.handle(
