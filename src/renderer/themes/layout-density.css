@@ -721,6 +721,48 @@
   padding: 5px 7px;
 }
 
+/* 左右有绝对定位图标或按钮的输入框：内边距是给它们预留的位置，紧凑时必须保留，
+   否则文字会压到图标下面 */
+:root[data-density="compact"]
+  .api-settings-field
+  .api-model-combobox
+  .api-model-combobox-input-wrap
+  > input:not([type="checkbox"]):not([type="range"]) {
+  padding-left: 30px;
+  padding-right: 30px;
+}
+
+:root[data-density="compact"]
+  .api-settings-field
+  .api-settings-password-wrap
+  input:not([type="checkbox"]):not([type="range"]) {
+  padding-right: 30px;
+}
+
+:root[data-density="compact"]
+  .api-settings-field
+  .api-token-preset-input
+  .api-token-preset-input-wrap
+  > input:not([type="checkbox"]):not([type="range"]) {
+  padding-right: 30px;
+}
+
+/* 跟随模型时箭头左侧还有说明文字，留白需要更宽 */
+:root[data-density="compact"]
+  .api-settings-field
+  .api-token-preset-input.has-follow
+  .api-token-preset-input-wrap
+  > input:not([type="checkbox"]):not([type="range"]) {
+  padding-right: 108px;
+}
+
+:root[data-density="compact"]
+  .api-settings-field
+  .terminal-combobox-input-wrap
+  > input:not([type="checkbox"]):not([type="range"]) {
+  padding-right: 32px;
+}
+
 :root[data-density="compact"] .api-settings-action-btn,
 :root[data-density="compact"] .api-settings-form-btn {
   gap: 6px;
