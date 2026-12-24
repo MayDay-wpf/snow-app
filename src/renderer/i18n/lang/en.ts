@@ -8657,6 +8657,7 @@ export const en = {
   "sidebar.globalRunningAttention": "Needs approval",
   "sidebar.globalRunningStreaming": "Running in background",
   "sidebar.globalRunningCompleted": "Just finished",
+  "sidebar.resizeRunningSection": "Drag to resize the running list; double-click to reset",
   "sidebar.sessionsOfProject": "Chats · {{name}}",
   "sidebar.sessionGroupToday": "Today",
   "sidebar.sessionGroupEarlier": "Earlier",
