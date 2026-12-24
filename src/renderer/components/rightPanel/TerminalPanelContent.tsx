@@ -43,6 +43,7 @@ import {
   pushTerminalLines,
   type TerminalInsertTextPayload,
 } from "./terminal/terminalMonitor";
+import { resolveTerminalLinkPath } from "./terminal/terminalRevealPath";
 
 export type TerminalPanelContentProps = {
   tabId: string;
@@ -446,6 +447,26 @@ export const TerminalPanelContent = ({
       lineHeight: settings.lineHeight,
       cursorBlink: true,
       theme: getTerminalTheme(),
+      // OSC 8 路径链接（如 dotnet publish 输出的路径）：左键单击打开所在目录。
+      linkHandler: {
+        allowNonHttpProtocols: true,
+        activate: (event, text) => {
+          // xterm 对左右键都会触发 activate，只响应左键单击。
+          if (event.button !== 0) {
+            return;
+          }
+          if (/^https?:\/\//i.test(text)) {
+            onOpenLinkRef.current?.(text);
+            return;
+          }
+          const localPath = resolveTerminalLinkPath(text);
+          if (localPath) {
+            void window.snow.showItemInFolder(localPath).catch(() => {
+              // 路径不存在或文件管理器不可用时静默忽略。
+            });
+          }
+        },
+      },
     });
 
     const fit = new FitAddon();
