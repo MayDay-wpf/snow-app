@@ -466,8 +466,7 @@ export const useToolAuthorization = (ctx: ConversationContextValue) => {
         sessionKey ?? ctx.activeSessionKeyRef.current ?? PENDING_SESSION_KEY;
       applyGoalModeTokenBudget(budget, isActiveSessionKey(key));
       // Per-conversation override: the current session keeps its own budget so
-      // switching chats restores the right one. 只改内存态，随下一次发送落库，
-      // 全局默认值不受影响（其他/新建会话不继承本会话的预算）。
+      // switching chats restores the right one.
       let ref = ctx.sessionsRefData.current.get(key);
       if (!ref) {
         // A fresh new chat has no session ref yet; create one so the
@@ -477,6 +476,20 @@ export const useToolAuthorization = (ctx: ConversationContextValue) => {
       }
       if (ref) {
         ref.goalModeTokenBudget = budget;
+      }
+      // 立即落库：Goal 自动续跑不经过发送流程，只改内存会让运行中的会话
+      // 继续按库里的旧预算生成系统提示词。
+      if (ref && !isPendingSessionKey(key)) {
+        void window.snow
+          .setConversationModes(
+            key,
+            ref.goalMode,
+            ref.worktreeMode,
+            ref.workflowMode,
+            budget,
+            ref.swarmMode,
+          )
+          .catch(() => undefined);
       }
     },
     [

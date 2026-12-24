@@ -47,7 +47,7 @@ export type GoalContinuationDecision =
 
 const buildBudgetLine = (budgetTokens: number, usedTokens: number): string => {
   if (budgetTokens <= 0) {
-    return "Token budget: unlimited.";
+    return "Token budget: unlimited — do not estimate or report a budget percentage.";
   }
   const remaining = Math.max(budgetTokens - usedTokens, 0);
   return `Token budget: about ${usedTokens} of ${budgetTokens} tokens consumed (${remaining} remaining). Start wrapping up near the limit instead of being cut off mid-step.`;

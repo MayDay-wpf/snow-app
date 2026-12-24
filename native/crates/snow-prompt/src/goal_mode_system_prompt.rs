@@ -41,7 +41,10 @@ pub fn build_goal_mode_system_prompt(
 
 fn get_budget_section(token_budget: i64) -> String {
     if token_budget <= 0 {
-        return String::new();
+        return "\n\n## Token Budget\n\n\
+                This goal has no token budget limit (unlimited). \
+                Do not estimate, track, or report budget percentages."
+            .to_string();
     }
     format!(
         "\n\n## Token Budget\n\n\

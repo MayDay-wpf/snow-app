@@ -1,7 +1,11 @@
-import { Brain, CircleArrowUp, Clock3, Puzzle, StickyNote } from "lucide-react";
+import { CircleArrowUp } from "lucide-react";
 
 import { useI18n } from "../../../../i18n";
 import { formatBadgeCount } from "../../../../utils/formatBadgeCount";
+import { AnimatedMemoIcon } from "../../../icons/AnimatedMemoIcon";
+import { AnimatedPluginsIcon } from "../../../icons/AnimatedPluginsIcon";
+import { AnimatedProjectMemoryIcon } from "../../../icons/AnimatedProjectMemoryIcon";
+import { AnimatedScheduledTasksIcon } from "../../../icons/AnimatedScheduledTasksIcon";
 import type { FeaturePageView } from "../../../featurePages";
 import type { MainContentView } from "../../../mainContent/types";
 import "./workspaceSidebar.css";
@@ -43,25 +47,49 @@ export function SidebarToolDock({
       view: "memo",
       label: t("sidebar.toolDockMemo"),
       count: normalizeCount(pendingMemoCount),
-      icon: <StickyNote size={16} aria-hidden="true" />,
+      icon: (
+        <AnimatedMemoIcon
+          size={16}
+          strokeWidth={1.8}
+          hoverScope=".ws-tool-dock-item"
+        />
+      ),
     },
     {
       view: "memory",
       label: t("sidebar.toolDockMemory"),
       count: normalizeCount(memoryCount),
-      icon: <Brain size={16} aria-hidden="true" />,
+      icon: (
+        <AnimatedProjectMemoryIcon
+          size={16}
+          strokeWidth={1.8}
+          hoverScope=".ws-tool-dock-item"
+        />
+      ),
     },
     {
       view: "scheduled-tasks",
       label: t("sidebar.toolDockTasks"),
       count: normalizeCount(activeScheduledTaskCount),
-      icon: <Clock3 size={16} aria-hidden="true" />,
+      icon: (
+        <AnimatedScheduledTasksIcon
+          size={16}
+          strokeWidth={1.8}
+          hoverScope=".ws-tool-dock-item"
+        />
+      ),
     },
     {
       view: "plugins",
       label: t("sidebar.toolDockPlugins"),
       count: normalizeCount(enabledPluginCount),
-      icon: <Puzzle size={16} aria-hidden="true" />,
+      icon: (
+        <AnimatedPluginsIcon
+          size={16}
+          strokeWidth={1.8}
+          hoverScope=".ws-tool-dock-item"
+        />
+      ),
       showUpdate: normalizeCount(pluginUpdateCount) > 0,
     },
   ];
