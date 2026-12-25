@@ -8147,6 +8147,7 @@ export const zhTW = {
   "sidebar.globalRunningAttention": "待人工確認",
   "sidebar.globalRunningStreaming": "背景執行中",
   "sidebar.globalRunningCompleted": "剛完成",
+  "sidebar.resizeRunningSection": "拖曳調整執行中清單高度，雙擊恢復預設",
   "sidebar.sessionsOfProject": "會話 · {{name}}",
   "sidebar.sessionGroupToday": "今天",
   "sidebar.sessionGroupEarlier": "更早",

@@ -413,6 +413,23 @@
   padding: 1px 0;
 }
 
+/* 运行中列表与会话区之间的分隔条：外观复用 .h-resizer（styles.css），
+   负外边距抵消区块内边距，让分隔线撑到侧栏两侧 */
+.ws-running-resizer {
+  margin: 0 -4px 0 -8px;
+}
+
+:root[data-density="compact"] .ws-running-resizer {
+  margin-left: -6px;
+}
+
+/* 拖动运行中分隔条期间：全局保持抓取指针并禁止选中，避免划过列表时选中文字 */
+body.is-ws-running-resizing,
+body.is-ws-running-resizing * {
+  cursor: grabbing !important;
+  user-select: none;
+}
+
 .ws-running-item {
   display: flex;
   flex-direction: column;

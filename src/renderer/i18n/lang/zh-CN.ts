@@ -8136,6 +8136,7 @@ export const zhCN = {
   "sidebar.globalRunningAttention": "待人工确认",
   "sidebar.globalRunningStreaming": "后台执行中",
   "sidebar.globalRunningCompleted": "刚完成",
+  "sidebar.resizeRunningSection": "拖动调整运行中列表高度，双击恢复默认",
   "sidebar.sessionsOfProject": "会话 · {{name}}",
   "sidebar.sessionGroupToday": "今天",
   "sidebar.sessionGroupEarlier": "更早",

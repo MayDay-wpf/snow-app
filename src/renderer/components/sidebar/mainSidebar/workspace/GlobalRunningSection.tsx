@@ -1,5 +1,12 @@
-import { ChevronRight } from "lucide-react";
-import { useMemo, useRef } from "react";
+import { ChevronRight, MoveVertical } from "lucide-react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import type { ChatConversationRecord } from "../../../../../preload";
 import { useI18n } from "../../../../i18n";
@@ -37,6 +44,50 @@ type RunningEntry = {
 
 /** 空列表常量：避免无子层时每次渲染新建数组。 */
 const EMPTY_CONVERSATIONS: ChatConversationRecord[] = [];
+
+/** 拖动分隔条后运行中列表固定高度的持久化键；从未拖动过（或双击复位后）不存在。 */
+const RUNNING_LIST_HEIGHT_STORAGE_KEY = "ws-sidebar-running-list-height";
+/** 固定高度时列表的最小高度（px）：至少露出一条运行中会话。 */
+const MIN_RUNNING_LIST_HEIGHT = 48;
+/** 拖动时至少给下方会话区保留的高度（px）：分区标题加约三行会话。 */
+const MIN_CHATS_SECTION_HEIGHT = 120;
+/** 拖动位移小于该值（px）时视为单击：不改变列表高度，也不覆盖已保存的高度。 */
+const DRAG_THRESHOLD = 4;
+
+/** 解析计算样式中的长度；auto 等非像素值按 0 处理。 */
+const parseCssLength = (value: string): number => {
+  const parsed = Number.parseFloat(value);
+  return Number.isFinite(parsed) ? parsed : 0;
+};
+
+/** 读取上次拖动保存的列表高度；没有或非法时返回 null（保持内容自适应）。 */
+const readStoredRunningListHeight = (): number | null => {
+  try {
+    const raw = window.localStorage.getItem(RUNNING_LIST_HEIGHT_STORAGE_KEY);
+    const parsed = raw === null ? Number.NaN : Number.parseFloat(raw);
+    return Number.isFinite(parsed) && parsed >= MIN_RUNNING_LIST_HEIGHT
+      ? Math.round(parsed)
+      : null;
+  } catch {
+    return null;
+  }
+};
+
+/** 保存列表高度；传 null 表示恢复默认，移除持久化记录。存储不可用时忽略。 */
+const writeStoredRunningListHeight = (height: number | null): void => {
+  try {
+    if (height === null) {
+      window.localStorage.removeItem(RUNNING_LIST_HEIGHT_STORAGE_KEY);
+    } else {
+      window.localStorage.setItem(
+        RUNNING_LIST_HEIGHT_STORAGE_KEY,
+        String(Math.round(height)),
+      );
+    }
+  } catch {
+    // 存储不可用时忽略：高度在当前会话内仍然生效
+  }
+};
 
 const priorityOf = (notification: CrossProjectNotification): number => {
   if (notification.isAttentionRequired) {
@@ -160,6 +211,192 @@ export function GlobalRunningSection({
     runningConversationIds,
   });
 
+  const sectionRef = useRef<HTMLDivElement | null>(null);
+  const listRef = useRef<HTMLDivElement | null>(null);
+  const resizerRef = useRef<HTMLDivElement | null>(null);
+  // 进行中的拖拽的收尾函数：组件卸载时兜底清理全局监听
+  const resizeCleanupRef = useRef<(() => void) | null>(null);
+  // 用户拖出来的列表高度；null 表示从未拖动，列表按内容自适应并沿用样式里的 max-height
+  const [desiredListHeight, setDesiredListHeight] = useState<number | null>(
+    readStoredRunningListHeight,
+  );
+  // 当前窗口下允许的最大列表高度：侧栏可用空间减去会话区最低保留高度
+  const [maxListHeight, setMaxListHeight] = useState(Number.POSITIVE_INFINITY);
+
+  /**
+   * 列表高度上限：从列表顶边到父容器内容底边的空间，去掉分隔条占位与会话区
+   * 及其后兄弟元素（工具坞、页脚）占用的空间，并给会话区保留最小高度。
+   * 基准取父容器而不是会话区底边：空间不足时会话区被 min-height 压缩，底边
+   * 随列表当前高度平移，以它为基准会让上限跟着当前高度走，列表每轮只收缩一点。
+   */
+  const measureMaxListHeight = useCallback((): number => {
+    const list = listRef.current;
+    const resizer = resizerRef.current;
+    const container = sectionRef.current?.parentElement;
+    const chatsSection = sectionRef.current?.nextElementSibling;
+    if (
+      !list ||
+      !resizer ||
+      !container ||
+      !(chatsSection instanceof HTMLElement)
+    ) {
+      return MIN_RUNNING_LIST_HEIGHT;
+    }
+    const listRect = list.getBoundingClientRect();
+    const resizerRect = resizer.getBoundingClientRect();
+    // 列表底边到分隔条顶边是区块的 gap，分隔条整体占位 = gap + 自身高度
+    const resizerSpace =
+      resizerRect.height + Math.max(0, resizerRect.top - listRect.bottom);
+    const containerStyle = getComputedStyle(container);
+    const contentBottom =
+      container.getBoundingClientRect().bottom -
+      parseCssLength(containerStyle.paddingBottom) -
+      parseCssLength(containerStyle.borderBottomWidth);
+    // 会话区随剩余空间伸缩，只计它的上下外边距；它之后的兄弟元素不随列表伸缩，
+    // 逐个累加外边距与外高。父容器是纵向 flex 容器，外边距互不折叠。
+    const chatsStyle = getComputedStyle(chatsSection);
+    let trailingSpace =
+      parseCssLength(chatsStyle.marginTop) +
+      parseCssLength(chatsStyle.marginBottom);
+    for (
+      let node = chatsSection.nextElementSibling;
+      node;
+      node = node.nextElementSibling
+    ) {
+      const nodeStyle = getComputedStyle(node);
+      trailingSpace +=
+        node.getBoundingClientRect().height +
+        parseCssLength(nodeStyle.marginTop) +
+        parseCssLength(nodeStyle.marginBottom);
+    }
+    const available =
+      contentBottom -
+      listRect.top -
+      resizerSpace -
+      trailingSpace -
+      MIN_CHATS_SECTION_HEIGHT;
+    return Math.max(MIN_RUNNING_LIST_HEIGHT, Math.round(available));
+  }, []);
+
+  const isListHeightFixed = desiredListHeight !== null;
+  // 没有运行中任务时组件不渲染 DOM；任务出现后要重新测量上限并注册监听
+  const hasRunningDom = entries.length > 0;
+
+  // 侧栏可用空间变化（窗口缩放、上方区块折叠）后重新计算上限，固定高度只按当前
+  // 空间收敛、不改写持久化值，空间恢复后仍回到用户拖出来的高度。
+  useLayoutEffect(() => {
+    if (!isListHeightFixed) {
+      return undefined;
+    }
+    const container = sectionRef.current?.parentElement;
+    const chatsSection = sectionRef.current?.nextElementSibling;
+    if (!container || !(chatsSection instanceof HTMLElement)) {
+      return undefined;
+    }
+    const syncMaxListHeight = (): void => {
+      setMaxListHeight((prev) => {
+        const next = measureMaxListHeight();
+        return next === prev ? prev : next;
+      });
+    };
+    syncMaxListHeight();
+    const observer = new ResizeObserver(syncMaxListHeight);
+    observer.observe(container);
+    observer.observe(chatsSection);
+    return () => observer.disconnect();
+  }, [hasRunningDom, isListHeightFixed, measureMaxListHeight]);
+
+  useEffect(
+    () => () => {
+      resizeCleanupRef.current?.();
+    },
+    [],
+  );
+
+  /** 实际生效的列表高度：null 表示不固定，沿用默认的内容自适应与 max-height。 */
+  const listHeight =
+    desiredListHeight === null
+      ? null
+      : Math.min(
+          Math.max(desiredListHeight, MIN_RUNNING_LIST_HEIGHT),
+          maxListHeight,
+        );
+
+  const resizeLabel = t("sidebar.resizeRunningSection", {
+    defaultValue: "Drag to resize the running list; double-click to reset",
+  });
+
+  /** 按住分隔条拖动：分隔条跟随指针，列表高度按指针纵向位移变化，会话区随之伸缩。 */
+  const startResize = useCallback(
+    (event: React.PointerEvent<HTMLDivElement>): void => {
+      const list = listRef.current;
+      if (event.button !== 0 || !list || resizeCleanupRef.current) {
+        return;
+      }
+      event.preventDefault();
+
+      const pointerId = event.pointerId;
+      const startClientY = event.clientY;
+      const startHeight = list.getBoundingClientRect().height;
+      const upperBound = measureMaxListHeight();
+      let latestHeight = startHeight;
+      let moved = false;
+
+      const handlePointerMove = (pointerEvent: PointerEvent): void => {
+        if (pointerEvent.pointerId !== pointerId) {
+          return;
+        }
+        const deltaY = pointerEvent.clientY - startClientY;
+        // 未超过位移阈值时视为单击：不改高度，收尾时也不写入存储
+        if (!moved && Math.abs(deltaY) < DRAG_THRESHOLD) {
+          return;
+        }
+        moved = true;
+        const next = startHeight + deltaY;
+        latestHeight = Math.round(
+          Math.min(Math.max(next, MIN_RUNNING_LIST_HEIGHT), upperBound),
+        );
+        setDesiredListHeight(latestHeight);
+      };
+      const handlePointerUp = (pointerEvent: PointerEvent): void => {
+        if (pointerEvent.pointerId === pointerId) {
+          cleanup();
+        }
+      };
+      const handlePointerCancel = (pointerEvent: PointerEvent): void => {
+        if (pointerEvent.pointerId === pointerId) {
+          cleanup();
+        }
+      };
+      const cleanup = (): void => {
+        document.removeEventListener("pointermove", handlePointerMove);
+        document.removeEventListener("pointerup", handlePointerUp);
+        document.removeEventListener("pointercancel", handlePointerCancel);
+        window.removeEventListener("blur", cleanup);
+        document.body.classList.remove("is-ws-running-resizing");
+        resizeCleanupRef.current = null;
+        // 只有真正拖动过才持久化
+        if (moved) {
+          writeStoredRunningListHeight(latestHeight);
+        }
+      };
+
+      resizeCleanupRef.current = cleanup;
+      document.body.classList.add("is-ws-running-resizing");
+      document.addEventListener("pointermove", handlePointerMove);
+      document.addEventListener("pointerup", handlePointerUp);
+      document.addEventListener("pointercancel", handlePointerCancel);
+      window.addEventListener("blur", cleanup);
+    },
+    [measureMaxListHeight],
+  );
+
+  /** 双击分隔条：恢复默认（内容自适应、沿用样式里的 max-height），并清除持久化记录。 */
+  const resetResize = useCallback((): void => {
+    setDesiredListHeight(null);
+    writeStoredRunningListHeight(null);
+  }, []);
+
   if (entries.length === 0) {
     return null;
   }
@@ -167,14 +404,26 @@ export function GlobalRunningSection({
   const now = new Date();
 
   return (
-    <div className="ws-running">
+    <div className="ws-running" ref={sectionRef}>
       <div className="ws-running-header">
         <span className="ws-running-heading">{t("sidebar.globalRunning")}</span>
         <span className="ws-running-count">
           {entries.length > 99 ? "99+" : entries.length}
         </span>
       </div>
-      <div className="ws-running-list">
+      <div
+        className="ws-running-list"
+        ref={listRef}
+        style={
+          listHeight === null
+            ? undefined
+            : {
+                flexShrink: 0,
+                height: `${listHeight}px`,
+                maxHeight: "none",
+              }
+        }
+      >
         {entries.map(({ group, notification }) => {
           const conversation = notification.conversation;
           const conversationId = conversation.conversationId;
@@ -317,6 +566,19 @@ export function GlobalRunningSection({
             </div>
           );
         })}
+      </div>
+      {/* 运行中列表与会话区之间的分隔条：外观复用 Git 面板的 .h-resizer */}
+      <div
+        className="h-resizer ws-running-resizer"
+        ref={resizerRef}
+        role="separator"
+        aria-orientation="horizontal"
+        aria-label={resizeLabel}
+        title={resizeLabel}
+        onDoubleClick={resetResize}
+        onPointerDown={startResize}
+      >
+        <MoveVertical className="h-resizer-icon" size={12} />
       </div>
     </div>
   );
