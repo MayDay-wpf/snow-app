@@ -8,6 +8,7 @@ import {
   sparklePath,
 } from "./pixelArt";
 import type { PixelArtMap, PixelCell, PixelLogoProps } from "./pixelArt";
+import { SpringFestivalLayer } from "./SpringFestivalLayer";
 
 const SNOWMAN_MAP: PixelArtMap = [
   "..WWW..",
@@ -602,6 +603,12 @@ export const SnowPixelLogo = ({
           </g>
         </g>
       </g>
+      <SpringFestivalLayer
+        widthPx={widthPx}
+        heightPx={heightPx}
+        pixelSize={pixelSize}
+        variant="snow"
+      />
       {cells.map((cell) => (
         <rect
           key={cell.key}

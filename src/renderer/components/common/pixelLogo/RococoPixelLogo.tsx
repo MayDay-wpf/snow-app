@@ -9,6 +9,7 @@ import {
   sparklePath,
 } from "./pixelArt";
 import type { PixelArtMap, PixelCell, PixelLogoProps } from "./pixelArt";
+import { SpringFestivalLayer } from "./SpringFestivalLayer";
 
 type RococoPixelLogoProps = PixelLogoProps & {
   isDark: boolean;
@@ -1090,6 +1091,13 @@ export const RococoPixelLogo = ({
           ))}
         </g>
       </g>
+      <SpringFestivalLayer
+        widthPx={widthPx}
+        heightPx={heightPx}
+        pixelSize={pixelSize}
+        variant="rococo"
+        isDark={isDark}
+      />
       {cells.map((cell) => (
         <rect
           key={cell.key}

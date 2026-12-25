@@ -12467,6 +12467,97 @@ body.is-panel-resizing * {
   }
 }
 
+.pixel-logo-festival {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    opacity 0.45s ease,
+    visibility 0s linear 0.45s;
+}
+
+.pixel-logo.is-frozen .pixel-logo-festival,
+.pixel-logo.is-alive .pixel-logo-festival {
+  opacity: 1;
+  visibility: visible;
+  transition:
+    opacity 0.45s ease 0.18s,
+    visibility 0s linear 0.18s;
+}
+
+.pixel-logo-festival-sway {
+  transform-box: fill-box;
+  transform-origin: 50% 0;
+  animation: pixel-logo-festival-sway 4.6s ease-in-out infinite alternate;
+}
+
+@keyframes pixel-logo-festival-sway {
+  from {
+    transform: rotate(-2.4deg);
+  }
+  to {
+    transform: rotate(2.4deg);
+  }
+}
+
+.pixel-logo-festival-drift {
+  transform-box: fill-box;
+  transform-origin: 50% 50%;
+  animation: pixel-logo-festival-drift 7s ease-in-out infinite alternate;
+}
+
+@keyframes pixel-logo-festival-drift {
+  from {
+    transform: translateX(-1.4px);
+  }
+  to {
+    transform: translateX(1.4px);
+  }
+}
+
+.pixel-logo-festival-float {
+  transform-box: fill-box;
+  transform-origin: 50% 50%;
+  animation: pixel-logo-festival-float 5.4s ease-in-out infinite;
+}
+
+@keyframes pixel-logo-festival-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-1.2px);
+  }
+}
+
+.pixel-logo-festival-bloom {
+  transform-box: fill-box;
+  transform-origin: 50% 50%;
+  animation: pixel-logo-festival-bloom 3.4s ease-in-out infinite;
+}
+
+@keyframes pixel-logo-festival-bloom {
+  0%,
+  100% {
+    opacity: 0.4;
+    transform: scale(0.82);
+  }
+  45% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pixel-logo-festival-sway,
+  .pixel-logo-festival-drift,
+  .pixel-logo-festival-float,
+  .pixel-logo-festival-bloom {
+    animation: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .pixel-logo.is-snowing .pixel-logo-flake,
   .pixel-logo.is-frozen .pixel-logo-drip,
