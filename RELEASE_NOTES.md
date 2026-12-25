@@ -1,5 +1,22 @@
 # Release Notes
 
+## v0.6.9
+
+### New Features
+
+- **Tencent COS and Alibaba OSS Backups**: cloud backups now support Tencent Cloud COS and Alibaba OSS alongside Cloudflare R2, with provider-specific signing, custom bucket domains, connection test and scheduled backups.
+- **Terminal Path Links**: clicking an OSC 8 local-path link in the terminal reveals the path in the file manager.
+- **Resizable Running List**: the workspace sidebar running list can be dragged to change its height; double-click restores the default and the height persists across restarts.
+
+### Improvements
+
+- The sidebar tool dock uses animated icons.
+
+### Bug Fixes
+
+- Goal mode handles an unlimited token budget without reporting budget percentages, and budget changes persist immediately.
+- Compact layout density restores the icon padding inside the input box.
+
 ## v0.6.8
 
 ### New Features
