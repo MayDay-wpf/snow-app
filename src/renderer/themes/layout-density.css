@@ -609,10 +609,13 @@
   top: 26px;
 }
 
+:root[data-density="compact"] .git-graph {
+  --git-graph-row-pad-x: 8px;
+  --git-graph-row-gap: 6px;
+}
+
 :root[data-density="compact"] .git-graph-row {
   min-height: 24px;
-  padding: 0 8px;
-  gap: 6px;
 }
 
 :root[data-density="compact"] .browser-toolbar {

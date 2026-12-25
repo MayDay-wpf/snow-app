@@ -1202,65 +1202,57 @@ export const ChatInputView = ({
                 onSelect={rollbackPicker.select}
               />
             </InputPopover>
-            <div
-              ref={textareaRef}
-              className="input-field input-field-editable"
-              contentEditable
-              suppressContentEditableWarning
-              data-placeholder={replyPrediction ? "" : placeholder}
-              data-empty="true"
-              onInput={handleInput}
-              onKeyDown={handleInputKeyDownWithRollback}
-              onCopy={handleCopy}
-              onCut={handleCut}
-              onPaste={handlePaste}
-              onDrop={handleDrop}
-              onDragOver={handleDragOver}
-              onDragLeave={handleDragLeave}
-              onMouseMove={(event) => {
-                showImagePreview(event);
-                textSnippetOverlay.showPreview(event);
-                showChipDetails(event);
-                showConversationPreview(event);
-              }}
-              onMouseLeave={() => {
-                scheduleHideImagePreview();
-                textSnippetOverlay.scheduleHidePreview();
-                scheduleHideChipDetails();
-                scheduleHideConversationPreview();
-              }}
-              onContextMenu={(event) => {
-                // 网页引用 chip 的菜单优先接管；其余位置交给全局编辑菜单
-                // （GlobalEditContextMenu，本组件不再自建）。
-                handleWebChipContextMenu(event);
-              }}
-              onClick={(event) => {
-                handleChipRemove(event);
-                handleImageChipClick(event);
-                textSnippetOverlay.handleChipClick(event);
-                handleWebChipClick(event);
-              }}
-            />
-            {replyPrediction ? (
+            <div className="input-field-wrap">
               <div
-                className="reply-prediction-ghost"
-                aria-hidden="true"
-                style={
-                  textareaRef.current
-                    ? {
-                        top: textareaRef.current.offsetTop,
-                        left: textareaRef.current.offsetLeft,
-                        width: textareaRef.current.clientWidth,
-                      }
-                    : undefined
-                }
-              >
-                <span className="reply-prediction-text">{replyPrediction}</span>
-                <kbd className="reply-prediction-hint">
-                  {t("chatInput.replyPredictionHint")}
-                </kbd>
-              </div>
-            ) : null}
+                ref={textareaRef}
+                className="input-field input-field-editable"
+                contentEditable
+                suppressContentEditableWarning
+                data-placeholder={replyPrediction ? "" : placeholder}
+                data-empty="true"
+                onInput={handleInput}
+                onKeyDown={handleInputKeyDownWithRollback}
+                onCopy={handleCopy}
+                onCut={handleCut}
+                onPaste={handlePaste}
+                onDrop={handleDrop}
+                onDragOver={handleDragOver}
+                onDragLeave={handleDragLeave}
+                onMouseMove={(event) => {
+                  showImagePreview(event);
+                  textSnippetOverlay.showPreview(event);
+                  showChipDetails(event);
+                  showConversationPreview(event);
+                }}
+                onMouseLeave={() => {
+                  scheduleHideImagePreview();
+                  textSnippetOverlay.scheduleHidePreview();
+                  scheduleHideChipDetails();
+                  scheduleHideConversationPreview();
+                }}
+                onContextMenu={(event) => {
+                  // 网页引用 chip 的菜单优先接管；其余位置交给全局编辑菜单
+                  // （GlobalEditContextMenu，本组件不再自建）。
+                  handleWebChipContextMenu(event);
+                }}
+                onClick={(event) => {
+                  handleChipRemove(event);
+                  handleImageChipClick(event);
+                  textSnippetOverlay.handleChipClick(event);
+                  handleWebChipClick(event);
+                }}
+              />
+              {replyPrediction ? (
+                <div className="reply-prediction-ghost" aria-hidden="true">
+                  <span className="reply-prediction-text">
+                    {replyPrediction}
+                  </span>
+                  <kbd className="reply-prediction-hint">
+                    {t("chatInput.replyPredictionHint")}
+                  </kbd>
+                </div>
+              ) : null}
+            </div>
             <InputOverlayLayer
               imagePreview={imagePreview}
               imageLightbox={imageLightbox}

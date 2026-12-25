@@ -39,7 +39,9 @@ export function CommitDetail({
   return (
     <div
       className="git-graph-detail"
-      style={{ paddingLeft: graphWidth + 20 }}
+      style={{
+        paddingLeft: `calc(${graphWidth}px + var(--git-graph-row-pad-x) + var(--git-graph-row-gap))`,
+      }}
       data-snow-commit-detail-hash={commit.hash}
     >
       {/* Extend the lanes that continue below this row through the

@@ -31753,12 +31753,18 @@ button.user-message-source:hover {
   left: 0;
 }
 
+/* 文本区与回复预测共享定位上下文：预测贴在文本区内，弹层展开时随文本区下移 */
+.input-field-wrap {
+  position: relative;
+  min-width: 0;
+}
+
 /* 回复预测：输入框为空时的浅色模拟回复，Tab 采用 */
 .reply-prediction-ghost {
   position: absolute;
-  top: 10px;
-  left: 14px;
-  right: 14px;
+  top: 0;
+  left: 0;
+  right: 0;
   z-index: 1;
   pointer-events: none;
   font-size: 13.5px;
@@ -31982,6 +31988,13 @@ button.user-message-source:hover {
 
 .input-area.is-composer-expanded .input-box {
   flex: 1 1 auto;
+  min-height: 0;
+}
+
+.input-area.is-composer-expanded .input-box .input-field-wrap {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
   min-height: 0;
 }
 
@@ -46240,6 +46253,13 @@ body.is-git-pane-resizing :is(.git-panel-changes, .git-panel-graph) {
   padding: 0;
 }
 
+/* 提交图行与展开详情共用的横向布局变量：详情连线与内容缩进跟随行内边距，
+   紧凑密度只在 layout-density.css 覆盖这两个值。 */
+.git-graph {
+  --git-graph-row-pad-x: 12px;
+  --git-graph-row-gap: 8px;
+}
+
 /* 提交图工具栏：吸顶，列表滚动后刷新入口仍可见。
    底色按面板底色（半透明 island 叠在 app-bg 上）铺满，避免滚动内容透出。 */
 .git-graph-toolbar {
@@ -46318,8 +46338,8 @@ body.is-git-pane-resizing :is(.git-panel-changes, .git-panel-graph) {
 .git-graph-row {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 0 12px;
+  gap: var(--git-graph-row-gap);
+  padding: 0 var(--git-graph-row-pad-x);
   min-height: 28px;
   white-space: nowrap;
 }
@@ -46544,10 +46564,10 @@ body.is-git-pane-resizing :is(.git-panel-changes, .git-panel-graph) {
 
 /* Extends the graph lanes through the expanded detail area (see
    GitGraph.tsx) so branch columns stay continuous across the detail panel.
-   Aligned with the row SVG: 12px left padding + lane columns. */
+   Aligned with the row SVG: row's horizontal padding + lane columns. */
 .git-graph-detail-lines {
   position: absolute;
-  left: 12px;
+  left: var(--git-graph-row-pad-x);
   top: 0;
   height: 100%;
   pointer-events: none;
