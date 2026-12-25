@@ -29173,6 +29173,8 @@ button.user-message-source:hover {
 }
 
 .input-box {
+  --input-box-pad-y: 10px;
+  --input-box-pad-x: 14px;
   position: relative;
   z-index: 1;
   display: flex;
@@ -29180,7 +29182,7 @@ button.user-message-source:hover {
   gap: 6px;
   border: 1px solid var(--border-color);
   border-radius: var(--radius-lg);
-  padding: 10px 14px;
+  padding: var(--input-box-pad-y) var(--input-box-pad-x);
   transition:
     border-color 0.12s,
     box-shadow 0.12s;
@@ -31999,8 +32001,8 @@ button.user-message-source:hover {
   flex-direction: column;
   flex: 0 1 auto;
   min-height: 0;
-  /* 抵消 .input-box 的内边距，让弹层贴住输入框内沿 */
-  margin: -10px -14px 0;
+  /* 抵消 .input-box 的内边距，让弹层贴住输入框内沿（跟随内边距变量） */
+  margin: calc(var(--input-box-pad-y) * -1) calc(var(--input-box-pad-x) * -1) 0;
   overflow: hidden;
   border-bottom: 1px solid var(--border-color);
   border-radius: inherit;

@@ -498,7 +498,9 @@
 }
 
 :root[data-density="compact"] .input-box {
-  padding: 7px 10px;
+  --input-box-pad-y: 7px;
+  --input-box-pad-x: 10px;
+  padding: var(--input-box-pad-y) var(--input-box-pad-x);
   gap: 4px;
 }
 
