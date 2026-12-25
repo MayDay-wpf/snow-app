@@ -90,6 +90,7 @@ pub fn window_at_point(x: i32, y: i32) -> Option<WindowInfo> {
 }
 
 /// 目标点最上层窗口是否属于当前进程。
+#[cfg(target_os = "macos")]
 pub fn point_owned_by_self(x: i32, y: i32) -> bool {
     Window::all()
         .ok()
