@@ -7,6 +7,7 @@ import {
   clearBrowserDialogs,
   handleBrowserDialogMessage,
 } from "../../browser/browserDialogs";
+import { applyBrowserClientHintHeaders } from "../../browser/browserClientHints";
 import {
   frameCdpDeadline,
   getFrameTargetManager,
@@ -190,6 +191,8 @@ export const initBrowserNetworkRecorder = (): void => {
   session.defaultSession.webRequest.onBeforeSendHeaders((details, callback) => {
     const webContentsId = getBrowserWebContentsId(details);
     if (webContentsId !== undefined) {
+      // 内置浏览器请求补齐 Chrome UA Client Hints（仅在浏览器兼容模式开启时生效）。
+      applyBrowserClientHintHeaders(details.url, details.requestHeaders);
       pendingRequests.set(details.id, {
         webContentsId,
         startedAt: Date.now(),

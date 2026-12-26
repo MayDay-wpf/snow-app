@@ -72,6 +72,9 @@ const applyCompatState = (enabled: boolean): void => {
 export const getBrowserDefaultChromeUserAgent = (): string =>
   buildChromeUserAgent();
 
+/** 兼容模式是否开启（请求头补齐只在开启时生效）。 */
+export const isBrowserChromeCompatEnabled = (): boolean => chromeCompatEnabled;
+
 /** 初始化（app ready 后调用）：按默认开启应用，并接管后续创建的会话。 */
 export const initBrowserUserAgent = (): void => {
   defaultUserAgent = app.userAgentFallback;

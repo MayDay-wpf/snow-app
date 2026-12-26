@@ -323,32 +323,39 @@ const isBuiltinViewerDocument = (): boolean => {
   }
 };
 
+/** 子框架预加载（nodeIntegrationInSubFrames）只做 Chrome 环境兼容，不接入业务能力。 */
+const isPreloadMainFrame = (): boolean =>
+  typeof process === "undefined" || process.isMainFrame !== false;
+
 if (!isBuiltinViewerDocument()) {
   // 兼容模式关闭时 UA 保留 Electron token（见 browserUserAgent），此时不注入；
-  // 开启时 UA 为标准 Chrome，需要早于页面脚本补齐 Chrome 特征。
+  // 开启时 UA 为标准 Chrome，需要早于页面脚本补齐 Chrome 特征（含子框架，
+  // 风控验证码 iframe 同样检查 UA-CH 与 window.chrome）。
   if (!/Electron\//.test(navigator.userAgent)) {
     installBrowserChromeCompat();
   }
 
-  contextBridge.exposeInMainWorld("snowPasswordBridge", {
-    /** 查询当前页面 origin 已保存的凭据（供页面脚本手动触发填充）。 */
-    find: (): Promise<{ username: string; password: string } | null> =>
-      ipcRenderer.invoke("browser-passwords:find", {
-        origin: getOrigin(),
-      }),
-    /** 保存凭据（供页面脚本自定义逻辑调用）。 */
-    save: (payload: {
-      origin: string;
-      username: string;
-      password: string;
-    }): Promise<{ id: string; updated: boolean }> =>
-      ipcRenderer.invoke("browser-passwords:save", payload),
-  });
+  if (isPreloadMainFrame()) {
+    contextBridge.exposeInMainWorld("snowPasswordBridge", {
+      /** 查询当前页面 origin 已保存的凭据（供页面脚本手动触发填充）。 */
+      find: (): Promise<{ username: string; password: string } | null> =>
+        ipcRenderer.invoke("browser-passwords:find", {
+          origin: getOrigin(),
+        }),
+      /** 保存凭据（供页面脚本自定义逻辑调用）。 */
+      save: (payload: {
+        origin: string;
+        username: string;
+        password: string;
+      }): Promise<{ id: string; updated: boolean }> =>
+        ipcRenderer.invoke("browser-passwords:save", payload),
+    });
 
-  // 用户脚本注入：必须在顶层同步调用。内部经 sendSync 同步匹配 +
-  // executeJavaScript 同步排队注入，确保脚本早于页面首个脚本执行
-  //（document-start 语义，h5player 等脚本依赖此前置劫持 MediaSource）。
-  injectUserscripts();
+    // 用户脚本注入：必须在顶层同步调用。内部经 sendSync 同步匹配 +
+    // executeJavaScript 同步排队注入，确保脚本早于页面首个脚本执行
+    //（document-start 语义，h5player 等脚本依赖此前置劫持 MediaSource）。
+    injectUserscripts();
 
-  setup();
+    setup();
+  }
 }

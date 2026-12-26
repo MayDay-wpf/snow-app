@@ -48,6 +48,7 @@ import { initCookieAutoBackup } from "./cookieAutoBackup";
 import { initUserscriptSyncStore } from "./userscriptSyncStore";
 import { initBrowserPopupHandler } from "../browser/browserPopupWindow";
 import { initBrowserDeviceEmulation } from "../browser/browserDeviceEmulation";
+import { initBrowserClientHints } from "../browser/browserClientHints";
 import {
   applyBrowserChromeCompatSetting,
   initBrowserUserAgent,
@@ -352,6 +353,8 @@ export const bootstrapApplication = (): void => {
       // 需在 app ready 且 defaultSession 可用后初始化。
       initBrowserNetworkRecorder();
       initBrowserWebviewRegistry();
+      // 浏览器 UA Client Hints 请求头补齐：在 webview 创建前就绪。
+      initBrowserClientHints();
       // 浏览器弹出窗口：webview 内 window.open / target=_blank 创建真实窗体
       // （Google 登录等 OAuth 弹窗依赖 window.opener 关系，不能转交系统浏览器）。
       initBrowserPopupHandler();
