@@ -65,9 +65,11 @@ const USER_SCROLL_INTENT_WINDOW_MS = 750;
 // 显式跟随动作（发送 / 手动滚到底 / 首屏定位）后的跟随宽限：内容异步落定
 // 期间继续钉底。run 结束不续期也不追底——结束在哪就停在哪。
 const FOLLOW_GRACE_MS = 1200;
-// 首屏定位后的跟随宽限期：图片、mermaid、任务卡片等异步布局会在滚到底之后
-// 继续撑高内容，宽限期内由 RO 继续钉底，避免停在「差一点到底」的半途。
-const INITIAL_POSITION_FOLLOW_GRACE_MS = 3000;
+// 首屏定位收敛：高度连续这么多帧静止、且没有在途布局才结束逐帧钉底，
+// 避免异步布局在「滚到底」之后把底部推离视口（表现为又往上退一段）。
+const INITIAL_SETTLE_QUIET_FRAMES = 24;
+// 首屏逐帧钉底的时长上限：兜住持续变化的布局，不让它长期抢占视口。
+const INITIAL_SETTLE_MAX_MS = 6000;
 const INITIAL_FOOTER_WAIT_MS = 400;
 
 const SCROLL_RESTORE_WATCHDOG_STABLE_FRAMES = 12;
@@ -826,7 +828,6 @@ export const useChatScrollFollow = ({
 
     let rafId1 = 0;
     let rafId2 = 0;
-    let rafId3 = 0;
 
     // 工作台 Tab 切换等显式请求：本次打开忽略保存位置，直接定位到底部。
     const forceBottomOnOpen = consumeScrollToBottomOnOpen(activeConversationId);
@@ -897,25 +898,76 @@ export const useChatScrollFollow = ({
       cancelAnimationFrame(revealFrame);
       container.removeAttribute("data-initial-footers-loading");
     };
-    const reveal = (): void => {
-      stopWaitingForFooters();
-      followGraceUntilRef.current =
-        performance.now() + INITIAL_POSITION_FOLLOW_GRACE_MS;
-      scrollToBottom();
-      rafId1 = requestAnimationFrame(() => {
-        scrollToBottom();
-        rafId2 = requestAnimationFrame(() => {
-          scrollToBottom();
-          rafId3 = requestAnimationFrame(() => {
-            scrollToBottom();
-            isInitialBottomPositioningRef.current = false;
-          });
-        });
-      });
-    };
-
     const hasPendingFooter = (): boolean =>
       container.querySelector(`[${TASK_FOOTER_PENDING_ATTRIBUTE}]`) !== null;
+    const hasPendingLayout = (): boolean => {
+      if (hasPendingFooter()) {
+        return true;
+      }
+      if (
+        container.querySelector(
+          ".mermaid-block[data-mermaid]:not([data-mermaid-rendered]):not([data-mermaid-error])",
+        ) !== null
+      ) {
+        return true;
+      }
+      const viewBottom =
+        container.getBoundingClientRect().top + container.clientHeight;
+      for (const image of container.querySelectorAll("img")) {
+        if (image.complete) {
+          continue;
+        }
+        if (
+          image.loading === "lazy" &&
+          image.getBoundingClientRect().top > viewBottom
+        ) {
+          continue;
+        }
+        return true;
+      }
+      return false;
+    };
+
+    // 首屏定位不是「滚一次到底」就收工：markdown worker 回包、图片、mermaid、
+    // 任务卡 footer 都在滚到底之后才改变高度。这里逐帧钉底，直到高度连续静止
+    // 且没有在途布局才结束；用户一旦接管视口（isInitial 被清）立即停手。
+    const reveal = (): void => {
+      stopWaitingForFooters();
+      scrollToBottom();
+      let quietFrames = 0;
+      let lastHeight = -1;
+      const startedAt = performance.now();
+      const settle = (): void => {
+        rafId1 = 0;
+        if (scrollRef.current !== container) {
+          return;
+        }
+        if (
+          !isInitialBottomPositioningRef.current ||
+          isUserScrollIntentRef.current
+        ) {
+          return;
+        }
+        scrollToBottom();
+        const height = container.scrollHeight;
+        if (height === lastHeight && !hasPendingLayout()) {
+          quietFrames += 1;
+        } else {
+          quietFrames = 0;
+          lastHeight = height;
+        }
+        if (
+          quietFrames >= INITIAL_SETTLE_QUIET_FRAMES ||
+          performance.now() - startedAt >= INITIAL_SETTLE_MAX_MS
+        ) {
+          isInitialBottomPositioningRef.current = false;
+          return;
+        }
+        rafId1 = requestAnimationFrame(settle);
+      };
+      settle();
+    };
+
     if (hasPendingFooter()) {
       // Lay out real cards behind the skeleton. No estimated height is needed
       // for empty cards, different file counts, or narrow chat columns.
@@ -943,7 +995,6 @@ export const useChatScrollFollow = ({
       stopWaitingForFooters();
       cancelAnimationFrame(rafId1);
       cancelAnimationFrame(rafId2);
-      cancelAnimationFrame(rafId3);
       if (scrollRef.current === container) {
         isInitialBottomPositioningRef.current = false;
       }

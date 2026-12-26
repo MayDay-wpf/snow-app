@@ -8,6 +8,7 @@ import type {
 import { useI18n } from "../../../i18n";
 import { AutoDismissNotice } from "../../AutoDismissNotice";
 import { useChatConversationContext } from "../../mainContent/chatMessages";
+import { collectSubAgentActiveParentIds } from "../../mainContent/chatMessages/utils/subAgentActiveParents";
 import { isLastTimeGroupCollapsed, type TimeGroup } from "./chatTimeGroup";
 import { ArchivedChatHeader } from "./chats/ArchivedChatHeader";
 import { ArchivedChatList } from "./chats/ArchivedChatList";
@@ -97,6 +98,11 @@ export function WorkspaceChatsSection({
   );
   // 被用户暂停的流式会话（agent loop 阻塞等待恢复），图标切换为暂停态。
   const pausedConversationIds = usePausedConversationIds(sessions);
+  // 主会话回合结束但异步子代理仍在运行的父会话，同样由顶部「运行中」区块展示。
+  const subAgentActiveParentIds = useMemo(
+    () => collectSubAgentActiveParentIds(subAgentSessionEvents),
+    [subAgentSessionEvents],
+  );
 
   const directoryId = activeDirectory?.directoryId ?? "";
   const sectionListRef = useRef<HTMLDivElement | null>(null);
@@ -261,12 +267,16 @@ export function WorkspaceChatsSection({
   }, [forkAutoExpandIds, tree.expandConversationTree]);
 
   // 运行中与后台刚完成的会话由顶部「运行中」区块（GlobalRunningSection）
-  // 承载，这里同样从时间分组排除，避免同一会话在侧栏出现两遍。注意不能用
-  // surfacedConversationIds（含仅有子代理在跑的父会话）：那会把父会话从
-  // 时间分组里吞掉，工作台左侧就再也看不到它的子代理 / 节点树。
+  // 承载，这里同样从时间分组排除，避免同一会话在侧栏出现两遍。仅有异步子代理
+  // 在跑的父会话也由该区块展示（主会话回合结束但子代理仍在工作），一并排除。
   const sidebarHiddenIds = useMemo(
-    () => new Set([...runningConversationIds, ...completedConversationIds]),
-    [runningConversationIds, completedConversationIds],
+    () =>
+      new Set([
+        ...runningConversationIds,
+        ...completedConversationIds,
+        ...subAgentActiveParentIds,
+      ]),
+    [runningConversationIds, completedConversationIds, subAgentActiveParentIds],
   );
   const timeGroups = groupForkForestByTime(contentForest, new Date(), {
     rootRunningIds: sidebarHiddenIds,

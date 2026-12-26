@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { useChatConversationContext } from "../../mainContent/chatMessages";
 import { isPendingSessionKey } from "../../mainContent/chatMessages/utils/conversationTypes";
+import { collectSubAgentActiveParentIds } from "../../mainContent/chatMessages/utils/subAgentActiveParents";
 import type {
   ChatConversationRecord,
   WorkspaceDirectoryRecord,
@@ -69,6 +70,8 @@ export const useCrossProjectNotifications = (
     // 列表版本（重命名/置顶/删除等递增）：同步触发按 id 重查，
     // 保证跨项目通知与项目内列表显示的标题始终一致。
     conversationListVersion,
+    // 主会话回合结束但异步子代理仍在运行时，父会话继续留在「运行中」分组。
+    subAgentSessionEvents,
     // 内存会话状态投影（pending 槽位：首条 AI 响应未返回、会话行尚未落库时，
     // 通知记录只能从内存 session 重建，无法按 id 查库）。内容指纹不变时引用
     // 稳定，通知区块不会随后台会话逐帧刷新。
@@ -79,6 +82,11 @@ export const useCrossProjectNotifications = (
   // 读取最新值，避免把频繁变化的 sessions 纳入 effect 依赖。
   const sessionsMirrorRef = useRef(sessions);
   sessionsMirrorRef.current = sessions;
+
+  const subAgentActiveParentIds = useMemo(
+    () => collectSubAgentActiveParentIds(subAgentSessionEvents),
+    [subAgentSessionEvents],
+  );
 
   // 通知会话记录缓存：conversationId → 会话记录（含所属项目 directoryId）。
   const [conversationsById, setConversationsById] = useState<
@@ -132,11 +140,15 @@ export const useCrossProjectNotifications = (
     for (const id of completedConversationIds) {
       ids.add(id);
     }
+    for (const id of subAgentActiveParentIds) {
+      ids.add(id);
+    }
     return [...ids].sort().join("\u0000");
   }, [
     streamingConversationIds,
     attentionRequiredConversationIds,
     completedConversationIds,
+    subAgentActiveParentIds,
   ]);
 
   // pending 槽位的内存数据签名：session 状态随每个流式 token 变化，但占位
@@ -387,6 +399,9 @@ export const useCrossProjectNotifications = (
     for (const id of streamingConversationIds) {
       visit(id, "isStreaming");
     }
+    for (const id of subAgentActiveParentIds) {
+      visit(id, "isStreaming");
+    }
     for (const id of attentionRequiredConversationIds) {
       visit(id, "isAttentionRequired");
     }
@@ -418,6 +433,7 @@ export const useCrossProjectNotifications = (
     streamingConversationIds,
     attentionRequiredConversationIds,
     completedConversationIds,
+    subAgentActiveParentIds,
     activeDirectoryId,
     options?.includeActiveDirectory,
     pendingToRealConversationIdRef,
