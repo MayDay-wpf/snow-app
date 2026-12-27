@@ -42,6 +42,7 @@ const NETWORK_PATTERNS = [
   "connect econn",
   "connection closed",
   "unable to connect",
+  "proxy",
 ];
 
 const TIMEOUT_PATTERNS = [

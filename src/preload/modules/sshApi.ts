@@ -18,6 +18,7 @@ import type {
   SshFileWriteResult,
   SshJumpHostRecord,
   SshProfileConnection,
+  SshProxySelection,
   SshTransferCancelParams,
   SshTransferDownloadParams,
   SshTransferResolveConflictParams,
@@ -198,6 +199,7 @@ export const sshApi = {
     secret?: string;
     jump?: Omit<SshJumpHostRecord, "encryptedSecret">;
     jumpSecret?: string;
+    proxy?: SshProxySelection;
   }): Promise<SshCredentialRecord> =>
     ipcRenderer.invoke("ssh:save-credential", params),
   sshGetCredential: (

@@ -13,6 +13,7 @@ import type {
   SshJumpHostRecord,
 } from "./sshManager";
 import { getSshProfileKey } from "./sshManager";
+import type { SshProxySelection } from "../../shared/sshProxySettings";
 
 export type SshCredentialRecord = {
   profileKey: string;
@@ -24,6 +25,8 @@ export type SshCredentialRecord = {
   encryptedSecret?: string;
   /** 经跳板机（ProxyJump）连接时的跳板机记录。 */
   jump?: SshJumpHostRecord;
+  /** 连接级网络代理选择；缺省跟随系统启用的代理。 */
+  proxy?: SshProxySelection;
 };
 
 const getCredentialsDir = (): string =>
@@ -41,6 +44,7 @@ type StoredCredentialRecord = {
   privateKeyPath?: string;
   encryptedSecret?: string;
   jump?: SshJumpHostRecord;
+  proxy?: SshProxySelection;
 };
 
 const ensureCredentialsDir = (): void => {
@@ -139,6 +143,10 @@ export const saveSshCredential = (
     stored.jump = record.jump;
   }
 
+  if (record.proxy) {
+    stored.proxy = record.proxy;
+  }
+
   const all = readAllCredentials().filter((r) => r.profileKey !== profileKey);
   all.push(stored);
   writeAllCredentials(all);
@@ -156,6 +164,8 @@ export const saveSshCredentialWithPlainSecret = (params: {
   /** 跳板机连接字段（不含密文，密文由 jumpSecret 生成）。 */
   jump?: Omit<SshJumpHostRecord, "encryptedSecret">;
   jumpSecret?: string;
+  /** 连接级网络代理选择。 */
+  proxy?: SshProxySelection;
 }): SshCredentialRecord => {
   const encryptedSecret = params.secret
     ? encryptSecret(params.secret)
@@ -175,6 +185,7 @@ export const saveSshCredentialWithPlainSecret = (params: {
     privateKeyPath: params.privateKeyPath,
     encryptedSecret,
     jump,
+    proxy: params.proxy,
   });
 };
 

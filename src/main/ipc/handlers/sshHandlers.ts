@@ -2,6 +2,7 @@ import { app, BrowserWindow, dialog, ipcMain } from "electron";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { HTML_ARTIFACT_MAX_BYTES } from "../../../shared/htmlArtifact";
+import { normalizeSshProxySelection } from "../../../shared/sshProxySettings";
 import {
   basename as localBasename,
   dirname as localDirname,
@@ -517,6 +518,10 @@ export const registerSshHandlers = (_native: NativeBridge): void => {
     const jump = normalizeSshJumpHost(obj.jump);
     if (jump) {
       result.jump = jump;
+    }
+    const proxy = normalizeSshProxySelection(obj.proxy);
+    if (proxy) {
+      result.proxy = proxy;
     }
     if (obj.hostKeyPolicy === "replace") {
       result.hostKeyPolicy = "replace";
@@ -1050,6 +1055,7 @@ export const registerSshHandlers = (_native: NativeBridge): void => {
       jump: normalizeSshJumpHost(obj.jump),
       jumpSecret:
         typeof obj.jumpSecret === "string" ? obj.jumpSecret : undefined,
+      proxy: normalizeSshProxySelection(obj.proxy),
     });
   });
 

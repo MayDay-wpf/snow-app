@@ -561,16 +561,31 @@ impl BashService {
                 .and_then(|value| value.get("exitCode"))
                 .and_then(Value::as_i64)
                 .map(|value| value as i32);
-            let (level, status, message) = match (&result, exit_code) {
-                (Ok(_), Some(0) | None) => {
+            let result_status = result
+                .as_ref()
+                .ok()
+                .and_then(|value| value.get("status"))
+                .and_then(Value::as_str);
+            let (level, status, message) = match (&result, result_status, exit_code) {
+                (Ok(_), Some("timed_out"), _) => (
+                    "WARN",
+                    "timeout",
+                    "Remote terminal command timed out",
+                ),
+                (Ok(_), Some("cancelled"), _) => (
+                    "INFO",
+                    "cancelled",
+                    "Remote terminal command was cancelled",
+                ),
+                (Ok(_), _, Some(0) | None) => {
                     ("INFO", "completed", "Remote terminal command completed")
                 }
-                (Ok(_), Some(_)) => (
+                (Ok(_), _, Some(_)) => (
                     "WARN",
                     "non_zero_exit",
                     "Remote terminal command exited with a non-zero status",
                 ),
-                (Err(_), _) => ("ERROR", "failed", "Remote terminal command failed"),
+                (Err(_), _, _) => ("ERROR", "failed", "Remote terminal command failed"),
             };
             log_bash_execution(BashExecutionLog {
                 level,

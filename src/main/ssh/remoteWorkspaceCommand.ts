@@ -226,6 +226,10 @@ export const buildSshConnectParams = (
     connectParams.jump = toSshJumpParams(credential.jump);
   }
 
+  if (credential?.proxy) {
+    connectParams.proxy = credential.proxy;
+  }
+
   return connectParams;
 };
 
@@ -1943,21 +1947,42 @@ const executeBashCommand = async (
     workspacePath,
     async (sessionId, remotePath) => {
       const wrappedCommand = `cd -- ${quoteRemoteShellPath(remotePath)} && ${command}`;
+      const executedAt = new Date().toISOString();
       // The timeout lives inside executeSshCommand so a timed-out command also
       // closes the exec channel and signals the remote process instead of
       // merely racing the promise and leaking the underlying process.
-      const output = await executeSshCommand(sessionId, wrappedCommand, {
-        timeoutMs: timeout,
-        signal,
-      });
-
-      return {
-        stdout: output,
-        stderr: "",
-        exitCode: 0,
-        command,
-        executedAt: new Date().toISOString(),
-      };
+      try {
+        const output = await executeSshCommand(sessionId, wrappedCommand, {
+          timeoutMs: timeout,
+          signal,
+        });
+        return {
+          stdout: output,
+          stderr: "",
+          exitCode: 0,
+          command,
+          executedAt,
+        };
+      } catch (error) {
+        if (
+          isSshOperationError(error) &&
+          error.code === "SSH_COMMAND_TIMED_OUT"
+        ) {
+          return {
+            status: "timed_out",
+            reason: "timeout",
+            error: `Command timed out after ${timeout}ms: ${command}`,
+            stdout: "",
+            stderr: "",
+            exitCode: null,
+            command,
+            executedAt,
+            timeoutMs: timeout,
+            outputComplete: false,
+          };
+        }
+        throw error;
+      }
     },
     { signal },
   );

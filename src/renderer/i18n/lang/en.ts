@@ -340,6 +340,11 @@ export const en = {
   "sidebar.sshJumpSecret": "Jump host password / key passphrase (optional)",
   "sidebar.sshJumpHostInvalid":
     "Cannot resolve this jump host. Use an SSH config alias or user@host:port.",
+  "sidebar.sshProxy": "Network proxy",
+  "sidebar.sshProxyHint":
+    "Network proxy used by this SSH connection; follows the system-enabled proxy by default.",
+  "sidebar.sshProxyFollowSystem": "Follow system (no proxy enabled)",
+  "sidebar.sshProxyDirect": "Direct (no proxy)",
   "sidebar.sshSelectPrivateKey": "Select private key file",
   "sidebar.sshRememberCredential": "Remember credentials (encrypted)",
   "sidebar.sshConnectError": "Failed to connect to SSH server",

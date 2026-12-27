@@ -79,6 +79,12 @@ const DEFAULT_TIMEOUT_MS = 30000;
  *  自动失效（命令不受影响），避免按钮长时间停留在「确认终止」状态被误点。 */
 const KILL_CONFIRM_TIMEOUT_MS = 4000;
 
+/** 后端自身超时先返回；渲染层看门狗只兜底后端完全无响应的情况。 */
+const WATCHDOG_GRACE_MS = 30_000;
+
+/** 中止请求未被后端接受（执行已结束）时，等待真实结果回填的宽限时间。 */
+const LOCAL_SETTLE_GRACE_MS = 5_000;
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
@@ -432,6 +438,21 @@ export const BashToolCall = ({
   const countdownSeconds =
     remainingMs !== null ? Math.ceil(remainingMs / 1000) : null;
 
+  // 看门狗触发点：后端超时（timeoutMs）之后再过宽限期才兜底中止，
+  // 避免渲染层计时早于后端超时把已完成的命令误判为超时。
+  const [watchdogDue, setWatchdogDue] = useState(false);
+  useEffect(() => {
+    if (!isRunning || !startedAt || isInteractive || parsedArgs?.detach) {
+      setWatchdogDue(false);
+      return;
+    }
+    const deadline = startedAt + timeoutMs + WATCHDOG_GRACE_MS;
+    const update = () => setWatchdogDue(Date.now() >= deadline);
+    update();
+    const interval = setInterval(update, 200);
+    return () => clearInterval(interval);
+  }, [isRunning, startedAt, timeoutMs, isInteractive, parsedArgs?.detach]);
+
   // Interactive input state
   const [inputValue, setInputValue] = useState("");
   const [isSending, setIsSending] = useState(false);
@@ -531,6 +552,23 @@ export const BashToolCall = ({
       document.removeEventListener("mousedown", handlePointerDown, true);
   }, [isKillConfirmArmed]);
 
+  const localSettleTimerRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!isRunning && localSettleTimerRef.current !== null) {
+      window.clearTimeout(localSettleTimerRef.current);
+      localSettleTimerRef.current = null;
+    }
+  }, [isRunning]);
+  useEffect(
+    () => () => {
+      if (localSettleTimerRef.current !== null) {
+        window.clearTimeout(localSettleTimerRef.current);
+        localSettleTimerRef.current = null;
+      }
+    },
+    [],
+  );
+
   // 本地收口：abort 未被后端接受（这次执行已结束或从未注册）或后端始终没下发
   // toolExecutionId 时，真实结果可能永远不会回填这条调用（结果丢失、会话截断后
   // 消息重建等），卡片会永久停在「命令执行中」。这里按已缓冲的流式输出就地把它
@@ -589,11 +627,26 @@ export const BashToolCall = ({
     ],
   );
 
+  // 中止未被后端接受时延迟本地收口：真实结果可能正在回填路上，
+  // 立即写入超时结果会把已成功的命令误判为超时。
+  const scheduleLocalSettle = useCallback(
+    (reason: "user" | "timeout"): void => {
+      if (localSettleTimerRef.current !== null) {
+        return;
+      }
+      localSettleTimerRef.current = window.setTimeout(() => {
+        localSettleTimerRef.current = null;
+        settleToolExecutionLocally(reason);
+      }, LOCAL_SETTLE_GRACE_MS);
+    },
+    [settleToolExecutionLocally],
+  );
+
   const handleKill = useCallback(
     async (reason: "user" | "timeout" = "user") => {
       if (!toolExecutionId) {
-        // 后端从未下发执行 id：没有可中止的目标，直接本地收口。
-        settleToolExecutionLocally(reason);
+        // 后端从未下发执行 id：没有可中止的目标，延迟本地收口。
+        scheduleLocalSettle(reason);
         return;
       }
       if (isKillRequestedRef.current) {
@@ -610,10 +663,9 @@ export const BashToolCall = ({
           // The execution may have completed between render and the click. Do
           // not leave the UI permanently stuck in "Stopping…" when there is no
           // longer a cancellation token to signal — settle the call locally
-          // instead so the card never stays "running" forever.
-          isKillRequestedRef.current = false;
+          // after a short grace period so an in-flight real result can land.
           setIsKilling(false);
-          settleToolExecutionLocally(reason);
+          scheduleLocalSettle(reason);
         }
       } catch {
         // IPC failure is retryable. The agent loop will still surface the actual
@@ -622,7 +674,7 @@ export const BashToolCall = ({
         setIsKilling(false);
       }
     },
-    [settleToolExecutionLocally, toolExecutionId],
+    [scheduleLocalSettle, toolExecutionId],
   );
 
   // 按钮点击：未进入确认态时只展开确认 tooltip（命令继续运行），已进入确认
@@ -636,19 +688,19 @@ export const BashToolCall = ({
     void handleKill("user");
   }, [handleKill, isKillConfirmArmed]);
 
-  // Renderer-side watchdog: the Rust timeout remains authoritative, but this
-  // fail-safe sends a kill request with the explicit "timeout" reason when
-  // the countdown reaches zero. The backend records the reason, so a
+  // Renderer-side watchdog: the backend timeout remains authoritative, but this
+  // fail-safe sends a kill request with the explicit "timeout" reason after a
+  // grace period beyond the deadline. The backend records the reason, so a
   // watchdog-triggered abort is reported as a timeout — never as a user
   // cancellation — while covering a delayed/stalled backend timeout path
   // without creating a second termination implementation. When the abort
   // cannot be delivered (no execution id was ever streamed, or the backend no
-  // longer holds this execution), the call is settled locally so the card can
-  // never stay "running" forever.
+  // longer holds this execution), the call is settled locally after a short
+  // grace period so an in-flight real result can land first.
   useEffect(() => {
     if (
       !isRunning ||
-      remainingMs !== 0 ||
+      !watchdogDue ||
       isInteractive ||
       parsedArgs?.detach ||
       isKillRequestedRef.current
@@ -656,7 +708,7 @@ export const BashToolCall = ({
       return;
     }
     void handleKill("timeout");
-  }, [handleKill, isInteractive, isRunning, parsedArgs?.detach, remainingMs]);
+  }, [handleKill, isInteractive, isRunning, parsedArgs?.detach, watchdogDue]);
 
   const output = useMemo(() => {
     if (parsedResult.type === "success") {

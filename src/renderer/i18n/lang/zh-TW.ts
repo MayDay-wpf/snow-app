@@ -315,6 +315,11 @@ export const zhTW = {
   "sidebar.sshJumpSecret": "跳板機口令（密碼或金鑰口令，選填）",
   "sidebar.sshJumpHostInvalid":
     "無法解析此跳板機。請填寫 ssh config 中的別名或 user@host:port。",
+  "sidebar.sshProxy": "網路代理",
+  "sidebar.sshProxyHint":
+    "SSH 連線使用的網路代理；預設跟隨系統啟用的代理。",
+  "sidebar.sshProxyFollowSystem": "跟隨系統（未啟用代理）",
+  "sidebar.sshProxyDirect": "直連（不使用代理）",
   "sidebar.sshSelectPrivateKey": "選擇金鑰檔案",
   "sidebar.sshRememberCredential": "記住憑證（加密儲存）",
   "sidebar.sshConnectError": "連線 SSH 伺服器失敗",

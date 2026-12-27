@@ -69,6 +69,10 @@ export const buildSshConnectParams = async (
     connectParams.jump = jump;
   }
 
+  if (credential?.proxy) {
+    connectParams.proxy = credential.proxy;
+  }
+
   return connectParams;
 };
 

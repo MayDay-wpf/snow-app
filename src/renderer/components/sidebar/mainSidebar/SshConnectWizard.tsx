@@ -23,8 +23,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { useI18n } from "../../../i18n";
 import { localizeSshError } from "../../../utils/sshErrorMessages";
+import { CustomSelect } from "../../common/CustomSelect";
+import { PROXY_BROWSER_SETTING_CODE } from "../proxyBrowserSettings/proxyBrowserSettingsConstants";
+import {
+  formatProxyEndpoint,
+  readProxyBrowserSettingsJson,
+} from "../proxyBrowserSettings/proxyBrowserSettingsUtils";
 import type {
   ParsedSshUrl,
+  ProxyProfile,
   SshAuthMethod,
   SshConfigHost,
   SshConfigJumpHost,
@@ -34,6 +41,8 @@ import type {
   SshDirectoryEntry,
   SshJumpHost,
   SshJumpHostRecord,
+  SshProxyMode,
+  SshProxySelection,
   WorkspaceDirectoryRecord,
 } from "../../../../preload";
 
@@ -75,6 +84,7 @@ type CredentialOption = {
   privateKeyPath?: string;
   hasSecret: boolean;
   jump?: SshJumpHostRecord;
+  proxy?: SshProxySelection;
 };
 
 const normalizeRemotePath = (path: string): string => {
@@ -120,6 +130,10 @@ export function SshConnectWizard({
   const [jumpKeyPath, setJumpKeyPath] = useState("");
   const [jumpSecret, setJumpSecret] = useState("");
   const [showJumpSecret, setShowJumpSecret] = useState(false);
+  // 连接级网络代理：跟随系统启用代理、直连或指定设置中已配置的代理。
+  const [proxyProfiles, setProxyProfiles] = useState<ProxyProfile[]>([]);
+  const [proxyMode, setProxyMode] = useState<SshProxyMode>("system");
+  const [proxyId, setProxyId] = useState("");
 
   const [isConnecting, setIsConnecting] = useState(false);
   const [isTesting, setIsTesting] = useState(false);
@@ -167,9 +181,19 @@ export function SshConnectWizard({
         privateKeyPath: c.privateKeyPath,
         hasSecret: !!c.encryptedSecret,
         jump: c.jump,
+        proxy: c.proxy,
       }));
       setSavedCredentials(options);
     });
+  }, []);
+
+  useEffect(() => {
+    void window.snow
+      .getSystemSettingValue(PROXY_BROWSER_SETTING_CODE)
+      .then((raw) => {
+        setProxyProfiles(readProxyBrowserSettingsJson(raw).proxies);
+      })
+      .catch(() => undefined);
   }, []);
 
   useEffect(() => {
@@ -211,6 +235,8 @@ export function SshConnectWizard({
       setAuthMethod(credential.authMethod);
       setPrivateKeyPath(credential.privateKeyPath ?? "");
       setRememberCredential(true);
+      setProxyMode(credential.proxy?.mode ?? "system");
+      setProxyId(credential.proxy?.proxyId ?? "");
 
       if (credential.jump) {
         const jump = credential.jump;
@@ -274,6 +300,68 @@ export function SshConnectWizard({
       jump.secret = jumpSecret;
     }
     return jump;
+  };
+
+  const proxyOptions = useMemo(() => {
+    const activeProxy = proxyProfiles.find((profile) => profile.enabled);
+    const options = [
+      {
+        value: "system",
+        label: activeProxy
+          ? t("settings.proxyFollowSystemActive", {
+              values: { name: activeProxy.name },
+              defaultValue: `跟随系统（${activeProxy.name}）`,
+            })
+          : t("sidebar.sshProxyFollowSystem", {
+              defaultValue: "跟随系统（未启用代理）",
+            }),
+      },
+      {
+        value: "direct",
+        label: t("sidebar.sshProxyDirect", {
+          defaultValue: "直连（不使用代理）",
+        }),
+      },
+    ];
+    for (const profile of proxyProfiles) {
+      options.push({
+        value: `proxy:${profile.id}`,
+        label: `${profile.name} · ${formatProxyEndpoint(profile)}`,
+      });
+    }
+    return options;
+  }, [proxyProfiles, t]);
+
+  const selectedProxyValue =
+    proxyMode === "proxy" &&
+    proxyProfiles.some((profile) => profile.id === proxyId)
+      ? `proxy:${proxyId}`
+      : proxyMode === "direct"
+        ? "direct"
+        : "system";
+
+  const handleProxyChange = (value: string): void => {
+    if (value.startsWith("proxy:")) {
+      setProxyMode("proxy");
+      setProxyId(value.slice("proxy:".length));
+      return;
+    }
+    setProxyMode(value === "direct" ? "direct" : "system");
+    setProxyId("");
+  };
+
+  const buildProxySelection = (): SshProxySelection | undefined => {
+    if (
+      proxyMode === "proxy" &&
+      proxyId &&
+      proxyProfiles.some((profile) => profile.id === proxyId)
+    ) {
+      return { mode: "proxy", proxyId };
+    }
+    if (proxyMode === "direct") {
+      return { mode: "direct" };
+    }
+    return undefined;
   };
 
   /** 点击 SSH config 条目：用解析出的字段填充表单（保留用户已填内容）。 */
@@ -411,6 +499,8 @@ export function SshConnectWizard({
     setPassword("");
     setPassphrase("");
     setShowSavedList(false);
+    setProxyMode(cred.proxy?.mode ?? "system");
+    setProxyId(cred.proxy?.proxyId ?? "");
 
     if (cred.jump) {
       setJumpSpec(`${cred.jump.username}@${cred.jump.host}:${cred.jump.port}`);
@@ -469,6 +559,8 @@ export function SshConnectWizard({
     jumpSpec,
     jumpKeyPath,
     jumpSecret,
+    proxyMode,
+    proxyId,
   ]);
 
   const buildTestConnectParams = (): SshConnectParams => {
@@ -489,6 +581,10 @@ export function SshConnectWizard({
     const jump = buildJumpHost(username.trim());
     if (jump) {
       params.jump = jump;
+    }
+    const proxy = buildProxySelection();
+    if (proxy) {
+      params.proxy = proxy;
     }
     return params;
   };
@@ -566,6 +662,10 @@ export function SshConnectWizard({
     if (jump) {
       params.jump = jump;
     }
+    const proxy = buildProxySelection();
+    if (proxy) {
+      params.proxy = proxy;
+    }
 
     try {
       // 使用 sshConnectDetailed 直接消费结构化结果：contextBridge 序列化
@@ -607,6 +707,7 @@ export function SshConnectWizard({
               }
             : undefined,
           jumpSecret: jumpSecret || undefined,
+          proxy: buildProxySelection(),
         });
       }
 
@@ -1194,6 +1295,26 @@ export function SshConnectWizard({
                 </div>
               </div>
             ) : null}
+
+            <div className="ssh-wizard-field">
+              <label className="ssh-wizard-label">
+                {t("sidebar.sshProxy", { defaultValue: "Network proxy" })}
+              </label>
+              <CustomSelect
+                value={selectedProxyValue}
+                options={proxyOptions}
+                onChange={handleProxyChange}
+                ariaLabel={t("sidebar.sshProxy", {
+                  defaultValue: "Network proxy",
+                })}
+              />
+              <span className="ssh-wizard-hint">
+                {t("sidebar.sshProxyHint", {
+                  defaultValue:
+                    "Network proxy used by this SSH connection; follows the system-enabled proxy by default.",
+                })}
+              </span>
+            </div>
 
             <label className="toggle-switch">
               <input

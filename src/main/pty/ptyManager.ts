@@ -318,6 +318,9 @@ const buildSshConnectParams = (
   if (credential.jump) {
     params.jump = toSshJumpParams(credential.jump);
   }
+  if (credential.proxy) {
+    params.proxy = credential.proxy;
+  }
   return params;
 };
 

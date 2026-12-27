@@ -1,3 +1,10 @@
+import type {
+  SshProxyMode,
+  SshProxySelection,
+} from "../../shared/sshProxySettings";
+
+export type { SshProxyMode, SshProxySelection };
+
 export type SshAuthMethod = "password" | "privateKey" | "agent";
 
 export type SshConnectionStatus =
@@ -67,6 +74,8 @@ export type SshConnectParams = {
   passphrase?: string;
   /** 经跳板机（ProxyJump）连接目标主机，仅支持单级。 */
   jump?: SshJumpHost;
+  /** 连接级网络代理选择；缺省跟随系统启用的代理。 */
+  proxy?: SshProxySelection;
   hostKeyPolicy?: "replace";
 };
 
@@ -244,6 +253,8 @@ export type SshCredentialRecord = {
   encryptedSecret?: string;
   /** 经跳板机（ProxyJump）连接时的跳板机记录。 */
   jump?: SshJumpHostRecord;
+  /** 连接级网络代理选择；缺省跟随系统启用的代理。 */
+  proxy?: SshProxySelection;
 };
 
 export type ParsedSshUrl = {

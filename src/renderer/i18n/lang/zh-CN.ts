@@ -315,6 +315,11 @@ export const zhCN = {
   "sidebar.sshJumpSecret": "跳板机口令（密码或密钥口令，可选）",
   "sidebar.sshJumpHostInvalid":
     "无法解析该跳板机。请填写 ssh config 中的别名或 user@host:port。",
+  "sidebar.sshProxy": "网络代理",
+  "sidebar.sshProxyHint":
+    "SSH 连接使用的网络代理；默认跟随系统启用的代理。",
+  "sidebar.sshProxyFollowSystem": "跟随系统（未启用代理）",
+  "sidebar.sshProxyDirect": "直连（不使用代理）",
   "sidebar.sshSelectPrivateKey": "选择密钥文件",
   "sidebar.sshRememberCredential": "记住凭证（加密存储）",
   "sidebar.sshConnectError": "连接 SSH 服务器失败",
