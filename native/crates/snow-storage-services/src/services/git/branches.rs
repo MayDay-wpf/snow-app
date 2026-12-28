@@ -134,7 +134,7 @@ pub fn get_git_branches(repo_path: &str) -> Result<Vec<GitBranch>> {
         repo_path,
         &[
             "for-each-ref",
-            "--format=%(HEAD)\t%(refname)\t%(refname:short)\t%(upstream:short)\t%(upstream:track,nobracket)",
+            "--format=%(HEAD)\t%(refname)\t%(refname:short)\t%(upstream:short)\t%(upstream:track,nobracket)\t%(committerdate:iso-strict)",
             "refs/heads",
             "refs/remotes",
         ],
@@ -157,6 +157,12 @@ pub fn get_git_branches(repo_path: &str) -> Result<Vec<GitBranch>> {
         let refname = parts[1].trim();
         let upstream_raw = if parts.len() > 3 { parts[3].trim() } else { "" };
         let track_raw = if parts.len() > 4 { parts[4].trim() } else { "" };
+        let date_raw = if parts.len() > 5 { parts[5].trim() } else { "" };
+        let last_commit_date = if date_raw.is_empty() {
+            None
+        } else {
+            Some(date_raw.to_string())
+        };
 
         // 排除空引用、本地 HEAD 符号引用以及远程 HEAD 符号引用（如 refs/remotes/origin/HEAD）
         if refname.is_empty() || refname == "HEAD" || refname.ends_with("/HEAD") {
@@ -185,6 +191,7 @@ pub fn get_git_branches(repo_path: &str) -> Result<Vec<GitBranch>> {
                 behind,
                 is_gone,
                 worktree_path,
+                last_commit_date: last_commit_date.clone(),
             });
         } else if let Some(remotes_part) = refname.strip_prefix("refs/remotes/") {
             if remotes_part.is_empty() {
@@ -206,6 +213,7 @@ pub fn get_git_branches(repo_path: &str) -> Result<Vec<GitBranch>> {
                 behind: 0,
                 is_gone: false,
                 worktree_path: None,
+                last_commit_date: last_commit_date.clone(),
             });
         }
     }

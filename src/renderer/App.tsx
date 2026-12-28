@@ -449,6 +449,22 @@ const ShortcutHandlerBridge = (): React.JSX.Element => {
     const unsubUiZoomReset = registerHandler("uiZoomReset", () => {
       resetUiFontSize();
     });
+    // Git 面板快捷键：广播事件，由 GitControl 激活时消费
+    const unsubGitStageAll = registerHandler("gitStageAll", () => {
+      window.dispatchEvent(
+        new CustomEvent("snow:git-shortcut", { detail: "stageAll" }),
+      );
+    });
+    const unsubGitCommit = registerHandler("gitCommit", () => {
+      window.dispatchEvent(
+        new CustomEvent("snow:git-shortcut", { detail: "commit" }),
+      );
+    });
+    const unsubGitRefresh = registerHandler("gitRefresh", () => {
+      window.dispatchEvent(
+        new CustomEvent("snow:git-shortcut", { detail: "refresh" }),
+      );
+    });
 
     return () => {
       unsubCancel();
@@ -484,6 +500,9 @@ const ShortcutHandlerBridge = (): React.JSX.Element => {
       unsubUiZoomIn();
       unsubUiZoomOut();
       unsubUiZoomReset();
+      unsubGitStageAll();
+      unsubGitCommit();
+      unsubGitRefresh();
     };
   }, [registerHandler]);
 

@@ -455,6 +455,7 @@ export type SubAgentRunCommandResult =
       kind: "rollback";
       rollbackId: string;
       boundaryMessageId: string;
+      preservedDispatches?: boolean;
       phase?: "prepared" | "restoring";
       ready: boolean;
       runs: SubAgentRunRecord[];

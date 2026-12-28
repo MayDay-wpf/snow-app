@@ -58,7 +58,7 @@ const NETWORK_GIT_TIMEOUT: Duration = Duration::from_secs(45);
 /// 超时处理：spawn 后轮询 `try_wait`，到点直接 `kill`，保证每次调用都在
 /// 有限时间内返回。fetch/pull/push 正常输出很少，阻塞式读管道不会撑满
 /// 缓冲区，因此无需额外的读线程。
-fn run_git_network(repo_path: &str, args: &[&str]) -> Result<(bool, String)> {
+pub(crate) fn run_git_network(repo_path: &str, args: &[&str]) -> Result<(bool, String)> {
     let mut cmd = build_git_command(repo_path, args);
     cmd.env("GIT_TERMINAL_PROMPT", "0")
         .stdin(Stdio::null())

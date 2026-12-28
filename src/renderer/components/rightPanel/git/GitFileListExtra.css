@@ -1,0 +1,137 @@
+/* GitFileList 扩展：冲突徽标 / 重命名 / 变更统计 / 过滤输入 / 头部错误条 */
+
+.git-status-conflict {
+  background: var(--accent-red-bg);
+  color: var(--accent-red-text);
+}
+
+.git-file-rename-old {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--text-muted);
+  text-decoration: line-through;
+}
+
+.git-file-rename-arrow {
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.git-file-diff-stat {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  font-size: 10px;
+  font-family: var(--font-mono);
+  line-height: 1;
+}
+
+.git-file-stat-add {
+  color: var(--accent-green-text);
+}
+
+.git-file-stat-del {
+  color: var(--accent-red-text);
+}
+
+.git-file-list-error {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 12px 4px;
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--accent-red-bg);
+  color: var(--accent-red-text);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.git-file-list-error-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.git-file-list-error-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  border-radius: var(--radius-sm);
+  color: inherit;
+  opacity: 0.8;
+}
+
+.git-file-list-error-close:hover {
+  background: var(--bg-hover);
+  opacity: 1;
+}
+
+.git-file-list-filter {
+  padding: 0 12px 6px;
+}
+
+.git-file-list-filter-box {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 6px;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-sm);
+  background: var(--bg-primary);
+}
+
+.git-file-list-filter-box:focus-within {
+  border-color: var(--border-focus);
+}
+
+.git-file-list-filter-icon {
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+
+.git-file-list-filter-input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 11px;
+  line-height: 20px;
+}
+
+.git-file-list-filter-input::placeholder {
+  color: var(--text-muted);
+}
+
+.git-file-list-filter-clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  border-radius: var(--radius-sm);
+  color: var(--text-muted);
+}
+
+.git-file-list-filter-clear:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}

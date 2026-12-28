@@ -903,7 +903,10 @@ export type KeyboardShortcutAction =
   | "cycleDetachedWindow"
   | "browserToggleShareWithAgent"
   | "browserPickElement"
-  | "openUserMessageRail";
+  | "openUserMessageRail"
+  | "gitStageAll"
+  | "gitCommit"
+  | "gitRefresh";
 
 export type KeyboardShortcutConfig = {
   /**
@@ -957,6 +960,12 @@ export type KeyboardShortcutsSettings = {
   browserPickElement: KeyboardShortcutConfig;
   /** 打开/关闭用户消息面板（面板打开后聚焦搜索框） */
   openUserMessageRail: KeyboardShortcutConfig;
+  /** 暂存全部变更（Git 面板） */
+  gitStageAll: KeyboardShortcutConfig;
+  /** 提交 Git 变更（Git 面板） */
+  gitCommit: KeyboardShortcutConfig;
+  /** 刷新 Git 面板 */
+  gitRefresh: KeyboardShortcutConfig;
 };
 
 // ===== App lock =====

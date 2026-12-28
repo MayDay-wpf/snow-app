@@ -23,6 +23,12 @@ export type RightPanelContentProps = {
   activeDirectory?: WorkspaceDirectoryRecord | null;
 };
 
+/** 工作区 diff 来源信息：供 DiffViewer 的按块暂存入口使用。 */
+export type DiffTabMeta = {
+  staged: boolean;
+  repoPath: string;
+};
+
 export type DiffTabData = {
   filePath: string;
   selectedFile: GitFileStatus;
@@ -30,6 +36,8 @@ export type DiffTabData = {
   diffLoading: boolean;
   /** 图片文件的旧/新版本预览数据；非图片或未加载时为 null。 */
   imageDiff?: GitImageDiff | null;
+  /** 工作区 diff 的来源；提交 diff 等非工作区场景为 null。 */
+  meta?: DiffTabMeta | null;
 };
 
 export type TerminalOpenOptions = {
@@ -176,6 +184,7 @@ export type OpenDiffTabCallback = (
   diffResult: GitDiffResult | null,
   diffLoading: boolean,
   imageDiff?: GitImageDiff | null,
+  meta?: DiffTabMeta | null,
 ) => void;
 
 export type OpenFileDiffPreviewTabCallback = (

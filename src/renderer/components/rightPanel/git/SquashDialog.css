@@ -1,0 +1,322 @@
+.git-squash-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10050;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  box-sizing: border-box;
+  background: rgba(0, 0, 0, 0.4);
+}
+
+.git-squash-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(680px, 94vw);
+  max-width: 94vw;
+  max-height: 88vh;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+  background: var(--bg-primary);
+  box-shadow: var(--shadow-md);
+  overflow: hidden;
+}
+
+.git-squash-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.git-squash-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.git-squash-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-tertiary);
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+
+.git-squash-close:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.git-squash-close:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.git-squash-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  overflow-y: auto;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.git-squash-state {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 28px 12px;
+  color: var(--text-tertiary);
+  font-size: 13px;
+}
+
+.git-squash-intro {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-tertiary);
+  line-height: 1.5;
+}
+
+.git-squash-range {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.git-squash-list {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  overflow-y: auto;
+  max-height: 46vh;
+  background: var(--bg-secondary);
+}
+
+.git-squash-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border-light);
+  background: var(--bg-primary);
+  opacity: 0.62;
+}
+
+.git-squash-row:last-child {
+  border-bottom: none;
+}
+
+.git-squash-row.is-in-range {
+  opacity: 1;
+}
+
+.git-squash-row.is-start {
+  background: var(--bg-secondary);
+}
+
+.git-squash-start {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--text-tertiary);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.git-squash-start input[type="radio"] {
+  margin: 0;
+  accent-color: var(--accent-color);
+}
+
+.git-squash-row.is-start .git-squash-start {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.git-squash-row-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.git-squash-row-title {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.git-squash-hash {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-tertiary);
+  flex: 0 0 auto;
+}
+
+.git-squash-message {
+  font-size: 13px;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.git-squash-row-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 11px;
+  color: var(--text-tertiary);
+}
+
+.git-squash-author {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 140px;
+}
+
+.git-squash-badge {
+  padding: 0 5px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  font-size: 10px;
+  line-height: 1.5;
+  color: var(--text-tertiary);
+  flex: 0 0 auto;
+}
+
+.git-squash-badge.is-start {
+  border-color: var(--border-focus);
+  color: var(--text-primary);
+}
+
+.git-squash-action {
+  padding: 4px 6px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-family: var(--font-mono);
+  cursor: pointer;
+}
+
+.git-squash-action:focus {
+  outline: none;
+  border-color: var(--border-focus);
+}
+
+.git-squash-action:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.git-squash-out-of-range {
+  font-size: 11px;
+  color: var(--text-tertiary);
+  white-space: nowrap;
+}
+
+.git-squash-reword-input {
+  grid-column: 1 / -1;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 6px 8px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font-size: 12px;
+}
+
+.git-squash-reword-input:focus {
+  outline: none;
+  border-color: var(--border-focus);
+}
+
+.git-squash-hint {
+  font-size: 12px;
+  color: var(--text-tertiary);
+}
+
+.git-squash-error {
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--accent-red-bg);
+  color: var(--accent-red-text);
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.git-squash-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 10px 16px 14px;
+  border-top: 1px solid var(--border-color);
+}
+
+.git-squash-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.git-squash-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.git-squash-btn.primary {
+  border-color: transparent;
+  background: var(--accent-color);
+  color: var(--on-solid);
+}
+
+.git-squash-btn.primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent-color) 86%, var(--bg-primary));
+  color: var(--on-solid);
+}
+
+.git-squash-btn:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.git-squash-btn:focus-visible,
+.git-squash-close:focus-visible {
+  outline: 1px solid var(--border-focus);
+  outline-offset: 1px;
+}

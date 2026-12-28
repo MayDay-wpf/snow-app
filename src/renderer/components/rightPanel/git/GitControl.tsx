@@ -3,16 +3,23 @@ import {
   ArrowUpFromLine,
   Check,
   ChevronDown,
+  CloudDownload,
+  CloudUpload,
   Copy,
   FolderTree,
   FolderOpen,
   GitCommitHorizontal,
+  GitMerge,
+  History,
   List,
   Loader2,
+  Network,
   RefreshCw,
+  ScanSearch,
   Sparkles,
   Square,
   Terminal as TerminalIcon,
+  X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ConfirmDialog } from "../../common/ConfirmDialog";
@@ -20,6 +27,7 @@ import { ContextMenu, type ContextMenuItem } from "../../common/ContextMenu";
 import { Tooltip } from "../../common/Tooltip";
 import type {
   GitFileStatus,
+  GitOperationState,
   GitRemoteInfo,
   GitRepoInfo,
   GitStageResult,
@@ -30,9 +38,18 @@ import { GIT_SETTINGS_CHANGED_EVENT } from "../../../constants/gitEvents";
 import { useGitStatus } from "./useGitStatus";
 import { notifyGitRepoUpdated } from "./gitRepoEvents";
 import { useRemotePolling } from "./useRemotePolling";
+import { AiAssistDialog } from "./AiAssistDialog";
+import { ConflictBanner } from "./ConflictBanner";
+import { ConflictResolverDialog } from "./ConflictResolverDialog";
+import { getConflictedFiles } from "./conflictUtils";
+import { commitConventionHint } from "./commitConvention";
 import { GitConfirmBubble, type GitConfirmAnchor } from "./GitConfirmBubble";
 import { GitFileList } from "./GitFileList";
+import { RemoteManagerDialog } from "./RemoteManagerDialog";
+import { ReflogDialog } from "./ReflogDialog";
 import { RepoSelector } from "./RepoSelector";
+import { StashPanel } from "./StashPanel";
+import "./GitControlExtra.css";
 
 /** 上层只关心的状态字段：避免为全量变更列表做序列化比较。 */
 export type GitStatusSummary = Pick<
@@ -72,6 +89,30 @@ type GitControlProps = {
 
 const isSelectedKey = (section: "staged" | "unstaged", path: string) =>
   `${section}:${path}`;
+
+type PullStrategy = "merge" | "rebase" | "ff-only";
+const PULL_STRATEGY_KEY_PREFIX = "git-pull-strategy:";
+
+// 拉取策略按仓库持久化（localStorage），缺省 merge。
+const readPullStrategy = (repo: string | null | undefined): PullStrategy => {
+  if (!repo) return "merge";
+  try {
+    const stored = localStorage.getItem(`${PULL_STRATEGY_KEY_PREFIX}${repo}`);
+    if (stored === "rebase" || stored === "ff-only") return stored;
+  } catch {
+    // localStorage 不可用时回退默认策略
+  }
+  return "merge";
+};
+
+// 菜单勾选图标：未选中保持占位，避免文本错位。
+const renderCheckIcon = (selected: boolean): React.ReactNode => (
+  <Check
+    size={13}
+    strokeWidth={1.8}
+    style={selected ? undefined : { visibility: "hidden" }}
+  />
+);
 
 // ===== 提交信息草稿缓存（模块级，按仓库路径隔离） =====
 // 提交信息跟随项目：切换项目或折叠右面板时 GitControl 可能重新挂载，
@@ -122,6 +163,7 @@ const endCommitMsgGeneration = (repo: string): void => {
 
 export const GitControl = ({
   repoPath,
+  directoryId,
   active = true,
   repos,
   onRepoSelect,
@@ -238,6 +280,7 @@ export const GitControl = ({
     );
   }, [manualRemoteOverrides, remotes, repoPath, status?.upstream]);
   const [setUpstream, setSetUpstream] = useState<boolean>(false);
+  const [pushBranchDraft, setPushBranchDraft] = useState<string>("");
   const [gitActionConfirm, setGitActionConfirm] = useState<{
     action: "pull" | "push" | "commitAndPush";
     anchor: GitConfirmAnchor;
@@ -285,6 +328,30 @@ export const GitControl = ({
   }, []);
   // 工具栏刷新按钮的旋转态：状态刷新结束时停止（提交图由上层另行重载）。
   const [isRefreshing, setIsRefreshing] = useState(false);
+  // 进行中操作（merge/rebase/cherry-pick/revert）状态与冲突解决对话框
+  const [opState, setOpState] = useState<GitOperationState | null>(null);
+  const [resolverOpen, setResolverOpen] = useState(false);
+  // 远端管理 / Reflog / AI 审查暂存区对话框
+  const [remoteDialogOpen, setRemoteDialogOpen] = useState(false);
+  const [reflogOpen, setReflogOpen] = useState(false);
+  const [reviewOpen, setReviewOpen] = useState(false);
+  // 拉取策略：按仓库记忆
+  const [pullStrategy, setPullStrategy] = useState<PullStrategy>(() =>
+    readPullStrategy(repoPath),
+  );
+  // 强制推送二次确认
+  const [forcePushOpen, setForcePushOpen] = useState(false);
+  // 提交规范校验开关（来自 Git 设置）
+  const [conventionCheck, setConventionCheck] = useState(false);
+  // 独立 Fetch：进行中状态与结果提示
+  const [isFetching, setIsFetching] = useState(false);
+  const [fetchNotice, setFetchNotice] = useState<{
+    message: string;
+    tone: "info" | "error";
+  } | null>(null);
+  const fetchNoticeTimerRef = useRef<number | null>(null);
+  // 提交按钮引用：快捷键 commit 触发主提交按钮
+  const commitBtnRef = useRef<HTMLButtonElement>(null);
 
   // 渲染期间同步“当前显示的仓库”。repoPath 变化的那一次渲染里
   // currentRepoRef 先指向旧仓库、随即更新为新仓库；配合
@@ -307,13 +374,49 @@ export const GitControl = ({
     );
   }, [repoPath]);
 
-  // 切换仓库时收起放弃确认浮层，避免确认后误伤新仓库。
+  // 切换仓库时收起浮层/对话框并清空确认目标，避免确认后误伤新仓库。
   useEffect(() => {
     setDiscardAllAnchor(null);
+    setGitActionConfirm(null);
+    setDiscardTarget([]);
+    setOpState(null);
+    setResolverOpen(false);
+    setRemoteDialogOpen(false);
+    setReflogOpen(false);
+    setReviewOpen(false);
+    setForcePushOpen(false);
+    setFetchNotice(null);
   }, [repoPath]);
 
-  // 读取“拉取/推送二次确认”开关；设置面板保存后经自定义事件通知刷新，
-  // 无需重挂载 Git 面板即可生效。
+  // 切换仓库时重读该仓库的拉取策略。
+  useEffect(() => {
+    setPullStrategy(readPullStrategy(repoPath));
+  }, [repoPath]);
+
+  // 进行中操作状态：随仓库与状态刷新更新；查询失败静默。
+  useEffect(() => {
+    if (!repoPath) {
+      setOpState(null);
+      return;
+    }
+    let cancelled = false;
+    void window.snow
+      .gitOperationState(repoPath)
+      .then((state) => {
+        if (!cancelled) {
+          setOpState(state);
+        }
+      })
+      .catch(() => {
+        // 查询失败静默，不影响基础功能
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [repoPath, status]);
+
+  // 读取“拉取/推送二次确认”与“提交规范校验”开关；设置面板保存后经自定义事件
+  // 通知刷新，无需重挂载 Git 面板即可生效。
   useEffect(() => {
     let cancelled = false;
     const loadConfirmSetting = (): void => {
@@ -322,10 +425,11 @@ export const GitControl = ({
         .then((settings) => {
           if (!cancelled) {
             setConfirmPullPush(settings.confirmPullPush);
+            setConventionCheck(settings.commitConventionCheck === true);
           }
         })
         .catch(() => {
-          // 读取失败时保持默认值（开启二次确认）。
+          // 读取失败时保持默认值（开启二次确认、关闭提交规范校验）。
         });
     };
     loadConfirmSetting();
@@ -544,6 +648,72 @@ export const GitControl = ({
     })();
   }, [isRefreshing, onRediscoverRepos, refresh]);
 
+  // Fetch 结果提示：自动消失，新提示会重新计时。
+  const showFetchNotice = useCallback(
+    (message: string, tone: "info" | "error" = "info") => {
+      setFetchNotice({ message, tone });
+      if (fetchNoticeTimerRef.current !== null) {
+        window.clearTimeout(fetchNoticeTimerRef.current);
+      }
+      fetchNoticeTimerRef.current = window.setTimeout(() => {
+        fetchNoticeTimerRef.current = null;
+        setFetchNotice(null);
+      }, 6000);
+    },
+    [],
+  );
+
+  useEffect(
+    () => () => {
+      if (fetchNoticeTimerRef.current !== null) {
+        window.clearTimeout(fetchNoticeTimerRef.current);
+      }
+    },
+    [],
+  );
+
+  // 独立 Fetch：成功后展示引用更新摘要并刷新状态。
+  const handleFetch = useCallback(() => {
+    if (!repoPath || isFetching) return;
+    const targetRepo = repoPath;
+    setIsFetching(true);
+    void window.snow
+      .gitFetchSummary(targetRepo)
+      .then((result) => {
+        if (currentRepoRef.current !== targetRepo) return;
+        if (!result.success) {
+          showFetchNotice(
+            result.message ||
+              t("git.fetchFailed", { defaultValue: "获取失败" }),
+            "error",
+          );
+          return;
+        }
+        if (result.updatedRefs.length > 0) {
+          showFetchNotice(
+            t("git.fetchUpdated", {
+              defaultValue: "已从远端更新 {{count}} 个引用：{{refs}}",
+              values: {
+                count: result.updatedRefs.length,
+                refs: result.updatedRefs.join(", "),
+              },
+            }),
+          );
+        } else {
+          showFetchNotice(t("git.fetchUpToDate", { defaultValue: "已是最新" }));
+        }
+        refresh();
+      })
+      .catch((err: unknown) => {
+        if (currentRepoRef.current !== targetRepo) return;
+        showFetchNotice(
+          err instanceof Error ? err.message : String(err),
+          "error",
+        );
+      })
+      .finally(() => setIsFetching(false));
+  }, [repoPath, isFetching, refresh, showFetchNotice, t]);
+
   const handleFileSelect = useCallback(
     (
       file: GitFileStatus,
@@ -725,6 +895,26 @@ export const GitControl = ({
     );
   }, [repoPath, runFileAction, t]);
 
+  // 快捷键事件（由全局快捷键桥转发）：仅当前面板激活且仓库可用时响应。
+  const shortcutHandlerRef = useRef<(event: Event) => void>(() => {});
+  shortcutHandlerRef.current = (event: Event): void => {
+    if (!active || !repoPath) return;
+    const detail = (event as CustomEvent<unknown>).detail;
+    if (detail === "stageAll") {
+      handleStageAll();
+    } else if (detail === "refresh") {
+      handleRefresh();
+    } else if (detail === "commit") {
+      commitBtnRef.current?.click();
+    }
+  };
+  useEffect(() => {
+    const onShortcut = (event: Event): void =>
+      shortcutHandlerRef.current(event);
+    window.addEventListener("snow:git-shortcut", onShortcut);
+    return () => window.removeEventListener("snow:git-shortcut", onShortcut);
+  }, []);
+
   const runCommit = useCallback(
     (
       message: string,
@@ -797,6 +987,7 @@ export const GitControl = ({
         if (!confirmPullPush && remotesLoaded && remotes.length <= 1) {
           runCommit(message, true, selectedRemote, branch, shouldSetUpstream);
         } else {
+          setPushBranchDraft(branch);
           setGitActionConfirm({
             action: "commitAndPush",
             anchor: { left: rect.left, right: rect.right, bottom: rect.bottom },
@@ -821,6 +1012,7 @@ export const GitControl = ({
       remotesLoaded,
       setUpstream,
       setSetUpstream,
+      setPushBranchDraft,
       setGitActionConfirm,
       runCommit,
       reportGitError,
@@ -829,11 +1021,15 @@ export const GitControl = ({
   );
 
   const handlePush = useCallback(
-    (overrideRemote?: string, overrideSetUpstream?: boolean) => {
+    (
+      overrideRemote?: string,
+      overrideSetUpstream?: boolean,
+      branchOverride?: string,
+    ) => {
       if (!repoPath) return;
       const targetRemote = overrideRemote ?? selectedRemote;
       const targetSetUpstream = overrideSetUpstream ?? setUpstream;
-      const targetBranch = status?.currentBranch ?? "";
+      const targetBranch = branchOverride ?? status?.currentBranch ?? "";
       setActionInProgress("push");
       void window.snow
         .gitPush(
@@ -879,7 +1075,12 @@ export const GitControl = ({
       const targetBranch = status?.currentBranch ?? "";
       setActionInProgress("pull");
       void window.snow
-        .gitPull(repoPath, targetRemote || undefined, targetBranch || undefined)
+        .gitPullWithStrategy(
+          repoPath,
+          targetRemote || undefined,
+          targetBranch || undefined,
+          pullStrategy,
+        )
         .then((result) => {
           if (result.success) {
             // 拉取可能带入新提交：显式广播并回到最新提交。
@@ -902,12 +1103,79 @@ export const GitControl = ({
       repoPath,
       selectedRemote,
       status?.currentBranch,
+      pullStrategy,
       refresh,
       loadRemotes,
       t,
       reportGitError,
     ],
   );
+
+  // 选择拉取策略：写入 localStorage 与 state，不立即拉取。
+  const handleSelectPullStrategy = useCallback(
+    (strategy: PullStrategy): void => {
+      setActionsContextMenu(null);
+      setPullStrategy(strategy);
+      if (!repoPath) return;
+      try {
+        localStorage.setItem(
+          `${PULL_STRATEGY_KEY_PREFIX}${repoPath}`,
+          strategy,
+        );
+      } catch {
+        // localStorage 不可用时仅本次会话生效
+      }
+    },
+    [repoPath],
+  );
+
+  // 强制推送：二次确认后执行 --force-with-lease。
+  const handleForcePushConfirm = useCallback(() => {
+    setForcePushOpen(false);
+    if (!repoPath) return;
+    if (remotesLoaded && remotes.length === 0) {
+      reportGitError(t("git.pushFailed"), t("git.noRemote"));
+      return;
+    }
+    const targetRemote = selectedRemote || "";
+    const targetBranch = status?.currentBranch ?? "";
+    setActionInProgress("push");
+    void window.snow
+      .gitForcePush(
+        repoPath,
+        targetRemote || undefined,
+        targetBranch || undefined,
+      )
+      .then((result) => {
+        if (result.success) {
+          notifyGitRepoUpdated(repoPath);
+          refresh();
+          loadRemotes();
+        } else {
+          reportGitError(
+            t("git.forcePushFailed", { defaultValue: "强制推送失败" }),
+            result.message,
+          );
+        }
+      })
+      .catch((err: unknown) => {
+        reportGitError(
+          t("git.forcePushFailed", { defaultValue: "强制推送失败" }),
+          err instanceof Error ? err.message : String(err),
+        );
+      })
+      .finally(() => setActionInProgress(null));
+  }, [
+    repoPath,
+    remotesLoaded,
+    remotes.length,
+    selectedRemote,
+    status?.currentBranch,
+    refresh,
+    loadRemotes,
+    t,
+    reportGitError,
+  ]);
 
   // Always confirm when multiple remotes exist; the selected destination is captured and reused.
   const requestGitAction = useCallback(
@@ -941,6 +1209,7 @@ export const GitControl = ({
           );
         return;
       }
+      setPushBranchDraft(status?.currentBranch ?? branch ?? "");
       setGitActionConfirm({
         action,
         anchor,
@@ -979,13 +1248,17 @@ export const GitControl = ({
     if (pending.action === "pull") {
       handlePull(targetRemote);
     } else if (pending.action === "push") {
-      handlePush(targetRemote, setUpstream);
+      handlePush(
+        targetRemote,
+        setUpstream,
+        pushBranchDraft.trim() || undefined,
+      );
     } else {
       runCommit(
         pending.commitMessage ?? "",
         true,
         targetRemote,
-        pending.branch ?? "",
+        pushBranchDraft.trim() || pending.branch || "",
         setUpstream,
       );
     }
@@ -995,6 +1268,7 @@ export const GitControl = ({
     remotes.length,
     selectedRemote,
     setUpstream,
+    pushBranchDraft,
     handlePull,
     handlePush,
     runCommit,
@@ -1164,6 +1438,78 @@ export const GitControl = ({
             },
           ]),
       {
+        id: "force-push",
+        separator: true,
+        label: t("git.forcePushMenu", {
+          defaultValue: "强制推送 (--force-with-lease)…",
+        }),
+        icon: <CloudUpload size={13} strokeWidth={1.8} />,
+        danger: true,
+        disabled: busy || !repoBase || (remotesLoaded && remotes.length === 0),
+        onClick: () => {
+          setActionsContextMenu(null);
+          setForcePushOpen(true);
+        },
+      },
+      {
+        id: "pull-strategy",
+        label: t("git.pullStrategy", { defaultValue: "拉取策略" }),
+        icon: <GitMerge size={13} strokeWidth={1.8} />,
+        children: [
+          {
+            id: "pull-strategy-merge",
+            label: t("git.pullStrategyMerge", { defaultValue: "Merge" }),
+            icon: renderCheckIcon(pullStrategy === "merge"),
+            onClick: () => handleSelectPullStrategy("merge"),
+          },
+          {
+            id: "pull-strategy-rebase",
+            label: t("git.pullStrategyRebase", { defaultValue: "Rebase" }),
+            icon: renderCheckIcon(pullStrategy === "rebase"),
+            onClick: () => handleSelectPullStrategy("rebase"),
+          },
+          {
+            id: "pull-strategy-ff-only",
+            label: t("git.pullStrategyFfOnly", {
+              defaultValue: "Fast-forward only",
+            }),
+            icon: renderCheckIcon(pullStrategy === "ff-only"),
+            onClick: () => handleSelectPullStrategy("ff-only"),
+          },
+        ],
+      },
+      {
+        id: "manage-remotes",
+        separator: true,
+        label: t("git.manageRemotes", { defaultValue: "管理远端…" }),
+        icon: <Network size={13} strokeWidth={1.8} />,
+        disabled: !repoBase,
+        onClick: () => {
+          setActionsContextMenu(null);
+          setRemoteDialogOpen(true);
+        },
+      },
+      {
+        id: "reflog",
+        label: t("git.reflog", { defaultValue: "操作历史 (Reflog)…" }),
+        icon: <History size={13} strokeWidth={1.8} />,
+        disabled: !repoBase,
+        onClick: () => {
+          setActionsContextMenu(null);
+          setReflogOpen(true);
+        },
+      },
+      {
+        id: "ai-review-staged",
+        label: t("git.aiReviewStaged", { defaultValue: "AI 审查暂存区" }),
+        icon: <ScanSearch size={13} strokeWidth={1.8} />,
+        disabled: busy || !repoBase || stagedFiles.length === 0,
+        onClick: () => {
+          setActionsContextMenu(null);
+          setReviewOpen(true);
+        },
+      },
+      {
         id: "copy-repo-path",
         separator: true,
         label: t("git.copyRepoPath", {
@@ -1286,6 +1632,19 @@ export const GitControl = ({
     };
   }, [status]);
 
+  // 提交规范提示：开启设置且输入非空时给出非阻断提示。
+  const conventionHint = useMemo(() => {
+    if (!conventionCheck) return null;
+    if (!displayedCommitMessage.trim()) return null;
+    return commitConventionHint(displayedCommitMessage);
+  }, [conventionCheck, displayedCommitMessage]);
+
+  // 冲突文件路径：供冲突解决对话框使用。
+  const conflictedPaths = useMemo(
+    () => getConflictedFiles(status?.files ?? []).map((f) => f.path),
+    [status],
+  );
+
   if (!repoPath) {
     return (
       <div className="git-control">
@@ -1319,6 +1678,7 @@ export const GitControl = ({
   }
 
   const refreshLabel = t("git.refresh");
+  const fetchLabel = t("git.fetch", { defaultValue: "获取" });
   const pullLabel =
     status.behind > 0
       ? t("git.pullBehind", { values: { count: status.behind } })
@@ -1332,6 +1692,15 @@ export const GitControl = ({
   return (
     <div className="git-control">
       <div className="git-control-top">
+        {opState &&
+          (opState.operation !== "none" || opState.conflictedCount > 0) && (
+            <ConflictBanner
+              repoPath={repoPath}
+              state={opState}
+              onRefresh={refresh}
+              onOpenResolver={() => setResolverOpen(true)}
+            />
+          )}
         {repos && repos.length > 1 && onRepoSelect && (
           <div className="git-repo-selector-bar">
             <RepoSelector
@@ -1383,11 +1752,31 @@ export const GitControl = ({
                   )}
                 </button>
               </Tooltip>
+              <Tooltip
+                content={t("git.aiReviewStaged", {
+                  defaultValue: "AI 审查暂存区",
+                })}
+              >
+                <button
+                  type="button"
+                  className="git-commit-btn git-ai-commit-btn"
+                  onClick={() => setReviewOpen(true)}
+                  disabled={
+                    actionInProgress !== null || stagedFiles.length === 0
+                  }
+                  aria-label={t("git.aiReviewStaged", {
+                    defaultValue: "AI 审查暂存区",
+                  })}
+                >
+                  <ScanSearch size={14} strokeWidth={1.8} />
+                </button>
+              </Tooltip>
             </div>
           </div>
           <div className="git-commit-split-btn">
             <button
               type="button"
+              ref={commitBtnRef}
               className="git-commit-btn"
               onClick={handleCommit}
               disabled={
@@ -1440,6 +1829,21 @@ export const GitControl = ({
                   <Loader2 size={14} strokeWidth={1.8} className="spin" />
                 ) : (
                   <RefreshCw size={14} strokeWidth={1.8} />
+                )}
+              </button>
+            </Tooltip>
+            <Tooltip content={fetchLabel}>
+              <button
+                type="button"
+                className="icon-btn git-action-btn"
+                onClick={handleFetch}
+                disabled={actionInProgress !== null || isFetching}
+                aria-label={fetchLabel}
+              >
+                {isFetching ? (
+                  <Loader2 size={14} strokeWidth={1.8} className="spin" />
+                ) : (
+                  <CloudDownload size={14} strokeWidth={1.8} />
                 )}
               </button>
             </Tooltip>
@@ -1509,6 +1913,32 @@ export const GitControl = ({
           </div>
         </div>
 
+        {conventionHint && (
+          <div className="git-commit-convention-hint" role="note">
+            {conventionHint}
+          </div>
+        )}
+
+        {fetchNotice && (
+          <div
+            className={`git-fetch-notice${
+              fetchNotice.tone === "error" ? " is-error" : ""
+            }`}
+            role="status"
+            aria-live="polite"
+          >
+            <span className="git-fetch-notice-text">{fetchNotice.message}</span>
+            <button
+              type="button"
+              className="git-fetch-notice-close"
+              onClick={() => setFetchNotice(null)}
+              aria-label={t("common.close", { defaultValue: "关闭" })}
+            >
+              <X size={12} strokeWidth={1.8} />
+            </button>
+          </div>
+        )}
+
         {(status.ahead > 0 || status.behind > 0) && (
           <div className="git-sync-status">
             {status.ahead > 0 && (
@@ -1559,6 +1989,8 @@ export const GitControl = ({
           onOpenFile={handleOpenFile}
           onOpenTerminal={onOpenTerminal}
         />
+
+        <StashPanel repoPath={repoPath} onRefresh={refresh} />
       </div>
 
       <ConfirmDialog
@@ -1666,6 +2098,12 @@ export const GitControl = ({
           selectedRemote={selectedRemote}
           onSelectRemote={handleSelectConfirmRemote}
           remoteLabel={t("git.targetRemote")}
+          showBranchInput={gitActionConfirm.action !== "pull"}
+          branchValue={pushBranchDraft}
+          onBranchChange={setPushBranchDraft}
+          branchLabel={t("git.pushTargetBranch", {
+            defaultValue: "推送目标分支",
+          })}
           showSetUpstreamOption={gitActionConfirm.action !== "pull"}
           setUpstream={setUpstream}
           onToggleSetUpstream={setSetUpstream}
@@ -1682,6 +2120,67 @@ export const GitControl = ({
         confirmLabel={t("git.errorDismiss")}
         onConfirm={handleDismissError}
         onCancel={handleDismissError}
+      />
+
+      <ConflictResolverDialog
+        open={resolverOpen}
+        repoPath={repoPath}
+        filePaths={conflictedPaths}
+        onClose={() => setResolverOpen(false)}
+        onResolved={() => {
+          refresh();
+        }}
+        onOpenFile={(abs) => onOpenFile?.(abs, abs.split("/").pop() ?? abs)}
+      />
+
+      <RemoteManagerDialog
+        open={remoteDialogOpen}
+        repoPath={repoPath}
+        onClose={() => setRemoteDialogOpen(false)}
+        onChanged={() => {
+          loadRemotes();
+          refresh();
+        }}
+      />
+
+      <ReflogDialog
+        open={reflogOpen}
+        repoPath={repoPath}
+        onClose={() => setReflogOpen(false)}
+        onDone={() => {
+          refresh();
+        }}
+      />
+
+      <AiAssistDialog
+        open={reviewOpen}
+        repoPath={repoPath}
+        title={t("git.aiReviewStaged", { defaultValue: "AI 审查暂存区" })}
+        task="review_staged"
+        payload=""
+        onClose={() => setReviewOpen(false)}
+        directoryId={directoryId}
+      />
+
+      <ConfirmDialog
+        open={forcePushOpen}
+        variant="danger"
+        title={t("git.forcePushTitle", { defaultValue: "强制推送" })}
+        message={t("git.forcePushConfirm", {
+          defaultValue:
+            "将使用 --force-with-lease 强制推送 {{branch}} 到 {{remote}}，可能覆盖远端提交历史。",
+          values: {
+            branch: status.currentBranch || "HEAD",
+            remote: selectedRemote || "origin",
+          },
+        })}
+        confirmLabel={t("git.forcePushConfirmBtn", {
+          defaultValue: "强制推送",
+        })}
+        cancelLabel={t("common.cancel", { defaultValue: "取消" })}
+        onConfirm={handleForcePushConfirm}
+        onCancel={() => setForcePushOpen(false)}
+        confirmDisabled={actionInProgress !== null}
       />
     </div>
   );

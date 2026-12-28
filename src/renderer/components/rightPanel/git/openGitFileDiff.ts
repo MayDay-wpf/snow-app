@@ -1,5 +1,5 @@
 import type { GitDiffResult, GitFileStatus } from "../../../../preload";
-import type { OpenDiffTabCallback } from "../types";
+import type { DiffTabMeta, OpenDiffTabCallback } from "../types";
 
 /** 已知二进制格式不生成文本 patch；其他文件仍由 Git 的内容检测最终判定。 */
 const BINARY_DIFF_EXTENSIONS =
@@ -12,15 +12,22 @@ export const openGitFileDiff = (
   staged: boolean,
   onOpenInTab: OpenDiffTabCallback,
 ): void => {
+  const meta: DiffTabMeta = { staged, repoPath };
   if (BINARY_DIFF_EXTENSIONS.test(file.path)) {
-    onOpenInTab(file, { content: "", isBinary: true, error: "" }, false);
+    onOpenInTab(
+      file,
+      { content: "", isBinary: true, error: "" },
+      false,
+      undefined,
+      meta,
+    );
     return;
   }
 
-  onOpenInTab(file, null, true);
+  onOpenInTab(file, null, true, undefined, meta);
   window.snow
     .gitFileDiff(repoPath, file.path, staged)
-    .then((result) => onOpenInTab(file, result, false))
+    .then((result) => onOpenInTab(file, result, false, undefined, meta))
     .catch((err: unknown) => {
       // 请求失败时给出可见错误，而不是退化成「没有可显示的变更」
       const failure: GitDiffResult = {
@@ -28,6 +35,6 @@ export const openGitFileDiff = (
         isBinary: false,
         error: err instanceof Error ? err.message : String(err),
       };
-      onOpenInTab(file, failure, false);
+      onOpenInTab(file, failure, false, undefined, meta);
     });
 };

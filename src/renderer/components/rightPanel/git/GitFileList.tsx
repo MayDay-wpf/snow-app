@@ -2,6 +2,7 @@ import {
   ChevronDown,
   ChevronRight,
   Copy,
+  EyeOff,
   FileMinus,
   FilePlus,
   FileEdit,
@@ -9,19 +10,23 @@ import {
   FileX,
   FolderOpen,
   Plus,
+  Search,
   Terminal as TerminalIcon,
   Undo2,
+  X,
 } from "lucide-react";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { GitFileStatus } from "../../../../preload";
 import { useI18n } from "../../../i18n";
 import { getFileTypeIcon } from "../../../utils/fileIcons";
 import { ContextMenu, type ContextMenuItem } from "../../common/ContextMenu";
 import type { GitConfirmAnchor } from "./GitConfirmBubble";
+import { isConflictFile } from "./conflictUtils";
 import {
   GIT_FILE_ROW_HEIGHT,
   useGitFileListViewport,
 } from "./useGitFileListViewport";
+import "./GitFileListExtra.css";
 
 type GitFileListProps = {
   repoPath: string;
@@ -39,7 +44,10 @@ type GitFileListProps = {
     section: "staged" | "unstaged",
   ) => void;
   /** 双击文件行打开差异面板。 */
-  onFileOpenDiff?: (file: GitFileStatus, section: "staged" | "unstaged") => void;
+  onFileOpenDiff?: (
+    file: GitFileStatus,
+    section: "staged" | "unstaged",
+  ) => void;
   onStageToggle: (
     files: GitFileStatus[],
     section: "staged" | "unstaged",
@@ -73,7 +81,10 @@ const getStatusIcon = (status: string): React.ReactNode => {
   }
 };
 
-const getStatusColor = (status: string): string => {
+const getStatusColor = (status: string, conflict = false): string => {
+  if (conflict) {
+    return "git-status-conflict";
+  }
   switch (status) {
     case "A":
       return "git-status-add";
@@ -90,7 +101,10 @@ const getStatusColor = (status: string): string => {
   }
 };
 
-const getStatusLabel = (status: string): string => {
+const getStatusLabel = (status: string, conflict = false): string => {
+  if (conflict) {
+    return "!";
+  }
   switch (status) {
     case "A":
       return "A";
@@ -139,7 +153,12 @@ type GitTreeFolder = {
 };
 
 const buildFileTree = (files: GitFileStatus[]): GitTreeFolder[] => {
-  const root: GitTreeFolder = { name: "", path: "", children: [], fileCount: 0 };
+  const root: GitTreeFolder = {
+    name: "",
+    path: "",
+    children: [],
+    fileCount: 0,
+  };
   // 按路径索引已建节点：上万文件同处一个目录时，逐个 find 子节点是平方级开销。
   const nodesByPath = new Map<string, GitTreeFolder>();
   for (const file of files) {
@@ -229,9 +248,61 @@ export const GitFileList = ({
   const isStaged = section === "staged";
   const headerLabel = isStaged ? t("git.stagedChanges") : t("git.changes");
   const headerCount = files.length;
+  const [filterQuery, setFilterQuery] = useState("");
+  const [addError, setAddError] = useState<string | null>(null);
+  const [diffStats, setDiffStats] = useState<
+    Map<string, { additions: number; deletions: number }>
+  >(() => new Map());
+  const prevRepoRef = useRef(repoPath);
+
+  // 变更统计：文件变化后 300ms 防抖拉取，失败静默。
+  useEffect(() => {
+    if (prevRepoRef.current !== repoPath) {
+      prevRepoRef.current = repoPath;
+      setDiffStats(new Map());
+      setAddError(null);
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void window.snow
+        .gitDiffStats(repoPath)
+        .then((stats) => {
+          if (cancelled) {
+            return;
+          }
+          const next = new Map<
+            string,
+            { additions: number; deletions: number }
+          >();
+          for (const stat of stats ?? []) {
+            next.set(`${Boolean(stat.staged)}:${stat.path}`, {
+              additions: stat.additions ?? 0,
+              deletions: stat.deletions ?? 0,
+            });
+          }
+          setDiffStats(next);
+        })
+        .catch(() => {
+          // 统计失败不影响列表
+        });
+    }, 300);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [repoPath, files]);
+
+  const normalizedQuery = filterQuery.toLowerCase();
+  const visibleFiles = useMemo(
+    () =>
+      normalizedQuery
+        ? files.filter((f) => f.path.toLowerCase().includes(normalizedQuery))
+        : files,
+    [files, normalizedQuery],
+  );
   const fileTree = useMemo(
-    () => (viewMode === "tree" ? buildFileTree(files) : []),
-    [files, viewMode],
+    () => (viewMode === "tree" ? buildFileTree(visibleFiles) : []),
+    [visibleFiles, viewMode],
   );
   const [collapsedDirs, setCollapsedDirs] = useState<Set<string>>(new Set());
   const treeRows = useMemo(
@@ -240,7 +311,7 @@ export const GitFileList = ({
   );
   // 只渲染可视区域内的行；暂存 / 批量操作仍基于完整的 files。
   const itemsRef = useRef<HTMLDivElement>(null);
-  const rowCount = viewMode === "tree" ? treeRows.length : files.length;
+  const rowCount = viewMode === "tree" ? treeRows.length : visibleFiles.length;
   const visibleRange = useGitFileListViewport(itemsRef, scrollRef, rowCount);
 
   const toggleDir = useCallback((path: string) => {
@@ -290,6 +361,35 @@ export const GitFileList = ({
       return selected.length > 0 ? selected : [file];
     }
     return [file];
+  };
+
+  /** 追加目标文件到 .gitignore；失败消息显示在列表头部。 */
+  const handleAddToGitignore = async (
+    targets: GitFileStatus[],
+  ): Promise<void> => {
+    setAddError(null);
+    try {
+      const result = await window.snow.gitAddToGitignore(
+        repoPath,
+        targets.map((f) => f.path),
+      );
+      if (!result.success) {
+        setAddError(
+          result.message?.trim() ||
+            t("git.addToGitignoreFailed", {
+              defaultValue: "添加到 .gitignore 失败",
+            }),
+        );
+      }
+    } catch (error) {
+      setAddError(
+        error instanceof Error && error.message
+          ? error.message
+          : t("git.addToGitignoreFailed", {
+              defaultValue: "添加到 .gitignore 失败",
+            }),
+      );
+    }
   };
 
   const buildMenuItems = (file: GitFileStatus): ContextMenuItem[] => {
@@ -348,6 +448,19 @@ export const GitFileList = ({
         onClick: () => {
           setContextMenu(null);
           onDiscard(getTargetFiles(file));
+        },
+      });
+    }
+    if (!isStaged) {
+      items.push({
+        id: "add-to-gitignore",
+        label: t("git.addToGitignore", {
+          defaultValue: "添加到 .gitignore",
+        }),
+        icon: <EyeOff size={13} strokeWidth={1.8} />,
+        onClick: () => {
+          setContextMenu(null);
+          void handleAddToGitignore(getTargetFiles(file));
         },
       });
     }
@@ -492,6 +605,8 @@ export const GitFileList = ({
     const fileName = lastSep === -1 ? file.path : file.path.slice(lastSep + 1);
     const dirPath = lastSep === -1 ? "" : file.path.slice(0, lastSep + 1);
     const displayStatus = getSectionStatus(file, section);
+    const conflict = isConflictFile(file);
+    const stat = diffStats.get(`${isStaged}:${file.path}`);
     return (
       <div
         key={`${section}-${file.path}`}
@@ -512,12 +627,19 @@ export const GitFileList = ({
         draggable
         onDragStart={(event) => handleFileDragStart(event, file)}
       >
-        <span className={`git-file-status ${getStatusColor(displayStatus)}`}>
-          {getStatusLabel(displayStatus)}
+        <span
+          className={`git-file-status ${getStatusColor(displayStatus, conflict)}`}
+          title={
+            conflict
+              ? t("git.conflictFile", { defaultValue: "冲突" })
+              : undefined
+          }
+        >
+          {getStatusLabel(displayStatus, conflict)}
         </span>
         <span
           className={`git-file-name${displayStatus === "D" ? " deleted" : ""}`}
-          title={file.path}
+          title={file.oldPath ? `${file.oldPath} → ${file.path}` : file.path}
         >
           {getFileTypeIcon(
             file.path.split("/").pop() ?? file.path,
@@ -525,11 +647,29 @@ export const GitFileList = ({
             false,
             { size: 13, className: "git-file-type-icon" },
           )}
+          {file.oldPath && (
+            <>
+              <span className="git-file-rename-old">{file.oldPath}</span>
+              <span className="git-file-rename-arrow" aria-hidden="true">
+                →
+              </span>
+            </>
+          )}
           <span className="git-file-name-text">{fileName}</span>
           {dirPath && viewMode === "list" && (
             <span className="git-file-path">{dirPath}</span>
           )}
         </span>
+        {stat && (stat.additions > 0 || stat.deletions > 0) && (
+          <span className="git-file-diff-stat">
+            {stat.additions > 0 && (
+              <span className="git-file-stat-add">+{stat.additions}</span>
+            )}
+            {stat.deletions > 0 && (
+              <span className="git-file-stat-del">-{stat.deletions}</span>
+            )}
+          </span>
+        )}
         <button
           type="button"
           className="git-file-action"
@@ -705,11 +845,70 @@ export const GitFileList = ({
               )}
         </div>
       </div>
+      {addError && (
+        <div className="git-file-list-error" role="alert">
+          <span className="git-file-list-error-text" title={addError}>
+            {addError}
+          </span>
+          <button
+            type="button"
+            className="git-file-list-error-close"
+            onClick={() => setAddError(null)}
+            title={t("common.close", { defaultValue: "关闭" })}
+            aria-label={t("common.close", { defaultValue: "关闭" })}
+          >
+            <X size={12} strokeWidth={1.8} />
+          </button>
+        </div>
+      )}
+      {!collapsed && (files.length > 0 || filterQuery !== "") && (
+        <div className="git-file-list-filter">
+          <div className="git-file-list-filter-box">
+            <Search
+              size={12}
+              strokeWidth={1.8}
+              className="git-file-list-filter-icon"
+            />
+            <input
+              type="text"
+              className="git-file-list-filter-input"
+              value={filterQuery}
+              onChange={(e) => setFilterQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape" && filterQuery) {
+                  e.stopPropagation();
+                  setFilterQuery("");
+                }
+              }}
+              placeholder={t("git.filterFilesPlaceholder", {
+                defaultValue: "过滤文件...",
+              })}
+              aria-label={t("git.filterFiles", { defaultValue: "过滤文件" })}
+              spellCheck={false}
+            />
+            {filterQuery !== "" && (
+              <button
+                type="button"
+                className="git-file-list-filter-clear"
+                onClick={() => setFilterQuery("")}
+                title={t("git.clearFilter", { defaultValue: "清除过滤" })}
+                aria-label={t("git.clearFilter", { defaultValue: "清除过滤" })}
+              >
+                <X size={12} strokeWidth={1.8} />
+              </button>
+            )}
+          </div>
+        </div>
+      )}
       <div className={`git-file-list-body${collapsed ? " collapsed" : ""}`}>
         <div className="git-file-list-body-inner">
           {files.length === 0 ? (
             <div className="git-file-list-empty">
               {isStaged ? t("git.noStagedChanges") : t("git.noChanges")}
+            </div>
+          ) : visibleFiles.length === 0 ? (
+            <div className="git-file-list-empty">
+              {t("git.noMatchingFiles", { defaultValue: "无匹配文件" })}
             </div>
           ) : (
             <div
@@ -724,7 +923,7 @@ export const GitFileList = ({
                 ? treeRows
                     .slice(visibleRange.start, visibleRange.end)
                     .map((row) => renderTreeRow(row))
-                : files
+                : visibleFiles
                     .slice(visibleRange.start, visibleRange.end)
                     .map((file) => renderFileItem(file, 0))}
             </div>

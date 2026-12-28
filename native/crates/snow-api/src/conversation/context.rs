@@ -680,12 +680,16 @@ pub async fn prepare_context_request(
     )
     .await;
     // 蜂群模式：主会话追加编排章节，所属子代理追加成员章节。
-    let swarm_scope = super::swarm::resolve_request_swarm(
+    // 压缩和失败重试不落库，不推进看板游标。
+    let host_facts_persisted = !request.context_compaction && !request.retry_failed_response;
+    let (swarm_scope, swarm_updates) = super::swarm::prepare_request_swarm(
         request.database_path,
         &conversation_id,
         request.is_sub_agent,
         request.swarm_mode,
-    );
+        host_facts_persisted,
+    )
+    .await;
     let system_prompt = match swarm_scope.as_ref() {
         Some(scope) if scope.is_sub_agent => {
             format!("{system_prompt}\n\n{}", super::swarm::SUB_AGENT_SWARM_SECTION)
@@ -765,18 +769,9 @@ pub async fn prepare_context_request(
     // 请求无法复现该结尾，命中数会永久冻结）。作为 current_messages 的一部分，它们
     // 由 store_chat_exchange 按请求顺序落库，下一条请求能原样复现，缓存继续累积；
     // 内容没有变化时不再重复追加，避免上下文膨胀。
-    // 压缩/失败重试请求的消息不落库，注入会变成新的请求尾部，因此跳过。
-    let host_facts_persisted = !request.context_compaction && !request.retry_failed_response;
     if host_facts_persisted {
         let mut host_facts: Vec<String> = ledger.into_iter().collect();
-        // 蜂群看板推送：读取并推进本会话的未读游标。
-        if let Some(scope) = swarm_scope.as_ref() {
-            host_facts.extend(super::swarm::take_updates_section(
-                request.database_path,
-                &conversation_id,
-                scope,
-            ));
-        }
+        host_facts.extend(swarm_updates);
         host_facts.extend(tail_instructions);
         if !host_facts.is_empty() {
             let content = format!("{HOST_FACTS_MARKER}\n\n{}", host_facts.join("\n\n"));

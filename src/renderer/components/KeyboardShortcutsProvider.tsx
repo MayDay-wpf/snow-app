@@ -17,7 +17,7 @@ import { isMacOS } from "../utils/shortcutUtils";
 
 /**
  * 所有快捷键的默认配置。当后端尚未 seed 或读取失败时使用。
- * 32 个快捷键默认 enabled=true；除 toggleWindow 外默认 foregroundOnly=true。
+ * 39 个快捷键默认 enabled=true；除 toggleWindow 外默认 foregroundOnly=true。
  * cycleApiProfile 的默认键平台相关：macOS 用 Ctrl+P（Alt 会输入特殊字符），
  * 其他平台用 Alt+P。
  * toggleWindow（mod+shift+h）默认 foregroundOnly=false：它由主进程
@@ -176,6 +176,10 @@ const DEFAULT_SETTINGS: KeyboardShortcutsSettings = {
     enabled: true,
     foregroundOnly: true,
   },
+  // Git 面板动作默认未绑定（空键）
+  gitStageAll: { key: "", enabled: true, foregroundOnly: true },
+  gitCommit: { key: "", enabled: true, foregroundOnly: true },
+  gitRefresh: { key: "", enabled: true, foregroundOnly: true },
 };
 
 /**

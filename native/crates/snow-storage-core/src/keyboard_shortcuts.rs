@@ -304,7 +304,32 @@ fn default_open_user_message_rail_config() -> KeyboardShortcutConfig {
     }
 }
 
-/// 完整快捷键设置：36 个快捷键各自的配置。
+/// Git 面板动作的默认配置：默认未绑定（空键），由用户自行设置。
+fn default_git_stage_all_config() -> KeyboardShortcutConfig {
+    KeyboardShortcutConfig {
+        key: DEFAULT_GIT_STAGE_ALL_KEY.to_string(),
+        enabled: true,
+        foreground_only: true,
+    }
+}
+
+fn default_git_commit_config() -> KeyboardShortcutConfig {
+    KeyboardShortcutConfig {
+        key: DEFAULT_GIT_COMMIT_KEY.to_string(),
+        enabled: true,
+        foreground_only: true,
+    }
+}
+
+fn default_git_refresh_config() -> KeyboardShortcutConfig {
+    KeyboardShortcutConfig {
+        key: DEFAULT_GIT_REFRESH_KEY.to_string(),
+        enabled: true,
+        foreground_only: true,
+    }
+}
+
+/// 完整快捷键设置：39 个快捷键各自的配置。
 /// 序列化为 JSON 存储在 system_settings 表中。
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -406,6 +431,18 @@ pub struct KeyboardShortcutsSettings {
     /// （mod+shift+j，见 default_open_user_message_rail_config）。
     #[serde(default = "default_open_user_message_rail_config")]
     pub open_user_message_rail: KeyboardShortcutConfig,
+    /// Git 面板：暂存全部变更。旧 JSON 缺少该字段时回退到默认配置
+    /// （空键=未绑定，见 default_git_stage_all_config）。
+    #[serde(default = "default_git_stage_all_config")]
+    pub git_stage_all: KeyboardShortcutConfig,
+    /// Git 面板：提交。旧 JSON 缺少该字段时回退到默认配置
+    /// （空键=未绑定，见 default_git_commit_config）。
+    #[serde(default = "default_git_commit_config")]
+    pub git_commit: KeyboardShortcutConfig,
+    /// Git 面板：刷新。旧 JSON 缺少该字段时回退到默认配置
+    /// （空键=未绑定，见 default_git_refresh_config）。
+    #[serde(default = "default_git_refresh_config")]
+    pub git_refresh: KeyboardShortcutConfig,
 }
 
 impl Default for KeyboardShortcutsSettings {
@@ -475,11 +512,14 @@ impl Default for KeyboardShortcutsSettings {
             browser_toggle_share_with_agent: default_browser_toggle_share_with_agent_config(),
             browser_pick_element: default_browser_pick_element_config(),
             open_user_message_rail: default_open_user_message_rail_config(),
+            git_stage_all: default_git_stage_all_config(),
+            git_commit: default_git_commit_config(),
+            git_refresh: default_git_refresh_config(),
         }
     }
 }
 
-/// 36 个快捷键的默认按键绑定（与渲染层 KeyboardShortcutsProvider 默认值一致）。
+/// 39 个快捷键的默认按键绑定（与渲染层 KeyboardShortcutsProvider 默认值一致）。
 /// `mod` 为平台主修饰键占位符（macOS=Cmd，其他=Ctrl）。
 /// cycleApiProfile 平台相关：macOS 用 Ctrl+P（Option/Alt 会输入特殊字符），
 /// 其他平台用 Alt+P。
@@ -532,6 +572,10 @@ const DEFAULT_BROWSER_TOGGLE_SHARE_WITH_AGENT_KEY: &str = "mod+shift+a";
 const DEFAULT_BROWSER_PICK_ELEMENT_KEY: &str = "mod+shift+e";
 /// 打开/关闭用户消息面板，仅台前生效。
 const DEFAULT_OPEN_USER_MESSAGE_RAIL_KEY: &str = "mod+shift+j";
+/// Git 面板动作默认未绑定（空字符串）。
+const DEFAULT_GIT_STAGE_ALL_KEY: &str = "";
+const DEFAULT_GIT_COMMIT_KEY: &str = "";
+const DEFAULT_GIT_REFRESH_KEY: &str = "";
 
 impl KeyboardShortcutsSettings {
     /// 规范化：对每个配置校验 key 合法性，不合法时回退到默认按键绑定。
@@ -652,16 +696,26 @@ impl KeyboardShortcutsSettings {
         if !is_valid_key(&self.open_user_message_rail.key) {
             self.open_user_message_rail.key = DEFAULT_OPEN_USER_MESSAGE_RAIL_KEY.to_string();
         }
+        // Git 面板动作：空键=未绑定，属合法值；非空时校验字符集，非法回退空键。
+        if !self.git_stage_all.key.is_empty() && !is_valid_key(&self.git_stage_all.key) {
+            self.git_stage_all.key = DEFAULT_GIT_STAGE_ALL_KEY.to_string();
+        }
+        if !self.git_commit.key.is_empty() && !is_valid_key(&self.git_commit.key) {
+            self.git_commit.key = DEFAULT_GIT_COMMIT_KEY.to_string();
+        }
+        if !self.git_refresh.key.is_empty() && !is_valid_key(&self.git_refresh.key) {
+            self.git_refresh.key = DEFAULT_GIT_REFRESH_KEY.to_string();
+        }
     }
 }
 
-/// 默认值：36 个快捷键各自默认 key + enabled=true；除 toggleWindow 外
+/// 默认值：39 个快捷键各自默认 key + enabled=true；除 toggleWindow 外
 /// foreground_only=true，toggleWindow 默认 false（全局生效，窗口隐藏时
 /// 也要能呼出）。与 DEFAULT_*_KEY 常量保持一致；cycleApiProfile 的 key
 /// 平台相关，动态构造。
 fn default_keyboard_shortcuts_value() -> String {
     format!(
-        r#"{{"cancelSession":{{"key":"escape","enabled":true,"foregroundOnly":true}},"openSearch":{{"key":"mod+f","enabled":true,"foregroundOnly":true}},"openMemo":{{"key":"mod+b","enabled":true,"foregroundOnly":true}},"openTodo":{{"key":"mod+t","enabled":true,"foregroundOnly":true}},"cycleProject":{{"key":"mod+backtick","enabled":true,"foregroundOnly":true}},"openProjectExplorer":{{"key":"mod+d","enabled":true,"foregroundOnly":true}},"openProjectMemory":{{"key":"mod+shift+m","enabled":true,"foregroundOnly":true}},"openScheduledTasks":{{"key":"mod+shift+t","enabled":true,"foregroundOnly":true}},"openPlugins":{{"key":"mod+shift+x","enabled":true,"foregroundOnly":true}},"cycleApiProfile":{{"key":"{DEFAULT_CYCLE_API_PROFILE_KEY}","enabled":true,"foregroundOnly":true}},"toggleWindow":{{"key":"mod+shift+h","enabled":true,"foregroundOnly":false}},"togglePet":{{"key":"mod+shift+p","enabled":true,"foregroundOnly":true}},"focusInput":{{"key":"mod+i","enabled":true,"foregroundOnly":true}},"toggleSidebar":{{"key":"mod+shift+l","enabled":true,"foregroundOnly":true}},"toggleRightPanel":{{"key":"mod+shift+r","enabled":true,"foregroundOnly":true}},"newChat":{{"key":"mod+n","enabled":true,"foregroundOnly":true}},"sendMessage":{{"key":"mod+enter","enabled":true,"foregroundOnly":true}},"sendMessageNow":{{"key":"alt+enter","enabled":true,"foregroundOnly":true}},"stopGeneration":{{"key":"mod+.","enabled":true,"foregroundOnly":true}},"prevConversation":{{"key":"alt+left","enabled":true,"foregroundOnly":true}},"nextConversation":{{"key":"alt+right","enabled":true,"foregroundOnly":true}},"scrollToTop":{{"key":"mod+up","enabled":true,"foregroundOnly":true}},"scrollToBottom":{{"key":"mod+down","enabled":true,"foregroundOnly":true}},"openSettings":{{"key":"mod+,","enabled":true,"foregroundOnly":true}},"copyLastResponse":{{"key":"mod+shift+c","enabled":true,"foregroundOnly":true}},"toggleRightPanelFullscreen":{{"key":"mod+shift+f","enabled":true,"foregroundOnly":true}},"showShortcutHelp":{{"key":"mod+/","enabled":true,"foregroundOnly":true}},"toggleMessageTime":{{"key":"mod+shift+y","enabled":true,"foregroundOnly":true}},"uiZoomIn":{{"key":"mod+=","enabled":true,"foregroundOnly":true}},"uiZoomOut":{{"key":"mod+-","enabled":true,"foregroundOnly":true}},"uiZoomReset":{{"key":"mod+0","enabled":true,"foregroundOnly":true}},"newChatInNewWindow":{{"key":"mod+shift+n","enabled":true,"foregroundOnly":true}},"cycleDetachedWindow":{{"key":"mod+shift+w","enabled":true,"foregroundOnly":true}},"browserToggleShareWithAgent":{{"key":"mod+shift+a","enabled":true,"foregroundOnly":true}},"browserPickElement":{{"key":"mod+shift+e","enabled":true,"foregroundOnly":true}},"openUserMessageRail":{{"key":"mod+shift+j","enabled":true,"foregroundOnly":true}}}}"#
+        r#"{{"cancelSession":{{"key":"escape","enabled":true,"foregroundOnly":true}},"openSearch":{{"key":"mod+f","enabled":true,"foregroundOnly":true}},"openMemo":{{"key":"mod+b","enabled":true,"foregroundOnly":true}},"openTodo":{{"key":"mod+t","enabled":true,"foregroundOnly":true}},"cycleProject":{{"key":"mod+backtick","enabled":true,"foregroundOnly":true}},"openProjectExplorer":{{"key":"mod+d","enabled":true,"foregroundOnly":true}},"openProjectMemory":{{"key":"mod+shift+m","enabled":true,"foregroundOnly":true}},"openScheduledTasks":{{"key":"mod+shift+t","enabled":true,"foregroundOnly":true}},"openPlugins":{{"key":"mod+shift+x","enabled":true,"foregroundOnly":true}},"cycleApiProfile":{{"key":"{DEFAULT_CYCLE_API_PROFILE_KEY}","enabled":true,"foregroundOnly":true}},"toggleWindow":{{"key":"mod+shift+h","enabled":true,"foregroundOnly":false}},"togglePet":{{"key":"mod+shift+p","enabled":true,"foregroundOnly":true}},"focusInput":{{"key":"mod+i","enabled":true,"foregroundOnly":true}},"toggleSidebar":{{"key":"mod+shift+l","enabled":true,"foregroundOnly":true}},"toggleRightPanel":{{"key":"mod+shift+r","enabled":true,"foregroundOnly":true}},"newChat":{{"key":"mod+n","enabled":true,"foregroundOnly":true}},"sendMessage":{{"key":"mod+enter","enabled":true,"foregroundOnly":true}},"sendMessageNow":{{"key":"alt+enter","enabled":true,"foregroundOnly":true}},"stopGeneration":{{"key":"mod+.","enabled":true,"foregroundOnly":true}},"prevConversation":{{"key":"alt+left","enabled":true,"foregroundOnly":true}},"nextConversation":{{"key":"alt+right","enabled":true,"foregroundOnly":true}},"scrollToTop":{{"key":"mod+up","enabled":true,"foregroundOnly":true}},"scrollToBottom":{{"key":"mod+down","enabled":true,"foregroundOnly":true}},"openSettings":{{"key":"mod+,","enabled":true,"foregroundOnly":true}},"copyLastResponse":{{"key":"mod+shift+c","enabled":true,"foregroundOnly":true}},"toggleRightPanelFullscreen":{{"key":"mod+shift+f","enabled":true,"foregroundOnly":true}},"showShortcutHelp":{{"key":"mod+/","enabled":true,"foregroundOnly":true}},"toggleMessageTime":{{"key":"mod+shift+y","enabled":true,"foregroundOnly":true}},"uiZoomIn":{{"key":"mod+=","enabled":true,"foregroundOnly":true}},"uiZoomOut":{{"key":"mod+-","enabled":true,"foregroundOnly":true}},"uiZoomReset":{{"key":"mod+0","enabled":true,"foregroundOnly":true}},"newChatInNewWindow":{{"key":"mod+shift+n","enabled":true,"foregroundOnly":true}},"cycleDetachedWindow":{{"key":"mod+shift+w","enabled":true,"foregroundOnly":true}},"browserToggleShareWithAgent":{{"key":"mod+shift+a","enabled":true,"foregroundOnly":true}},"browserPickElement":{{"key":"mod+shift+e","enabled":true,"foregroundOnly":true}},"openUserMessageRail":{{"key":"mod+shift+j","enabled":true,"foregroundOnly":true}},"gitStageAll":{{"key":"","enabled":true,"foregroundOnly":true}},"gitCommit":{{"key":"","enabled":true,"foregroundOnly":true}},"gitRefresh":{{"key":"","enabled":true,"foregroundOnly":true}}}}"#
     )
 }
 

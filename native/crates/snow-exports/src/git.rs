@@ -9,10 +9,11 @@ use tokio::io::AsyncReadExt;
 use crate::api::commit_message::generate_commit_message_stream;
 use crate::api::responses::{ResponsesApiResult, ResponsesApiStreamCallback};
 use crate::storage::services::git::{
-    ConversationWorktreeInfo, GitBranch, GitCheckoutResult, GitCommitFile, GitCommitResult,
-    GitCommitStat, GitDiffResult, GitHeadInfo, GitIdentity, GitLogEntry, GitPushPullResult,
-    GitRemoteInfo, GitRepoInfo, GitStageResult, GitStatusResult, GitWorktree, GitWorktreeInfo,
-    WorkspaceGitState,
+    ConversationWorktreeInfo, GitBlameLine, GitBranch, GitBranchDivergence, GitCheckoutResult,
+    GitCommitFile, GitCommitResult, GitCommitSignature, GitCommitStat, GitDiffResult,
+    GitFetchSummary, GitFileDiffStat, GitHeadInfo, GitIdentity, GitLogEntry, GitOperationState,
+    GitPushPullResult, GitReflogEntry, GitRemoteInfo, GitRepoInfo, GitStageResult, GitStashEntry,
+    GitStatusResult, GitTagInfo, GitWorktree, GitWorktreeInfo, RebaseStep, WorkspaceGitState,
 };
 use crate::storage::services::git_watcher::GitChangeCallback;
 use crate::utils::process::{kill_process_tree, poll_child_exit};
@@ -919,4 +920,514 @@ pub async fn set_conversation_worktree(
     })
     .await
     .map_err(|error| napi::Error::from_reason(format!("Failed to set conversation worktree: {error}")))?
+}
+
+// ===== 历史操作 =====
+
+#[napi]
+pub async fn git_cherry_pick(repo_path: String, hash: String) -> napi::Result<GitStageResult> {
+    tokio::task::spawn_blocking(move || {
+        crate::storage::services::git::cherry_pick(&repo_path, &hash)
+    })
+    .await
+    .map_err(|e| napi::Error::from_reason(format!("Failed to cherry-pick: {e}")))?
+}
+
+#[napi]
+pub async fn git_revert(
+    repo_path: String,
+    hash: String,
+    mainline: Option<u32>,
+) -> napi::Result<GitStageResult> {
+    tokio::task::spawn_blocking(move || {
+        crate::storage::services::git::revert_commit(&repo_path, &hash, mainline)
+    })
+    .await
+    .map_err(|e| napi::Error::from_reason(format!("Failed to revert commit: {e}")))?
+}
+
+#[napi]
+pub async fn git_reset(
+    repo_path: String,
+    hash: String,
+    mode: String,
+) -> napi::Result<GitStageResult> {
+    tokio::task::spawn_blocking(move || {
+        crate::storage::services::git::reset_to(&repo_path, &hash, &mode)
+    })
+    .await
+    .map_err(|e| napi::Error::from_reason(format!("Failed to reset: {e}")))?
+}
+
+#[napi]
+pub async fn git_amend(
+    repo_path: String,
+    message: Option<String>,
+) -> napi::Result<GitCommitResult> {
+    tokio::task::spawn_blocking(move || {
+        crate::storage::services::git::amend_commit(&repo_path, message)
+    })
+    .await
+    .map_err(|e| napi::Error::from_reason(format!("Failed to amend commit: {e}")))?
+}
+
+#[napi]
+pub async fn git_merge(
+    repo_path: String,
+    ref_name: String,
+    no_ff: bool,
+) -> napi::Result<GitStageResult> {
+    tokio::task::spawn_blocking(move || {
+        crate::storage::services::git::merge_ref(&repo_path, &ref_name, no_ff)
+    })
+    .await
+    .map_err(|e| napi::Error::from_reason(format!("Failed to merge: {e}")))?
+}
+
+#[napi]
+pub async fn git_rebase(repo_path: String, onto: String) -> napi::Result<GitStageResult> {
+    tokio::task::spawn_blocking(move || {
+        crate::storage::services::git::rebase_onto(&repo_path, &onto)
+    })
+    .await
+    .map_err(|e| napi::Error::from_reason(format!("Failed to rebase: {e}")))?
+}
+
+#[napi]
+pub async fn git_rebase_sequence(
+    repo_path: String,
+    base: String,
+    actions: Vec<RebaseStep>,
+) -> napi::Result<GitStageResult> {
+    tokio::task::spawn_blocking(move || {
+        crate::storage::services::git::rebase_sequence(&repo_path, &base, actions)
+    })
+    .await
+    .map_err(|e| napi::Error::from_reason(format!("Failed to run rebase sequence: {e}")))?
+}
+
+// ===== 冲突与进行中状态 =====
+
+#[napi]
+pub async fn git_get_operation_state(repo_path: String) -> napi::Result<GitOperationState> {
+    tokio::task::spawn_blocking(move || {
+        crate::storage::services::git::get_operation_state(&repo_path)
+    })
+    .await
+    .map_err(|e| napi::Error::from_reason(format!("Failed to get operation state: {e}")))?
+}
+
+#[napi]
+pub async fn git_operation_continue(repo_path: String) -> napi::Result<GitStageResult> {
+    tokio::task::spawn_blocking(move || {
+        crate::storage::services::git::operation_continue(&repo_path)
+    })
+    .await
+    .map_err(|e| napi::Error::from_reason(format!("Failed to continue operation: {e}")))?
+}
+
+#[napi]
+pub async fn git_operation_abort(repo_path: String) -> napi::Result<GitStageResult> {
+    tokio::task::spawn_blocking(move || {
+        crate::storage::services::git::operation_abort(&repo_path)
+    })
+    .await
+    .map_err(|e| napi::Error::from_reason(format!("Failed to abort operation: {e}")))?
+}
+
+#[napi]
+pub async fn git_operation_skip(repo_path: String) -> napi::Result<GitStageResult> {
+    tokio::task::spawn_blocking(move || {
+        crate::storage::services::git::operation_skip(&repo_path)
+    })
+    .await
+    .map_err(|e| napi::Error::from_reason(format!("Failed to skip operation: {e}")))?
+}
+
+#[napi]
+pub async fn git_resolve_conflict(
+    repo_path: String,
+    file_path: String,
+    strategy: String,
+) -> napi::Result<GitStageResult> {
+    tokio::task::spawn_blocking(move || {
+        crate::storage::services::git::resolve_conflict(&repo_path, &file_path, &strategy)
+    })
+    .await
+    .map_err(|e| napi::Error::from_reason(format!("Failed to resolve conflict: {e}")))?
+}
+
+// ===== Stash =====
+
+#[napi]
+pub async fn git_stash_list(repo_path: String) -> napi::Result<Vec<GitStashEntry>> {
+    tokio::task::spawn_blocking(move || crate::storage::services::git::stash_list(&repo_path))
+        .await
+        .map_err(|e| napi::Error::from_reason(format!("Failed to list stashes: {e}")))?
+}
+
+#[napi]
+pub async fn git_stash_push(
+    repo_path: String,
+    message: Option<String>,
+    include_untracked: bool,
+) -> napi::Result<GitStageResult> {
+    tokio::task::spawn_blocking(move || {
+        crate::storage::services::git::stash_push(&repo_path, message.as_deref(), include_untracked)
+    })
+    .await
+    .map_err(|e| napi::Error::from_reason(format!("Failed to push stash: {e}")))?
+}
+
+#[napi]
+pub async fn git_stash_apply(repo_path: String, index: u32) -> napi::Result<GitStageResult> {
+    tokio::task::spawn_blocking(move || {
+        crate::storage::services::git::stash_apply(&repo_path, index)
+    })
+    .await
+    .map_err(|e| napi::Error::from_reason(format!("Failed to apply stash: {e}")))?
+}
+
+#[napi]
+pub async fn git_stash_pop(repo_path: String, index: u32) -> napi::Result<GitStageResult> {
+    tokio::task::spawn_blocking(move || crate::storage::services::git::stash_pop(&repo_path, index))
+        .await
+        .map_err(|e| napi::Error::from_reason(format!("Failed to pop stash: {e}")))?
+}
+
+#[napi]
+pub async fn git_stash_drop(repo_path: String, index: u32) -> napi::Result<GitStageResult> {
+    tokio::task::spawn_blocking(move || crate::storage::services::git::stash_drop(&repo_path, index))
+        .await
+        .map_err(|e| napi::Error::from_reason(format!("Failed to drop stash: {e}")))?
+}
+
+#[napi]
+pub async fn git_stash_diff(repo_path: String, index: u32) -> napi::Result<GitDiffResult> {
+    tokio::task::spawn_blocking(move || crate::storage::services::git::stash_diff(&repo_path, index))
+        .await
+        .map_err(|e| napi::Error::from_reason(format!("Failed to get stash diff: {e}")))?
+}
+
+// ===== 标签 =====
+
+#[napi]
+pub async fn git_get_tags(repo_path: String) -> napi::Result<Vec<GitTagInfo>> {
+    tokio::task::spawn_blocking(move || crate::storage::services::git::list_tags(&repo_path))
+        .await
+        .map_err(|e| napi::Error::from_reason(format!("Failed to get tags: {e}")))?
+}
+
+#[napi]
+pub async fn git_create_tag(
+    repo_path: String,
+    name: String,
+    target: Option<String>,
+    message: Option<String>,
+) -> napi::Result<GitStageResult> {
+    tokio::task::spawn_blocking(move || {
+        crate::storage::services::git::create_tag(
+            &repo_path,
+            &name,
+            target.as_deref(),
+            message.as_deref(),
+        )
+    })
+    .await
+    .map_err(|e| napi::Error::from_reason(format!("Failed to create tag: {e}")))?
+}
+
+#[napi]
+pub async fn git_delete_tag(repo_path: String, name: String) -> napi::Result<GitStageResult> {
+    tokio::task::spawn_blocking(move || {
+        crate::storage::services::git::delete_tag(&repo_path, &name)
+    })
+    .await
+    .map_err(|e| napi::Error::from_reason(format!("Failed to delete tag: {e}")))?
+}
+
+#[napi]
+pub async fn git_push_tag(
+    repo_path: String,
+    remote: String,
+    name: String,
+) -> napi::Result<GitStageResult> {
+    tokio::task::spawn_blocking(move || {
+        crate::storage::services::git::push_tag(&repo_path, &remote, &name)
+    })
+    .await
+    .map_err(|e| napi::Error::from_reason(format!("Failed to push tag: {e}")))?
+}
+
+#[napi]
+pub async fn git_delete_remote_tag(
+    repo_path: String,
+    remote: String,
+    name: String,
+) -> napi::Result<GitStageResult> {
+    tokio::task::spawn_blocking(move || {
+        crate::storage::services::git::delete_remote_tag(&repo_path, &remote, &name)
+    })
+    .await
+    .map_err(|e| napi::Error::from_reason(format!("Failed to delete remote tag: {e}")))?
+}
+
+// ===== 暂存增强 =====
+
+#[napi]
+pub async fn git_apply_patch(
+    repo_path: String,
+    patch: String,
+    mode: String,
+) -> napi::Result<GitStageResult> {
+    tokio::task::spawn_blocking(move || {
+        crate::storage::services::git::apply_patch(&repo_path, &patch, &mode)
+    })
+    .await
+    .map_err(|e| napi::Error::from_reason(format!("Failed to apply patch: {e}")))?
+}
+
+#[napi]
+pub async fn git_diff_stats(repo_path: String) -> napi::Result<Vec<GitFileDiffStat>> {
+    tokio::task::spawn_blocking(move || crate::storage::services::git::diff_stats(&repo_path))
+        .await
+        .map_err(|e| napi::Error::from_reason(format!("Failed to get diff stats: {e}")))?
+}
+
+#[napi]
+pub async fn git_add_to_gitignore(
+    repo_path: String,
+    paths: Vec<String>,
+) -> napi::Result<GitStageResult> {
+    tokio::task::spawn_blocking(move || {
+        crate::storage::services::git::add_to_gitignore(&repo_path, &paths)
+    })
+    .await
+    .map_err(|e| napi::Error::from_reason(format!("Failed to add to .gitignore: {e}")))?
+}
+
+// ===== 同步增强 =====
+
+#[napi]
+pub async fn git_force_push(
+    repo_path: String,
+    remote: Option<String>,
+    branch: Option<String>,
+) -> napi::Result<GitStageResult> {
+    tokio::task::spawn_blocking(move || {
+        crate::storage::services::git::force_push(&repo_path, remote.as_deref(), branch.as_deref())
+    })
+    .await
+    .map_err(|e| napi::Error::from_reason(format!("Failed to force push: {e}")))?
+}
+
+#[napi]
+pub async fn git_pull_with_strategy(
+    repo_path: String,
+    remote: Option<String>,
+    branch: Option<String>,
+    strategy: String,
+) -> napi::Result<GitStageResult> {
+    tokio::task::spawn_blocking(move || {
+        crate::storage::services::git::pull_with_strategy(
+            &repo_path,
+            remote.as_deref(),
+            branch.as_deref(),
+            &strategy,
+        )
+    })
+    .await
+    .map_err(|e| napi::Error::from_reason(format!("Failed to pull with strategy: {e}")))?
+}
+
+#[napi]
+pub async fn git_fetch_summary(repo_path: String) -> napi::Result<GitFetchSummary> {
+    tokio::task::spawn_blocking(move || crate::storage::services::git::fetch_summary(&repo_path))
+        .await
+        .map_err(|e| napi::Error::from_reason(format!("Failed to fetch summary: {e}")))?
+}
+
+// ===== 分支增强 =====
+
+#[napi]
+pub async fn git_branch_divergence(repo_path: String) -> napi::Result<Vec<GitBranchDivergence>> {
+    tokio::task::spawn_blocking(move || {
+        crate::storage::services::git::branch_divergence(&repo_path)
+    })
+    .await
+    .map_err(|e| napi::Error::from_reason(format!("Failed to get branch divergence: {e}")))?
+}
+
+#[napi]
+pub async fn git_set_upstream(
+    repo_path: String,
+    branch: String,
+    upstream: String,
+) -> napi::Result<GitStageResult> {
+    tokio::task::spawn_blocking(move || {
+        crate::storage::services::git::set_upstream(&repo_path, &branch, &upstream)
+    })
+    .await
+    .map_err(|e| napi::Error::from_reason(format!("Failed to set upstream: {e}")))?
+}
+
+#[napi]
+pub async fn git_unset_upstream(repo_path: String, branch: String) -> napi::Result<GitStageResult> {
+    tokio::task::spawn_blocking(move || {
+        crate::storage::services::git::unset_upstream(&repo_path, &branch)
+    })
+    .await
+    .map_err(|e| napi::Error::from_reason(format!("Failed to unset upstream: {e}")))?
+}
+
+#[napi]
+pub async fn git_delete_remote_branch(
+    repo_path: String,
+    remote: String,
+    branch: String,
+) -> napi::Result<GitStageResult> {
+    tokio::task::spawn_blocking(move || {
+        crate::storage::services::git::delete_remote_branch(&repo_path, &remote, &branch)
+    })
+    .await
+    .map_err(|e| napi::Error::from_reason(format!("Failed to delete remote branch: {e}")))?
+}
+
+// ===== 远端管理 =====
+
+#[napi]
+pub async fn git_remote_add(
+    repo_path: String,
+    name: String,
+    url: String,
+) -> napi::Result<GitStageResult> {
+    tokio::task::spawn_blocking(move || {
+        crate::storage::services::git::remote_add(&repo_path, &name, &url)
+    })
+    .await
+    .map_err(|e| napi::Error::from_reason(format!("Failed to add remote: {e}")))?
+}
+
+#[napi]
+pub async fn git_remote_remove(repo_path: String, name: String) -> napi::Result<GitStageResult> {
+    tokio::task::spawn_blocking(move || {
+        crate::storage::services::git::remote_remove(&repo_path, &name)
+    })
+    .await
+    .map_err(|e| napi::Error::from_reason(format!("Failed to remove remote: {e}")))?
+}
+
+#[napi]
+pub async fn git_remote_set_url(
+    repo_path: String,
+    name: String,
+    url: String,
+) -> napi::Result<GitStageResult> {
+    tokio::task::spawn_blocking(move || {
+        crate::storage::services::git::remote_set_url(&repo_path, &name, &url)
+    })
+    .await
+    .map_err(|e| napi::Error::from_reason(format!("Failed to set remote URL: {e}")))?
+}
+
+#[napi]
+pub async fn git_remote_rename(
+    repo_path: String,
+    old_name: String,
+    new_name: String,
+) -> napi::Result<GitStageResult> {
+    tokio::task::spawn_blocking(move || {
+        crate::storage::services::git::remote_rename(&repo_path, &old_name, &new_name)
+    })
+    .await
+    .map_err(|e| napi::Error::from_reason(format!("Failed to rename remote: {e}")))?
+}
+
+// ===== 搜索与历史查询 =====
+
+#[napi]
+pub async fn git_log_filtered(
+    repo_path: String,
+    skip: u32,
+    limit: u32,
+    path: Option<String>,
+    author: Option<String>,
+    grep: Option<String>,
+    since: Option<String>,
+    until: Option<String>,
+) -> napi::Result<Vec<GitLogEntry>> {
+    tokio::task::spawn_blocking(move || {
+        crate::storage::services::git::get_git_log_filtered(
+            &repo_path, skip, limit, path, author, grep, since, until,
+        )
+    })
+    .await
+    .map_err(|e| napi::Error::from_reason(format!("Failed to get filtered git log: {e}")))?
+}
+
+#[napi]
+pub async fn git_file_history(
+    repo_path: String,
+    path: String,
+    skip: u32,
+    limit: u32,
+) -> napi::Result<Vec<GitLogEntry>> {
+    tokio::task::spawn_blocking(move || {
+        crate::storage::services::git::get_file_history(&repo_path, path, skip, limit)
+    })
+    .await
+    .map_err(|e| napi::Error::from_reason(format!("Failed to get file history: {e}")))?
+}
+
+#[napi]
+pub async fn git_blame(repo_path: String, path: String) -> napi::Result<Vec<GitBlameLine>> {
+    tokio::task::spawn_blocking(move || crate::storage::services::git::get_blame(&repo_path, path))
+        .await
+        .map_err(|e| napi::Error::from_reason(format!("Failed to get blame: {e}")))?
+}
+
+#[napi]
+pub async fn git_compare_refs(
+    repo_path: String,
+    base: String,
+    head: String,
+) -> napi::Result<Vec<GitCommitFile>> {
+    tokio::task::spawn_blocking(move || {
+        crate::storage::services::git::compare_refs(&repo_path, base, head)
+    })
+    .await
+    .map_err(|e| napi::Error::from_reason(format!("Failed to compare refs: {e}")))?
+}
+
+#[napi]
+pub async fn git_compare_file_diff(
+    repo_path: String,
+    base: String,
+    head: String,
+    path: String,
+) -> napi::Result<GitDiffResult> {
+    tokio::task::spawn_blocking(move || {
+        crate::storage::services::git::compare_file_diff(&repo_path, base, head, path)
+    })
+    .await
+    .map_err(|e| napi::Error::from_reason(format!("Failed to compare file diff: {e}")))?
+}
+
+#[napi]
+pub async fn git_reflog(repo_path: String, limit: u32) -> napi::Result<Vec<GitReflogEntry>> {
+    tokio::task::spawn_blocking(move || crate::storage::services::git::get_reflog(&repo_path, limit))
+        .await
+        .map_err(|e| napi::Error::from_reason(format!("Failed to get reflog: {e}")))?
+}
+
+#[napi]
+pub async fn git_commit_signature(
+    repo_path: String,
+    hash: String,
+) -> napi::Result<GitCommitSignature> {
+    tokio::task::spawn_blocking(move || {
+        crate::storage::services::git::get_commit_signature(&repo_path, hash)
+    })
+    .await
+    .map_err(|e| napi::Error::from_reason(format!("Failed to get commit signature: {e}")))?
 }

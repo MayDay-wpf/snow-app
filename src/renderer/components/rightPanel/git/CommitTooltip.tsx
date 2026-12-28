@@ -1,7 +1,19 @@
-import { FolderGit2, GitBranch, GitCommitHorizontal } from "lucide-react";
-import { useMemo } from "react";
+import {
+  CheckCircle2,
+  CircleDot,
+  FolderGit2,
+  GitBranch,
+  GitCommitHorizontal,
+  Shield,
+  ShieldAlert,
+  ShieldCheck,
+  XCircle,
+} from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import type {
+  GitCiStatus,
+  GitCommitSignature,
   GitCommitStat,
   GitLogEntry,
   GitWorktreeInfo,
@@ -28,9 +40,30 @@ type CommitTooltipProps = {
   remoteUrl: string | null;
   /** 按作者邮箱反查到的 GitHub 头像（邮箱小写 → 地址）；可为空对象。 */
   authorAvatars: Record<string, string>;
+  /** 悬停提交的 CI 状态；无远端 / 未查询时为 null。 */
+  ciStatus?: GitCiStatus | null;
+  /** 仓库路径：用于按需查询提交签名验证。 */
+  repoPath: string;
   tooltipRef: React.RefObject<HTMLDivElement | null>;
   onMouseEnter: () => void;
   onMouseLeave: () => void;
+};
+
+/** 签名验证缓存上限：超过后整体清空，避免长期运行无限增长。 */
+const SIGNATURE_CACHE_MAX = 200;
+/** 签名验证缓存：只缓存成功结果，失败下次悬停重试。 */
+const signatureCache = new Map<string, GitCommitSignature>();
+
+/** CI 状态文案词条（与 PrPanelDialog 共用 key）。 */
+const CI_LABEL_KEYS: Record<
+  GitCiStatus["state"],
+  { key: string; defaultValue: string }
+> = {
+  success: { key: "git.ciStatusSuccess", defaultValue: "通过" },
+  failure: { key: "git.ciStatusFailure", defaultValue: "失败" },
+  pending: { key: "git.ciStatusPending", defaultValue: "进行中" },
+  error: { key: "git.ciStatusError", defaultValue: "错误" },
+  none: { key: "git.ciStatusNone", defaultValue: "无" },
 };
 
 type BodyBlock =
@@ -82,6 +115,8 @@ export function CommitTooltip({
   worktrees,
   remoteUrl,
   authorAvatars,
+  ciStatus = null,
+  repoPath,
   tooltipRef,
   onMouseEnter,
   onMouseLeave,
@@ -111,6 +146,88 @@ export function CommitTooltip({
     () => getCommitWebLink(remoteUrl, commit.hash),
     [remoteUrl, commit.hash],
   );
+
+  // 提交签名验证：悬停时按需查询，结果按仓库 + 哈希缓存。
+  const signatureKey = `${repoPath}\u0000${commit.hash}`;
+  const signature = signatureCache.get(signatureKey) ?? null;
+  const [, setSignatureTick] = useState(0);
+  useEffect(() => {
+    if (!repoPath || !commit.hash) return;
+    const key = `${repoPath}\u0000${commit.hash}`;
+    if (signatureCache.has(key)) return;
+    let cancelled = false;
+    window.snow
+      .gitCommitSignature(repoPath, commit.hash)
+      .then((result) => {
+        if (signatureCache.size >= SIGNATURE_CACHE_MAX) {
+          signatureCache.clear();
+        }
+        signatureCache.set(key, result);
+        if (!cancelled) setSignatureTick((tick) => tick + 1);
+      })
+      .catch(() => {
+        // 查询失败不缓存，下次悬停重试。
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [repoPath, commit.hash]);
+
+  let signatureText: string | null = null;
+  let signatureKind: "verified" | "warn" | "unsigned" | null = null;
+  if (signature) {
+    if (signature.signed) {
+      if (signature.status === "G") {
+        const signer = signature.signer?.trim() ?? "";
+        const keyId = signature.keyId?.trim() ?? "";
+        signatureKind = "verified";
+        signatureText =
+          signer && keyId
+            ? t("git.signatureVerified", {
+                values: { signer, keyId },
+                defaultValue: "签名已验证：{{signer}}（{{keyId}}）",
+              })
+            : t("git.signatureVerifiedShort", {
+                values: { signer: signer || keyId || "—" },
+                defaultValue: "签名已验证：{{signer}}",
+              });
+      } else {
+        signatureKind = "warn";
+        signatureText = t("git.signatureStatus", {
+          values: { status: signature.status },
+          defaultValue: "签名状态：{{status}}",
+        });
+      }
+    } else if (signature.status) {
+      // 空 status 表示签名查询不可用（如 SSH），不展示。
+      if (signature.status === "N") {
+        signatureKind = "unsigned";
+        signatureText = t("git.signatureUnsigned", { defaultValue: "未签名" });
+      } else {
+        signatureKind = "warn";
+        signatureText = t("git.signatureStatus", {
+          values: { status: signature.status },
+          defaultValue: "签名状态：{{status}}",
+        });
+      }
+    }
+  }
+
+  const visibleCi = ciStatus && ciStatus.state !== "none" ? ciStatus : null;
+  const ciLabel = visibleCi
+    ? t(CI_LABEL_KEYS[visibleCi.state].key, {
+        defaultValue: CI_LABEL_KEYS[visibleCi.state].defaultValue,
+      })
+    : "";
+  const renderCiIcon = (state: GitCiStatus["state"]): React.JSX.Element => {
+    if (state === "success") {
+      return <CheckCircle2 size={11} strokeWidth={2} aria-hidden="true" />;
+    }
+    if (state === "failure" || state === "error") {
+      return <XCircle size={11} strokeWidth={2} aria-hidden="true" />;
+    }
+    return <CircleDot size={11} strokeWidth={2} aria-hidden="true" />;
+  };
 
   // 统计来自悬停时按需查询的 getGitCommitStat：首屏 git log 不再携带
   // --shortstat；尚未返回时保持无统计行，返回后随重渲染补上。
@@ -198,7 +315,9 @@ export function CommitTooltip({
       </div>
       {(parsedRefs.length > 0 ||
         commitWorktrees.length > 0 ||
-        commit.parents.length > 0) && (
+        commit.parents.length > 0 ||
+        visibleCi !== null ||
+        signatureText !== null) && (
         <div className="git-graph-tooltip-meta">
           {parsedRefs.length > 0 && (
             <span
@@ -242,6 +361,34 @@ export function CommitTooltip({
               {worktree.branchName ?? t("git.graphDetachedHead")}
             </span>
           ))}
+          {visibleCi && (
+            <span
+              className={`git-graph-tooltip-meta-item git-graph-tooltip-ci git-graph-tooltip-ci-${visibleCi.state}`}
+              title={
+                visibleCi.description
+                  ? `${ciLabel} · ${visibleCi.description}`
+                  : ciLabel
+              }
+            >
+              {renderCiIcon(visibleCi.state)}
+              {ciLabel}
+            </span>
+          )}
+          {signatureText && signatureKind && (
+            <span
+              className={`git-graph-tooltip-meta-item git-graph-tooltip-signature ${signatureKind}`}
+              title={signatureText}
+            >
+              {signatureKind === "verified" ? (
+                <ShieldCheck size={11} strokeWidth={2} aria-hidden="true" />
+              ) : signatureKind === "warn" ? (
+                <ShieldAlert size={11} strokeWidth={2} aria-hidden="true" />
+              ) : (
+                <Shield size={11} strokeWidth={2} aria-hidden="true" />
+              )}
+              {signatureText}
+            </span>
+          )}
         </div>
       )}
       {hasStats && (

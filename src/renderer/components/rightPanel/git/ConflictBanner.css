@@ -1,0 +1,125 @@
+.conflict-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0 6px 8px;
+  padding: 6px 10px;
+  border: 1px solid color-mix(in srgb, var(--warning) 30%, transparent);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--warning) 10%, transparent);
+  color: var(--text-primary);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.conflict-banner-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.conflict-banner-main {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 140px;
+}
+
+.conflict-banner-icon {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  color: var(--warning);
+}
+
+.conflict-banner-label {
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.conflict-banner-detail {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-tertiary);
+}
+
+.conflict-banner-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  background: var(--accent-red-bg);
+  color: var(--accent-red-text);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.conflict-banner-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  flex-wrap: wrap;
+}
+
+.conflict-banner-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.conflict-banner-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.conflict-banner-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.conflict-banner-btn.primary {
+  border-color: transparent;
+  background: var(--accent-color);
+  color: var(--on-solid);
+}
+
+.conflict-banner-btn.primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent-color) 88%, white);
+  color: var(--on-solid);
+}
+
+.conflict-banner-btn.danger {
+  color: var(--accent-red-text);
+  border-color: color-mix(in srgb, var(--accent-red) 35%, transparent);
+}
+
+.conflict-banner-btn.danger:hover:not(:disabled) {
+  background: var(--accent-red-bg);
+  color: var(--accent-red-text);
+}
+
+.conflict-banner-error {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--accent-red-text);
+  white-space: pre-wrap;
+  word-break: break-word;
+}

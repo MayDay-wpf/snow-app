@@ -15,6 +15,7 @@ type GitScanSettings = {
   statusLimit: number;
   autoRefresh: boolean;
   confirmPullPush: boolean;
+  commitConventionCheck: boolean;
 };
 
 type GitSettingsFormValue = {
@@ -25,6 +26,7 @@ type GitSettingsFormValue = {
   statusLimit: string;
   autoRefresh: boolean;
   confirmPullPush: boolean;
+  commitConventionCheck: boolean;
 };
 
 const toSettings = (form: GitSettingsFormValue): GitScanSettings => {
@@ -43,6 +45,7 @@ const toSettings = (form: GitSettingsFormValue): GitScanSettings => {
     statusLimit: parse(form.statusLimit, 10000),
     autoRefresh: form.autoRefresh,
     confirmPullPush: form.confirmPullPush,
+    commitConventionCheck: form.commitConventionCheck,
   };
 };
 
@@ -54,6 +57,7 @@ const toForm = (settings: GitScanSettings): GitSettingsFormValue => ({
   statusLimit: String(settings.statusLimit),
   autoRefresh: settings.autoRefresh,
   confirmPullPush: settings.confirmPullPush,
+  commitConventionCheck: settings.commitConventionCheck,
 });
 
 export function GitSettingsPanel(): React.JSX.Element {
@@ -67,6 +71,7 @@ export function GitSettingsPanel(): React.JSX.Element {
       statusLimit: 10000,
       autoRefresh: true,
       confirmPullPush: true,
+      commitConventionCheck: false,
     }),
   );
   const [lastSaved, setLastSaved] = useState<GitScanSettings>({
@@ -77,6 +82,7 @@ export function GitSettingsPanel(): React.JSX.Element {
     statusLimit: 10000,
     autoRefresh: true,
     confirmPullPush: true,
+    commitConventionCheck: false,
   });
   const [isLoading, setIsLoading] = useState(true);
   const [status, setStatus] = useState("");
@@ -169,6 +175,12 @@ export function GitSettingsPanel(): React.JSX.Element {
 
   const handleToggleConfirmPullPush = (checked: boolean): void => {
     const nextForm = { ...form, confirmPullPush: checked };
+    setForm(nextForm);
+    commitSave(nextForm);
+  };
+
+  const handleToggleCommitConventionCheck = (checked: boolean): void => {
+    const nextForm = { ...form, commitConventionCheck: checked };
     setForm(nextForm);
     commitSave(nextForm);
   };
@@ -373,6 +385,42 @@ export function GitSettingsPanel(): React.JSX.Element {
                   checked={form.confirmPullPush}
                   onChange={(event) =>
                     handleToggleConfirmPullPush(event.target.checked)
+                  }
+                  hidden
+                />
+                <span className="toggle-slider" />
+              </label>
+            </label>
+
+            <label className="form-dialog-field">
+              <span className="form-dialog-label">
+                {t("settings.gitCommitConventionLabel", {
+                  defaultValue: "提交规范校验",
+                })}
+                <ApiSettingsHintIcon
+                  hint={t("settings.gitCommitConventionHint", {
+                    defaultValue:
+                      "在提交信息不符合 Conventional Commits 规范时给出提示（不阻止提交）",
+                  })}
+                />
+              </span>
+              <label
+                className="toggle-switch"
+                title={
+                  form.commitConventionCheck
+                    ? t("settings.gitAutoRefreshOn", {
+                        defaultValue: "On",
+                      })
+                    : t("settings.gitAutoRefreshOff", {
+                        defaultValue: "Off",
+                      })
+                }
+              >
+                <input
+                  type="checkbox"
+                  checked={form.commitConventionCheck}
+                  onChange={(event) =>
+                    handleToggleCommitConventionCheck(event.target.checked)
                   }
                   hidden
                 />

@@ -1,0 +1,5 @@
+/* DiffViewer 工具栏「按块暂存」入口 */
+.diff-viewer-hunk-btn {
+  flex-shrink: 0;
+  white-space: nowrap;
+}

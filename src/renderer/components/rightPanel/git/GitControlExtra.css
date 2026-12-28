@@ -1,0 +1,59 @@
+/* GitControl 新增元素样式：提交规范提示 / Fetch 结果提示 / 输入框按钮留白 */
+
+/* 提交输入框右侧两个 AI 按钮，加宽右侧内边距避免文字被遮挡 */
+.git-commit-input-wrapper .git-commit-input {
+  padding-right: 66px;
+}
+
+.git-commit-convention-hint {
+  padding: 0 12px 6px;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--warning, #d97706);
+  flex-shrink: 0;
+}
+
+.git-fetch-notice {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 12px 6px;
+  padding: 4px 8px;
+  border: 1px solid var(--border-light, var(--border-color));
+  border-radius: var(--radius-sm);
+  background: var(--bg-tertiary);
+  font-size: 11px;
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+
+.git-fetch-notice.is-error {
+  border-color: color-mix(in srgb, var(--accent-red) 35%, transparent);
+  background: var(--accent-red-bg);
+  color: var(--accent-red-text);
+}
+
+.git-fetch-notice-text {
+  flex: 1;
+  min-width: 0;
+  word-break: break-word;
+}
+
+.git-fetch-notice-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-tertiary);
+  cursor: pointer;
+}
+
+.git-fetch-notice-close:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}

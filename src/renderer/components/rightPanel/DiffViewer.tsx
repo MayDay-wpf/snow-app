@@ -1,5 +1,13 @@
-import { useMemo, useState } from "react";
-import { Check, Columns2, Rows3, Send, Trash2, WrapText } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import {
+  Check,
+  Columns2,
+  Layers,
+  Rows3,
+  Send,
+  Trash2,
+  WrapText,
+} from "lucide-react";
 
 import { useI18n } from "../../i18n";
 import { GitDiffView, type DiffCommentContext } from "../common/GitDiffView";
@@ -13,6 +21,9 @@ import {
 import { getFileTypeIcon } from "../../utils/fileIcons";
 import { writeBackToChatInput } from "../mainContent/chatInput/chatInputDraftBridge";
 import { useDiffReviewComments } from "./useDiffReviewComments";
+import { HunkStageDialog } from "./git/HunkStageDialog";
+import "./DiffViewerExtra.css";
+import type { DiffTabMeta } from "./types";
 import type {
   GitDiffResult,
   GitFileContentResult,
@@ -32,6 +43,10 @@ type DiffViewerProps = {
   contentFooter?: React.ReactNode;
   /** 无 diff 内容时的提示文案；缺省为「没有可显示的变更」。 */
   emptyMessage?: string;
+  /** 工作区 diff 来源（staged + repoPath）；存在时启用按块暂存入口。 */
+  diffMeta?: DiffTabMeta | null;
+  /** 按块暂存应用后请求刷新当前 diff（由 RightPanel 重新拉取并更新 tab）。 */
+  onReloadDiff?: () => void;
 };
 
 /** 图片内容转 data URL（svg 为 utf8 文本，其余为 base64）。 */
@@ -117,12 +132,15 @@ export function DiffViewer({
   directoryId,
   contentFooter,
   emptyMessage,
+  diffMeta,
+  onReloadDiff,
 }: DiffViewerProps): React.JSX.Element {
   const { t } = useI18n();
   const viewMode = useDiffViewMode();
   const wrapLines = useDiffWrapLines();
   const [sendAllDone, setSendAllDone] = useState(false);
   const [clearArmed, setClearArmed] = useState(false);
+  const [hunkDialogOpen, setHunkDialogOpen] = useState(false);
 
   const {
     comments,
@@ -178,6 +196,18 @@ export function DiffViewer({
     clearComments();
   };
 
+  const canHunkStage =
+    !!diffMeta &&
+    !diffLoading &&
+    !!diffResult &&
+    !diffResult.isBinary &&
+    diffResult.content.length > 0;
+
+  // diff 不可按块暂存时收起对话框，避免切换文件或内容变空后残留打开状态。
+  useEffect(() => {
+    if (!canHunkStage) setHunkDialogOpen(false);
+  }, [canHunkStage]);
+
   return (
     <div className="diff-viewer">
       <div className="diff-viewer-header">
@@ -191,6 +221,22 @@ export function DiffViewer({
           {selectedFile.path}
         </span>
         <div className="diff-viewer-header-actions">
+          {canHunkStage ? (
+            <button
+              type="button"
+              className="diff-viewer-action-btn diff-viewer-hunk-btn"
+              title={t("git.hunkStageOpenTitle", {
+                defaultValue: "选择变更块进行暂存、取消暂存或丢弃",
+              })}
+              aria-label={t("git.hunkStageOpen", { defaultValue: "按块暂存…" })}
+              onClick={() => setHunkDialogOpen(true)}
+            >
+              <Layers size={13} strokeWidth={1.8} />
+              <span>
+                {t("git.hunkStageOpen", { defaultValue: "按块暂存…" })}
+              </span>
+            </button>
+          ) : null}
           {comments.length > 0 ? (
             <>
               <button
@@ -291,6 +337,17 @@ export function DiffViewer({
           {emptyMessage ?? t("rightPanel.noChangesToDisplay")}
         </div>
       )}
+      {diffMeta ? (
+        <HunkStageDialog
+          open={hunkDialogOpen && canHunkStage}
+          repoPath={diffMeta.repoPath}
+          filePath={selectedFile.path}
+          patch={diffResult?.content ?? ""}
+          mode={diffMeta.staged ? "staged" : "unstaged"}
+          onClose={() => setHunkDialogOpen(false)}
+          onApplied={() => onReloadDiff?.()}
+        />
+      ) : null}
     </div>
   );
 }

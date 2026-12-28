@@ -99,6 +99,7 @@ import type {
   CodebaseTabData,
   ConversationTabData,
   DiffTabData,
+  DiffTabMeta,
   ExplorerTabData,
   FileDiffPreviewTabData,
   FileViewerTabData,
@@ -116,6 +117,7 @@ import {
   type TerminalDragPayload,
 } from "./rightPanel/terminal/terminalMonitor";
 import type { MainContentView } from "./mainContent/types";
+import type { GitDiffResult } from "../../preload";
 import type { DetachedPanelTabPayload } from "../../shared/detachedPanel";
 import type { BackgroundTaskFocus } from "./rightPanel/TaskManagerBackgroundTasks";
 import {
@@ -685,7 +687,7 @@ export const RightPanel = forwardRef<RightPanelRef, RightPanelProps>(
     );
 
     const handleOpenDiffTab = useCallback<OpenDiffTabCallback>(
-      (file, diffResult, diffLoading, imageDiff) => {
+      (file, diffResult, diffLoading, imageDiff, meta) => {
         const tabId = `diff:${file.path}`;
         setTabs((prev) => {
           const existing = prev.find((t) => t.id === tabId);
@@ -700,6 +702,7 @@ export const RightPanel = forwardRef<RightPanelRef, RightPanelProps>(
                       diffResult,
                       diffLoading,
                       imageDiff,
+                      meta: meta ?? null,
                     },
                   }
                 : t,
@@ -715,6 +718,7 @@ export const RightPanel = forwardRef<RightPanelRef, RightPanelProps>(
               diffResult,
               diffLoading,
               imageDiff,
+              meta: meta ?? null,
             },
           };
           return [...prev, newTab];
@@ -722,6 +726,30 @@ export const RightPanel = forwardRef<RightPanelRef, RightPanelProps>(
         setActiveTabId(tabId);
       },
       [],
+    );
+
+    // 按块暂存应用后重新拉取工作区 diff，并更新对应 diff tab。
+    const handleReloadDiffTab = useCallback(
+      (
+        file: DiffTabData["selectedFile"],
+        meta: DiffTabMeta,
+        imageDiff: DiffTabData["imageDiff"],
+      ) => {
+        const applyResult = (result: GitDiffResult): void => {
+          handleOpenDiffTab(file, result, false, imageDiff ?? null, meta);
+        };
+        window.snow
+          .gitFileDiff(meta.repoPath, file.path, meta.staged)
+          .then(applyResult)
+          .catch((err: unknown) => {
+            applyResult({
+              content: "",
+              isBinary: false,
+              error: err instanceof Error ? err.message : String(err),
+            });
+          });
+      },
+      [handleOpenDiffTab],
     );
 
     const handleOpenTerminalTab = useCallback(
@@ -2533,6 +2561,17 @@ export const RightPanel = forwardRef<RightPanelRef, RightPanelProps>(
                 diffLoading={(tab.data as DiffTabData).diffLoading}
                 imageDiff={(tab.data as DiffTabData).imageDiff ?? null}
                 directoryId={activeDirectory?.directoryId ?? null}
+                diffMeta={(tab.data as DiffTabData).meta ?? null}
+                onReloadDiff={() => {
+                  const data = tab.data as DiffTabData;
+                  if (data.meta) {
+                    handleReloadDiffTab(
+                      data.selectedFile,
+                      data.meta,
+                      data.imageDiff ?? null,
+                    );
+                  }
+                }}
               />
             ) : null
           ) : tab.type === "checkpoint-diff" ? (

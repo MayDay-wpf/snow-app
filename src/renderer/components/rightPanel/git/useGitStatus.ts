@@ -21,6 +21,7 @@ type GitScanSettings = {
   statusLimit: number;
   autoRefresh: boolean;
   confirmPullPush: boolean;
+  commitConventionCheck: boolean;
 };
 
 type GitRepoQuery<T> = {
@@ -319,19 +320,17 @@ const useGitRepoQuery = <T>(
       ? snapshot.data
       : null;
   return { data, isLoading, error, errorPath, isStale, refresh };
-}
+};
 
 /** 完整变更明细（含未跟踪文件扫描）。仅在 Git 面板可见时启用。 */
 export const useGitStatus = (
   repoPath: string | undefined | null,
   enabled = true,
 ): UseGitStatusResult => {
-  const { data, isLoading, error, errorPath, isStale, refresh } = useGitRepoQuery(
-    repoPath,
-    enabled,
-    loadGitStatus,
-    { retainStaleData: true },
-  );
+  const { data, isLoading, error, errorPath, isStale, refresh } =
+    useGitRepoQuery(repoPath, enabled, loadGitStatus, {
+      retainStaleData: true,
+    });
 
   useEffect(() => {
     if (repoPath && data && !isStale) {

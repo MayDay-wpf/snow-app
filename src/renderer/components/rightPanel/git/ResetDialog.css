@@ -1,0 +1,237 @@
+.git-reset-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10050;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  box-sizing: border-box;
+  background: rgba(0, 0, 0, 0.4);
+}
+
+.git-reset-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(460px, 92vw);
+  max-width: 92vw;
+  max-height: 86vh;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+  background: var(--bg-primary);
+  box-shadow: var(--shadow-md);
+  overflow: hidden;
+}
+
+.git-reset-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.git-reset-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.git-reset-title > span:first-of-type {
+  white-space: nowrap;
+}
+
+.git-reset-hash {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-tertiary);
+  white-space: nowrap;
+}
+
+.git-reset-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-tertiary);
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+
+.git-reset-close:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.git-reset-close:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.git-reset-body {
+  padding: 16px;
+  overflow-y: auto;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.git-reset-intro {
+  margin: 0 0 12px;
+  color: var(--text-secondary);
+}
+
+.git-reset-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.git-reset-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  cursor: pointer;
+}
+
+.git-reset-option:hover {
+  background: var(--bg-hover);
+}
+
+.git-reset-option.is-active {
+  border-color: var(--border-focus);
+  background: var(--bg-secondary);
+}
+
+.git-reset-option.is-active.is-danger {
+  border-color: var(--accent-red);
+}
+
+.git-reset-option input[type="radio"] {
+  margin: 2px 0 0;
+  flex: 0 0 auto;
+  accent-color: var(--accent-color);
+}
+
+.git-reset-option-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.git-reset-option-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.git-reset-option-desc {
+  font-size: 12px;
+  color: var(--text-tertiary);
+}
+
+.git-reset-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--accent-red);
+  border-radius: var(--radius-sm);
+  background: var(--accent-red-bg);
+  color: var(--accent-red-text);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.git-reset-warning svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+}
+
+.git-reset-error {
+  margin-top: 12px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--accent-red-bg);
+  color: var(--accent-red-text);
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.git-reset-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 10px 16px 14px;
+}
+
+.git-reset-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.git-reset-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.git-reset-btn.primary {
+  border-color: transparent;
+  background: var(--accent-color);
+  color: var(--on-solid);
+}
+
+.git-reset-btn.primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent-color) 86%, var(--bg-primary));
+  color: var(--on-solid);
+}
+
+.git-reset-btn.danger {
+  border-color: transparent;
+  background: var(--accent-red-bg);
+  color: var(--accent-red-text);
+}
+
+.git-reset-btn.danger:hover:not(:disabled) {
+  background: var(--accent-red);
+  color: var(--on-solid);
+}
+
+.git-reset-btn:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.git-reset-btn:focus-visible,
+.git-reset-close:focus-visible,
+.git-reset-option input[type="radio"]:focus-visible {
+  outline: 1px solid var(--border-focus);
+  outline-offset: 1px;
+}

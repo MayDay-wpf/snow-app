@@ -5,7 +5,7 @@ use std::path::Path;
 
 use chrono::Utc;
 use napi::bindgen_prelude::*;
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::Serialize;
 
 use snow_storage_core::database;
@@ -125,6 +125,24 @@ pub fn resolve_scope(database_path: &Path, conversation_id: &str) -> Result<Swar
         .map_err(|error| database::database_error(database_path, "resolve swarm scope", error))
 }
 
+fn with_board_write<T>(
+    database_path: &Path,
+    context: &str,
+    operation: impl Fn(&mut Connection) -> rusqlite::Result<T>,
+) -> Result<T> {
+    // 只串行化单次写入，重试退避时释放全局写锁。
+    database::with_write_retry(
+        || {
+            database::with_write_lock(|| {
+                let mut connection = database::open_connection(database_path)?;
+                operation(&mut connection)
+            })
+        },
+        context,
+    )
+    .map_err(|error| database::database_error(database_path, context, error))
+}
+
 pub fn publish_post(
     database_path: &Path,
     root_conversation_id: &str,
@@ -150,40 +168,33 @@ pub fn publish_post(
     let content = truncate_chars(content, MAX_CONTENT_CHARS);
     let topic = truncate_chars(topic.trim(), MAX_TOPIC_CHARS);
     let created_at = Utc::now().timestamp_millis();
-    database::open_connection(database_path)
-        .and_then(|connection| {
-            database::with_write_retry(
-                || {
-                    connection.execute(
-                        "INSERT INTO swarm_board_posts (
-                           root_conversation_id, author_kind, author_conversation_id,
-                           author_label, topic, content, created_at
-                         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                        params![
-                            root_conversation_id,
-                            author_kind,
-                            author_conversation_id,
-                            author_label,
-                            topic,
-                            content,
-                            created_at
-                        ],
-                    )?;
-                    Ok(connection.last_insert_rowid())
-                },
-                "publish swarm board post",
-            )
-        })
-        .map(|id| SwarmPost {
-            id,
-            author_kind: author_kind.to_string(),
-            author_conversation_id: author_conversation_id.to_string(),
-            author_label: author_label.to_string(),
-            topic,
-            content,
-            created_at,
-        })
-        .map_err(|error| database::database_error(database_path, "publish swarm board post", error))
+    let id = with_board_write(database_path, "publish swarm board post", |connection| {
+        connection.execute(
+            "INSERT INTO swarm_board_posts (
+               root_conversation_id, author_kind, author_conversation_id,
+               author_label, topic, content, created_at
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![
+                root_conversation_id,
+                author_kind,
+                author_conversation_id,
+                author_label,
+                topic,
+                content,
+                created_at
+            ],
+        )?;
+        Ok(connection.last_insert_rowid())
+    })?;
+    Ok(SwarmPost {
+        id,
+        author_kind: author_kind.to_string(),
+        author_conversation_id: author_conversation_id.to_string(),
+        author_label: author_label.to_string(),
+        topic,
+        content,
+        created_at,
+    })
 }
 
 /// 删除看板作用域内的单条帖子；不存在时无操作。
@@ -192,20 +203,13 @@ pub fn delete_post(
     root_conversation_id: &str,
     post_id: i64,
 ) -> Result<()> {
-    database::open_connection(database_path)
-        .and_then(|connection| {
-            database::with_write_retry(
-                || {
-                    connection.execute(
-                        "DELETE FROM swarm_board_posts WHERE id = ?1 AND root_conversation_id = ?2",
-                        params![post_id, root_conversation_id],
-                    )?;
-                    Ok(())
-                },
-                "delete swarm board post",
-            )
-        })
-        .map_err(|error| database::database_error(database_path, "delete swarm board post", error))
+    with_board_write(database_path, "delete swarm board post", |connection| {
+        connection.execute(
+            "DELETE FROM swarm_board_posts WHERE id = ?1 AND root_conversation_id = ?2",
+            params![post_id, root_conversation_id],
+        )?;
+        Ok(())
+    })
 }
 
 /// 取出读者的未读帖子（排除自己发布的）并推进游标。
@@ -214,52 +218,53 @@ pub fn take_unread(
     reader_conversation_id: &str,
     root_conversation_id: &str,
 ) -> Result<Vec<SwarmPost>> {
-    let connection = database::open_connection(database_path)
-        .map_err(|error| database::database_error(database_path, "open swarm board", error))?;
-    database::with_write_retry(
-        || {
-            let transaction = connection.unchecked_transaction()?;
-            let cursor: i64 = transaction
-                .query_row(
-                    "SELECT last_post_id FROM swarm_board_cursors WHERE reader_conversation_id = ?1",
-                    params![reader_conversation_id],
-                    |row| row.get(0),
-                )
-                .optional()?
-                .unwrap_or(0);
-            let posts = {
-                let mut statement = transaction.prepare(&format!(
-                    "SELECT {POST_COLUMNS} FROM swarm_board_posts
-                      WHERE root_conversation_id = ?1 AND id > ?2
-                      ORDER BY id ASC LIMIT ?3"
-                ))?;
-                let rows = statement
-                    .query_map(
-                        params![root_conversation_id, cursor, MAX_PUSH_POSTS],
-                        map_post,
-                    )?
-                    .collect::<rusqlite::Result<Vec<_>>>()?;
-                rows
-            };
-            if let Some(last) = posts.last() {
-                transaction.execute(
-                    "INSERT INTO swarm_board_cursors (reader_conversation_id, root_conversation_id, last_post_id)
-                     VALUES (?1, ?2, ?3)
-                     ON CONFLICT(reader_conversation_id) DO UPDATE SET
-                       root_conversation_id = excluded.root_conversation_id,
-                       last_post_id = MAX(swarm_board_cursors.last_post_id, excluded.last_post_id)",
-                    params![reader_conversation_id, root_conversation_id, last.id],
-                )?;
-            }
-            transaction.commit()?;
-            Ok(posts
-                .into_iter()
-                .filter(|post| post.author_conversation_id != reader_conversation_id)
-                .collect::<Vec<_>>())
-        },
-        "take swarm board posts",
-    )
-    .map_err(|error| database::database_error(database_path, "take swarm board posts", error))
+    const UNREAD: &str = "FROM swarm_board_posts
+        WHERE root_conversation_id = ?1 AND id > COALESCE((
+            SELECT last_post_id FROM swarm_board_cursors WHERE reader_conversation_id = ?2
+        ), 0)";
+
+    // 空轮询只查索引，不占用写锁。
+    let has_unread: bool = database::open_connection(database_path)
+        .and_then(|connection| {
+            connection.query_row(
+                &format!("SELECT EXISTS(SELECT 1 {UNREAD})"),
+                params![root_conversation_id, reader_conversation_id],
+                |row| row.get(0),
+            )
+        })
+        .map_err(|error| database::database_error(database_path, "check swarm board posts", error))?;
+    if !has_unread {
+        return Ok(Vec::new());
+    }
+
+    // 取得写锁后重读游标，避免重复领取和 WAL 快照升级失败。
+    let mut posts = with_board_write(database_path, "take swarm board posts", |connection| {
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let posts = {
+            let mut statement = transaction.prepare(&format!(
+                "SELECT {POST_COLUMNS} {UNREAD} ORDER BY id ASC LIMIT ?3"
+            ))?;
+            let rows = statement.query_map(
+                params![root_conversation_id, reader_conversation_id, MAX_PUSH_POSTS],
+                map_post,
+            )?;
+            rows.collect::<rusqlite::Result<Vec<_>>>()?
+        };
+        if let Some(last) = posts.last() {
+            transaction.execute(
+                "INSERT INTO swarm_board_cursors (reader_conversation_id, root_conversation_id, last_post_id)
+                 VALUES (?1, ?2, ?3)
+                 ON CONFLICT(reader_conversation_id) DO UPDATE SET
+                   root_conversation_id = excluded.root_conversation_id,
+                   last_post_id = MAX(swarm_board_cursors.last_post_id, excluded.last_post_id)",
+                params![reader_conversation_id, root_conversation_id, last.id],
+            )?;
+        }
+        transaction.commit()?;
+        Ok(posts)
+    })?;
+    posts.retain(|post| post.author_conversation_id != reader_conversation_id);
+    Ok(posts)
 }
 
 /// 列出最近帖子（升序）；after_id 大于 0 时只取其后的帖子。

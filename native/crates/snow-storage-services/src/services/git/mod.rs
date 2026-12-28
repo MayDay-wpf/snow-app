@@ -1,5 +1,6 @@
-use std::path::Path;
-use std::process::Command;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
@@ -7,25 +8,43 @@ use napi_derive::napi;
 use snow_process::terminal::{detect_shell_family, load_terminal_shell_path_sync};
 
 mod branches;
+mod branches_extra;
 mod commit;
+mod conflicts;
 mod diff;
 mod discover;
+mod history;
 mod identity;
 mod remotes;
+mod remotes_extra;
+mod search;
 mod setup;
 mod staging;
+mod staging_extra;
+mod stash;
 mod status;
+mod sync_extra;
+mod tags;
 mod worktrees;
 
 pub use self::branches::*;
+pub use self::branches_extra::*;
 pub use self::commit::*;
+pub use self::conflicts::*;
 pub use self::diff::*;
 pub use self::discover::*;
+pub use self::history::*;
 pub use self::identity::*;
 pub use self::remotes::*;
+pub use self::remotes_extra::*;
+pub use self::search::*;
 pub use self::setup::*;
 pub use self::staging::*;
+pub use self::staging_extra::*;
+pub use self::stash::*;
 pub use self::status::*;
+pub use self::sync_extra::*;
+pub use self::tags::*;
 pub use self::worktrees::*;
 
 /// Git 可执行文件缺失时给用户的明确提示，避免与误导性的
@@ -164,6 +183,7 @@ pub struct GitBranch {
     pub behind: i32,
     pub is_gone: bool,
     pub worktree_path: Option<String>,
+    pub last_commit_date: Option<String>,
 }
 
 #[napi(object)]
@@ -303,6 +323,51 @@ pub fn run_git(repo_path: &str, args: &[&str]) -> Result<String> {
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
+/// 同 `run_git`，但把 `stdin_bytes` 喂给 git（hunk 级 apply 等补丁走 stdin）。
+pub(crate) fn run_git_with_stdin(
+    repo_path: &str,
+    args: &[&str],
+    stdin_bytes: &[u8],
+) -> Result<String> {
+    let mut cmd = build_git_command(repo_path, args);
+    cmd.stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+
+    let mut child = cmd.spawn().map_err(|e| {
+        if e.kind() == std::io::ErrorKind::NotFound {
+            Error::from_reason(GIT_NOT_FOUND_MESSAGE)
+        } else {
+            Error::from_reason(format!("Failed to execute git: {e}"))
+        }
+    })?;
+
+    let write_res = child
+        .stdin
+        .take()
+        .map(|mut pipe| pipe.write_all(stdin_bytes))
+        .unwrap_or(Ok(()));
+    // pipe 已在此处 drop，关闭 stdin 后 git 才能读到 EOF
+    if let Err(e) = write_res {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(Error::from_reason(format!("Failed to write git stdin: {e}")));
+    }
+
+    let output = child
+        .wait_with_output()
+        .map_err(|e| Error::from_reason(format!("Failed to read git output: {e}")))?;
+
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        let err_msg = if stderr.is_empty() { stdout } else { stderr };
+        return Err(Error::from_reason(err_msg));
+    }
+
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
 /// Like `run_git` but returns stdout regardless of exit code.
 ///
 /// `git diff --no-index` exits with code 1 when the two files differ,
@@ -349,6 +414,21 @@ pub(crate) fn run_git_bytes(repo_path: &str, args: &[&str]) -> Result<Vec<u8>> {
     }
 
     Ok(output.stdout)
+}
+
+/// 解析 git 目录（worktree 下 .git 是文件，必须由 git 解析）；相对路径按 repo_path 拼接。
+pub(crate) fn git_dir(repo_path: &str) -> Result<PathBuf> {
+    let output = run_git(repo_path, &["rev-parse", "--git-dir"])?;
+    let raw = output.trim();
+    if raw.is_empty() {
+        return Err(Error::from_reason("Empty git dir".to_string()));
+    }
+    let path = PathBuf::from(raw);
+    if path.is_absolute() {
+        Ok(path)
+    } else {
+        Ok(Path::new(repo_path).join(path))
+    }
 }
 
 pub(crate) fn is_git_repo(repo_path: &str) -> bool {

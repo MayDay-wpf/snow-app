@@ -75,6 +75,9 @@ pub struct KeyboardShortcutsSettingsNapi {
     pub browser_toggle_share_with_agent: KeyboardShortcutConfigNapi,
     pub browser_pick_element: KeyboardShortcutConfigNapi,
     pub open_user_message_rail: KeyboardShortcutConfigNapi,
+    pub git_stage_all: KeyboardShortcutConfigNapi,
+    pub git_commit: KeyboardShortcutConfigNapi,
+    pub git_refresh: KeyboardShortcutConfigNapi,
 }
 
 impl From<crate::storage::services::keyboard_shortcuts::KeyboardShortcutsSettings>
@@ -118,6 +121,9 @@ impl From<crate::storage::services::keyboard_shortcuts::KeyboardShortcutsSetting
             browser_toggle_share_with_agent: s.browser_toggle_share_with_agent.into(),
             browser_pick_element: s.browser_pick_element.into(),
             open_user_message_rail: s.open_user_message_rail.into(),
+            git_stage_all: s.git_stage_all.into(),
+            git_commit: s.git_commit.into(),
+            git_refresh: s.git_refresh.into(),
         }
     }
 }
@@ -163,6 +169,9 @@ impl From<KeyboardShortcutsSettingsNapi>
             browser_toggle_share_with_agent: s.browser_toggle_share_with_agent.into(),
             browser_pick_element: s.browser_pick_element.into(),
             open_user_message_rail: s.open_user_message_rail.into(),
+            git_stage_all: s.git_stage_all.into(),
+            git_commit: s.git_commit.into(),
+            git_refresh: s.git_refresh.into(),
         }
     }
 }

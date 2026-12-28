@@ -33,6 +33,8 @@ type WorkspaceDirectoryRowProps = {
   hasActiveSession?: boolean;
   /** 该项目的跨项目通知会话数（>0 时显示徽标） */
   notificationCount?: number;
+  /** 该项目的未提交变更文件数（>0 时显示徽标） */
+  gitChangeCount?: number;
   /** 是否可拖拽（默认 true） */
   draggable?: boolean;
   /** 关联项目组统一颜色：参与关联的成员行渲染同色圆点标识 */
@@ -125,6 +127,7 @@ export function WorkspaceDirectoryRow({
   isEditing,
   hasActiveSession,
   notificationCount,
+  gitChangeCount,
   draggable = true,
   collectionColor,
   collectionName,
@@ -169,6 +172,7 @@ export function WorkspaceDirectoryRow({
   const isActive = directory.directoryId === activeDirectoryId;
   // 非 SSH 目录返回 null，不渲染徽标
   const sshStatus = useSshConnectionStatus(directory);
+  const gitChanges = gitChangeCount ?? 0;
 
   const handleDragStart = (
     event: DragEvent<HTMLDivElement>,
@@ -303,6 +307,19 @@ export function WorkspaceDirectoryRow({
             >
               <span className="workspace-directory-notification-badge">
                 {notificationCount}
+              </span>
+            </Tooltip>
+          ) : null}
+          {gitChanges > 0 ? (
+            <Tooltip
+              content={t("git.workspaceChangeCount", {
+                values: { count: gitChanges },
+                defaultValue: "未提交变更 {{count}} 个",
+              })}
+              placement="top"
+            >
+              <span className="workspace-directory-notification-badge">
+                {gitChanges > 99 ? "99+" : gitChanges}
               </span>
             </Tooltip>
           ) : null}

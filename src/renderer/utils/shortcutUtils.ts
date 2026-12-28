@@ -215,7 +215,7 @@ export const shouldPreventDefault = (key: string): boolean => {
 };
 
 /**
- * 32 个快捷键动作的有序列表。
+ * 39 个快捷键动作的有序列表。
  * 排列规则：台前生效的快捷键在前（默认 foregroundOnly=true），
  * 全局生效的 toggleWindow（默认 foregroundOnly=false）放最后。
  */
@@ -256,6 +256,9 @@ export const SHORTCUT_ACTIONS: KeyboardShortcutAction[] = [
   "uiZoomReset",
   "browserToggleShareWithAgent",
   "browserPickElement",
+  "gitStageAll",
+  "gitCommit",
+  "gitRefresh",
 ];
 
 /**
@@ -450,6 +453,21 @@ export const SHORTCUT_META: Record<KeyboardShortcutAction, ShortcutMeta> = {
     descDefault: "Pick an element on the browser page",
     group: "browser",
   },
+  gitStageAll: {
+    descKey: "settings.shortcutGitStageAll",
+    descDefault: "暂存全部变更",
+    group: "conversation",
+  },
+  gitCommit: {
+    descKey: "settings.shortcutGitCommit",
+    descDefault: "提交更改",
+    group: "conversation",
+  },
+  gitRefresh: {
+    descKey: "settings.shortcutGitRefresh",
+    descDefault: "刷新 Git 面板",
+    group: "conversation",
+  },
 };
 
 /**
@@ -483,6 +501,8 @@ export const findConflicts = (
   excludeAction: KeyboardShortcutAction,
 ): KeyboardShortcutAction[] => {
   const conflicts: KeyboardShortcutAction[] = [];
+  // 空键表示未绑定，不构成冲突
+  if (!targetKey) return conflicts;
   for (const action of SHORTCUT_ACTIONS) {
     if (action === excludeAction) continue;
     if (settings[action]?.key === targetKey) {

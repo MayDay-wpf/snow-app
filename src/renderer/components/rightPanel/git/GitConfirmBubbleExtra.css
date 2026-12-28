@@ -1,0 +1,30 @@
+.git-confirm-bubble-branch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+}
+
+.git-confirm-bubble-branch-label {
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+
+.git-confirm-bubble-branch-input {
+  flex: 1;
+  min-width: 0;
+  height: 22px;
+  padding: 0 6px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font-size: 11px;
+  font-family: inherit;
+  outline: none;
+}
+
+.git-confirm-bubble-branch-input:focus {
+  border-color: var(--accent-color);
+}

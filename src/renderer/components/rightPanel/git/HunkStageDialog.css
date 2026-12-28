@@ -1,0 +1,309 @@
+.hunk-stage-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(0, 0, 0, 0.4);
+}
+
+.hunk-stage-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(820px, 100%);
+  max-height: min(82vh, 760px);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+  background: var(--bg-primary);
+  box-shadow: var(--shadow-md);
+  outline: none;
+}
+
+.hunk-stage-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.hunk-stage-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.hunk-stage-mode {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-tertiary);
+}
+
+.hunk-stage-file {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.hunk-stage-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-tertiary);
+  cursor: pointer;
+}
+
+.hunk-stage-icon-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.hunk-stage-icon-btn:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.hunk-stage-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  padding: 12px 16px;
+  overflow-y: auto;
+}
+
+.hunk-stage-empty {
+  padding: 28px 0;
+  text-align: center;
+  font-size: 13px;
+  color: var(--text-tertiary);
+}
+
+.hunk-stage-hunk {
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+.hunk-stage-hunk-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  background: var(--bg-secondary);
+  border-bottom: 1px solid var(--border-color);
+}
+
+.hunk-stage-hunk-range {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.hunk-stage-check {
+  display: inline-flex;
+  align-items: center;
+}
+
+.hunk-stage-check input,
+.hunk-stage-line-check {
+  margin: 0;
+  accent-color: var(--accent-color);
+  cursor: pointer;
+}
+
+.hunk-stage-check input:disabled,
+.hunk-stage-line-check:disabled {
+  cursor: default;
+}
+
+.hunk-stage-lines {
+  display: flex;
+  flex-direction: column;
+}
+
+.hunk-stage-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 2px 10px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.hunk-stage-line-check {
+  flex: 0 0 auto;
+  margin-top: 3px;
+}
+
+.hunk-stage-check-spacer {
+  flex: 0 0 13px;
+  width: 13px;
+}
+
+.hunk-stage-line-sign {
+  flex: 0 0 10px;
+  text-align: center;
+  color: var(--text-tertiary);
+  user-select: none;
+}
+
+.hunk-stage-line-text {
+  flex: 1;
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  tab-size: 4;
+}
+
+.hunk-stage-line-add {
+  background: color-mix(in srgb, var(--syntax-addition-bg) 55%, transparent);
+}
+
+.hunk-stage-line-add .hunk-stage-line-sign,
+.hunk-stage-line-add .hunk-stage-line-text {
+  color: var(--syntax-addition);
+}
+
+.hunk-stage-line-del {
+  background: color-mix(in srgb, var(--syntax-deletion-bg) 55%, transparent);
+}
+
+.hunk-stage-line-del .hunk-stage-line-sign,
+.hunk-stage-line-del .hunk-stage-line-text {
+  color: var(--syntax-deletion);
+}
+
+.hunk-stage-line-ctx {
+  background: transparent;
+}
+
+.hunk-stage-line-ctx .hunk-stage-line-text {
+  color: var(--text-secondary);
+}
+
+.hunk-stage-line-marker {
+  color: var(--text-tertiary);
+}
+
+.hunk-stage-line-marker .hunk-stage-line-text {
+  font-style: italic;
+}
+
+.hunk-stage-error {
+  margin: 0 16px 8px;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--accent-red) 40%, transparent);
+  border-radius: var(--radius-sm);
+  background: var(--accent-red-bg);
+  color: var(--accent-red-text);
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.hunk-stage-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 16px 14px;
+  border-top: 1px solid var(--border-color);
+}
+
+.hunk-stage-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-tertiary);
+}
+
+.hunk-stage-confirm {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--accent-red-text);
+}
+
+.hunk-stage-confirm > svg {
+  flex: 0 0 auto;
+}
+
+.hunk-stage-actions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.hunk-stage-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.hunk-stage-btn:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.hunk-stage-btn:focus-visible,
+.hunk-stage-icon-btn:focus-visible {
+  outline: 2px solid var(--accent-color);
+  outline-offset: 1px;
+}
+
+.hunk-stage-btn-secondary {
+  border-color: var(--border-color);
+  background: transparent;
+  color: var(--text-secondary);
+}
+
+.hunk-stage-btn-secondary:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.hunk-stage-btn-primary {
+  border: none;
+  background: var(--accent-color);
+  color: var(--on-solid);
+}
+
+.hunk-stage-btn-primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent-color) 88%, white);
+}
+
+.hunk-stage-btn-danger {
+  border: 1px solid var(--accent-red);
+  background: var(--accent-red-bg);
+  color: var(--accent-red-text);
+}
+
+.hunk-stage-btn-danger:hover:not(:disabled) {
+  background: var(--accent-red-text);
+  color: var(--on-solid);
+}

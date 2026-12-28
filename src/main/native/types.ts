@@ -677,6 +677,9 @@ export type KeyboardShortcutsSettings = {
   browserToggleShareWithAgent: KeyboardShortcutConfig;
   browserPickElement: KeyboardShortcutConfig;
   openUserMessageRail: KeyboardShortcutConfig;
+  gitStageAll: KeyboardShortcutConfig;
+  gitCommit: KeyboardShortcutConfig;
+  gitRefresh: KeyboardShortcutConfig;
 };
 
 export type CodebaseEmbedProgress = {
@@ -2494,6 +2497,8 @@ export type GitBranch = {
   behind?: number;
   isGone?: boolean;
   worktreePath?: string | null;
+  /** 最近提交时间（iso-strict）。 */
+  lastCommitDate?: string | null;
 };
 
 export type GitWorktree = {
@@ -2587,6 +2592,81 @@ export type GitRemoteInfo = {
   name: string;
   fetchUrl: string | null;
   pushUrl: string | null;
+};
+
+export type GitOperationState = {
+  operation: string;
+  detail: string | null;
+  conflictedCount: number;
+};
+
+export type RebaseStep = {
+  hash: string;
+  action: string;
+  message?: string | null;
+};
+
+export type GitStashEntry = {
+  index: number;
+  refName: string;
+  message: string;
+  branch: string | null;
+  date: string | null;
+};
+
+export type GitTagInfo = {
+  name: string;
+  hash: string;
+  isAnnotated: boolean;
+  message: string | null;
+  date: string | null;
+  author: string | null;
+};
+
+export type GitFileDiffStat = {
+  path: string;
+  additions: number;
+  deletions: number;
+  staged: boolean;
+};
+
+export type GitFetchSummary = {
+  success: boolean;
+  message: string;
+  updatedRefs: string[];
+};
+
+export type GitBranchDivergence = {
+  name: string;
+  ahead: number;
+  behind: number;
+};
+
+export type GitBlameLine = {
+  lineNumber: number;
+  commitHash: string;
+  shortHash: string;
+  author: string;
+  date: string | null;
+  summary: string | null;
+  content: string;
+};
+
+export type GitReflogEntry = {
+  index: number;
+  hash: string;
+  shortHash: string;
+  selector: string;
+  action: string;
+  date: string;
+  message: string;
+};
+
+export type GitCommitSignature = {
+  signed: boolean;
+  status: string;
+  signer: string | null;
+  keyId: string | null;
 };
 
 export type DetectedTerminal = {
@@ -3853,6 +3933,155 @@ export type NativeBridge = ImageGenerationNativeApi & {
     hash: string,
     filePath: string,
   ) => Promise<GitDiffResult>;
+  gitCherryPick: (repoPath: string, hash: string) => Promise<GitStageResult>;
+  gitRevert: (
+    repoPath: string,
+    hash: string,
+    mainline?: number | null,
+  ) => Promise<GitStageResult>;
+  gitReset: (
+    repoPath: string,
+    hash: string,
+    mode: string,
+  ) => Promise<GitStageResult>;
+  gitAmend: (
+    repoPath: string,
+    message?: string | null,
+  ) => Promise<GitCommitResult>;
+  gitMerge: (
+    repoPath: string,
+    refName: string,
+    noFf: boolean,
+  ) => Promise<GitStageResult>;
+  gitRebase: (repoPath: string, onto: string) => Promise<GitStageResult>;
+  gitRebaseSequence: (
+    repoPath: string,
+    base: string,
+    actions: RebaseStep[],
+  ) => Promise<GitStageResult>;
+  gitGetOperationState: (repoPath: string) => Promise<GitOperationState>;
+  gitOperationContinue: (repoPath: string) => Promise<GitStageResult>;
+  gitOperationAbort: (repoPath: string) => Promise<GitStageResult>;
+  gitOperationSkip: (repoPath: string) => Promise<GitStageResult>;
+  gitResolveConflict: (
+    repoPath: string,
+    filePath: string,
+    strategy: string,
+  ) => Promise<GitStageResult>;
+  gitStashList: (repoPath: string) => Promise<GitStashEntry[]>;
+  gitStashPush: (
+    repoPath: string,
+    message?: string | null,
+    includeUntracked?: boolean,
+  ) => Promise<GitStageResult>;
+  gitStashApply: (repoPath: string, index: number) => Promise<GitStageResult>;
+  gitStashPop: (repoPath: string, index: number) => Promise<GitStageResult>;
+  gitStashDrop: (repoPath: string, index: number) => Promise<GitStageResult>;
+  gitStashDiff: (repoPath: string, index: number) => Promise<GitDiffResult>;
+  gitGetTags: (repoPath: string) => Promise<GitTagInfo[]>;
+  gitCreateTag: (
+    repoPath: string,
+    name: string,
+    target?: string | null,
+    message?: string | null,
+  ) => Promise<GitStageResult>;
+  gitDeleteTag: (repoPath: string, name: string) => Promise<GitStageResult>;
+  gitPushTag: (
+    repoPath: string,
+    remote: string,
+    name: string,
+  ) => Promise<GitStageResult>;
+  gitDeleteRemoteTag: (
+    repoPath: string,
+    remote: string,
+    name: string,
+  ) => Promise<GitStageResult>;
+  gitApplyPatch: (
+    repoPath: string,
+    patch: string,
+    mode: string,
+  ) => Promise<GitStageResult>;
+  gitDiffStats: (repoPath: string) => Promise<GitFileDiffStat[]>;
+  gitAddToGitignore: (
+    repoPath: string,
+    paths: string[],
+  ) => Promise<GitStageResult>;
+  gitForcePush: (
+    repoPath: string,
+    remote?: string | null,
+    branch?: string | null,
+  ) => Promise<GitStageResult>;
+  gitPullWithStrategy: (
+    repoPath: string,
+    remote?: string | null,
+    branch?: string | null,
+    strategy?: string,
+  ) => Promise<GitStageResult>;
+  gitFetchSummary: (repoPath: string) => Promise<GitFetchSummary>;
+  gitBranchDivergence: (repoPath: string) => Promise<GitBranchDivergence[]>;
+  gitSetUpstream: (
+    repoPath: string,
+    branch: string,
+    upstream: string,
+  ) => Promise<GitStageResult>;
+  gitUnsetUpstream: (
+    repoPath: string,
+    branch: string,
+  ) => Promise<GitStageResult>;
+  gitDeleteRemoteBranch: (
+    repoPath: string,
+    remote: string,
+    branch: string,
+  ) => Promise<GitStageResult>;
+  gitRemoteAdd: (
+    repoPath: string,
+    name: string,
+    url: string,
+  ) => Promise<GitStageResult>;
+  gitRemoteRemove: (repoPath: string, name: string) => Promise<GitStageResult>;
+  gitRemoteSetUrl: (
+    repoPath: string,
+    name: string,
+    url: string,
+  ) => Promise<GitStageResult>;
+  gitRemoteRename: (
+    repoPath: string,
+    oldName: string,
+    newName: string,
+  ) => Promise<GitStageResult>;
+  gitLogFiltered: (
+    repoPath: string,
+    skip: number,
+    limit: number,
+    path?: string | null,
+    author?: string | null,
+    grep?: string | null,
+    since?: string | null,
+    until?: string | null,
+  ) => Promise<GitLogEntry[]>;
+  gitFileHistory: (
+    repoPath: string,
+    path: string,
+    skip: number,
+    limit: number,
+  ) => Promise<GitLogEntry[]>;
+  gitBlame: (repoPath: string, path: string) => Promise<GitBlameLine[]>;
+  gitCompareRefs: (
+    repoPath: string,
+    base: string,
+    head: string,
+  ) => Promise<GitCommitFile[]>;
+  gitCompareFileDiff: (
+    repoPath: string,
+    base: string,
+    head: string,
+    path: string,
+  ) => Promise<GitDiffResult>;
+  gitReflog: (repoPath: string, limit: number) => Promise<GitReflogEntry[]>;
+  gitCommitSignature: (
+    repoPath: string,
+    hash: string,
+  ) => Promise<GitCommitSignature>;
   discoverGitRepos: (
     rootPath: string,
     maxDepth: number,
@@ -3925,6 +4154,20 @@ export type NativeBridge = ImageGenerationNativeApi & {
     onChunk: (chunk: ResponsesApiStreamChunk) => void,
     streamId: string,
     hint: string,
+  ) => Promise<ResponsesApiResult>;
+  gitAiAssist: (
+    repoPath: string,
+    task: string,
+    payload: string,
+    onChunk: (chunk: ResponsesApiStreamChunk) => void,
+    streamId: string,
+  ) => Promise<ResponsesApiResult>;
+  gitAiAssistFromContent: (
+    content: string,
+    task: string,
+    payload: string,
+    onChunk: (chunk: ResponsesApiStreamChunk) => void,
+    streamId: string,
   ) => Promise<ResponsesApiResult>;
   generateThemePalette: (
     imagePath: string,

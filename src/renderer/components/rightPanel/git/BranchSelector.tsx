@@ -2,6 +2,7 @@ import {
   GitBranch,
   ChevronDown,
   GitBranchPlus,
+  GitMerge,
   RefreshCw,
   Copy,
   X,
@@ -17,7 +18,12 @@ import {
   AlertCircle,
   Sparkles,
   FileDiff,
+  Pin,
+  PinOff,
+  Link2,
+  Unlink,
 } from "lucide-react";
+import { createPortal } from "react-dom";
 import {
   useCallback,
   useEffect,
@@ -44,10 +50,13 @@ import { useEditContextMenu } from "../../../hooks/useEditContextMenu";
 import { useChatConversationContext } from "../../mainContent/chatMessages";
 import { rightPanelEvents } from "../rightPanelEvents";
 import { notifyConversationWorktreeChanged } from "../../../utils/conversationWorktreeEvents";
+import { AiAssistDialog } from "./AiAssistDialog";
 import { GitControl } from "./GitControl";
 import { WorktreeBaseRefSelect } from "./WorktreeBaseRefSelect";
 import { BRANCHES_CHANGED, useBranchManagement } from "./useBranchManagement";
+import { notifyGitRepoUpdated } from "./gitRepoEvents";
 import { refreshGitChangeCount } from "./useGitStatus";
+import "./BranchSelectorExtra.css";
 
 type BranchSelectorProps = {
   repoPath: string;
@@ -125,6 +134,34 @@ export const BranchSelector = ({
     setNewBranchName("");
     setLoading(false);
     setCreateError(null);
+    setAiBranchDialogOpen(false);
+    setDivergence(new Map());
+    divergenceRequestRef.current++;
+    setUpstreamDialog(null);
+    setUpstreamValue("");
+    setUpstreamError(null);
+    setUnsetUpstreamPending(false);
+    setDeleteRemoteTarget(null);
+    setDeleteRemoteError(null);
+    setMergeRebaseTarget(null);
+    setMergeRebaseError(null);
+    try {
+      const rawFavorites = localStorage.getItem(
+        `git-branch-favorites:${repoPath}`,
+      );
+      const parsedFavorites: unknown = rawFavorites
+        ? JSON.parse(rawFavorites)
+        : [];
+      setFavoriteBranches(
+        Array.isArray(parsedFavorites)
+          ? parsedFavorites.filter(
+              (item): item is string => typeof item === "string",
+            )
+          : [],
+      );
+    } catch {
+      setFavoriteBranches([]);
+    }
     const changed = (event: Event): void => {
       if ((event as CustomEvent<string>).detail === repoPath) {
         loadBranches();
@@ -135,6 +172,7 @@ export const BranchSelector = ({
     return () => {
       branchRequestRef.current++;
       worktreeRequestRef.current++;
+      divergenceRequestRef.current++;
       window.removeEventListener(BRANCHES_CHANGED, changed);
     };
   }, [repoPath]);
@@ -153,11 +191,51 @@ export const BranchSelector = ({
   const [isCustomBaseRef, setIsCustomBaseRef] = useState(false);
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
+  // AI 生成分支名对话框
+  const [aiBranchDialogOpen, setAiBranchDialogOpen] = useState(false);
 
   // 删除工作树确认
   const [removeWorktreeTarget, setRemoveWorktreeTarget] =
     useState<GitWorktreeInfo | null>(null);
   const [removingWorktree, setRemovingWorktree] = useState(false);
+
+  // 与当前分支的 ahead/behind 对比（Rust 口径：ahead=HEAD 独有，behind=分支独有）
+  const [divergence, setDivergence] = useState<
+    Map<string, { ahead: number; behind: number }>
+  >(new Map());
+  const divergenceRequestRef = useRef(0);
+  // 收藏置顶：收藏顺序即展示顺序
+  const [favoriteBranches, setFavoriteBranches] = useState<string[]>([]);
+  const favoriteBranchSet = useMemo(
+    () => new Set(favoriteBranches),
+    [favoriteBranches],
+  );
+  // 设置上游分支对话框
+  const [upstreamDialog, setUpstreamDialog] = useState<GitBranchType | null>(
+    null,
+  );
+  const [upstreamValue, setUpstreamValue] = useState("");
+  const [upstreamError, setUpstreamError] = useState<string | null>(null);
+  const [upstreamSaving, setUpstreamSaving] = useState(false);
+  const [unsetUpstreamPending, setUnsetUpstreamPending] = useState(false);
+  const upstreamInputRef = useRef<HTMLInputElement>(null);
+  // 删除远程分支确认
+  const [deleteRemoteTarget, setDeleteRemoteTarget] = useState<{
+    branch: GitBranchType;
+    remote: string;
+    branchName: string;
+  } | null>(null);
+  const [deletingRemote, setDeletingRemote] = useState(false);
+  const [deleteRemoteError, setDeleteRemoteError] = useState<string | null>(
+    null,
+  );
+  // 合并 / 变基确认（本地分支菜单）
+  const [mergeRebaseTarget, setMergeRebaseTarget] = useState<{
+    kind: "merge" | "rebase";
+    branch: GitBranchType;
+  } | null>(null);
+  const [mergeRebasePending, setMergeRebasePending] = useState(false);
+  const [mergeRebaseError, setMergeRebaseError] = useState<string | null>(null);
 
   // 剪贴板复制提示
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -329,10 +407,33 @@ export const BranchSelector = ({
     worktreeInputRef.current?.focus();
   }, []);
 
+  /** 加载本地分支相对当前 HEAD 的 ahead/behind 对比，失败静默。 */
+  const loadDivergence = useCallback(() => {
+    const request = ++divergenceRequestRef.current;
+    window.snow
+      .gitBranchDivergence(repoPath)
+      .then((items) => {
+        if (
+          request !== divergenceRequestRef.current ||
+          activeRepoRef.current !== repoPath
+        )
+          return;
+        const next = new Map<string, { ahead: number; behind: number }>();
+        items.forEach((item) => {
+          next.set(item.name, { ahead: item.ahead, behind: item.behind });
+        });
+        setDivergence(next);
+      })
+      .catch(() => {
+        // 对比仅作增强展示，静默忽略
+      });
+  }, [repoPath]);
+
   /** 加载分支列表，丢弃项目切换或更新请求之前的响应。 */
   const loadBranches = useCallback(() => {
     const request = ++branchRequestRef.current;
     setLoading(true);
+    loadDivergence();
     window.snow
       .gitBranches(repoPath)
       .then((result) => {
@@ -356,7 +457,7 @@ export const BranchSelector = ({
         )
           setLoading(false);
       });
-  }, [repoPath]);
+  }, [repoPath, loadDivergence]);
 
   /** 加载工作树列表。 */
   const loadWorktrees = useCallback(() => {
@@ -439,6 +540,27 @@ export const BranchSelector = ({
   useEffect(() => {
     if (!isOpen) closeEditMenu();
   }, [isOpen, closeEditMenu]);
+
+  // 上游分支对话框：打开时聚焦输入框
+  useEffect(() => {
+    if (!upstreamDialog) return;
+    upstreamInputRef.current?.focus();
+    upstreamInputRef.current?.select();
+  }, [upstreamDialog]);
+
+  // 上游分支对话框：ESC 关闭
+  useEffect(() => {
+    if (!upstreamDialog) return;
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === "Escape" && !upstreamSaving) {
+        event.preventDefault();
+        event.stopPropagation();
+        setUpstreamDialog(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [upstreamDialog, upstreamSaving]);
 
   // 布局阶段测量，避免先左对齐绘制一帧再翻转的闪烁
   useLayoutEffect(() => {
@@ -693,6 +815,204 @@ export const BranchSelector = ({
     [onOpenTerminal],
   );
 
+  /** 切换收藏置顶（收藏顺序即展示顺序，写入 localStorage）。 */
+  const toggleFavoriteBranch = useCallback(
+    (name: string): void => {
+      setFavoriteBranches((prev) => {
+        const next = prev.includes(name)
+          ? prev.filter((item) => item !== name)
+          : [name, ...prev];
+        try {
+          localStorage.setItem(
+            `git-branch-favorites:${repoPath}`,
+            JSON.stringify(next),
+          );
+        } catch {
+          // 忽略本地存储失败
+        }
+        return next;
+      });
+    },
+    [repoPath],
+  );
+
+  /** 打开设置上游分支对话框。 */
+  const openUpstreamDialog = (branch: GitBranchType): void => {
+    setBranchItemContextMenu(null);
+    setCreateError(null);
+    const hasOrigin = branches.some(
+      (item) => item.isRemote && item.remoteName === "origin",
+    );
+    setUpstreamValue(
+      branch.upstream ?? (hasOrigin ? `origin/${branch.name}` : ""),
+    );
+    setUpstreamError(null);
+    setUpstreamDialog(branch);
+  };
+
+  /** 确认设置上游分支。 */
+  const handleConfirmSetUpstream = (): void => {
+    if (!upstreamDialog || upstreamSaving) return;
+    const upstream = upstreamValue.trim();
+    if (!upstream) {
+      setUpstreamError(
+        t("git.branchUpstreamRequired", { defaultValue: "请输入上游分支" }),
+      );
+      return;
+    }
+    setUpstreamSaving(true);
+    setUpstreamError(null);
+    window.snow
+      .gitSetUpstream(repoPath, upstreamDialog.name, upstream)
+      .then((result) => {
+        if (result.success) {
+          setUpstreamDialog(null);
+          window.dispatchEvent(
+            new CustomEvent(BRANCHES_CHANGED, { detail: repoPath }),
+          );
+          return;
+        }
+        setUpstreamError(
+          result.message ||
+            t("git.branchUpstreamSetFailed", {
+              defaultValue: "设置上游分支失败",
+            }),
+        );
+      })
+      .catch((cause: unknown) => {
+        setUpstreamError(
+          cause instanceof Error ? cause.message : String(cause),
+        );
+      })
+      .finally(() => setUpstreamSaving(false));
+  };
+
+  /** 取消上游设置。 */
+  const handleUnsetUpstream = (branch: GitBranchType): void => {
+    if (unsetUpstreamPending) return;
+    setUnsetUpstreamPending(true);
+    setCreateError(null);
+    window.snow
+      .gitUnsetUpstream(repoPath, branch.name)
+      .then((result) => {
+        if (result.success) {
+          window.dispatchEvent(
+            new CustomEvent(BRANCHES_CHANGED, { detail: repoPath }),
+          );
+          return;
+        }
+        setCreateError(
+          result.message ||
+            t("git.branchUnsetUpstreamFailed", {
+              defaultValue: "取消上游设置失败",
+            }),
+        );
+      })
+      .catch((cause: unknown) => {
+        setCreateError(cause instanceof Error ? cause.message : String(cause));
+      })
+      .finally(() => setUnsetUpstreamPending(false));
+  };
+
+  /** 解析远程分支的 remote 与去前缀分支名（name 形如 origin/main）。 */
+  const resolveRemoteTarget = (
+    branch: GitBranchType,
+  ): { remote: string; branchName: string } | null => {
+    const remote = branch.remoteName;
+    if (remote && branch.name.startsWith(`${remote}/`)) {
+      return { remote, branchName: branch.name.slice(remote.length + 1) };
+    }
+    const slash = branch.name.indexOf("/");
+    if (slash > 0) {
+      return {
+        remote: remote ?? branch.name.slice(0, slash),
+        branchName: branch.name.slice(slash + 1),
+      };
+    }
+    return remote ? { remote, branchName: branch.name } : null;
+  };
+
+  /** 确认删除远程分支。 */
+  const handleConfirmDeleteRemoteBranch = (): void => {
+    if (!deleteRemoteTarget || deletingRemote) return;
+    setDeletingRemote(true);
+    setDeleteRemoteError(null);
+    const { remote: remoteName, branchName } = deleteRemoteTarget;
+    window.snow
+      .gitDeleteRemoteBranch(repoPath, remoteName, branchName)
+      .then((result) => {
+        if (result.success) {
+          setDeleteRemoteTarget(null);
+          window.dispatchEvent(
+            new CustomEvent(BRANCHES_CHANGED, { detail: repoPath }),
+          );
+          return;
+        }
+        setDeleteRemoteError(
+          result.message ||
+            t("git.deleteRemoteBranchFailed", {
+              defaultValue: "删除远程分支失败",
+            }),
+        );
+      })
+      .catch((cause: unknown) => {
+        setDeleteRemoteError(
+          cause instanceof Error ? cause.message : String(cause),
+        );
+      })
+      .finally(() => setDeletingRemote(false));
+  };
+
+  /** 打开合并 / 变基确认对话框。 */
+  const openMergeRebaseDialog = (
+    kind: "merge" | "rebase",
+    branch: GitBranchType,
+  ): void => {
+    setBranchItemContextMenu(null);
+    setCreateError(null);
+    setMergeRebaseError(null);
+    setMergeRebaseTarget({ kind, branch });
+  };
+
+  /** 确认合并 / 变基：失败（含冲突）同样刷新，冲突横幅由操作态呈现。 */
+  const handleConfirmMergeRebase = (): void => {
+    if (!mergeRebaseTarget || mergeRebasePending) return;
+    const { kind, branch } = mergeRebaseTarget;
+    setMergeRebasePending(true);
+    setMergeRebaseError(null);
+    const refresh = (): void => {
+      window.dispatchEvent(
+        new CustomEvent(BRANCHES_CHANGED, { detail: repoPath }),
+      );
+      notifyGitRepoUpdated(repoPath, { revealNewCommits: true });
+    };
+    const request =
+      kind === "merge"
+        ? window.snow.gitMerge(repoPath, branch.name, false)
+        : window.snow.gitRebase(repoPath, branch.name);
+    request
+      .then((result) => {
+        refresh();
+        if (result.success) {
+          setMergeRebaseTarget(null);
+          return;
+        }
+        setMergeRebaseError(
+          result.message ||
+            (kind === "merge"
+              ? t("git.mergeFailed", { defaultValue: "合并失败" })
+              : t("git.rebaseFailed", { defaultValue: "变基失败" })),
+        );
+      })
+      .catch((cause: unknown) => {
+        refresh();
+        setMergeRebaseError(
+          cause instanceof Error ? cause.message : String(cause),
+        );
+      })
+      .finally(() => setMergeRebasePending(false));
+  };
+
   /** 单个分支项右键菜单 */
   const buildBranchItemMenuItems = (
     branch: GitBranchType,
@@ -762,6 +1082,104 @@ export const BranchSelector = ({
           setBranchItemContextMenu(null);
           handleCheckout(branch);
         },
+      });
+    }
+
+    if (!branch.isRemote) {
+      const isPinned = favoriteBranchSet.has(branch.name);
+      items.push({
+        id: "branch-pin",
+        separator: true,
+        label: isPinned
+          ? t("git.branchUnpin", { defaultValue: "取消置顶" })
+          : t("git.branchPin", { defaultValue: "置顶分支" }),
+        icon: isPinned ? (
+          <PinOff size={13} strokeWidth={1.8} />
+        ) : (
+          <Pin size={13} strokeWidth={1.8} />
+        ),
+        onClick: () => {
+          setBranchItemContextMenu(null);
+          toggleFavoriteBranch(branch.name);
+        },
+      });
+      items.push({
+        id: "branch-set-upstream",
+        label: t("git.branchSetUpstream", {
+          defaultValue: "设置上游分支...",
+        }),
+        icon: <Link2 size={13} strokeWidth={1.8} />,
+        disabled: management.busy || management.sessionRunning,
+        onClick: () => openUpstreamDialog(branch),
+      });
+      if (branch.upstream) {
+        items.push({
+          id: "branch-unset-upstream",
+          label: t("git.branchUnsetUpstream", {
+            defaultValue: "取消上游设置",
+          }),
+          icon: <Unlink size={13} strokeWidth={1.8} />,
+          disabled:
+            management.busy ||
+            management.sessionRunning ||
+            unsetUpstreamPending,
+          onClick: () => {
+            setBranchItemContextMenu(null);
+            handleUnsetUpstream(branch);
+          },
+        });
+      }
+    } else {
+      items.push({
+        id: "branch-delete-remote",
+        separator: true,
+        label: t("git.deleteRemoteBranch", {
+          defaultValue: "删除远程分支",
+        }),
+        icon: <Trash2 size={13} strokeWidth={1.8} />,
+        danger: true,
+        disabled: management.busy || management.sessionRunning,
+        onClick: () => {
+          setBranchItemContextMenu(null);
+          const target = resolveRemoteTarget(branch);
+          if (!target) {
+            setCreateError(
+              t("git.deleteRemoteBranchFailed", {
+                defaultValue: "删除远程分支失败",
+              }),
+            );
+            return;
+          }
+          setDeleteRemoteError(null);
+          setDeleteRemoteTarget({
+            branch,
+            remote: target.remote,
+            branchName: target.branchName,
+          });
+        },
+      });
+    }
+
+    if (!branch.isRemote && !branch.isCurrent) {
+      const mergeRebaseDisabled =
+        management.busy || management.sessionRunning || mergeRebasePending;
+      items.push({
+        id: "branch-merge-into-current",
+        separator: true,
+        label: t("git.mergeIntoCurrent", { defaultValue: "合并到当前分支" }),
+        icon: <GitMerge size={13} strokeWidth={1.8} />,
+        disabled: mergeRebaseDisabled,
+        onClick: () => openMergeRebaseDialog("merge", branch),
+      });
+      items.push({
+        id: "branch-rebase-onto",
+        label: t("git.rebaseOntoBranch", {
+          values: { branch: branch.name },
+          defaultValue: "将当前分支变基到 {{branch}}",
+        }),
+        icon: <GitBranch size={13} strokeWidth={1.8} />,
+        disabled: mergeRebaseDisabled,
+        onClick: () => openMergeRebaseDialog("rebase", branch),
       });
     }
 
@@ -902,6 +1320,36 @@ export const BranchSelector = ({
     return { localBranches: local, remoteBranches: remote };
   }, [branches, normalizedSearch]);
 
+  // 本地分支显示顺序：收藏置顶（按收藏顺序），其余按最近提交时间降序，原顺序兜底
+  const orderedLocalBranches = useMemo(() => {
+    if (localBranches.length <= 1) return localBranches;
+    const favoriteIndex = new Map(
+      favoriteBranches.map((name, index) => [name, index]),
+    );
+    const timeOf = (value: string | null | undefined): number => {
+      if (!value) return Number.NEGATIVE_INFINITY;
+      const parsed = Date.parse(value);
+      return Number.isNaN(parsed) ? Number.NEGATIVE_INFINITY : parsed;
+    };
+    return localBranches
+      .map((branch, index) => ({ branch, index }))
+      .sort((a, b) => {
+        const favoriteA = favoriteIndex.get(a.branch.name);
+        const favoriteB = favoriteIndex.get(b.branch.name);
+        if (favoriteA !== undefined || favoriteB !== undefined) {
+          if (favoriteA === undefined) return 1;
+          if (favoriteB === undefined) return -1;
+          if (favoriteA !== favoriteB) return favoriteA - favoriteB;
+          return a.index - b.index;
+        }
+        const timeDiff =
+          timeOf(b.branch.lastCommitDate) - timeOf(a.branch.lastCommitDate);
+        if (timeDiff !== 0 && !Number.isNaN(timeDiff)) return timeDiff;
+        return a.index - b.index;
+      })
+      .map((item) => item.branch);
+  }, [localBranches, favoriteBranches]);
+
   return (
     <div
       className="branch-selector"
@@ -1011,6 +1459,7 @@ export const BranchSelector = ({
               <GitControl
                 repoPath={repoPath}
                 directoryId={directoryId ?? undefined}
+                active={isOpen && currentTab === "changes"}
                 onFileSelect={handleChangesFileSelect}
                 onOpenFile={handleChangesOpenFile}
                 onOpenTerminal={handleChangesOpenTerminal}
@@ -1154,6 +1603,22 @@ export const BranchSelector = ({
                       spellCheck={false}
                       autoComplete="off"
                     />
+                    <button
+                      type="button"
+                      className="branch-create-ai-btn"
+                      onClick={() => setAiBranchDialogOpen(true)}
+                      disabled={creating}
+                      title={t("git.aiBranchNameTitle", {
+                        defaultValue: "AI 生成分支名",
+                      })}
+                    >
+                      <Sparkles size={11} />
+                      <span>
+                        {t("git.aiBranchName", {
+                          defaultValue: "AI 生成分支名",
+                        })}
+                      </span>
+                    </button>
                     <button
                       type="button"
                       className="branch-create-submit-btn"
@@ -1646,7 +2111,7 @@ export const BranchSelector = ({
                           </span>
                         </div>
 
-                        {localBranches.map((branch) => {
+                        {orderedLocalBranches.map((branch) => {
                           const isOtherWorktree = isOtherWorktreePath(
                             branch.worktreePath,
                           );
@@ -1655,6 +2120,11 @@ export const BranchSelector = ({
                             : null;
                           const isUpstreamTracking =
                             branch.upstream?.startsWith("upstream/");
+                          const isFavorite = favoriteBranchSet.has(branch.name);
+                          // Rust 口径：ahead=当前 HEAD 独有（分支落后），behind=分支独有（分支领先）
+                          const divergenceInfo = branch.isCurrent
+                            ? null
+                            : divergence.get(branch.name);
 
                           return (
                             <button
@@ -1682,6 +2152,13 @@ export const BranchSelector = ({
                                 <span className="branch-dropdown-item-name">
                                   {branch.name}
                                 </span>
+                                {isFavorite && (
+                                  <Pin
+                                    size={10}
+                                    strokeWidth={1.8}
+                                    className="branch-item-favorite-pin"
+                                  />
+                                )}
                                 {isOtherWorktree && (
                                   <span
                                     className="branch-dropdown-item-worktree-badge"
@@ -1716,6 +2193,37 @@ export const BranchSelector = ({
                                 )}
                               </div>
                               <div className="branch-dropdown-item-right">
+                                {divergenceInfo &&
+                                  divergenceInfo.behind > 0 && (
+                                    <span
+                                      className="branch-divergence-badge is-ahead"
+                                      title={t("git.branchAheadOfCurrent", {
+                                        values: {
+                                          count: divergenceInfo.behind,
+                                          branch: currentBranch || "HEAD",
+                                        },
+                                        defaultValue:
+                                          "比当前分支 {{branch}} 领先 {{count}} 个提交",
+                                      })}
+                                    >
+                                      ↑{divergenceInfo.behind}
+                                    </span>
+                                  )}
+                                {divergenceInfo && divergenceInfo.ahead > 0 && (
+                                  <span
+                                    className="branch-divergence-badge is-behind"
+                                    title={t("git.branchBehindCurrent", {
+                                      values: {
+                                        count: divergenceInfo.ahead,
+                                        branch: currentBranch || "HEAD",
+                                      },
+                                      defaultValue:
+                                        "比当前分支 {{branch}} 落后 {{count}} 个提交",
+                                    })}
+                                  >
+                                    ↓{divergenceInfo.ahead}
+                                  </span>
+                                )}
                                 {branch.isGone && (
                                   <span
                                     className="branch-badge branch-badge-gone"
@@ -1826,6 +2334,16 @@ export const BranchSelector = ({
       )}
 
       {management.dialog}
+      {/* AI 生成分支名 */}
+      <AiAssistDialog
+        open={aiBranchDialogOpen}
+        repoPath={repoPath}
+        title={t("git.aiBranchNameTitle", { defaultValue: "AI 生成分支名" })}
+        task="branch_name"
+        payload={newBranchName}
+        onClose={() => setAiBranchDialogOpen(false)}
+      />
+
       {/* 删除工作树确认对话框 */}
       {removeWorktreeTarget && (
         <ConfirmDialog
@@ -1851,6 +2369,186 @@ export const BranchSelector = ({
             }
           }}
         />
+      )}
+
+      {/* 设置上游分支对话框 */}
+      {upstreamDialog &&
+        createPortal(
+          <div
+            className="branch-upstream-overlay"
+            onMouseDown={(event) => {
+              if (event.target === event.currentTarget && !upstreamSaving) {
+                setUpstreamDialog(null);
+              }
+            }}
+          >
+            <div
+              className="branch-upstream-dialog"
+              role="dialog"
+              aria-modal="true"
+              aria-label={t("git.branchUpstreamDialogTitle", {
+                defaultValue: "设置上游分支",
+              })}
+            >
+              <div className="branch-upstream-header">
+                <div className="branch-upstream-title">
+                  <Link2 size={13} strokeWidth={1.8} />
+                  <span>
+                    {t("git.branchUpstreamDialogTitle", {
+                      defaultValue: "设置上游分支",
+                    })}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  className="branch-upstream-close"
+                  disabled={upstreamSaving}
+                  onClick={() => setUpstreamDialog(null)}
+                  title={t("common.close", { defaultValue: "关闭" })}
+                >
+                  <X size={12} />
+                </button>
+              </div>
+              <p className="branch-upstream-hint">
+                {t("git.branchUpstreamDialogHint", {
+                  values: { branch: upstreamDialog.name },
+                  defaultValue: `为分支 ${upstreamDialog.name} 指定上游跟踪分支`,
+                })}
+              </p>
+              <input
+                ref={upstreamInputRef}
+                type="text"
+                className="branch-upstream-input"
+                placeholder={t("git.branchUpstreamPlaceholder", {
+                  defaultValue: "例如 origin/main",
+                })}
+                value={upstreamValue}
+                disabled={upstreamSaving}
+                onChange={(event) => {
+                  setUpstreamValue(event.target.value);
+                  setUpstreamError(null);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    handleConfirmSetUpstream();
+                  }
+                }}
+                spellCheck={false}
+                autoComplete="off"
+              />
+              {upstreamError && (
+                <p className="branch-upstream-error" role="alert">
+                  {upstreamError}
+                </p>
+              )}
+              <div className="branch-upstream-actions">
+                <button
+                  type="button"
+                  className="branch-upstream-btn"
+                  disabled={upstreamSaving}
+                  onClick={() => setUpstreamDialog(null)}
+                >
+                  {t("common.cancel", { defaultValue: "取消" })}
+                </button>
+                <button
+                  type="button"
+                  className="branch-upstream-btn primary"
+                  disabled={upstreamSaving || !upstreamValue.trim()}
+                  onClick={handleConfirmSetUpstream}
+                >
+                  {upstreamSaving ? (
+                    <Loader2 size={12} className="spin" />
+                  ) : (
+                    <Check size={12} />
+                  )}
+                  <span>{t("common.confirm", { defaultValue: "确认" })}</span>
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )}
+
+      {/* 删除远程分支确认 */}
+      {deleteRemoteTarget && (
+        <ConfirmDialog
+          open={Boolean(deleteRemoteTarget)}
+          title={t("git.deleteRemoteBranchTitle", {
+            defaultValue: "删除远程分支",
+          })}
+          message={t("git.deleteRemoteBranchConfirm", {
+            values: { branch: deleteRemoteTarget.branch.name },
+            defaultValue: `确定要删除远程分支 ${deleteRemoteTarget.branch.name} 吗？该操作会推送到远端仓库。`,
+          })}
+          confirmLabel={t("common.delete", { defaultValue: "删除" })}
+          cancelLabel={t("common.cancel", { defaultValue: "取消" })}
+          isConfirming={deletingRemote}
+          variant="danger"
+          onConfirm={handleConfirmDeleteRemoteBranch}
+          onCancel={() => {
+            if (!deletingRemote) {
+              setDeleteRemoteTarget(null);
+              setDeleteRemoteError(null);
+            }
+          }}
+        >
+          {deleteRemoteError && (
+            <p role="alert" className="branch-dialog-error">
+              {deleteRemoteError}
+            </p>
+          )}
+        </ConfirmDialog>
+      )}
+
+      {/* 合并 / 变基确认 */}
+      {mergeRebaseTarget && (
+        <ConfirmDialog
+          open={Boolean(mergeRebaseTarget)}
+          title={
+            mergeRebaseTarget.kind === "merge"
+              ? t("git.mergeIntoCurrent", { defaultValue: "合并到当前分支" })
+              : t("git.rebaseOntoBranch", {
+                  values: { branch: mergeRebaseTarget.branch.name },
+                  defaultValue: "将当前分支变基到 {{branch}}",
+                })
+          }
+          message={
+            mergeRebaseTarget.kind === "merge"
+              ? t("git.mergeIntoCurrentConfirm", {
+                  values: {
+                    branch: mergeRebaseTarget.branch.name,
+                    current: currentBranch || "HEAD",
+                  },
+                  defaultValue: "将把 {{branch}} 合并到当前分支 {{current}}",
+                })
+              : t("git.rebaseOntoBranchConfirm", {
+                  values: { branch: mergeRebaseTarget.branch.name },
+                  defaultValue: "将把当前分支变基到 {{branch}}",
+                })
+          }
+          confirmLabel={
+            mergeRebaseTarget.kind === "merge"
+              ? t("git.mergeAction", { defaultValue: "合并" })
+              : t("git.rebaseAction", { defaultValue: "变基" })
+          }
+          cancelLabel={t("common.cancel", { defaultValue: "取消" })}
+          isConfirming={mergeRebasePending}
+          confirmTone="primary"
+          onConfirm={handleConfirmMergeRebase}
+          onCancel={() => {
+            if (!mergeRebasePending) {
+              setMergeRebaseTarget(null);
+              setMergeRebaseError(null);
+            }
+          }}
+        >
+          {mergeRebaseError && (
+            <p role="alert" className="branch-dialog-error">
+              {mergeRebaseError}
+            </p>
+          )}
+        </ConfirmDialog>
       )}
 
       {/* 右键菜单 */}

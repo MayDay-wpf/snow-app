@@ -8,6 +8,7 @@ pub use snow_runtime::cancel;
 pub use snow_providers::chat;
 pub use snow_mcp::codebase_review;
 pub mod commit_message;
+pub mod git_assist;
 pub use snow_providers::common;
 pub use snow_ai::config;
 pub mod conversation;

@@ -2,27 +2,43 @@ import { ipcRenderer, type IpcRendererEvent } from "electron";
 import type {
   ConversationWorktreeInfo,
   GitWorktreeInfo,
+  GitBlameLine,
   GitBranch,
+  GitBranchDivergence,
   GitCheckoutResult,
+  GitCiStatus,
   GitCommitFile,
+  GitCommitSignature,
   GitCommitStat,
   GitCommitResult,
   GitDiffResult,
+  GitFetchSummary,
   GitFileContentResult,
+  GitFileDiffStat,
   GitHeadInfo,
   GitIdentity,
   GitLogEntry,
+  GitLogFilter,
+  GitOperationState,
+  GitPrCreateInput,
+  GitPrCreateResult,
+  GitPullRequestInfo,
   GitPushPullResult,
+  GitReflogEntry,
   GitRemoteInfo,
   GitRepoInfo,
+  GitStashEntry,
   GitStageResult,
   GitStatusResult,
+  GitTagInfo,
   GitWorktree,
+  RebaseStep,
   ResponsesApiResult,
   ResponsesApiStreamChunk,
 } from "../types";
 
 const GIT_COMMIT_MSG_CHUNK_CHANNEL = "git:commit-msg:chunk";
+const GIT_AI_ASSIST_CHUNK_CHANNEL = "git:ai-assist:chunk";
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -234,6 +250,7 @@ export const gitApi = {
     statusLimit: number;
     autoRefresh: boolean;
     confirmPullPush: boolean;
+    commitConventionCheck: boolean;
   }> => ipcRenderer.invoke("git-settings:get"),
   setGitScanSettings: (value: {
     maxDepth: number;
@@ -243,6 +260,7 @@ export const gitApi = {
     statusLimit: number;
     autoRefresh: boolean;
     confirmPullPush: boolean;
+    commitConventionCheck: boolean;
   }): Promise<{
     maxDepth: number;
     ignoredFolders: string[];
@@ -251,6 +269,7 @@ export const gitApi = {
     statusLimit: number;
     autoRefresh: boolean;
     confirmPullPush: boolean;
+    commitConventionCheck: boolean;
   }> => ipcRenderer.invoke("git-settings:set", value),
   generateCommitMessage: (
     repoPath: string,
@@ -282,5 +301,252 @@ export const gitApi = {
       });
   },
   abortCommitMessage: (streamId: string): Promise<boolean> =>
+    ipcRenderer.invoke("chat:abort-response-stream", streamId),
+  gitCherryPick: (repoPath: string, hash: string): Promise<GitStageResult> =>
+    ipcRenderer.invoke("git:cherry-pick", repoPath, hash),
+  gitRevert: (
+    repoPath: string,
+    hash: string,
+    mainline?: number,
+  ): Promise<GitStageResult> =>
+    ipcRenderer.invoke("git:revert", repoPath, hash, mainline),
+  gitReset: (
+    repoPath: string,
+    hash: string,
+    mode: string,
+  ): Promise<GitStageResult> =>
+    ipcRenderer.invoke("git:reset", repoPath, hash, mode),
+  gitAmend: (repoPath: string, message?: string): Promise<GitCommitResult> =>
+    ipcRenderer.invoke("git:amend", repoPath, message),
+  gitMerge: (
+    repoPath: string,
+    refName: string,
+    noFf: boolean,
+  ): Promise<GitStageResult> =>
+    ipcRenderer.invoke("git:merge", repoPath, refName, noFf),
+  gitRebase: (repoPath: string, onto: string): Promise<GitStageResult> =>
+    ipcRenderer.invoke("git:rebase", repoPath, onto),
+  gitRebaseSequence: (
+    repoPath: string,
+    base: string,
+    actions: RebaseStep[],
+  ): Promise<GitStageResult> =>
+    ipcRenderer.invoke("git:rebase-sequence", repoPath, base, actions),
+  gitOperationState: (repoPath: string): Promise<GitOperationState> =>
+    ipcRenderer.invoke("git:operation-state", repoPath),
+  gitOperationContinue: (repoPath: string): Promise<GitStageResult> =>
+    ipcRenderer.invoke("git:operation-continue", repoPath),
+  gitOperationAbort: (repoPath: string): Promise<GitStageResult> =>
+    ipcRenderer.invoke("git:operation-abort", repoPath),
+  gitOperationSkip: (repoPath: string): Promise<GitStageResult> =>
+    ipcRenderer.invoke("git:operation-skip", repoPath),
+  gitResolveConflict: (
+    repoPath: string,
+    filePath: string,
+    strategy: string,
+  ): Promise<GitStageResult> =>
+    ipcRenderer.invoke("git:resolve-conflict", repoPath, filePath, strategy),
+  gitStashList: (repoPath: string): Promise<GitStashEntry[]> =>
+    ipcRenderer.invoke("git:stash-list", repoPath),
+  gitStashPush: (
+    repoPath: string,
+    message?: string,
+    includeUntracked?: boolean,
+  ): Promise<GitStageResult> =>
+    ipcRenderer.invoke("git:stash-push", repoPath, message, includeUntracked),
+  gitStashApply: (repoPath: string, index: number): Promise<GitStageResult> =>
+    ipcRenderer.invoke("git:stash-apply", repoPath, index),
+  gitStashPop: (repoPath: string, index: number): Promise<GitStageResult> =>
+    ipcRenderer.invoke("git:stash-pop", repoPath, index),
+  gitStashDrop: (repoPath: string, index: number): Promise<GitStageResult> =>
+    ipcRenderer.invoke("git:stash-drop", repoPath, index),
+  gitStashDiff: (repoPath: string, index: number): Promise<GitDiffResult> =>
+    ipcRenderer.invoke("git:stash-diff", repoPath, index),
+  gitTags: (repoPath: string): Promise<GitTagInfo[]> =>
+    ipcRenderer.invoke("git:tags", repoPath),
+  gitCreateTag: (
+    repoPath: string,
+    name: string,
+    target?: string,
+    message?: string,
+  ): Promise<GitStageResult> =>
+    ipcRenderer.invoke("git:create-tag", repoPath, name, target, message),
+  gitDeleteTag: (repoPath: string, name: string): Promise<GitStageResult> =>
+    ipcRenderer.invoke("git:delete-tag", repoPath, name),
+  gitPushTag: (
+    repoPath: string,
+    remote: string,
+    name: string,
+  ): Promise<GitStageResult> =>
+    ipcRenderer.invoke("git:push-tag", repoPath, remote, name),
+  gitDeleteRemoteTag: (
+    repoPath: string,
+    remote: string,
+    name: string,
+  ): Promise<GitStageResult> =>
+    ipcRenderer.invoke("git:delete-remote-tag", repoPath, remote, name),
+  gitApplyPatch: (
+    repoPath: string,
+    patch: string,
+    mode: string,
+  ): Promise<GitStageResult> =>
+    ipcRenderer.invoke("git:apply-patch", repoPath, patch, mode),
+  gitDiffStats: (repoPath: string): Promise<GitFileDiffStat[]> =>
+    ipcRenderer.invoke("git:diff-stats", repoPath),
+  gitAddToGitignore: (
+    repoPath: string,
+    paths: string[],
+  ): Promise<GitStageResult> =>
+    ipcRenderer.invoke("git:add-to-gitignore", repoPath, paths),
+  gitForcePush: (
+    repoPath: string,
+    remote?: string,
+    branch?: string,
+  ): Promise<GitStageResult> =>
+    ipcRenderer.invoke("git:force-push", repoPath, remote, branch),
+  gitPullWithStrategy: (
+    repoPath: string,
+    remote: string | undefined,
+    branch: string | undefined,
+    strategy: string,
+  ): Promise<GitStageResult> =>
+    ipcRenderer.invoke(
+      "git:pull-with-strategy",
+      repoPath,
+      remote,
+      branch,
+      strategy,
+    ),
+  gitFetchSummary: (repoPath: string): Promise<GitFetchSummary> =>
+    ipcRenderer.invoke("git:fetch-summary", repoPath),
+  gitBranchDivergence: (repoPath: string): Promise<GitBranchDivergence[]> =>
+    ipcRenderer.invoke("git:branch-divergence", repoPath),
+  gitSetUpstream: (
+    repoPath: string,
+    branch: string,
+    upstream: string,
+  ): Promise<GitStageResult> =>
+    ipcRenderer.invoke("git:set-upstream", repoPath, branch, upstream),
+  gitUnsetUpstream: (
+    repoPath: string,
+    branch: string,
+  ): Promise<GitStageResult> =>
+    ipcRenderer.invoke("git:unset-upstream", repoPath, branch),
+  gitDeleteRemoteBranch: (
+    repoPath: string,
+    remote: string,
+    branch: string,
+  ): Promise<GitStageResult> =>
+    ipcRenderer.invoke("git:delete-remote-branch", repoPath, remote, branch),
+  gitRemoteAdd: (
+    repoPath: string,
+    name: string,
+    url: string,
+  ): Promise<GitStageResult> =>
+    ipcRenderer.invoke("git:remote-add", repoPath, name, url),
+  gitRemoteRemove: (repoPath: string, name: string): Promise<GitStageResult> =>
+    ipcRenderer.invoke("git:remote-remove", repoPath, name),
+  gitRemoteSetUrl: (
+    repoPath: string,
+    name: string,
+    url: string,
+  ): Promise<GitStageResult> =>
+    ipcRenderer.invoke("git:remote-set-url", repoPath, name, url),
+  gitRemoteRename: (
+    repoPath: string,
+    oldName: string,
+    newName: string,
+  ): Promise<GitStageResult> =>
+    ipcRenderer.invoke("git:remote-rename", repoPath, oldName, newName),
+  gitLogFiltered: (
+    repoPath: string,
+    skip: number,
+    limit: number,
+    filter: GitLogFilter,
+  ): Promise<GitLogEntry[]> =>
+    ipcRenderer.invoke("git:log-filtered", repoPath, skip, limit, filter),
+  gitFileHistory: (
+    repoPath: string,
+    path: string,
+    skip: number,
+    limit: number,
+  ): Promise<GitLogEntry[]> =>
+    ipcRenderer.invoke("git:file-history", repoPath, path, skip, limit),
+  gitBlame: (repoPath: string, path: string): Promise<GitBlameLine[]> =>
+    ipcRenderer.invoke("git:blame", repoPath, path),
+  gitCompareRefs: (
+    repoPath: string,
+    base: string,
+    head: string,
+  ): Promise<GitCommitFile[]> =>
+    ipcRenderer.invoke("git:compare-refs", repoPath, base, head),
+  gitCompareFileDiff: (
+    repoPath: string,
+    base: string,
+    head: string,
+    path: string,
+  ): Promise<GitDiffResult> =>
+    ipcRenderer.invoke("git:compare-file-diff", repoPath, base, head, path),
+  gitReflog: (repoPath: string, limit?: number): Promise<GitReflogEntry[]> =>
+    ipcRenderer.invoke("git:reflog", repoPath, limit),
+  gitCommitSignature: (
+    repoPath: string,
+    hash: string,
+  ): Promise<GitCommitSignature> =>
+    ipcRenderer.invoke("git:commit-signature", repoPath, hash),
+  gitPrList: (
+    repoPath: string,
+    state?: string,
+  ): Promise<GitPullRequestInfo[]> =>
+    ipcRenderer.invoke("git:pr-list", repoPath, state),
+  gitPrForBranch: (
+    repoPath: string,
+    branch: string,
+  ): Promise<GitPullRequestInfo | null> =>
+    ipcRenderer.invoke("git:pr-for-branch", repoPath, branch),
+  gitPrCreate: (
+    repoPath: string,
+    input: GitPrCreateInput,
+  ): Promise<GitPrCreateResult> =>
+    ipcRenderer.invoke("git:pr-create", repoPath, input),
+  gitPrMerge: (
+    repoPath: string,
+    number: number,
+    method?: string,
+  ): Promise<GitStageResult> =>
+    ipcRenderer.invoke("git:pr-merge", repoPath, number, method),
+  gitCiStatus: (
+    repoPath: string,
+    refs: string[],
+  ): Promise<Record<string, GitCiStatus>> =>
+    ipcRenderer.invoke("git:ci-status", repoPath, refs),
+  /** 流式 AI 辅助：监听 git:ai-assist:chunk 并按 streamId 过滤。 */
+  gitAiAssist: (
+    repoPath: string,
+    task: string,
+    payload: string,
+    streamId: string,
+    onChunk?: (chunk: ResponsesApiStreamChunk) => void,
+  ): Promise<ResponsesApiResult> => {
+    const handleChunk = (_event: IpcRendererEvent, data: unknown): void => {
+      if (!isRecord(data) || data.streamId !== streamId) {
+        return;
+      }
+
+      const chunk = normalizeStreamChunk(data.chunk);
+      if (chunk) {
+        onChunk?.(chunk);
+      }
+    };
+
+    ipcRenderer.on(GIT_AI_ASSIST_CHUNK_CHANNEL, handleChunk);
+
+    return ipcRenderer
+      .invoke("git:ai-assist", repoPath, task, payload, streamId)
+      .finally(() => {
+        ipcRenderer.removeListener(GIT_AI_ASSIST_CHUNK_CHANNEL, handleChunk);
+      });
+  },
+  abortGitAiAssist: (streamId: string): Promise<boolean> =>
     ipcRenderer.invoke("chat:abort-response-stream", streamId),
 };

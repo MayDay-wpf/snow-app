@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { CustomSelect } from "../../common/CustomSelect";
 import type { GitRemoteInfo } from "../../../../preload";
+import "./GitConfirmBubbleExtra.css";
 
 /** 气泡锚点：触发按钮（或右键菜单点击处）在 viewport 中的位置。 */
 export type GitConfirmAnchor = {
@@ -21,6 +22,10 @@ type GitConfirmBubbleProps = {
   selectedRemote?: string;
   onSelectRemote?: (remote: string) => void;
   remoteLabel?: string;
+  showBranchInput?: boolean;
+  branchValue?: string;
+  onBranchChange?: (value: string) => void;
+  branchLabel?: string;
   showSetUpstreamOption?: boolean;
   setUpstream?: boolean;
   onToggleSetUpstream?: (checked: boolean) => void;
@@ -37,7 +42,7 @@ const EDGE_GAP = 6;
 
 /**
  * Git 操作二次确认气泡：portal 渲染在触发按钮下方，箭头指向触发位置；
- * 点击气泡外部或按 Esc 取消。支持多 remote 选择与 set-upstream 勾选。
+ * 点击气泡外部或按 Esc 取消。支持多 remote 选择、推送目标分支输入与 set-upstream 勾选。
  */
 export function GitConfirmBubble({
   anchor,
@@ -50,6 +55,10 @@ export function GitConfirmBubble({
   selectedRemote,
   onSelectRemote,
   remoteLabel = "Remote",
+  showBranchInput = false,
+  branchValue,
+  onBranchChange,
+  branchLabel = "Push target branch",
   showSetUpstreamOption = false,
   setUpstream = false,
   onToggleSetUpstream,
@@ -59,8 +68,10 @@ export function GitConfirmBubble({
   danger = false,
 }: GitConfirmBubbleProps): React.JSX.Element {
   const bubbleRef = useRef<HTMLDivElement | null>(null);
+  const showBranchRow = showBranchInput && onBranchChange !== undefined;
   const hasOptions =
     (remotes && remotes.length > 1) ||
+    showBranchRow ||
     (showSetUpstreamOption && onToggleSetUpstream !== undefined);
   const bubbleWidth = width ?? (hasOptions ? 220 : 168);
 
@@ -128,6 +139,24 @@ export function GitConfirmBubble({
             />
           </div>
         </div>
+      )}
+      {showBranchInput && onBranchChange && (
+        <label className="git-confirm-bubble-branch-row">
+          <span className="git-confirm-bubble-branch-label">
+            {branchLabel}:
+          </span>
+          <input
+            type="text"
+            className="git-confirm-bubble-branch-input"
+            value={branchValue ?? ""}
+            onChange={(e) => onBranchChange(e.target.value)}
+            aria-label={branchLabel}
+            spellCheck={false}
+            autoComplete="off"
+            autoCapitalize="off"
+            autoCorrect="off"
+          />
+        </label>
       )}
       {showSetUpstreamOption && onToggleSetUpstream && (
         <label className="git-confirm-bubble-checkbox-row">

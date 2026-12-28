@@ -23,8 +23,11 @@ pub(crate) fn resolve_request_swarm(
     if !swarm_mode {
         return None;
     }
-    // 主会话首轮可能尚未落库模式：先写入，保证同轮派生的子代理能解析到蜂群。
-    if !conversation_id.is_empty() {
+    // 工具和上下文都会解析作用域，只有尚未启用时才补写。
+    if !conversation_id.is_empty()
+        && !snow_storage::chat_conversations::get_conversation_modes(database_path, conversation_id)
+            .is_ok_and(|modes| modes.swarm_mode == Some(true))
+    {
         if let Err(error) = snow_storage::chat_conversations::set_conversation_modes(
             database_path,
             conversation_id,
@@ -45,8 +48,35 @@ pub(crate) fn resolve_request_swarm(
     })
 }
 
-/// 读取并推进未读游标，渲染为推送章节；没有新帖时返回 None。
-pub(crate) fn take_updates_section(
+/// 作用域解析和游标写入都放在阻塞线程池。
+pub(crate) async fn prepare_request_swarm(
+    database_path: &Path,
+    conversation_id: &str,
+    is_sub_agent: bool,
+    swarm_mode: bool,
+    take_updates: bool,
+) -> (Option<SwarmScope>, Option<String>) {
+    if !is_sub_agent && !swarm_mode {
+        return (None, None);
+    }
+    let path = database_path.to_owned();
+    let reader = conversation_id.to_owned();
+    tokio::task::spawn_blocking(move || {
+        let scope = resolve_request_swarm(&path, &reader, is_sub_agent, swarm_mode);
+        let updates = scope
+            .as_ref()
+            .filter(|_| take_updates)
+            .and_then(|scope| take_updates_section(&path, &reader, scope));
+        (scope, updates)
+    })
+    .await
+    .unwrap_or_else(|error| {
+        eprintln!("Swarm context task failed: {error}");
+        (None, None)
+    })
+}
+
+fn take_updates_section(
     database_path: &Path,
     reader_conversation_id: &str,
     scope: &SwarmScope,

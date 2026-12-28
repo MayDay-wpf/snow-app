@@ -1,0 +1,189 @@
+/* 提交图补充样式：工具栏动作、过滤面板、CI / 签名徽标。 */
+
+.git-graph-toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.git-graph-toolbar .git-action-btn.active {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.git-graph-filter-panel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 6px 10px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border-light);
+  background-color: var(--app-bg);
+  background-image: linear-gradient(
+    var(--surface-island),
+    var(--surface-island)
+  );
+}
+
+.git-graph-filter-field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.git-graph-filter-field > span {
+  color: var(--text-tertiary);
+  font-size: 10px;
+  line-height: 1.2;
+}
+
+.git-graph-filter-field input {
+  width: 112px;
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-sm);
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font-size: 12px;
+}
+
+.git-graph-filter-field-wide input {
+  width: 150px;
+}
+
+.git-graph-filter-field input:focus {
+  outline: none;
+  border-color: var(--border-focus);
+}
+
+.git-graph-filter-field input::placeholder {
+  color: var(--text-tertiary);
+}
+
+.git-graph-filter-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.git-graph-filter-apply,
+.git-graph-filter-clear {
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-sm);
+  background: var(--bg-primary);
+  color: var(--text-secondary);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.git-graph-filter-apply {
+  border-color: var(--accent-color);
+  color: var(--text-primary);
+}
+
+.git-graph-filter-apply:hover:not(:disabled),
+.git-graph-filter-clear:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.git-graph-filter-apply:disabled,
+.git-graph-filter-clear:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* 过滤结果提示条：与「新提交」横幅同层吸顶，过滤激活时替代其位置。 */
+.git-graph-filter-result {
+  position: sticky;
+  top: 30px;
+  z-index: 19;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 12px;
+  border-bottom: 1px solid var(--border-light);
+  background-color: var(--app-bg);
+  background-image: linear-gradient(
+    var(--surface-island),
+    var(--surface-island)
+  );
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+
+.git-graph-filter-result .git-graph-filter-clear {
+  height: 20px;
+  padding: 0 8px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--accent-blue-text);
+  font-size: 11px;
+}
+
+.git-graph-filter-result .git-graph-filter-clear:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+
+.git-graph-filter-error {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--accent-red-text);
+}
+
+/* CI 状态：success 绿 / failure|error 红 / pending 中性。 */
+.git-graph-ci-badge.ci-success {
+  color: var(--accent-green-text);
+}
+
+.git-graph-ci-badge.ci-failure,
+.git-graph-ci-badge.ci-error {
+  color: var(--accent-red-text);
+}
+
+.git-graph-ci-badge.ci-pending {
+  color: var(--text-tertiary);
+}
+
+.git-graph-tooltip-ci,
+.git-graph-tooltip-signature {
+  font-weight: 500;
+}
+
+.git-graph-tooltip-ci svg,
+.git-graph-tooltip-signature svg {
+  flex-shrink: 0;
+}
+
+.git-graph-tooltip-ci-success {
+  color: var(--accent-green-text);
+}
+
+.git-graph-tooltip-ci-failure,
+.git-graph-tooltip-ci-error {
+  color: var(--accent-red-text);
+}
+
+.git-graph-tooltip-ci-pending {
+  color: var(--text-tertiary);
+}
+
+/* 提交签名验证 */
+.git-graph-tooltip-signature.verified {
+  color: var(--accent-green-text);
+}
+
+.git-graph-tooltip-signature.warn {
+  color: var(--warning);
+}
+
+.git-graph-tooltip-signature.unsigned {
+  color: var(--text-tertiary);
+}

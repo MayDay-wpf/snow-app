@@ -22,6 +22,8 @@ struct RangePlan {
     workflow_nodes: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     peer_messages: Vec<String>,
+    #[serde(default)]
+    preserved_dispatches: bool,
 }
 struct StoredMessage {
     id: String,
@@ -39,7 +41,6 @@ struct DispatchCall {
     call_id: String,
     interaction_id: String,
     request_id: String,
-    invalid_arguments: bool,
     /// Set only by the schema 66 backfill: no durable owner existed for it.
     legacy: bool,
 }
@@ -101,7 +102,7 @@ fn parsed(value: &Value) -> Option<Value> {
         _ => None,
     }
 }
-fn calls(messages: &[StoredMessage]) -> Result<Vec<DispatchCall>> {
+fn calls(messages: &[StoredMessage]) -> serde_json::Result<Vec<DispatchCall>> {
     let mut result = Vec::new();
     for message in messages
         .iter()
@@ -110,8 +111,7 @@ fn calls(messages: &[StoredMessage]) -> Result<Vec<DispatchCall>> {
         if message.calls.trim().is_empty() {
             continue;
         }
-        let entries: Value = serde_json::from_str(&message.calls)
-            .map_err(|_| fault("ROLLBACK_UNRESOLVED", "persisted tool calls are not JSON"))?;
+        let entries: Value = serde_json::from_str(&message.calls)?;
         for (index, entry) in entries.as_array().into_iter().flatten().enumerate() {
             let function = ["function", "function_call", "functionCall"]
                 .iter()
@@ -146,7 +146,6 @@ fn calls(messages: &[StoredMessage]) -> Result<Vec<DispatchCall>> {
                 request_id: string_field(&arguments, &["requestId"])
                     .unwrap_or("")
                     .to_string(),
-                invalid_arguments: !arguments.is_object(),
                 legacy: entry.get(LEGACY_DISPATCH_KEY).and_then(Value::as_bool) == Some(true),
             });
         }
@@ -154,7 +153,6 @@ fn calls(messages: &[StoredMessage]) -> Result<Vec<DispatchCall>> {
     Ok(result)
 }
 struct PersistedToolResult {
-    message_id: String,
     name: String,
     call_id: String,
     value: Value,
@@ -209,7 +207,6 @@ fn persisted_tool_results(messages: &[StoredMessage]) -> Vec<PersistedToolResult
                 continue;
             };
             results.push(PersistedToolResult {
-                message_id: message.id.clone(),
                 name: name.to_string(),
                 call_id: call_id.to_string(),
                 value,
@@ -218,15 +215,15 @@ fn persisted_tool_results(messages: &[StoredMessage]) -> Vec<PersistedToolResult
     }
     results
 }
-fn result_call_ids(
-    messages: &[StoredMessage],
+fn result_call_ids<'a>(
+    results: &'a [PersistedToolResult],
     operation: &str,
     request: &str,
     run: &str,
-) -> BTreeSet<String> {
+) -> BTreeSet<&'a str> {
     let name = format!("sub-agents-{operation}");
-    persisted_tool_results(messages)
-        .into_iter()
+    results
+        .iter()
         .filter(|result| result.name == name)
         .filter(|result| match result.value["requestId"].as_str() {
             Some(identity) => identity == request,
@@ -237,148 +234,34 @@ fn result_call_ids(
                         || result.value.pointer("/run/runId").and_then(Value::as_str) == Some(run))
             }
         })
-        .map(|result| result.call_id)
+        .map(|result| result.call_id.as_str())
         .collect()
 }
-// Return a call index, not just its message: one assistant row can contain
-// several dispatches, and covering one must not silently cover its siblings.
-fn request_boundary(
-    messages: &[StoredMessage],
-    calls: &[DispatchCall],
+
+// 只有唯一匹配才允许清理关联记录，不按时间猜测。
+fn request_boundary<'a>(
+    results: &[PersistedToolResult],
+    calls: &'a [DispatchCall],
     operation: &str,
     request: &str,
     run: &str,
     interaction: Option<&str>,
-) -> Result<usize> {
-    let result_ids = result_call_ids(messages, operation, request, run);
+) -> Option<&'a str> {
+    if request.trim().is_empty() {
+        return None;
+    }
+    let result_ids = result_call_ids(results, operation, request, run);
     let name = format!("sub-agents-{operation}");
-    let matched: Vec<usize> = calls
-        .iter()
-        .enumerate()
-        .filter(|(_, call)| call.name == name)
-        .filter(|(_, call)| {
-            call.request_id == request
+    let mut matched = calls.iter().filter(|call| {
+        call.name == name
+            && (call.request_id == request
                 || (!call.interaction_id.is_empty()
                     && (interaction == Some(call.interaction_id.as_str())
                         || request == format!("{operation}:{}", call.interaction_id)))
-                || (!call.call_id.is_empty() && result_ids.contains(&call.call_id))
-        })
-        .map(|(index, _)| index)
-        .collect();
-    if matched.len() != 1 {
-        return Err(fault("ROLLBACK_UNRESOLVED", "dispatch has no unique persisted tool-call/request boundary; legacy attribution cannot be inferred from time"));
-    }
-    Ok(matched[0])
-}
-
-fn failed_before_dispatch(value: &Value, call: &DispatchCall) -> bool {
-    // A failed legacy run still has conversationId/outcome; it is NOT proof
-    // that dispatch never happened. Unknown/host-persistence failures also
-    // remain unresolved, irrespective of a card's visual error status.
-    if [
-        "runId",
-        "conversationId",
-        "messageId",
-        "outcome",
-        "run",
-        "queued",
-        "acceptance",
-        "agentName",
-    ]
-    .iter()
-    .any(|key| value.get(*key).is_some_and(|value| !value.is_null()))
-    {
-        return false;
-    }
-    let Some(error) = value["error"]
-        .as_str()
-        .filter(|error| !error.trim().is_empty())
-    else {
-        return false;
-    };
-    if call.invalid_arguments && value.as_object().is_some_and(|object| object.len() == 1) {
-        return true; // validateToolCall rejects these persisted arguments before execution.
-    }
-    if value["success"] != false
-        || matches!(value["kind"].as_str(), Some("accepted" | "message_queued"))
-        || value["created"] == true
-    {
-        return false;
-    }
-    if error == "HOOK_DECISION_REJECTED" {
-        return value["message"].is_string();
-    }
-    if error == "TOOL_EXECUTION_DENIED" {
-        return value["reason"].is_string()
-            && value
-                .get("toolName")
-                .map_or(true, |name| name.as_str() == Some(call.name.as_str()));
-    }
-    // These are the actual toolFailure admission-error envelopes. A run
-    // accepted before a later failure must already resolve through the durable
-    // run/request pass; its missing attribution still fails closed there.
-    matches!(
-        (value["code"].as_str(), value["category"].as_str()),
-        (
-            Some(
-                "VALIDATION_ERROR"
-                    | "RUN_NOT_FOUND"
-                    | "REQUEST_CONFLICT"
-                    | "RUN_BUSY"
-                    | "UNSUPPORTED_EXECUTION_MODE"
-            ),
-            Some("validation")
-        ) | (Some("CONFIGURATION_ERROR"), Some("configuration"))
-            | (Some("PERMISSION_DENIED"), Some("permission"))
-    )
-}
-fn verify_dispatch_coverage(
-    messages: &[StoredMessage],
-    calls: &[DispatchCall],
-    from: &str,
-    covered: &BTreeSet<usize>,
-) -> Result<()> {
-    let results = persisted_tool_results(messages);
-    for (index, call) in calls.iter().enumerate().filter(|(_, call)| {
-        call.message_id.as_str() >= from
-            && matches!(
-                call.name.as_str(),
-                "sub-agents-activate" | "sub-agents-continue"
-            )
-    }) {
-        if covered.contains(&index) {
-            continue;
-        }
-        // Proven at migration time (see backfill_dispatch_identity): no durable
-        // run/request owned it and no dispatch could be in flight at startup.
-        if call.legacy {
-            continue;
-        }
-        let unique_identity = !call.call_id.is_empty()
-            && calls
-                .iter()
-                .filter(|other| other.name == call.name && other.call_id == call.call_id)
-                .count()
-                == 1;
-        let observed: Vec<_> = results
-            .iter()
-            .filter(|result| {
-                result.name == call.name
-                    && result.call_id == call.call_id
-                    && result.message_id > call.message_id
-            })
-            .collect();
-        if unique_identity
-            && !observed.is_empty()
-            && observed
-                .iter()
-                .all(|result| failed_before_dispatch(&result.value, call))
-        {
-            continue;
-        }
-        return Err(fault("ROLLBACK_UNRESOLVED", "dispatch in rollback range has no exact durable run/queued-request coverage or proven pre-dispatch failure; legacy sessions cannot be inferred"));
-    }
-    Ok(())
+                || result_ids.contains(call.call_id.as_str()))
+    });
+    let first = matched.next()?;
+    matched.next().is_none().then_some(first.message_id.as_str())
 }
 
 /// Schema 66 backfill for activate/continue tool calls persisted without host
@@ -405,7 +288,7 @@ pub fn backfill_dispatch_identity(db: &Connection) -> rusqlite::Result<()> {
     };
     for conversation in conversations {
         let stored = load_messages(db, &conversation)?;
-        // Malformed tool-call history stays fail-closed for rollback.
+        // 无法完整解析时不回填归属。
         let Ok(dispatches) = calls(&stored) else {
             continue;
         };
@@ -543,6 +426,7 @@ fn message_only_plan(db: &Connection, conversation: &str, from: &str) -> Result<
         runs: Vec::new(),
         workflow_nodes: Vec::new(),
         peer_messages: Vec::new(),
+        preserved_dispatches: false,
     })
 }
 
@@ -592,8 +476,9 @@ fn range_has_dispatch(db: &Connection, conversation: &str, from: &str) -> Result
         .map_err(persistence)?;
     for row in rows {
         let calls_json = row.map_err(persistence)?;
-        let entries: Value = serde_json::from_str(&calls_json)
-            .map_err(|_| fault("ROLLBACK_UNRESOLVED", "persisted tool calls are not JSON"))?;
+        let Ok(entries) = serde_json::from_str::<Value>(&calls_json) else {
+            return Ok(true);
+        };
         for entry in entries.as_array().into_iter().flatten() {
             let function = ["function", "function_call", "functionCall"]
                 .iter()
@@ -627,7 +512,10 @@ fn plan_matches(db: &Connection, conversation: &str, from: &str, plan: &RangePla
 
 fn build_plan(db: &Connection, conversation: &str, from: &str) -> Result<RangePlan> {
     let stored = messages(db, conversation)?;
-    let dispatches = calls(&stored)?;
+    // 损坏的调用记录可能掩盖同名派发，整段历史都不据此删除。
+    let parsed_calls = calls(&stored);
+    let mut preserved = parsed_calls.is_err();
+    let dispatches = parsed_calls.unwrap_or_default();
     let range: Vec<Value> = stored
         .iter()
         .filter(|message| message.id.as_str() >= from)
@@ -649,88 +537,87 @@ fn build_plan(db: &Connection, conversation: &str, from: &str) -> Result<RangePl
     )
     .to_hex()
     .to_string();
-    let mut statement = db.prepare("SELECT run_id,record_json FROM sub_agent_runs WHERE parent_conversation_id=?1 ORDER BY run_id").map_err(persistence)?;
-    let runs = statement
-        .query_map([conversation], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-        })
-        .map_err(persistence)?
-        .collect::<rusqlite::Result<Vec<_>>>()
-        .map_err(persistence)?;
-    let mut removed = BTreeSet::new();
+    let results = persisted_tool_results(&stored);
     let mut stop = BTreeSet::new();
-    let mut covered_dispatches = BTreeSet::new();
-    for (run_id, raw) in runs {
-        let run = decode(raw)?;
-        let operation: Option<String> = db.query_row("SELECT operation FROM sub_agent_run_requests WHERE run_id=?1 AND json_extract(receipt_json,'$.kind')='accepted'",
-            [&run_id], |row| row.get(0)).optional().map_err(persistence)?;
-        let operation = operation.ok_or_else(|| {
-            fault(
-                "ROLLBACK_UNRESOLVED",
-                "run has no accepted request identity",
-            )
-        })?;
-        let dispatch = request_boundary(
-            &stored,
-            &dispatches,
-            &operation,
-            id(&run, "requestId")?,
-            &run_id,
-            run["interactionId"].as_str(),
-        )?;
-        covered_dispatches.insert(dispatch);
-        if dispatches[dispatch].message_id.as_str() >= from {
-            removed.insert(run_id.clone());
-            stop.insert(run_id);
-        }
-    }
-    let mut statement = db.prepare("SELECT operation,request_id,run_id,receipt_json FROM sub_agent_run_requests WHERE parent_conversation_id=?1 ORDER BY operation,request_id").map_err(persistence)?;
-    let requests = statement
-        .query_map([conversation], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-                row.get::<_, String>(3)?,
-            ))
-        })
-        .map_err(persistence)?
-        .collect::<rusqlite::Result<Vec<_>>>()
+    let mut removed = BTreeSet::new();
+    let mut retained = BTreeSet::new();
+    let mut candidates = Vec::new();
+    let mut statement = db
+        .prepare("SELECT run_id FROM sub_agent_runs WHERE parent_conversation_id=?1")
         .map_err(persistence)?;
-    let mut removed_requests = Vec::new();
-    for (operation, request, run_id, raw) in requests {
-        let receipt = decode(raw)?;
-        let record = load_run(db, &run_id)?;
+    let mut unclaimed = statement
+        .query_map([conversation], |row| row.get::<_, String>(0))
+        .map_err(persistence)?
+        .collect::<rusqlite::Result<BTreeSet<_>>>()
+        .map_err(persistence)?;
+    let mut statement = db
+        .prepare(
+            "SELECT q.operation,q.request_id,q.run_id,q.receipt_json,
+                    json_extract(r.record_json,'$.requestId'),
+                    json_extract(r.record_json,'$.interactionId'),m.message_id
+               FROM sub_agent_run_requests q JOIN sub_agent_runs r ON r.run_id=q.run_id
+               LEFT JOIN sub_agent_run_messages m ON m.run_id=q.run_id
+                    AND m.message_id=json_extract(q.receipt_json,'$.messageId')
+              WHERE q.parent_conversation_id=?1 AND r.parent_conversation_id=?1
+              ORDER BY q.operation,q.request_id",
+        )
+        .map_err(persistence)?;
+    let mut requests = statement.query([conversation]).map_err(persistence)?;
+    while let Some(row) = requests.next().map_err(persistence)? {
+        let operation: String = row.get(0).map_err(persistence)?;
+        let request: String = row.get(1).map_err(persistence)?;
+        let run_id: String = row.get(2).map_err(persistence)?;
+        let receipt = decode(row.get(3).map_err(persistence)?)?;
         let accepted = receipt["kind"] == "accepted";
-        let dispatch = request_boundary(
-            &stored,
+        let run_request = row.get_ref(4).map_err(persistence)?.as_str().ok();
+        let interaction = row.get_ref(5).map_err(persistence)?.as_str().ok();
+        let message_id: Option<String> = row.get(6).map_err(persistence)?;
+        let valid = if accepted {
+            unclaimed.remove(&run_id) && run_request == Some(request.as_str())
+        } else {
+            receipt["kind"] == "message_queued" && message_id.is_some()
+        };
+        let boundary = request_boundary(
+            &results,
             &dispatches,
             &operation,
             &request,
             if accepted { &run_id } else { "" },
-            if accepted {
-                record["interactionId"].as_str()
-            } else {
-                None
-            },
-        )?;
-        covered_dispatches.insert(dispatch);
-        if dispatches[dispatch].message_id.as_str() >= from {
-            stop.insert(run_id);
-            removed_requests.push(RequestRemoval {
+            if accepted { interaction } else { None },
+        );
+        // 归属不明时只等待运行停止，不删除请求或运行记录。
+        let Some(boundary) = boundary.filter(|_| valid) else {
+            preserved = true;
+            stop.insert(run_id.clone());
+            retained.insert(run_id);
+            continue;
+        };
+        if boundary < from {
+            retained.insert(run_id);
+            continue;
+        }
+        stop.insert(run_id.clone());
+        if accepted {
+            removed.insert(run_id.clone());
+        }
+        candidates.push((
+            run_id,
+            RequestRemoval {
                 operation,
                 request_id: request,
-                message_id: if receipt["kind"] == "message_queued" {
-                    Some(id(&receipt, "messageId")?.to_string())
-                } else {
-                    None
-                },
-            });
-        }
+                message_id: if accepted { None } else { message_id },
+            },
+        ));
     }
-    // Every dispatch in the range must be accounted for, including legacy
-    // calls for which no durable run/request row exists at all.
-    verify_dispatch_coverage(&stored, &dispatches, from, &covered_dispatches)?;
+    preserved |= !unclaimed.is_empty();
+    stop.extend(unclaimed);
+    // 删除运行会级联删除队列。存在保留请求时，也要保留运行和接收回执。
+    removed.retain(|run| !retained.contains(run));
+    let removed_requests = candidates
+        .into_iter()
+        .filter(|(run, request)| request.message_id.is_some() || removed.contains(run))
+        .map(|(_, request)| request)
+        .collect();
 
     // A rollback inside a child must also wait for that child's actual owner,
     // while retaining its parent dispatch record and earlier child history.
@@ -748,10 +635,8 @@ fn build_plan(db: &Connection, conversation: &str, from: &str) -> Result<RangePl
         call.message_id.as_str() >= from && call.name == "workflow-workflow-generate"
     }) {
         if call.call_id.is_empty() {
-            return Err(fault(
-                "ROLLBACK_UNRESOLVED",
-                "workflow dispatch has no exact call identity",
-            ));
+            preserved = true;
+            continue;
         }
         let mut statement = db.prepare("SELECT conversation_id FROM workflow_node_sessions WHERE parent_conversation_id=?1 AND flow_id=?2 ORDER BY conversation_id").map_err(persistence)?;
         for node in statement
@@ -801,37 +686,26 @@ fn build_plan(db: &Connection, conversation: &str, from: &str) -> Result<RangePl
     let mut peer_messages = Vec::new();
     for (sender, request, message, raw, local_message_run, local_recipient) in peers {
         let receipt = decode(raw)?;
-        let recipient = receipt["runId"]
-            .as_str()
-            .filter(|run| !run.trim().is_empty())
-            .ok_or_else(|| {
-                fault(
-                    "ROLLBACK_UNRESOLVED",
-                    "peer receipt has no exact recipient run identity",
-                )
-            })?;
-        if receipt["kind"] != "message_queued"
+        let boundary = request_boundary(&results, &dispatches, "sendMessage", &request, "", None);
+        if boundary.is_some_and(|id| id < from) {
+            continue;
+        }
+        stop.insert(sender);
+        // 只操作本库可核实的收件方，不跨库删除归档消息。
+        if let Some(recipient) = &local_message_run {
+            stop.insert(recipient.clone());
+        }
+        if boundary.is_none()
+            || receipt["kind"] != "message_queued"
             || receipt["messageId"].as_str() != Some(message.as_str())
             || receipt["requestId"].as_str() != Some(request.as_str())
+            || local_recipient.is_none()
+            || local_message_run != local_recipient
         {
-            return Err(fault(
-                "ROLLBACK_UNRESOLVED",
-                "peer receipt does not match its persisted request/message identity",
-            ));
+            preserved = true;
+            continue;
         }
-        let dispatch = request_boundary(&stored, &dispatches, "sendMessage", &request, "", None)?;
-        if dispatches[dispatch].message_id.as_str() >= from {
-            // Metadata remains visible when only the recipient was archived.
-            // Never silently omit its dispatch or mutate the other database.
-            if local_recipient.as_deref() != Some(recipient)
-                || local_message_run.as_deref() != Some(recipient)
-            {
-                return Err(fault("ROLLBACK_UNRESOLVED", "peer endpoint or body is external: restore/co-locate the exact archived peer recipient and its message before rolling back this sendMessage dispatch"));
-            }
-            stop.insert(sender);
-            stop.insert(recipient.to_string());
-            peer_messages.push(message);
-        }
+        peer_messages.push(message);
     }
     Ok(RangePlan {
         fingerprint,
@@ -841,6 +715,7 @@ fn build_plan(db: &Connection, conversation: &str, from: &str) -> Result<RangePl
         runs: stop.into_iter().collect(),
         workflow_nodes: node_ids,
         peer_messages,
+        preserved_dispatches: preserved,
     })
 }
 
@@ -1025,7 +900,7 @@ pub(super) fn command(db: &Connection, command: &Value, prepare: bool) -> Result
         params![conversation,rollback_id,project,parent], |row| row.get(0),
     ).map_err(persistence)?;
     Ok(
-        json!({"success":true,"kind":"rollback","rollbackId":rollback_id,"boundaryMessageId":from,"ready":ready(&runs),"runs":runs,"phase":phase}),
+        json!({"success":true,"kind":"rollback","rollbackId":rollback_id,"boundaryMessageId":from,"ready":ready(&runs),"runs":runs,"phase":phase,"preservedDispatches":plan.preserved_dispatches}),
     )
 }
 

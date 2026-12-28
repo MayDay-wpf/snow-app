@@ -60,6 +60,7 @@ export type GitBranch = {
   behind?: number;
   isGone?: boolean;
   worktreePath?: string | null;
+  lastCommitDate?: string | null;
 };
 
 export type GitWorktree = {
@@ -170,4 +171,121 @@ export type GitRemoteInfo = {
   name: string;
   fetchUrl: string | null;
   pushUrl: string | null;
+};
+
+export type GitOperationState = {
+  operation: string;
+  detail: string | null;
+  conflictedCount: number;
+};
+
+export type RebaseStep = {
+  hash: string;
+  action: string;
+  message?: string | null;
+};
+
+export type GitStashEntry = {
+  index: number;
+  refName: string;
+  message: string;
+  branch: string | null;
+  date: string | null;
+};
+
+export type GitTagInfo = {
+  name: string;
+  hash: string;
+  isAnnotated: boolean;
+  message: string | null;
+  date: string | null;
+  author: string | null;
+};
+
+export type GitFileDiffStat = {
+  path: string;
+  additions: number;
+  deletions: number;
+  staged: boolean;
+};
+
+export type GitFetchSummary = {
+  success: boolean;
+  message: string;
+  updatedRefs: string[];
+};
+
+export type GitBranchDivergence = {
+  name: string;
+  ahead: number;
+  behind: number;
+};
+
+export type GitLogFilter = {
+  path?: string | null;
+  author?: string | null;
+  grep?: string | null;
+  since?: string | null;
+  until?: string | null;
+};
+
+export type GitBlameLine = {
+  lineNumber: number;
+  commitHash: string;
+  shortHash: string;
+  author: string;
+  date: string | null;
+  summary: string | null;
+  content: string;
+};
+
+export type GitReflogEntry = {
+  index: number;
+  hash: string;
+  shortHash: string;
+  selector: string;
+  action: string;
+  date: string;
+  message: string;
+};
+
+export type GitCommitSignature = {
+  signed: boolean;
+  status: string;
+  signer: string | null;
+  keyId: string | null;
+};
+
+export type GitPullRequestInfo = {
+  number: number;
+  title: string;
+  state: string;
+  url: string;
+  headRef: string;
+  baseRef: string;
+  author: string;
+  updatedAt: string;
+  isDraft: boolean;
+  provider: string;
+};
+
+export type GitPrCreateInput = {
+  title: string;
+  body: string;
+  head: string;
+  base: string;
+  draft?: boolean;
+};
+
+export type GitPrCreateResult = {
+  success: boolean;
+  message: string;
+  url: string | null;
+  number: number | null;
+};
+
+export type GitCiStatus = {
+  state: "success" | "failure" | "pending" | "error" | "none";
+  description: string | null;
+  url: string | null;
 };

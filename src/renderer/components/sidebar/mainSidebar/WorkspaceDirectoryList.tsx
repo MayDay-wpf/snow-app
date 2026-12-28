@@ -23,6 +23,7 @@ import {
   PROJECT_COLLECTION_DRAG_TYPE,
 } from "./projects/projectCollectionDrag";
 import { WorkspaceDirectoryRow } from "./WorkspaceDirectoryRow";
+import { useWorkspaceGitChangeCounts } from "./useWorkspaceGitChangeCounts";
 
 type WorkspaceDirectoryListProps = {
   activeDirectoryId?: string;
@@ -155,6 +156,9 @@ export function WorkspaceDirectoryList({
     () => buildDirectoryDisplayNames(workspaceDirectories),
     [workspaceDirectories],
   );
+
+  // 多仓库未提交变更数（仅本地目录，path -> 变更文件数）
+  const gitChangeCounts = useWorkspaceGitChangeCounts(workspaceDirectories);
 
   const handleRenameStart = (directory: WorkspaceDirectoryRecord): void => {
     isSubmittingRef.current = false;
@@ -411,6 +415,7 @@ export function WorkspaceDirectoryList({
             notificationCount={
               notificationCountByDirectory?.[directory.directoryId] ?? 0
             }
+            gitChangeCount={gitChangeCounts[directory.path] ?? 0}
             onActivate={onActivate}
             onDelete={onDelete}
             onDragEnd={onDragEnd}
@@ -627,6 +632,7 @@ export function WorkspaceDirectoryList({
                 notificationCount={
                   notificationCountByDirectory?.[directory.directoryId] ?? 0
                 }
+                gitChangeCount={gitChangeCounts[directory.path] ?? 0}
                 onActivate={onActivate}
                 onDelete={onDelete}
                 onDragEnd={onDragEnd}

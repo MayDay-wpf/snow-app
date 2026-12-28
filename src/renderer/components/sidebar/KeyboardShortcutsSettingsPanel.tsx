@@ -69,6 +69,9 @@ const DEFAULT_KEYS: Record<KeyboardShortcutAction, string> = {
   browserToggleShareWithAgent: "mod+shift+a",
   browserPickElement: "mod+shift+e",
   openUserMessageRail: "mod+shift+j",
+  gitStageAll: "",
+  gitCommit: "",
+  gitRefresh: "",
 };
 
 /**

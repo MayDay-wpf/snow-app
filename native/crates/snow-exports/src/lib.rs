@@ -8,6 +8,7 @@ pub mod engine;
 pub mod explorer_menu;
 pub mod formatting;
 pub mod git;
+pub mod git_assist;
 pub mod html_preview;
 pub mod ide;
 pub mod image_generation;

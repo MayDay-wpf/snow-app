@@ -345,6 +345,22 @@ export const registerSubAgentRunHost = (native: NativeBridge): void => {
         throw error;
       }
       if (
+        command.op === "prepare_rollback" &&
+        raw.preservedDispatches === true
+      ) {
+        try {
+          snowLog.warn({
+            module: "sub-agents",
+            func: command.op,
+            message:
+              "Rollback retained dispatch history without a unique local boundary",
+            context: JSON.stringify({ rollbackId: raw.rollbackId }),
+          });
+        } catch {
+          // Diagnostics must not interrupt rollback.
+        }
+      }
+      if (
         command.op === "list" &&
         raw.kind === "runs" &&
         Array.isArray(raw.runs)

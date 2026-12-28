@@ -26,6 +26,50 @@ import {
   remoteGetGitWorktrees,
   remoteGetRemotes,
   remoteGetStagedDiff,
+  remoteGitAddToGitignore,
+  remoteGitAmend,
+  remoteGitApplyPatch,
+  remoteGitBlame,
+  remoteGitBranchDivergence,
+  remoteGitCherryPick,
+  remoteGitCommitSignature,
+  remoteGitCompareFileDiff,
+  remoteGitCompareRefs,
+  remoteGitCreateTag,
+  remoteGitDeleteRemoteBranch,
+  remoteGitDeleteRemoteTag,
+  remoteGitDeleteTag,
+  remoteGitDiffStats,
+  remoteGitFetchSummary,
+  remoteGitFileHistory,
+  remoteGitForcePush,
+  remoteGitLogFiltered,
+  remoteGitMerge,
+  remoteGitOperationAbort,
+  remoteGitOperationContinue,
+  remoteGitOperationSkip,
+  remoteGitOperationState,
+  remoteGitPullWithStrategy,
+  remoteGitPushTag,
+  remoteGitRebase,
+  remoteGitRebaseSequence,
+  remoteGitReflog,
+  remoteGitRemoteAdd,
+  remoteGitRemoteRemove,
+  remoteGitRemoteRename,
+  remoteGitRemoteSetUrl,
+  remoteGitReset,
+  remoteGitResolveConflict,
+  remoteGitRevert,
+  remoteGitSetUpstream,
+  remoteGitStashApply,
+  remoteGitStashDiff,
+  remoteGitStashDrop,
+  remoteGitStashList,
+  remoteGitStashPop,
+  remoteGitStashPush,
+  remoteGitTags,
+  remoteGitUnsetUpstream,
   remotePullChanges,
   remotePushChanges,
   remoteStageAll,
@@ -36,8 +80,10 @@ import {
 import { safeSend } from "../../utils/safeSend";
 import { isStorageReady } from "../../app/storageReady";
 import { resolveGitAuthorAvatars } from "../../git/authorAvatars";
+import { registerPlatformGitHandlers } from "../../github/platformHandlers";
 
 const GIT_COMMIT_MSG_CHUNK_CHANNEL = "git:commit-msg:chunk";
+const GIT_AI_ASSIST_CHUNK_CHANNEL = "git:ai-assist:chunk";
 
 // ===== Git repo scan settings (stored in the app database via system settings) =====
 // Mirrors VSCode's `git.repositoryScanMaxDepth` / `git.repositoryScanIgnoredFolders`:
@@ -60,6 +106,8 @@ type GitScanSettings = {
   autoRefresh: boolean;
   /** 拉取/推送前弹出二次确认气泡，默认 true */
   confirmPullPush: boolean;
+  /** 提交信息不符合 Conventional Commits 时给出提示（不阻止提交），默认 false */
+  commitConventionCheck: boolean;
 };
 
 const DEFAULT_GIT_SCAN_SETTINGS: GitScanSettings = {
@@ -70,6 +118,7 @@ const DEFAULT_GIT_SCAN_SETTINGS: GitScanSettings = {
   statusLimit: 10000,
   autoRefresh: true,
   confirmPullPush: true,
+  commitConventionCheck: false,
 };
 
 const toPositiveInteger = (
@@ -132,6 +181,10 @@ const readGitScanSettings = async (
         typeof parsed.confirmPullPush === "boolean"
           ? parsed.confirmPullPush
           : DEFAULT_GIT_SCAN_SETTINGS.confirmPullPush,
+      commitConventionCheck:
+        typeof parsed.commitConventionCheck === "boolean"
+          ? parsed.commitConventionCheck
+          : DEFAULT_GIT_SCAN_SETTINGS.commitConventionCheck,
     };
   } catch {
     return DEFAULT_GIT_SCAN_SETTINGS;
@@ -142,6 +195,59 @@ const readGitScanSettings = async (
 // they are dispatched to the SSH-backed implementation instead, which
 // runs git on the remote host.
 const isSshPath = (path: string): boolean => path.startsWith("ssh://");
+
+const requireRepoPath = (value: unknown): string => {
+  if (typeof value !== "string" || !value.trim()) {
+    throw new Error("Repository path is required");
+  }
+  return value.trim();
+};
+
+const requireText = (value: unknown, message: string): string => {
+  if (typeof value !== "string" || !value.trim()) {
+    throw new Error(message);
+  }
+  return value.trim();
+};
+
+// 保留原文格式（如多行提交信息），仅判断非空
+const optionalInputString = (value: unknown): string | null =>
+  typeof value === "string" && value.trim() ? value : null;
+
+const optionalTrimmedString = (value: unknown): string | null => {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed ? trimmed : null;
+};
+
+const parseSkipLimit = (skip: unknown, limit: unknown): [number, number] => {
+  const skipCount =
+    typeof skip === "number" && Number.isFinite(skip) && skip > 0
+      ? Math.floor(skip)
+      : 0;
+  const maxCount =
+    typeof limit === "number" && Number.isFinite(limit) && limit > 0
+      ? Math.floor(limit)
+      : 50;
+  return [skipCount, maxCount];
+};
+
+const requireStashIndex = (value: unknown): number => {
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 0) {
+    throw new Error("Invalid stash index");
+  }
+  return value;
+};
+
+// 写操作成功后广播状态变化（照 git:manage-branch）
+const notifyWriteSuccess = <T extends { success: boolean }>(
+  sender: Parameters<typeof safeSend>[0],
+  repoPath: string,
+  result: T,
+): T => {
+  if (result.success) safeSend(sender, "git:status-changed", repoPath);
+  return result;
+};
 
 // 同一仓库的 git status 合并：扫描进行中到达的请求共享一次排在其后的扫描，
 // 既保证同一时刻每个仓库最多一个扫描进程，也保证调用方拿到的结果晚于其发起时刻。
@@ -682,6 +788,10 @@ export const registerGitHandlers = (native: NativeBridge): void => {
         typeof source.confirmPullPush === "boolean"
           ? source.confirmPullPush
           : DEFAULT_GIT_SCAN_SETTINGS.confirmPullPush,
+      commitConventionCheck:
+        typeof source.commitConventionCheck === "boolean"
+          ? source.commitConventionCheck
+          : DEFAULT_GIT_SCAN_SETTINGS.commitConventionCheck,
     };
     await native.setSystemSetting(
       GIT_SETTINGS_NAME,
@@ -783,6 +893,650 @@ export const registerGitHandlers = (native: NativeBridge): void => {
     },
   );
 
+  // ===== Git history & conflict operations =====
+  ipcMain.handle(
+    "git:cherry-pick",
+    async (event, repoPath: unknown, hash: unknown) => {
+      const trimmed = requireRepoPath(repoPath);
+      const commitHash = requireText(hash, "Commit hash is required");
+      const result = await (isSshPath(trimmed)
+        ? remoteGitCherryPick(trimmed, commitHash)
+        : native.gitCherryPick(trimmed, commitHash));
+      return notifyWriteSuccess(event.sender, trimmed, result);
+    },
+  );
+
+  ipcMain.handle(
+    "git:revert",
+    async (event, repoPath: unknown, hash: unknown, mainline?: unknown) => {
+      const trimmed = requireRepoPath(repoPath);
+      const commitHash = requireText(hash, "Commit hash is required");
+      let mainlineNumber: number | null = null;
+      if (mainline !== undefined && mainline !== null) {
+        if (
+          typeof mainline !== "number" ||
+          !Number.isInteger(mainline) ||
+          mainline <= 0
+        ) {
+          throw new Error("Invalid mainline");
+        }
+        mainlineNumber = mainline;
+      }
+      const result = await (isSshPath(trimmed)
+        ? remoteGitRevert(trimmed, commitHash, mainlineNumber ?? undefined)
+        : native.gitRevert(trimmed, commitHash, mainlineNumber));
+      return notifyWriteSuccess(event.sender, trimmed, result);
+    },
+  );
+
+  ipcMain.handle(
+    "git:reset",
+    async (event, repoPath: unknown, hash: unknown, mode: unknown) => {
+      const trimmed = requireRepoPath(repoPath);
+      const commitHash = requireText(hash, "Commit hash is required");
+      if (mode !== "soft" && mode !== "mixed" && mode !== "hard") {
+        throw new Error("Invalid reset mode");
+      }
+      const result = await (isSshPath(trimmed)
+        ? remoteGitReset(trimmed, commitHash, mode)
+        : native.gitReset(trimmed, commitHash, mode));
+      return notifyWriteSuccess(event.sender, trimmed, result);
+    },
+  );
+
+  ipcMain.handle(
+    "git:amend",
+    async (event, repoPath: unknown, message?: unknown) => {
+      const trimmed = requireRepoPath(repoPath);
+      const messageText = optionalInputString(message);
+      const result = await (isSshPath(trimmed)
+        ? remoteGitAmend(trimmed, messageText ?? undefined)
+        : native.gitAmend(trimmed, messageText));
+      return notifyWriteSuccess(event.sender, trimmed, result);
+    },
+  );
+
+  ipcMain.handle(
+    "git:merge",
+    async (event, repoPath: unknown, refName: unknown, noFf: unknown) => {
+      const trimmed = requireRepoPath(repoPath);
+      const ref = requireText(refName, "Ref name is required");
+      if (typeof noFf !== "boolean") {
+        throw new Error("Invalid merge options");
+      }
+      const result = await (isSshPath(trimmed)
+        ? remoteGitMerge(trimmed, ref, noFf)
+        : native.gitMerge(trimmed, ref, noFf));
+      return notifyWriteSuccess(event.sender, trimmed, result);
+    },
+  );
+
+  ipcMain.handle(
+    "git:rebase",
+    async (event, repoPath: unknown, onto: unknown) => {
+      const trimmed = requireRepoPath(repoPath);
+      const ontoRef = requireText(onto, "Rebase target is required");
+      const result = await (isSshPath(trimmed)
+        ? remoteGitRebase(trimmed, ontoRef)
+        : native.gitRebase(trimmed, ontoRef));
+      return notifyWriteSuccess(event.sender, trimmed, result);
+    },
+  );
+
+  ipcMain.handle(
+    "git:rebase-sequence",
+    async (event, repoPath: unknown, base: unknown, actions: unknown) => {
+      const trimmed = requireRepoPath(repoPath);
+      const baseRef = requireText(base, "Base commit is required");
+      if (!Array.isArray(actions)) {
+        throw new Error("Rebase actions are required");
+      }
+      const steps = actions.map((step) => {
+        const record = (step ?? {}) as Record<string, unknown>;
+        if (
+          typeof record.hash !== "string" ||
+          !record.hash.trim() ||
+          typeof record.action !== "string" ||
+          !record.action.trim()
+        ) {
+          throw new Error("Invalid rebase step");
+        }
+        return {
+          hash: record.hash.trim(),
+          action: record.action.trim(),
+          message:
+            typeof record.message === "string" && record.message
+              ? record.message
+              : null,
+        };
+      });
+      const result = await (isSshPath(trimmed)
+        ? remoteGitRebaseSequence(trimmed, baseRef, steps)
+        : native.gitRebaseSequence(trimmed, baseRef, steps));
+      return notifyWriteSuccess(event.sender, trimmed, result);
+    },
+  );
+
+  ipcMain.handle("git:operation-state", async (_event, repoPath: unknown) => {
+    const trimmed = requireRepoPath(repoPath);
+    return isSshPath(trimmed)
+      ? remoteGitOperationState(trimmed)
+      : native.gitGetOperationState(trimmed);
+  });
+
+  ipcMain.handle("git:operation-continue", async (event, repoPath: unknown) => {
+    const trimmed = requireRepoPath(repoPath);
+    const result = await (isSshPath(trimmed)
+      ? remoteGitOperationContinue(trimmed)
+      : native.gitOperationContinue(trimmed));
+    return notifyWriteSuccess(event.sender, trimmed, result);
+  });
+
+  ipcMain.handle("git:operation-abort", async (event, repoPath: unknown) => {
+    const trimmed = requireRepoPath(repoPath);
+    const result = await (isSshPath(trimmed)
+      ? remoteGitOperationAbort(trimmed)
+      : native.gitOperationAbort(trimmed));
+    return notifyWriteSuccess(event.sender, trimmed, result);
+  });
+
+  ipcMain.handle("git:operation-skip", async (event, repoPath: unknown) => {
+    const trimmed = requireRepoPath(repoPath);
+    const result = await (isSshPath(trimmed)
+      ? remoteGitOperationSkip(trimmed)
+      : native.gitOperationSkip(trimmed));
+    return notifyWriteSuccess(event.sender, trimmed, result);
+  });
+
+  ipcMain.handle(
+    "git:resolve-conflict",
+    async (event, repoPath: unknown, filePath: unknown, strategy: unknown) => {
+      const trimmed = requireRepoPath(repoPath);
+      const path = requireText(filePath, "File path is required");
+      if (strategy !== "ours" && strategy !== "theirs" && strategy !== "both") {
+        throw new Error("Invalid conflict resolution strategy");
+      }
+      const result = await (isSshPath(trimmed)
+        ? remoteGitResolveConflict(trimmed, path, strategy)
+        : native.gitResolveConflict(trimmed, path, strategy));
+      return notifyWriteSuccess(event.sender, trimmed, result);
+    },
+  );
+
+  // ===== Git stash & tags =====
+  ipcMain.handle("git:stash-list", async (_event, repoPath: unknown) => {
+    const trimmed = requireRepoPath(repoPath);
+    return isSshPath(trimmed)
+      ? remoteGitStashList(trimmed)
+      : native.gitStashList(trimmed);
+  });
+
+  ipcMain.handle(
+    "git:stash-push",
+    async (
+      event,
+      repoPath: unknown,
+      message?: unknown,
+      includeUntracked?: unknown,
+    ) => {
+      const trimmed = requireRepoPath(repoPath);
+      const messageText = optionalInputString(message);
+      const withUntracked = includeUntracked === true;
+      const result = await (isSshPath(trimmed)
+        ? remoteGitStashPush(trimmed, messageText ?? undefined, withUntracked)
+        : native.gitStashPush(trimmed, messageText, withUntracked));
+      return notifyWriteSuccess(event.sender, trimmed, result);
+    },
+  );
+
+  ipcMain.handle(
+    "git:stash-apply",
+    async (event, repoPath: unknown, index: unknown) => {
+      const trimmed = requireRepoPath(repoPath);
+      const stashIndex = requireStashIndex(index);
+      const result = await (isSshPath(trimmed)
+        ? remoteGitStashApply(trimmed, stashIndex)
+        : native.gitStashApply(trimmed, stashIndex));
+      return notifyWriteSuccess(event.sender, trimmed, result);
+    },
+  );
+
+  ipcMain.handle(
+    "git:stash-pop",
+    async (event, repoPath: unknown, index: unknown) => {
+      const trimmed = requireRepoPath(repoPath);
+      const stashIndex = requireStashIndex(index);
+      const result = await (isSshPath(trimmed)
+        ? remoteGitStashPop(trimmed, stashIndex)
+        : native.gitStashPop(trimmed, stashIndex));
+      return notifyWriteSuccess(event.sender, trimmed, result);
+    },
+  );
+
+  ipcMain.handle(
+    "git:stash-drop",
+    async (event, repoPath: unknown, index: unknown) => {
+      const trimmed = requireRepoPath(repoPath);
+      const stashIndex = requireStashIndex(index);
+      const result = await (isSshPath(trimmed)
+        ? remoteGitStashDrop(trimmed, stashIndex)
+        : native.gitStashDrop(trimmed, stashIndex));
+      return notifyWriteSuccess(event.sender, trimmed, result);
+    },
+  );
+
+  ipcMain.handle(
+    "git:stash-diff",
+    async (_event, repoPath: unknown, index: unknown) => {
+      const trimmed = requireRepoPath(repoPath);
+      const stashIndex = requireStashIndex(index);
+      return isSshPath(trimmed)
+        ? remoteGitStashDiff(trimmed, stashIndex)
+        : native.gitStashDiff(trimmed, stashIndex);
+    },
+  );
+
+  ipcMain.handle("git:tags", async (_event, repoPath: unknown) => {
+    const trimmed = requireRepoPath(repoPath);
+    return isSshPath(trimmed)
+      ? remoteGitTags(trimmed)
+      : native.gitGetTags(trimmed);
+  });
+
+  ipcMain.handle(
+    "git:create-tag",
+    async (
+      event,
+      repoPath: unknown,
+      name: unknown,
+      target?: unknown,
+      message?: unknown,
+    ) => {
+      const trimmed = requireRepoPath(repoPath);
+      const tagName = requireText(name, "Tag name is required");
+      const targetRef = optionalTrimmedString(target);
+      const tagMessage = optionalInputString(message);
+      const result = await (isSshPath(trimmed)
+        ? remoteGitCreateTag(
+            trimmed,
+            tagName,
+            targetRef ?? undefined,
+            tagMessage ?? undefined,
+          )
+        : native.gitCreateTag(trimmed, tagName, targetRef, tagMessage));
+      return notifyWriteSuccess(event.sender, trimmed, result);
+    },
+  );
+
+  ipcMain.handle(
+    "git:delete-tag",
+    async (event, repoPath: unknown, name: unknown) => {
+      const trimmed = requireRepoPath(repoPath);
+      const tagName = requireText(name, "Tag name is required");
+      const result = await (isSshPath(trimmed)
+        ? remoteGitDeleteTag(trimmed, tagName)
+        : native.gitDeleteTag(trimmed, tagName));
+      return notifyWriteSuccess(event.sender, trimmed, result);
+    },
+  );
+
+  ipcMain.handle(
+    "git:push-tag",
+    async (event, repoPath: unknown, remote: unknown, name: unknown) => {
+      const trimmed = requireRepoPath(repoPath);
+      const remoteName = requireText(remote, "Remote name is required");
+      const tagName = requireText(name, "Tag name is required");
+      const result = await (isSshPath(trimmed)
+        ? remoteGitPushTag(trimmed, remoteName, tagName)
+        : native.gitPushTag(trimmed, remoteName, tagName));
+      return notifyWriteSuccess(event.sender, trimmed, result);
+    },
+  );
+
+  ipcMain.handle(
+    "git:delete-remote-tag",
+    async (event, repoPath: unknown, remote: unknown, name: unknown) => {
+      const trimmed = requireRepoPath(repoPath);
+      const remoteName = requireText(remote, "Remote name is required");
+      const tagName = requireText(name, "Tag name is required");
+      const result = await (isSshPath(trimmed)
+        ? remoteGitDeleteRemoteTag(trimmed, remoteName, tagName)
+        : native.gitDeleteRemoteTag(trimmed, remoteName, tagName));
+      return notifyWriteSuccess(event.sender, trimmed, result);
+    },
+  );
+
+  // ===== Git staging / sync / branches / remotes extras =====
+  ipcMain.handle(
+    "git:apply-patch",
+    async (event, repoPath: unknown, patch: unknown, mode: unknown) => {
+      const trimmed = requireRepoPath(repoPath);
+      if (typeof patch !== "string" || !patch.trim()) {
+        throw new Error("Patch content is required");
+      }
+      if (
+        mode !== "stage" &&
+        mode !== "unstage" &&
+        mode !== "discard-unstaged"
+      ) {
+        throw new Error("Invalid patch mode");
+      }
+      const result = await (isSshPath(trimmed)
+        ? remoteGitApplyPatch(trimmed, patch, mode)
+        : native.gitApplyPatch(trimmed, patch, mode));
+      return notifyWriteSuccess(event.sender, trimmed, result);
+    },
+  );
+
+  ipcMain.handle("git:diff-stats", async (_event, repoPath: unknown) => {
+    const trimmed = requireRepoPath(repoPath);
+    return isSshPath(trimmed)
+      ? remoteGitDiffStats(trimmed)
+      : native.gitDiffStats(trimmed);
+  });
+
+  ipcMain.handle(
+    "git:add-to-gitignore",
+    async (event, repoPath: unknown, paths: unknown) => {
+      const trimmed = requireRepoPath(repoPath);
+      const list = Array.isArray(paths)
+        ? paths.filter(
+            (p): p is string => typeof p === "string" && p.trim() !== "",
+          )
+        : [];
+      const result = await (isSshPath(trimmed)
+        ? remoteGitAddToGitignore(trimmed, list)
+        : native.gitAddToGitignore(trimmed, list));
+      return notifyWriteSuccess(event.sender, trimmed, result);
+    },
+  );
+
+  ipcMain.handle(
+    "git:force-push",
+    async (event, repoPath: unknown, remote?: unknown, branch?: unknown) => {
+      const trimmed = requireRepoPath(repoPath);
+      const remoteName = optionalTrimmedString(remote);
+      const branchName = optionalTrimmedString(branch);
+      const result = await (isSshPath(trimmed)
+        ? remoteGitForcePush(
+            trimmed,
+            remoteName ?? undefined,
+            branchName ?? undefined,
+          )
+        : native.gitForcePush(trimmed, remoteName, branchName));
+      return notifyWriteSuccess(event.sender, trimmed, result);
+    },
+  );
+
+  ipcMain.handle(
+    "git:pull-with-strategy",
+    async (
+      event,
+      repoPath: unknown,
+      remote?: unknown,
+      branch?: unknown,
+      strategy?: unknown,
+    ) => {
+      const trimmed = requireRepoPath(repoPath);
+      if (
+        strategy !== "merge" &&
+        strategy !== "rebase" &&
+        strategy !== "ff-only"
+      ) {
+        throw new Error("Invalid pull strategy");
+      }
+      const remoteName = optionalTrimmedString(remote);
+      const branchName = optionalTrimmedString(branch);
+      const result = await (isSshPath(trimmed)
+        ? remoteGitPullWithStrategy(
+            trimmed,
+            remoteName ?? undefined,
+            branchName ?? undefined,
+            strategy,
+          )
+        : native.gitPullWithStrategy(
+            trimmed,
+            remoteName,
+            branchName,
+            strategy,
+          ));
+      return notifyWriteSuccess(event.sender, trimmed, result);
+    },
+  );
+
+  ipcMain.handle("git:fetch-summary", async (event, repoPath: unknown) => {
+    const trimmed = requireRepoPath(repoPath);
+    const result = await (isSshPath(trimmed)
+      ? remoteGitFetchSummary(trimmed)
+      : native.gitFetchSummary(trimmed));
+    return notifyWriteSuccess(event.sender, trimmed, result);
+  });
+
+  ipcMain.handle("git:branch-divergence", async (_event, repoPath: unknown) => {
+    const trimmed = requireRepoPath(repoPath);
+    return isSshPath(trimmed)
+      ? remoteGitBranchDivergence(trimmed)
+      : native.gitBranchDivergence(trimmed);
+  });
+
+  ipcMain.handle(
+    "git:set-upstream",
+    async (event, repoPath: unknown, branch: unknown, upstream: unknown) => {
+      const trimmed = requireRepoPath(repoPath);
+      const branchName = requireText(branch, "Branch name is required");
+      const upstreamRef = requireText(upstream, "Upstream is required");
+      const result = await (isSshPath(trimmed)
+        ? remoteGitSetUpstream(trimmed, branchName, upstreamRef)
+        : native.gitSetUpstream(trimmed, branchName, upstreamRef));
+      return notifyWriteSuccess(event.sender, trimmed, result);
+    },
+  );
+
+  ipcMain.handle(
+    "git:unset-upstream",
+    async (event, repoPath: unknown, branch: unknown) => {
+      const trimmed = requireRepoPath(repoPath);
+      const branchName = requireText(branch, "Branch name is required");
+      const result = await (isSshPath(trimmed)
+        ? remoteGitUnsetUpstream(trimmed, branchName)
+        : native.gitUnsetUpstream(trimmed, branchName));
+      return notifyWriteSuccess(event.sender, trimmed, result);
+    },
+  );
+
+  ipcMain.handle(
+    "git:delete-remote-branch",
+    async (event, repoPath: unknown, remote: unknown, branch: unknown) => {
+      const trimmed = requireRepoPath(repoPath);
+      const remoteName = requireText(remote, "Remote name is required");
+      const branchName = requireText(branch, "Branch name is required");
+      const result = await (isSshPath(trimmed)
+        ? remoteGitDeleteRemoteBranch(trimmed, remoteName, branchName)
+        : native.gitDeleteRemoteBranch(trimmed, remoteName, branchName));
+      return notifyWriteSuccess(event.sender, trimmed, result);
+    },
+  );
+
+  ipcMain.handle(
+    "git:remote-add",
+    async (event, repoPath: unknown, name: unknown, url: unknown) => {
+      const trimmed = requireRepoPath(repoPath);
+      const remoteName = requireText(name, "Remote name is required");
+      const remoteUrl = requireText(url, "Remote URL is required");
+      const result = await (isSshPath(trimmed)
+        ? remoteGitRemoteAdd(trimmed, remoteName, remoteUrl)
+        : native.gitRemoteAdd(trimmed, remoteName, remoteUrl));
+      return notifyWriteSuccess(event.sender, trimmed, result);
+    },
+  );
+
+  ipcMain.handle(
+    "git:remote-remove",
+    async (event, repoPath: unknown, name: unknown) => {
+      const trimmed = requireRepoPath(repoPath);
+      const remoteName = requireText(name, "Remote name is required");
+      const result = await (isSshPath(trimmed)
+        ? remoteGitRemoteRemove(trimmed, remoteName)
+        : native.gitRemoteRemove(trimmed, remoteName));
+      return notifyWriteSuccess(event.sender, trimmed, result);
+    },
+  );
+
+  ipcMain.handle(
+    "git:remote-set-url",
+    async (event, repoPath: unknown, name: unknown, url: unknown) => {
+      const trimmed = requireRepoPath(repoPath);
+      const remoteName = requireText(name, "Remote name is required");
+      const remoteUrl = requireText(url, "Remote URL is required");
+      const result = await (isSshPath(trimmed)
+        ? remoteGitRemoteSetUrl(trimmed, remoteName, remoteUrl)
+        : native.gitRemoteSetUrl(trimmed, remoteName, remoteUrl));
+      return notifyWriteSuccess(event.sender, trimmed, result);
+    },
+  );
+
+  ipcMain.handle(
+    "git:remote-rename",
+    async (event, repoPath: unknown, oldName: unknown, newName: unknown) => {
+      const trimmed = requireRepoPath(repoPath);
+      const previousName = requireText(oldName, "Remote name is required");
+      const nextName = requireText(newName, "Remote name is required");
+      const result = await (isSshPath(trimmed)
+        ? remoteGitRemoteRename(trimmed, previousName, nextName)
+        : native.gitRemoteRename(trimmed, previousName, nextName));
+      return notifyWriteSuccess(event.sender, trimmed, result);
+    },
+  );
+
+  // ===== Git search / compare / reflog / signature =====
+  ipcMain.handle(
+    "git:log-filtered",
+    async (
+      _event,
+      repoPath: unknown,
+      skip: unknown,
+      limit: unknown,
+      filter: unknown,
+    ) => {
+      const trimmed = requireRepoPath(repoPath);
+      const [skipCount, maxCount] = parseSkipLimit(skip, limit);
+      const source =
+        filter !== null && typeof filter === "object"
+          ? (filter as Record<string, unknown>)
+          : {};
+      const normalizedFilter = {
+        path: optionalTrimmedString(source.path),
+        author: optionalTrimmedString(source.author),
+        grep: optionalTrimmedString(source.grep),
+        since: optionalTrimmedString(source.since),
+        until: optionalTrimmedString(source.until),
+      };
+      if (isSshPath(trimmed)) {
+        return remoteGitLogFiltered(
+          trimmed,
+          skipCount,
+          maxCount,
+          normalizedFilter,
+        );
+      }
+      return native.gitLogFiltered(
+        trimmed,
+        skipCount,
+        maxCount,
+        normalizedFilter.path,
+        normalizedFilter.author,
+        normalizedFilter.grep,
+        normalizedFilter.since,
+        normalizedFilter.until,
+      );
+    },
+  );
+
+  ipcMain.handle(
+    "git:file-history",
+    async (
+      _event,
+      repoPath: unknown,
+      path: unknown,
+      skip: unknown,
+      limit: unknown,
+    ) => {
+      const trimmed = requireRepoPath(repoPath);
+      const filePath = requireText(path, "File path is required");
+      const [skipCount, maxCount] = parseSkipLimit(skip, limit);
+      return isSshPath(trimmed)
+        ? remoteGitFileHistory(trimmed, filePath, skipCount, maxCount)
+        : native.gitFileHistory(trimmed, filePath, skipCount, maxCount);
+    },
+  );
+
+  ipcMain.handle(
+    "git:blame",
+    async (_event, repoPath: unknown, path: unknown) => {
+      const trimmed = requireRepoPath(repoPath);
+      const filePath = requireText(path, "File path is required");
+      return isSshPath(trimmed)
+        ? remoteGitBlame(trimmed, filePath)
+        : native.gitBlame(trimmed, filePath);
+    },
+  );
+
+  ipcMain.handle(
+    "git:compare-refs",
+    async (_event, repoPath: unknown, base: unknown, head: unknown) => {
+      const trimmed = requireRepoPath(repoPath);
+      const baseRef = requireText(base, "Base ref is required");
+      const headRef = requireText(head, "Head ref is required");
+      return isSshPath(trimmed)
+        ? remoteGitCompareRefs(trimmed, baseRef, headRef)
+        : native.gitCompareRefs(trimmed, baseRef, headRef);
+    },
+  );
+
+  ipcMain.handle(
+    "git:compare-file-diff",
+    async (
+      _event,
+      repoPath: unknown,
+      base: unknown,
+      head: unknown,
+      path: unknown,
+    ) => {
+      const trimmed = requireRepoPath(repoPath);
+      const baseRef = requireText(base, "Base ref is required");
+      const headRef = requireText(head, "Head ref is required");
+      const filePath = requireText(path, "File path is required");
+      return isSshPath(trimmed)
+        ? remoteGitCompareFileDiff(trimmed, baseRef, headRef, filePath)
+        : native.gitCompareFileDiff(trimmed, baseRef, headRef, filePath);
+    },
+  );
+
+  ipcMain.handle(
+    "git:reflog",
+    async (_event, repoPath: unknown, limit?: unknown) => {
+      const trimmed = requireRepoPath(repoPath);
+      const maxCount =
+        typeof limit === "number" && Number.isFinite(limit) && limit > 0
+          ? Math.floor(limit)
+          : 50;
+      return isSshPath(trimmed)
+        ? remoteGitReflog(trimmed, maxCount)
+        : native.gitReflog(trimmed, maxCount);
+    },
+  );
+
+  ipcMain.handle(
+    "git:commit-signature",
+    async (_event, repoPath: unknown, hash: unknown) => {
+      const trimmed = requireRepoPath(repoPath);
+      const commitHash = requireText(hash, "Commit hash is required");
+      return isSshPath(trimmed)
+        ? remoteGitCommitSignature(trimmed, commitHash)
+        : native.gitCommitSignature(trimmed, commitHash);
+    },
+  );
+
   // ===== AI commit message generation =====
   ipcMain.handle(
     "git:generate-commit-message",
@@ -827,6 +1581,65 @@ export const registerGitHandlers = (native: NativeBridge): void => {
     },
   );
 
+  // ===== AI git assist =====
+  ipcMain.handle(
+    "git:ai-assist",
+    async (
+      event,
+      repoPath: unknown,
+      task: unknown,
+      payload: unknown,
+      streamId: unknown,
+    ) => {
+      const trimmed = requireRepoPath(repoPath);
+      const taskName = requireText(task, "Task is required");
+      if (typeof streamId !== "string" || !streamId.trim()) {
+        throw new Error("Stream ID is required");
+      }
+      const normalizedStreamId = streamId.trim();
+      const payloadText = typeof payload === "string" ? payload : "";
+
+      const onChunk = (chunk: ResponsesApiStreamChunk): void => {
+        safeSend(event.sender, GIT_AI_ASSIST_CHUNK_CHANNEL, {
+          streamId: normalizedStreamId,
+          chunk,
+        });
+      };
+
+      if (isSshPath(trimmed)) {
+        // SSH 仅支持从文本提供内容的两个任务，其余任务要求本地仓库。
+        if (taskName === "review_staged") {
+          const stagedDiff = await remoteGetStagedDiff(trimmed);
+          return await native.gitAiAssistFromContent(
+            stagedDiff,
+            taskName,
+            payloadText,
+            onChunk,
+            normalizedStreamId,
+          );
+        }
+        if (taskName === "branch_name") {
+          return await native.gitAiAssistFromContent(
+            "",
+            taskName,
+            payloadText,
+            onChunk,
+            normalizedStreamId,
+          );
+        }
+        throw new Error("Only available for local repositories");
+      }
+
+      return await native.gitAiAssist(
+        trimmed,
+        taskName,
+        payloadText,
+        onChunk,
+        normalizedStreamId,
+      );
+    },
+  );
+
   // 按作者邮箱反查 GitHub 头像（供提交悬停卡片使用）。非 GitHub 远端或网络异常
   // 时返回空对象，渲染进程继续按静态规则回退，不影响任何交互。
   ipcMain.handle(
@@ -839,4 +1652,6 @@ export const registerGitHandlers = (native: NativeBridge): void => {
       return resolveGitAuthorAvatars(remote, list);
     },
   );
+
+  registerPlatformGitHandlers(native);
 };
