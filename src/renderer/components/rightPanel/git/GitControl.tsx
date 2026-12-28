@@ -38,7 +38,7 @@ import { GIT_SETTINGS_CHANGED_EVENT } from "../../../constants/gitEvents";
 import { useGitStatus } from "./useGitStatus";
 import { notifyGitRepoUpdated } from "./gitRepoEvents";
 import { useRemotePolling } from "./useRemotePolling";
-import { AiAssistDialog } from "./AiAssistDialog";
+import { requestOpenReviewPanel } from "../../mainContent/chatInput/reviewPanelNavigation";
 import { ConflictBanner } from "./ConflictBanner";
 import { ConflictResolverDialog } from "./ConflictResolverDialog";
 import { getConflictedFiles } from "./conflictUtils";
@@ -59,7 +59,6 @@ export type GitStatusSummary = Pick<
 
 type GitControlProps = {
   repoPath: string | undefined | null;
-  directoryId?: string;
   /** 所在面板是否可见；不可见时暂停状态加载与刷新，默认 true。 */
   active?: boolean;
   repos?: GitRepoInfo[];
@@ -163,7 +162,6 @@ const endCommitMsgGeneration = (repo: string): void => {
 
 export const GitControl = ({
   repoPath,
-  directoryId,
   active = true,
   repos,
   onRepoSelect,
@@ -331,10 +329,9 @@ export const GitControl = ({
   // 进行中操作（merge/rebase/cherry-pick/revert）状态与冲突解决对话框
   const [opState, setOpState] = useState<GitOperationState | null>(null);
   const [resolverOpen, setResolverOpen] = useState(false);
-  // 远端管理 / Reflog / AI 审查暂存区对话框
+  // 远端管理 / Reflog 对话框
   const [remoteDialogOpen, setRemoteDialogOpen] = useState(false);
   const [reflogOpen, setReflogOpen] = useState(false);
-  const [reviewOpen, setReviewOpen] = useState(false);
   // 拉取策略：按仓库记忆
   const [pullStrategy, setPullStrategy] = useState<PullStrategy>(() =>
     readPullStrategy(repoPath),
@@ -383,7 +380,6 @@ export const GitControl = ({
     setResolverOpen(false);
     setRemoteDialogOpen(false);
     setReflogOpen(false);
-    setReviewOpen(false);
     setForcePushOpen(false);
     setFetchNotice(null);
   }, [repoPath]);
@@ -1506,7 +1502,7 @@ export const GitControl = ({
         disabled: busy || !repoBase || stagedFiles.length === 0,
         onClick: () => {
           setActionsContextMenu(null);
-          setReviewOpen(true);
+          requestOpenReviewPanel({ workDir: repoBase });
         },
       },
       {
@@ -1760,7 +1756,9 @@ export const GitControl = ({
                 <button
                   type="button"
                   className="git-commit-btn git-ai-commit-btn"
-                  onClick={() => setReviewOpen(true)}
+                  onClick={() =>
+                    requestOpenReviewPanel({ workDir: repoPath })
+                  }
                   disabled={
                     actionInProgress !== null || stagedFiles.length === 0
                   }
@@ -2150,16 +2148,6 @@ export const GitControl = ({
         onDone={() => {
           refresh();
         }}
-      />
-
-      <AiAssistDialog
-        open={reviewOpen}
-        repoPath={repoPath}
-        title={t("git.aiReviewStaged", { defaultValue: "AI 审查暂存区" })}
-        task="review_staged"
-        payload=""
-        onClose={() => setReviewOpen(false)}
-        directoryId={directoryId}
       />
 
       <ConfirmDialog

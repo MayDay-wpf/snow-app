@@ -1,12 +1,11 @@
 import { Check, Copy, Square, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { tGlobal, useI18n } from "../../../i18n";
 import "./AiAssistDialog.css";
 
 export type AiAssistTask =
   | "explain_commit"
-  | "review_staged"
   | "conflict_suggestion"
   | "pr_description"
   | "branch_name";
@@ -18,66 +17,14 @@ export type AiAssistDialogProps = {
   task: AiAssistTask;
   payload: string;
   onClose: () => void;
-  directoryId?: string;
 };
 
 type RunStatus = "running" | "done" | "error";
 
-type ReviewDraft = {
-  path: string;
-  side: "old" | "new";
-  lineNumber: number;
-  content: string;
-};
-
-type DraftWriteState = {
-  status: "writing" | "written" | "error";
-  error?: string;
-};
-
 const toErrorMessage = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
-/** 从流式文本截取首个 [ 到最后一个 ] 解析草稿数组，失败返回 null。 */
-const parseReviewDrafts = (raw: string): ReviewDraft[] | null => {
-  const start = raw.indexOf("[");
-  const end = raw.lastIndexOf("]");
-  if (start < 0 || end <= start) return null;
-  try {
-    const parsed: unknown = JSON.parse(raw.slice(start, end + 1));
-    if (!Array.isArray(parsed)) return null;
-    const drafts: ReviewDraft[] = [];
-    for (const item of parsed) {
-      if (typeof item !== "object" || item === null) continue;
-      const record = item as Record<string, unknown>;
-      const path = typeof record.path === "string" ? record.path.trim() : "";
-      const rawLine = record.lineNumber;
-      const lineNumber =
-        typeof rawLine === "number" ? rawLine : Number(rawLine);
-      const content =
-        typeof record.content === "string" ? record.content.trim() : "";
-      if (
-        !path ||
-        !Number.isFinite(lineNumber) ||
-        lineNumber <= 0 ||
-        !content
-      ) {
-        continue;
-      }
-      drafts.push({
-        path,
-        side: record.side === "old" ? "old" : "new",
-        lineNumber: Math.floor(lineNumber),
-        content,
-      });
-    }
-    return drafts;
-  } catch {
-    return null;
-  }
-};
-
-/** AI 辅助流式对话框：打开即生成，支持停止/复制与审查草稿写入 Diff 评论。 */
+/** AI 辅助流式对话框：打开即生成，支持停止与复制。 */
 export function AiAssistDialog({
   open,
   repoPath,
@@ -85,7 +32,6 @@ export function AiAssistDialog({
   task,
   payload,
   onClose,
-  directoryId,
 }: AiAssistDialogProps): React.JSX.Element | null {
   const { t } = useI18n();
   const [text, setText] = useState("");
@@ -93,9 +39,6 @@ export function AiAssistDialog({
   const [error, setError] = useState<string | null>(null);
   const [stopping, setStopping] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [draftStates, setDraftStates] = useState<
-    Record<string, DraftWriteState>
-  >({});
 
   const streamIdRef = useRef<string | null>(null);
   const abortedRef = useRef<string | null>(null);
@@ -114,7 +57,6 @@ export function AiAssistDialog({
     setStatus("running");
     setStopping(false);
     setCopied(false);
-    setDraftStates({});
 
     window.snow
       .gitAiAssist(repoPath, task, payload, streamId, (chunk) => {
@@ -232,41 +174,6 @@ export function AiAssistDialog({
       });
   }, [text]);
 
-  const reviewDrafts = useMemo(
-    () => (task === "review_staged" ? parseReviewDrafts(text) : null),
-    [task, text],
-  );
-
-  const handleWriteDraft = useCallback(
-    async (key: string, draft: ReviewDraft): Promise<void> => {
-      if (!directoryId) return;
-      setDraftStates((prev) => ({
-        ...prev,
-        [key]: { status: "writing" },
-      }));
-      try {
-        await window.snow.createDiffReviewComment(
-          directoryId,
-          draft.path,
-          draft.side,
-          draft.lineNumber,
-          "",
-          draft.content,
-        );
-        setDraftStates((prev) => ({
-          ...prev,
-          [key]: { status: "written" },
-        }));
-      } catch (err: unknown) {
-        setDraftStates((prev) => ({
-          ...prev,
-          [key]: { status: "error", error: toErrorMessage(err) },
-        }));
-      }
-    },
-    [directoryId],
-  );
-
   if (!open) return null;
 
   return createPortal(
@@ -309,91 +216,6 @@ export function AiAssistDialog({
               </p>
             )
           )}
-
-          {task === "review_staged" &&
-            reviewDrafts &&
-            reviewDrafts.length > 0 && (
-              <div className="ai-assist-drafts">
-                <h4 className="ai-assist-drafts-title">
-                  {t("git.aiReviewDrafts", { defaultValue: "审查意见草稿" })} (
-                  {reviewDrafts.length})
-                </h4>
-                {!directoryId && (
-                  <p className="ai-assist-hint">
-                    {t("git.aiReviewNoDirectory", {
-                      defaultValue: "缺少目录上下文，无法写入 Diff 评论",
-                    })}
-                  </p>
-                )}
-                {reviewDrafts.map((draft) => {
-                  const key = `${draft.path}|${draft.side}|${draft.lineNumber}|${draft.content}`;
-                  const writeState = draftStates[key];
-                  const disabled =
-                    !directoryId ||
-                    writeState?.status === "writing" ||
-                    writeState?.status === "written";
-                  return (
-                    <div className="ai-assist-draft" key={key}>
-                      <div className="ai-assist-draft-head">
-                        <span
-                          className="ai-assist-draft-location"
-                          title={`${draft.path}:${draft.lineNumber}`}
-                        >
-                          {draft.path}:{draft.lineNumber}
-                        </span>
-                        <span className="ai-assist-draft-side">
-                          {draft.side === "old"
-                            ? t("git.aiReviewSideOld", {
-                                defaultValue: "旧文件",
-                              })
-                            : t("git.aiReviewSideNew", {
-                                defaultValue: "新文件",
-                              })}
-                        </span>
-                      </div>
-                      <p className="ai-assist-draft-content">{draft.content}</p>
-                      <div className="ai-assist-draft-actions">
-                        {writeState?.status === "error" && writeState.error && (
-                          <span className="ai-assist-draft-error" role="alert">
-                            {writeState.error}
-                          </span>
-                        )}
-                        <button
-                          className="ai-assist-btn secondary"
-                          disabled={disabled}
-                          onClick={() => void handleWriteDraft(key, draft)}
-                          type="button"
-                        >
-                          {writeState?.status === "written"
-                            ? t("git.aiReviewWritten", {
-                                defaultValue: "已写入",
-                              })
-                            : writeState?.status === "writing"
-                              ? t("git.aiReviewWriting", {
-                                  defaultValue: "写入中...",
-                                })
-                              : t("git.aiReviewWriteComment", {
-                                  defaultValue: "写入 Diff 评论",
-                                })}
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-
-          {task === "review_staged" &&
-            reviewDrafts &&
-            reviewDrafts.length === 0 &&
-            status !== "running" &&
-            !error && (
-              <p className="ai-assist-hint">
-                {t("git.aiReviewNoIssues", {
-                  defaultValue: "未发现需要评论的问题",
-                })}
-              </p>
-            )}
         </div>
 
         <div className="ai-assist-footer">

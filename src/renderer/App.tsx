@@ -38,6 +38,7 @@ import {
   OPEN_PROJECT_MCP_PANEL_EVENT,
   requestOpenProjectMcpPanel,
 } from "./components/mainContent/chatInput/projectMcpNavigation";
+import { OPEN_REVIEW_PANEL_EVENT } from "./components/mainContent/chatInput/reviewPanelNavigation";
 import { OPEN_REPO_WIKI_EVENT } from "./components/repoWiki/repoWikiNavigation";
 import {
   KeyboardShortcutsProvider,
@@ -786,6 +787,18 @@ export const App = (): React.JSX.Element => {
         handleOpenRequest,
       );
       dispose();
+    };
+  }, []);
+
+  // Git 面板「AI 审查暂存区」请求打开 /review 面板：面板挂在聊天输入区，
+  // 先切回聊天视图（由 ChatInputView 消费 pending 标记后打开面板）。
+  useEffect(() => {
+    const handleOpenRequest = (): void => {
+      setActiveMainView("chat");
+    };
+    window.addEventListener(OPEN_REVIEW_PANEL_EVENT, handleOpenRequest);
+    return () => {
+      window.removeEventListener(OPEN_REVIEW_PANEL_EVENT, handleOpenRequest);
     };
   }, []);
 

@@ -1607,17 +1607,7 @@ export const registerGitHandlers = (native: NativeBridge): void => {
       };
 
       if (isSshPath(trimmed)) {
-        // SSH 仅支持从文本提供内容的两个任务，其余任务要求本地仓库。
-        if (taskName === "review_staged") {
-          const stagedDiff = await remoteGetStagedDiff(trimmed);
-          return await native.gitAiAssistFromContent(
-            stagedDiff,
-            taskName,
-            payloadText,
-            onChunk,
-            normalizedStreamId,
-          );
-        }
+        // SSH 仅支持从文本提供内容的 branch_name，其余任务要求本地仓库。
         if (taskName === "branch_name") {
           return await native.gitAiAssistFromContent(
             "",

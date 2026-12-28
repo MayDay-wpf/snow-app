@@ -1507,7 +1507,6 @@ export const GitGraph = ({
         task="explain_commit"
         payload={aiTarget?.payload ?? ""}
         onClose={() => setAiTarget(null)}
-        directoryId={directoryId ?? undefined}
       />
       <PrPanelDialog
         open={prPanelOpen}

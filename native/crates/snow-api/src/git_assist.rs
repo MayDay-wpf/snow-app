@@ -22,11 +22,6 @@ use crate::api::responses::{
 const EXPLAIN_COMMIT_SYSTEM_PROMPT: &str = r#"你是资深工程师。请用简洁的中文解释这次提交做了什么、为什么、影响范围。
 要求：1. 不超过 200 字；2. 只输出解释正文，不要代码块，不要标题，不要复述原始 diff。"#;
 
-const REVIEW_STAGED_SYSTEM_PROMPT: &str = r#"你是资深代码审查者。请审查给出的暂存区 diff，只对有问题或风险的地方发表评论（最多 10 条）。
-只输出严格的 JSON 数组，不要任何额外文字或代码块，格式：
-[{"path":"相对路径","side":"new","lineNumber":123,"content":"审查意见"}]
-规则：1. side 固定为 "new"；2. lineNumber 是问题所在的新文件行号（从 1 开始，按 diff 中 @@ +a,b @@ 的行数计数）；3. path 使用 diff 中的文件相对路径；4. content 用简洁中文说明问题与建议；5. 没有问题时输出 []。"#;
-
 const CONFLICT_SUGGESTION_SYSTEM_PROMPT: &str = r#"你是资深工程师。下面是一个包含冲突标记（<<<<<<< / ======= / >>>>>>>）的文件。
 请用简洁中文给出合并建议：保留哪一侧，或如何整合两侧改动。
 要求：1. 不超过 200 字；2. 只输出建议正文，不要代码块。"#;
@@ -63,10 +58,6 @@ pub fn build_assist_prompt(task: &str, payload: &str, content: &str) -> Result<(
         "explain_commit" => (
             EXPLAIN_COMMIT_SYSTEM_PROMPT,
             format!("以下是这次提交的完整信息（提交信息、变更统计与 diff）：\n\n{content}"),
-        ),
-        "review_staged" => (
-            REVIEW_STAGED_SYSTEM_PROMPT,
-            format!("以下是暂存区 diff：\n\n{content}"),
         ),
         "conflict_suggestion" => (
             CONFLICT_SUGGESTION_SYSTEM_PROMPT,

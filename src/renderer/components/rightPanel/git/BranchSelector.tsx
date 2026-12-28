@@ -1458,7 +1458,6 @@ export const BranchSelector = ({
             <div className="branch-dropdown-git-pane">
               <GitControl
                 repoPath={repoPath}
-                directoryId={directoryId ?? undefined}
                 active={isOpen && currentTab === "changes"}
                 onFileSelect={handleChangesFileSelect}
                 onOpenFile={handleChangesOpenFile}

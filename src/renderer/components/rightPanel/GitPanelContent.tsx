@@ -415,7 +415,6 @@ export function GitPanelContent({
         ) : (
           <GitControl
             repoPath={repoPath}
-            directoryId={activeDirectory?.directoryId}
             active={isActive}
             repos={repos}
             onRepoSelect={setSelectedRepoPath}

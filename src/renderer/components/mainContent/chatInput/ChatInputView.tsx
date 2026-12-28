@@ -28,6 +28,10 @@ import {
   OPEN_PROJECT_MCP_PANEL_EVENT,
   consumeProjectMcpPanelRequest,
 } from "./projectMcpNavigation";
+import {
+  OPEN_REVIEW_PANEL_EVENT,
+  consumeReviewPanelRequest,
+} from "./reviewPanelNavigation";
 import { ChatInputToolbar } from "./ChatInputToolbar";
 import { FileMentionPopup } from "./FileMentionPopup";
 import { InputPopover, InputPopoverHost } from "./InputPopover";
@@ -334,6 +338,41 @@ export const ChatInputView = ({
     setIsProjectCodebaseOpen(true);
   }, []);
   const [isReviewOpen, setIsReviewOpen] = useState(false);
+  // Git 面板「AI 审查暂存区」入口指定的仓库路径；空则使用当前项目目录。
+  const [reviewWorkDirOverride, setReviewWorkDirOverride] = useState<
+    string | null
+  >(null);
+
+  /** 打开代码审查面板（互斥关闭其他面板）；/review 命令与 Git 面板入口共用。 */
+  const handleOpenReviewPanel = useCallback((workDir?: string): void => {
+    setIsProjectMcpOpen(false);
+    setIsProjectSensitiveCommandsOpen(false);
+    setIsProjectPermissionsOpen(false);
+    setIsProjectSkillsOpen(false);
+    setIsProjectCodebaseOpen(false);
+    setIsRoleEditorOpen(false);
+    setIsFileChangesOpen(false);
+    setIsMemoryOpen(false);
+    setIsCustomCommandsOpen(false);
+    setReviewWorkDirOverride(workDir ?? null);
+    setIsReviewOpen(true);
+  }, []);
+
+  // Git 面板「AI 审查暂存区」请求打开 /review 面板：挂载时补一次消费，覆盖
+  // App 先切回聊天视图、本组件迟到挂载的场景（事件已派发完毕）。
+  useEffect(() => {
+    const handleOpenRequest = (): void => {
+      const request = consumeReviewPanelRequest();
+      if (request !== null) {
+        handleOpenReviewPanel(request.workDir);
+      }
+    };
+    window.addEventListener(OPEN_REVIEW_PANEL_EVENT, handleOpenRequest);
+    handleOpenRequest();
+    return () => {
+      window.removeEventListener(OPEN_REVIEW_PANEL_EVENT, handleOpenRequest);
+    };
+  }, [handleOpenReviewPanel]);
 
   // TopBar 代码库同步指示器点击：经窗口事件打开代码库管理弹窗。
   useEffect(() => {
@@ -490,18 +529,7 @@ export const ChatInputView = ({
           setIsProjectSkillsOpen(true);
         },
         onOpenCodebasePanel: handleOpenCodebasePanel,
-        onOpenReviewPanel: () => {
-          setIsProjectMcpOpen(false);
-          setIsProjectSensitiveCommandsOpen(false);
-          setIsProjectPermissionsOpen(false);
-          setIsProjectSkillsOpen(false);
-          setIsProjectCodebaseOpen(false);
-          setIsRoleEditorOpen(false);
-          setIsFileChangesOpen(false);
-          setIsMemoryOpen(false);
-          setIsCustomCommandsOpen(false);
-          setIsReviewOpen(true);
-        },
+        onOpenReviewPanel: () => handleOpenReviewPanel(),
         onOpenCustomCommandsPanel: () => {
           setIsProjectMcpOpen(false);
           setIsProjectSensitiveCommandsOpen(false);
@@ -578,6 +606,7 @@ export const ChatInputView = ({
       handleNewChat,
       handleOpenCodebasePanel,
       handleOpenMcpPanel,
+      handleOpenReviewPanel,
       handleRunCustomCommand,
       isCompacting,
       isNewChat,
@@ -978,7 +1007,7 @@ export const ChatInputView = ({
         isCustomCommandsOpen={isCustomCommandsOpen}
         workflowMode={workflowMode}
         conversationFileChanges={conversationFileChanges}
-        reviewWorkDir={reviewWorkDir ?? ""}
+        reviewWorkDir={reviewWorkDirOverride ?? reviewWorkDir ?? ""}
         onStartReview={(prompt) => {
           handleSendMessage(prompt, {
             model: selectedModel || undefined,
@@ -997,7 +1026,10 @@ export const ChatInputView = ({
         onCloseRoleEditor={() => setIsRoleEditorOpen(false)}
         onCloseFileChanges={() => setIsFileChangesOpen(false)}
         onCloseMemory={() => setIsMemoryOpen(false)}
-        onCloseReview={() => setIsReviewOpen(false)}
+        onCloseReview={() => {
+          setIsReviewOpen(false);
+          setReviewWorkDirOverride(null);
+        }}
         onCloseCustomCommands={() => setIsCustomCommandsOpen(false)}
       />
       <div className="input-content" ref={mentionAnchorRef}>
