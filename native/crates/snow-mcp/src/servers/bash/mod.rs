@@ -387,13 +387,75 @@ impl McpService for BashService {
     }
 }
 
+/// 中止后等待 Electron 关闭 SSH 通道并带回部分输出的上限。
+const REMOTE_CANCEL_SETTLE_MS: u64 = 3_000;
+
+/// 派发远程终端命令。中止时先等 Electron 回传已产生的输出，再按中止原因
+/// 归一为 timed_out / cancelled 结构化结果。
+async fn dispatch_remote_terminal(
+    on_remote_workspace_command: &RemoteWorkspaceCallback,
+    remote_args: &Value,
+    command: &str,
+    timeout_ms: u64,
+    tool_execution_id: &str,
+    cancel_token: &tokio_util::sync::CancellationToken,
+) -> napi::Result<Value> {
+    let dispatch = execute_remote_workspace_command(
+        on_remote_workspace_command,
+        "bash-terminal-execute",
+        remote_args,
+        None,
+    );
+    tokio::pin!(dispatch);
+    let settled = tokio::select! {
+        result = &mut dispatch => Some(result),
+        _ = cancel_token.cancelled() => {
+            tokio::time::timeout(Duration::from_millis(REMOTE_CANCEL_SETTLE_MS), &mut dispatch)
+                .await
+                .ok()
+        }
+    };
+    if !cancel_token.is_cancelled() {
+        if let Some(result) = settled {
+            return result;
+        }
+    }
+
+    // 命令赶在中止生效前结束：保留真实结果。
+    let mut result = match settled {
+        Some(Ok(value)) if value.get("exitCode").is_some_and(Value::is_i64) => return Ok(value),
+        Some(Ok(value)) if value.get("status").is_some() => value,
+        _ => json!({
+            "stdout": "",
+            "stderr": "",
+            "exitCode": null,
+            "command": command,
+            "timeoutMs": timeout_ms,
+            "outputComplete": false,
+            "remoteProcessTermination": "unconfirmed",
+        }),
+    };
+    let reason = crate::api::cancel::take_tool_cancel_reason(tool_execution_id)
+        .unwrap_or_else(|| "user".to_string());
+    if reason == "timeout" {
+        result["status"] = json!("timed_out");
+        result["reason"] = json!("watchdog_timeout");
+        result["error"] = json!(format!("Command timed out after {timeout_ms}ms: {command}"));
+    } else {
+        result["status"] = json!("cancelled");
+        result["reason"] = json!(reason);
+        result["error"] = json!(format!("Command was stopped by the user: {command}"));
+    }
+    Ok(result)
+}
+
 impl BashService {
     pub async fn execute_terminal_stream(
         &self,
         args: &Value,
         project_id: Option<&str>,
         sensitive_authorization_token: Option<&str>,
-        on_chunk: BashStreamCallback,
+        on_chunk: Arc<BashStreamCallback>,
         on_remote_workspace_command: &RemoteWorkspaceCallback,
     ) -> napi::Result<Value> {
         let execution_started = Instant::now();
@@ -521,6 +583,7 @@ impl BashService {
         .await;
         let sensitive_check_ms = sensitive_check_started.elapsed().as_millis() as u64;
         sensitive_gate?;
+        stream_io::emit_tool_phase(&on_chunk, "executing", timeout);
 
         let remote_resolve_started = Instant::now();
         // 工具分发层已按目标根解析路径，不能再按会话项目覆盖关联本地目录。
@@ -545,11 +608,13 @@ impl BashService {
             let cancel_token = crate::api::cancel::register_tool_execution(&tool_execution_id);
             stream_io::emit_stream_chunk(&on_chunk, "tool_execution", tool_execution_id.clone());
             let remote_dispatch_started = Instant::now();
-            let result = execute_remote_workspace_command(
+            let result = dispatch_remote_terminal(
                 on_remote_workspace_command,
-                "bash-terminal-execute",
                 &remote_args,
-                Some(&cancel_token),
+                &command,
+                timeout,
+                &tool_execution_id,
+                &cancel_token,
             )
             .await;
             let remote_dispatch_ms = remote_dispatch_started.elapsed().as_millis() as u64;
@@ -647,7 +712,7 @@ impl BashService {
         };
         let login_path_ms = login_path_started.elapsed().as_millis() as u64;
 
-        let callback = Arc::new(on_chunk);
+        let callback = on_chunk;
 
         // 常驻会话优先：PowerShell 家族（pwsh / Windows PowerShell）冷启动成本最高
         // （本机实测 pwsh 7 ≈ 360ms，高压时段新建进程可被拖到十几秒），复用常驻

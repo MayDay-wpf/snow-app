@@ -5,7 +5,7 @@ use futures::{stream, StreamExt};
 use napi::bindgen_prelude::*;
 use serde_json::Value;
 
-use crate::mcp::servers::bash::stream_io::emit_stream_chunk;
+use crate::mcp::servers::bash::stream_io::{emit_stream_chunk, emit_tool_phase};
 use crate::mcp::servers::bash::BashStreamCallback;
 use crate::storage::services::checkpoint::remote::RemoteCheckpointClient;
 use crate::storage::services::checkpoint::CheckpointWorktreeCapture;
@@ -1305,6 +1305,7 @@ async fn capture_checkpoint_before_tool_remote(
             let scan_id = uuid::Uuid::new_v4().to_string();
             let client = RemoteCheckpointClient::with_scan_id(on_remote_workspace_command, scan_id);
             let started = Instant::now();
+            emit_tool_phase(on_chunk, "preparing", timeout_ms);
             emit_stream_chunk(
                 on_chunk,
                 "stdout",
@@ -1363,22 +1364,14 @@ async fn capture_checkpoint_before_tool_remote(
     }
 }
 
-/// 远程（SSH）工具的 checkpoint after 捕获。`on_chunk` 可选：bash 分支的
-/// 流式回调已被执行器按值占用，传 None 仅失去提示（超时保护仍生效）。
+/// 远程（SSH）工具的 checkpoint after 捕获。
 async fn capture_checkpoint_after_tool_remote(
     capture: ToolCheckpointCapture,
     on_remote_workspace_command: &RemoteWorkspaceCallback,
-    on_chunk: Option<&BashStreamCallback>,
+    on_chunk: &BashStreamCallback,
 ) -> napi::Result<()> {
-    // 流式提示按界面语言本地化（bash 分支 on_chunk 被占用时走日志）。
     let locale = crate::i18n::app_locale().await;
-    let warn = |message: String| {
-        if let Some(chunk) = on_chunk {
-            emit_stream_chunk(chunk, "stdout", message);
-        } else {
-            eprintln!("{message}");
-        }
-    };
+    let warn = |message: String| emit_stream_chunk(on_chunk, "stdout", message);
     match capture {
         ToolCheckpointCapture::Files {
             checkpoint_ids,
@@ -1405,12 +1398,11 @@ async fn capture_checkpoint_after_tool_remote(
             let scan_id = uuid::Uuid::new_v4().to_string();
             let client = RemoteCheckpointClient::with_scan_id(on_remote_workspace_command, scan_id);
             let started = Instant::now();
-            if on_chunk.is_some() {
-                warn(crate::i18n::fill(
-                    locale.checkpoint_text(crate::i18n::CheckpointText::AfterStarted),
-                    &[],
-                ));
-            }
+            emit_tool_phase(on_chunk, "finalizing", timeout_ms);
+            warn(crate::i18n::fill(
+                locale.checkpoint_text(crate::i18n::CheckpointText::AfterStarted),
+                &[],
+            ));
             let recorded = tokio::time::timeout(
                 Duration::from_millis(timeout_ms),
                 crate::storage::services::checkpoint::remote::record_checkpoint_worktree_after_remote(
@@ -1495,11 +1487,6 @@ fn is_readonly_bash_command(command: &str) -> bool {
         return true;
     }
 
-    // 重定向到文件（> file / >> file）会修改工作区；排除 >/dev/null 与 >& 形式
-    if has_file_redirect(trimmed) {
-        return false;
-    }
-
     // `set -euo pipefail; cmd`、`set -x && cmd`、`set -o pipefail\ncmd`
     // 这类 Shell 状态前缀本身不修改工作区文件（非交互 SSH exec 不写
     // history），剥离后继续按只读规则分析剩余命令——避免仅因包含 `set`
@@ -1521,18 +1508,45 @@ fn is_readonly_bash_command(command: &str) -> bool {
     is_readonly_single_statement(trimmed)
 }
 
-/// 单条语句（不含语句分隔符）的只读判定。
+/// 单条语句（不含语句分隔符）的只读判定：管道的每一段都必须只读。
 fn is_readonly_single_statement(statement: &str) -> bool {
     let trimmed = statement.trim();
     if trimmed.is_empty() || trimmed.starts_with('#') {
         return true;
     }
-    if has_file_redirect(trimmed) {
+    let Some((command, _)) = strip_safe_redirects(trimmed, None, &[]) else {
         return false;
+    };
+    split_unquoted(&command, |bytes, index| usize::from(bytes[index] == b'|')).is_some_and(
+        |segments| {
+            segments
+                .iter()
+                .all(|segment| is_readonly_pipeline_segment(segment))
+        },
+    )
+}
+
+/// 管道中单段命令（已剥离重定向）的只读判定。
+fn is_readonly_pipeline_segment(segment: &str) -> bool {
+    let trimmed = segment.trim();
+    if trimmed.is_empty() {
+        return true;
     }
 
-    // 管道 / 命令替换 / 子 shell / 输入重定向无法静态判定读写性，保守保留。
-    if trimmed.contains(['|', '`', '<', '(', '{', ';', '&', '\n']) {
+    // 命令替换 / 子 shell / 残留重定向无法静态判定读写性，保守保留。
+    if trimmed.contains(['`', '<', '>', '(', '{', ';', '&', '\n']) {
+        return false;
+    }
+    // find 的删除 / 执行 / 写文件动作不是只读。
+    if trimmed.starts_with("find")
+        && [" -delete", " -exec", " -ok", " -fprint", " -fls"]
+            .iter()
+            .any(|action| trimmed.contains(action))
+    {
+        return false;
+    }
+    // 反斜杠在 PowerShell/CMD 中不转义，此时残留的 | 可能是真实管道。
+    if trimmed.contains('|') && trimmed.contains('\\') {
         return false;
     }
 
@@ -1563,6 +1577,8 @@ fn is_readonly_single_statement(statement: &str) -> bool {
         "wc",
         "sort",
         "uniq",
+        "cut",
+        "tr",
         "find",
         "which",
         "type",
@@ -1702,10 +1718,26 @@ fn tokenize_shell_tokens(statement: &str) -> Option<Vec<String>> {
 }
 
 /// 按语句分隔符（`;`、`&`、`&&`、`||`、换行）拆分 shell 命令，忽略引号内
-/// 分隔符；管道 `|` 不拆分（属语句内部结构）。引号不闭合返回 None。
+/// 分隔符与 `>&` 重定向；管道 `|` 不拆分（属语句内部结构）。引号不闭合返回 None。
 fn split_shell_statements(command: &str) -> Option<Vec<&str>> {
+    split_unquoted(command, |bytes, index| match bytes[index] {
+        b';' | b'\n' => 1,
+        b'&' if index > 0 && bytes[index - 1] == b'>' => 0,
+        b'&' if bytes.get(index + 1) == Some(&b'&') => 2,
+        b'&' => 1,
+        b'|' if bytes.get(index + 1) == Some(&b'|') => 2,
+        _ => 0,
+    })
+}
+
+/// 在引号外按分隔符拆分：`separator_len` 返回该位置分隔符的字节长度，0 表示
+/// 不是分隔符。引号不闭合返回 None。
+fn split_unquoted(
+    command: &str,
+    separator_len: impl Fn(&[u8], usize) -> usize,
+) -> Option<Vec<&str>> {
     let bytes = command.as_bytes();
-    let mut statements: Vec<&str> = Vec::new();
+    let mut parts: Vec<&str> = Vec::new();
     let mut start = 0usize;
     let mut i = 0usize;
     let mut in_single = false;
@@ -1732,34 +1764,104 @@ fn split_shell_statements(command: &str) -> Option<Vec<&str>> {
             b'\'' => in_single = true,
             b'"' => in_double = true,
             b'\\' => i += 1, // 跳过被转义的字符（含转义的换行/分号）
-            b';' | b'\n' => {
-                statements.push(&command[start..i]);
-                start = i + 1;
+            _ => {
+                let length = separator_len(bytes, i);
+                if length > 0 {
+                    parts.push(&command[start..i]);
+                    start = i + length;
+                    i += length - 1;
+                }
             }
-            b'&' => {
-                let sep_len = if bytes.get(i + 1) == Some(&b'&') {
-                    2
-                } else {
-                    1
-                };
-                statements.push(&command[start..i]);
-                start = i + sep_len;
-                i += sep_len - 1;
-            }
-            b'|' if bytes.get(i + 1) == Some(&b'|') => {
-                statements.push(&command[start..i]);
-                start = i + 2;
-                i += 1;
-            }
-            _ => {}
         }
         i += 1;
     }
     if in_single || in_double {
         return None;
     }
-    statements.push(&command[start..]);
-    Some(statements)
+    parts.push(&command[start..]);
+    Some(parts)
+}
+
+/// 剥离不影响工作区的输出重定向（`/dev/null`、fd 复制、工作区外的字面路径），
+/// 返回剩余命令与是否写了工作区外文件；目标在工作区内或无法静态确定时返回 None。
+fn strip_safe_redirects(
+    statement: &str,
+    cwd: Option<&[String]>,
+    workspace_segments: &[String],
+) -> Option<(String, bool)> {
+    let bytes = statement.as_bytes();
+    let mut command = String::with_capacity(statement.len());
+    let mut writes_outside = false;
+    let mut start = 0usize;
+    let mut i = 0usize;
+    let mut quote: Option<u8> = None;
+    while i < bytes.len() {
+        let c = bytes[i];
+        if let Some(open) = quote {
+            if c == b'\\' && open == b'"' {
+                i += 1;
+            } else if c == open {
+                quote = None;
+            }
+            i += 1;
+            continue;
+        }
+        match c {
+            b'\'' | b'"' => quote = Some(c),
+            b'\\' => i += 1,
+            b'>' => {
+                let head = &statement[start..i];
+                let without_fd = head.trim_end_matches(|ch: char| ch.is_ascii_digit());
+                let has_fd = without_fd.is_empty() || without_fd.ends_with(char::is_whitespace);
+                command.push_str(if has_fd { without_fd } else { head });
+
+                let mut target_start = i + 1;
+                if matches!(bytes.get(target_start), Some(b'>' | b'|')) {
+                    target_start += 1;
+                }
+                let duplicates_fd = bytes.get(target_start) == Some(&b'&');
+                if duplicates_fd {
+                    target_start += 1;
+                } else {
+                    while matches!(bytes.get(target_start), Some(b' ' | b'\t')) {
+                        target_start += 1;
+                    }
+                }
+                let target_end = statement[target_start..]
+                    .find(|ch: char| ch.is_whitespace() || "|;&<>()".contains(ch))
+                    .map_or(statement.len(), |offset| target_start + offset);
+                let target = &statement[target_start..target_end];
+                if target.is_empty() {
+                    return None;
+                }
+                if duplicates_fd {
+                    if target != "-" && !target.bytes().all(|byte| byte.is_ascii_digit()) {
+                        return None;
+                    }
+                } else if target != "/dev/null" {
+                    if target.contains(['\'', '"', '\\', '$', '`', '~', '*', '?', '[', '{']) {
+                        return None;
+                    }
+                    let base: &[String] = if target.starts_with('/') { &[] } else { cwd? };
+                    let segments = resolve_cd_target(base, target);
+                    if remote_path::remote_segments_start_with(&segments, workspace_segments) {
+                        return None;
+                    }
+                    writes_outside = true;
+                }
+                start = target_end;
+                i = target_end;
+                continue;
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    if quote.is_some() {
+        return None;
+    }
+    command.push_str(&statement[start..]);
+    Some((command, writes_outside))
 }
 
 /// 严格识别 sed 的纯打印形式（如 `sed -n '1,200p' file`）：脚本仅允许
@@ -1904,6 +2006,15 @@ fn command_targets_outside_workspace(
         }
         if is_readonly_single_statement(statement) {
             continue;
+        }
+        // 只读命令仅把输出重定向到工作区之外（如 `date > /tmp/x`）。
+        if let Some((bare, true)) =
+            strip_safe_redirects(statement, cwd.as_deref(), workspace_segments)
+        {
+            if is_readonly_single_statement(&bare) {
+                writes_outside = true;
+                continue;
+            }
         }
 
         // 可能写入的语句：按 cwd 位置与绝对路径证据判断写入位置。
@@ -2065,26 +2176,4 @@ fn strip_shell_state_prefix(command: &str) -> Option<&str> {
     }
     // 无分隔符：整条命令就是 set 语句，交由白名单匹配。
     None
-}
-
-/// 检测命令字符串中的文件重定向（`>` / `>>`），排除 `>/dev/null` 与 `>&` / `2>&1`。
-fn has_file_redirect(command: &str) -> bool {
-    let bytes = command.as_bytes();
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'>' {
-            let mut j = i + 1;
-            while j < bytes.len() && bytes[j] == b'>' {
-                j += 1;
-            }
-            let after = command[j..].trim_start();
-            if !after.starts_with("/dev/null") && !after.starts_with('&') {
-                return true;
-            }
-            i = j;
-        } else {
-            i += 1;
-        }
-    }
-    false
 }

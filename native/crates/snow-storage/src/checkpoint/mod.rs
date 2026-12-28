@@ -272,13 +272,14 @@ fn fingerprint_store(work_dir: &str, relative: &str, mtime_ms: u64, size: u64, o
     if cache.len() >= FINGERPRINT_CACHE_MAX_ENTRIES {
         cache.clear();
     }
-    cache
-        .entry(fingerprint_key(work_dir, relative))
-        .or_insert(FingerprintEntry {
+    cache.insert(
+        fingerprint_key(work_dir, relative),
+        FingerprintEntry {
             mtime_ms,
             size,
             object_id,
-        });
+        },
+    );
 }
 
 pub struct CheckpointWorktreeCapture {

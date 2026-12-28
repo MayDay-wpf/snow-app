@@ -244,7 +244,11 @@ pub(crate) async fn build_builtin_system_prompt(
 ) -> String {
     // Goal Mode / WorkFlow Mode: replace the built-in system prompt with the
     // mode-specific prompt that carries its own execution guidance.
-    let shell_type = resolve_default_shell(request.database_path);
+    let shell_type = if crate::mcp::servers::remote_workspace::is_ssh_path(working_directory) {
+        "ssh".to_string()
+    } else {
+        resolve_default_shell(request.database_path)
+    };
     let sub_agents_section = build_sub_agents_section(request.database_path, request.directory_id);
     // The final request list already includes project switches, sub-agent
     // whitelist and tool-less modes. Do not independently rediscover tools.
@@ -865,12 +869,8 @@ fn has_json_entries(raw: &str) -> bool {
 /// Read the user's configured default shell type from the terminal settings
 /// stored in the database. The shell type is derived from the configured
 /// `shellPath` (e.g. "powershell", "cmd", "gitbash", "wsl", "posix") or an
-/// empty string when unavailable.
-///
-/// The environment described in the system prompt must follow the terminal
-/// settings rather than the local OS: the working directory can be a remote
-/// SSH location, where commands actually execute in the configured (remote)
-/// shell instead of the machine running Snow App.
+/// empty string when unavailable. Only local workspaces use it; SSH workspaces
+/// run commands in the remote login shell.
 fn resolve_default_shell(database_path: &std::path::Path) -> String {
     let raw = match get_system_setting_value(database_path, "terminal_settings") {
         Ok(Some(value)) => value,

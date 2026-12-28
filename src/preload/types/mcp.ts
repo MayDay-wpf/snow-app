@@ -114,6 +114,7 @@ export type BashStreamChunk = {
     | "interactive_session"
     | "tool_execution"
     | "tool_execution_detachable"
+    | "tool_phase"
     | "imagegen";
   data: string;
 };

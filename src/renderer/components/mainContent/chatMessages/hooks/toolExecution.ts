@@ -16,8 +16,10 @@ import {
 } from "./hookOutcome";
 import {
   ToolWatchdogTimeoutError,
-  resolveToolWatchdogMs,
-  withToolWatchdog,
+  buildUnsettledBashResult,
+  parseToolPhase,
+  readBashWatchdogArgs,
+  runWithToolWatchdog,
 } from "./toolWatchdog";
 import {
   extractFileChangesFromTool,
@@ -380,7 +382,6 @@ export function createToolExecutor(
         }
       };
 
-      // 看门狗超时后中止后端仍在运行的执行（bash 进程 / SSH 通道），主循环不再等待。
       const findLiveToolCall = (toolCall: ToolCallInfo) =>
         ctx.sessionsRef.current?.[effectiveKey]?.messages
           ?.find((m) => m.id === currentAssistantMessageId)
@@ -389,26 +390,29 @@ export function createToolExecutor(
               tc.interactionId === toolCall.interactionId &&
               tc.name === toolCall.name,
           );
-      const abortTimedOutExecution = (toolCall: ToolCallInfo, err: unknown) => {
-        if (!(err instanceof ToolWatchdogTimeoutError)) {
-          return;
-        }
-        const executionId = findLiveToolCall(toolCall)?.toolExecutionId;
-        if (executionId) {
-          void window.snow
-            .abortToolExecution(executionId, "timeout")
-            .catch(() => undefined);
-        }
-      };
 
       const executionError = (call: ToolCallInfo, err: unknown): string => {
-        abortTimedOutExecution(call, err);
         const error = getErrorMessage(err);
         if (call.name !== "bash-terminal-execute")
           return JSON.stringify({ error });
         const live = findLiveToolCall(call);
         const stdout = live?.streamingStdout ?? "";
         const stderr = live?.streamingStderr ?? "";
+        if (err instanceof ToolWatchdogTimeoutError) {
+          const { command, timeoutMs, isInteractive } = readBashWatchdogArgs(
+            call.arguments,
+          );
+          return buildUnsettledBashResult({
+            reason: "timeout",
+            command,
+            timeoutMs,
+            interactive: isInteractive,
+            startedAt: live?.startedAt,
+            stdout,
+            stderr,
+            error,
+          });
+        }
         const partialOutput = [stdout, stderr].filter(Boolean).join("\n");
         return JSON.stringify({
           error,
@@ -468,6 +472,12 @@ export function createToolExecutor(
                       return { ...call, toolExecutionId: chunk.data };
                     if (chunk.stream === "tool_execution_detachable")
                       return { ...call, detachSupported: chunk.data === "1" };
+                    if (chunk.stream === "tool_phase")
+                      return {
+                        ...call,
+                        executionPhase:
+                          parseToolPhase(chunk.data) ?? call.executionPhase,
+                      };
                     if (chunk.stream === "stdout")
                       return {
                         ...call,
@@ -594,21 +604,24 @@ export function createToolExecutor(
             checkpointIds,
           );
         }
-        return withToolWatchdog(
-          window.snow.callMcpTool(
-            correctedCall.name,
-            preparedArgs,
-            sessionDirId,
-            checkpointIds,
-            checkpointIds.length > 0 ? workDir : undefined,
-            undefined,
-            buildToolChunkHandler(correctedCall),
-            correctedCall.interactionId,
-            undefined,
-            isPendingSessionKey(effectiveKey) ? undefined : effectiveKey,
-            modelRequestId,
-          ),
-          resolveToolWatchdogMs(correctedCall.name, preparedArgs),
+        return runWithToolWatchdog(
+          correctedCall.name,
+          preparedArgs,
+          buildToolChunkHandler(correctedCall),
+          (onChunk) =>
+            window.snow.callMcpTool(
+              correctedCall.name,
+              preparedArgs,
+              sessionDirId,
+              checkpointIds,
+              checkpointIds.length > 0 ? workDir : undefined,
+              undefined,
+              onChunk,
+              correctedCall.interactionId,
+              undefined,
+              isPendingSessionKey(effectiveKey) ? undefined : effectiveKey,
+              modelRequestId,
+            ),
         );
       };
 
@@ -765,18 +778,8 @@ export function createToolExecutor(
             );
             return decisions[0]?.status === "approved";
           },
-          execute: async (argumentsJson) => {
-            try {
-              return await executeCorrectedTool(
-                correctedCall,
-                argumentsJson,
-                workDir,
-              );
-            } catch (error) {
-              abortTimedOutExecution(correctedCall, error);
-              throw error;
-            }
-          },
+          execute: (argumentsJson) =>
+            executeCorrectedTool(correctedCall, argumentsJson, workDir),
           onUpdate: (correction) => {
             publishToolCorrection(
               correctedCall,
@@ -1126,28 +1129,28 @@ export function createToolExecutor(
                   checkpointIds,
                 );
               } else {
-                parallelResult = await withToolWatchdog(
-                  window.snow.callMcpTool(
-                    parallelToolCall.name,
-                    executionArgs,
-                    sessionDirId,
-                    checkpointIds,
-                    checkpointIds.length > 0 ? sessionDirPath : undefined,
-                    undefined,
-                    buildToolChunkHandler(parallelToolCall),
-                    parallelToolCall.interactionId,
-                    undefined,
-                    // 会话溯源（memory-manage 保存由 Rust 分发层注入会话 ID）：
-                    // PENDING 会话没有真实会话 id，传 undefined。
-                    isPendingSessionKey(effectiveKey)
-                      ? undefined
-                      : effectiveKey,
-                    modelRequestId,
-                  ),
-                  resolveToolWatchdogMs(
-                    parallelToolCall.name,
-                    parallelToolCall.arguments,
-                  ),
+                parallelResult = await runWithToolWatchdog(
+                  parallelToolCall.name,
+                  parallelToolCall.arguments,
+                  buildToolChunkHandler(parallelToolCall),
+                  (onChunk) =>
+                    window.snow.callMcpTool(
+                      parallelToolCall.name,
+                      executionArgs,
+                      sessionDirId,
+                      checkpointIds,
+                      checkpointIds.length > 0 ? sessionDirPath : undefined,
+                      undefined,
+                      onChunk,
+                      parallelToolCall.interactionId,
+                      undefined,
+                      // 会话溯源（memory-manage 保存由 Rust 分发层注入会话 ID）：
+                      // PENDING 会话没有真实会话 id，传 undefined。
+                      isPendingSessionKey(effectiveKey)
+                        ? undefined
+                        : effectiveKey,
+                      modelRequestId,
+                    ),
                 );
               }
             } catch (err) {
@@ -1845,25 +1848,28 @@ export function createToolExecutor(
                     checkpointIds,
                   );
                 } else if (result === undefined) {
-                  result = await withToolWatchdog(
-                    window.snow.callMcpTool(
-                      toolCall.name,
-                      toolArgs,
-                      sessionDirId,
-                      checkpointIds,
-                      checkpointIds.length > 0 ? sessionDirPath : undefined,
-                      sensitiveAuthorizationToken,
-                      buildToolChunkHandler(toolCall),
-                      toolCall.interactionId,
-                      undefined,
-                      // 会话溯源（memory-manage 保存由 Rust 分发层注入会话 ID）：
-                      // PENDING 会话没有真实会话 id，传 undefined。
-                      isPendingSessionKey(effectiveKey)
-                        ? undefined
-                        : effectiveKey,
-                      modelRequestId,
-                    ),
-                    resolveToolWatchdogMs(toolCall.name, toolArgs),
+                  result = await runWithToolWatchdog(
+                    toolCall.name,
+                    toolArgs,
+                    buildToolChunkHandler(toolCall),
+                    (onChunk) =>
+                      window.snow.callMcpTool(
+                        toolCall.name,
+                        toolArgs,
+                        sessionDirId,
+                        checkpointIds,
+                        checkpointIds.length > 0 ? sessionDirPath : undefined,
+                        sensitiveAuthorizationToken,
+                        onChunk,
+                        toolCall.interactionId,
+                        undefined,
+                        // 会话溯源（memory-manage 保存由 Rust 分发层注入会话 ID）：
+                        // PENDING 会话没有真实会话 id，传 undefined。
+                        isPendingSessionKey(effectiveKey)
+                          ? undefined
+                          : effectiveKey,
+                        modelRequestId,
+                      ),
                   );
                 }
 

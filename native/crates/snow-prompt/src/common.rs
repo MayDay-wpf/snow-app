@@ -258,7 +258,10 @@ fn is_wsl_unc_path(path: &str) -> bool {
 /// Build the platform-specific command requirements section based on the
 /// user's configured terminal shell type.
 ///
-/// Bash commands always execute in the shell resolved from the terminal
+/// SSH workspaces pass `"ssh"`: their commands run in the remote login shell and
+/// never touch the local terminal settings.
+///
+/// Local bash commands execute in the shell resolved from the terminal
 /// settings' `shellPath`; when unconfigured, the local OS default terminal is
 /// used instead (see `resolve_shell_and_args`). The guidance therefore follows
 /// `shell_type` when known, and falls back to the local OS otherwise —
@@ -266,6 +269,15 @@ fn is_wsl_unc_path(path: &str) -> bool {
 /// commands that fail in PowerShell/CMD.
 pub(crate) fn get_platform_section(shell_type: &str) -> String {
     let (env_label, shell_label, guidance) = match shell_type {
+        "ssh" => (
+            "Remote SSH host",
+            "Remote login shell (POSIX sh/bash)",
+            "- Terminal commands run on the REMOTE host over SSH, not on the local machine: the local OS and the Terminal settings shell do NOT apply, even if a tool description mentions PowerShell or CMD\n\
+             - Use: Linux/Unix commands (`rm`, `cp`, `mv`, `cat`, `ls`, `grep`, etc.)\n\
+             - Shell operators: `;`, `&&`, `||`, `|`\n\
+             - Path separator: `/` (forward slash)\n\
+             - No PowerShell cmdlets or CMD built-ins",
+        ),
         "cmd" => (
             "Windows",
             "CMD (cmd.exe)",

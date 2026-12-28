@@ -59,6 +59,7 @@ import {
   settleApiCancellation,
 } from "./modelResponseFailure";
 import { appendHookExecutionToMessage, runHook } from "./hookOutcome";
+import { parseToolPhase } from "./toolWatchdog";
 import {
   extractFileChangesFromTool,
   extractFileChangeCoverageFromTool,
@@ -999,7 +1000,8 @@ const createSubAgentRunLoop = (deps: SubAgentRunLoopDeps): SubAgentRunLoop => {
               if (
                 chunk.stream === "interactive_session" ||
                 chunk.stream === "tool_execution" ||
-                chunk.stream === "tool_execution_detachable"
+                chunk.stream === "tool_execution_detachable" ||
+                chunk.stream === "tool_phase"
               ) {
                 ctx.updateSessionMessages(subConvId, (currentMessages) =>
                   currentMessages.map((currentMessage) => {
@@ -1026,6 +1028,10 @@ const createSubAgentRunLoop = (deps: SubAgentRunLoopDeps): SubAgentRunLoop => {
                             chunk.stream === "tool_execution_detachable"
                               ? chunk.data === "1"
                               : currentToolCall.detachSupported,
+                          executionPhase:
+                            chunk.stream === "tool_phase"
+                              ? parseToolPhase(chunk.data)
+                              : currentToolCall.executionPhase,
                         }),
                       ),
                     };

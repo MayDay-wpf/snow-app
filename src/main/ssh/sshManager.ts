@@ -51,6 +51,7 @@ export type SshConnectParams = {
 
 export type SshOperationSideEffect = "none" | "possible";
 export type RemoteProcessTermination = "not_requested" | "unconfirmed";
+export type SshPartialOutput = { stdout: string; stderr: string };
 export type SshCleanupResult = {
   temporaryFile: {
     status: "failed";
@@ -64,6 +65,8 @@ export class SshOperationError extends Error {
   readonly sideEffect: SshOperationSideEffect;
   readonly remoteProcessTermination?: RemoteProcessTermination;
   readonly cleanup?: SshCleanupResult;
+  /** 命令超时 / 取消前已收到的输出。 */
+  readonly partialOutput?: SshPartialOutput;
 
   constructor(params: {
     code: string;
@@ -72,6 +75,7 @@ export class SshOperationError extends Error {
     sideEffect?: SshOperationSideEffect;
     remoteProcessTermination?: RemoteProcessTermination;
     cleanup?: SshCleanupResult;
+    partialOutput?: SshPartialOutput;
   }) {
     super(`[${params.code}] ${params.message}`);
     this.name = "SshOperationError";
@@ -80,6 +84,7 @@ export class SshOperationError extends Error {
     this.sideEffect = params.sideEffect ?? "none";
     this.remoteProcessTermination = params.remoteProcessTermination;
     this.cleanup = params.cleanup;
+    this.partialOutput = params.partialOutput;
   }
 }
 
@@ -885,6 +890,12 @@ export const executeSshCommand = (
     let settled = false;
     let streamRef: import("ssh2").ClientChannel | undefined;
     let timer: NodeJS.Timeout | undefined;
+    const stdout: Buffer[] = [];
+    const stderr: Buffer[] = [];
+    const readPartialOutput = (): SshPartialOutput => ({
+      stdout: Buffer.concat(stdout).toString("utf-8"),
+      stderr: Buffer.concat(stderr).toString("utf-8"),
+    });
 
     // Single-settlement state machine: exactly one of exec callback failure,
     // stream error, stream close, client error, client close, timeout or
@@ -936,6 +947,7 @@ export const executeSshCommand = (
             "Remote command cancelled; remote process termination is unconfirmed",
           sideEffect: "possible",
           remoteProcessTermination: "unconfirmed",
+          partialOutput: readPartialOutput(),
         }),
       );
     };
@@ -979,6 +991,7 @@ export const executeSshCommand = (
           message: `Remote command timed out after ${timeoutMs}ms; remote process termination is unconfirmed`,
           sideEffect: "possible",
           remoteProcessTermination: "unconfirmed",
+          partialOutput: readPartialOutput(),
         }),
       );
     }, timeoutMs);
@@ -1000,8 +1013,6 @@ export const executeSshCommand = (
         return;
       }
 
-      const stdout: Buffer[] = [];
-      const stderr: Buffer[] = [];
       stream.on("data", (chunk: Buffer) => {
         if (!settled) {
           stdout.push(chunk);

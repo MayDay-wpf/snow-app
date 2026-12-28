@@ -58,6 +58,7 @@ const normalizeChunk = (value: unknown): BashStreamChunk | null => {
       value.stream !== "interactive_session" &&
       value.stream !== "tool_execution" &&
       value.stream !== "tool_execution_detachable" &&
+      value.stream !== "tool_phase" &&
       value.stream !== "imagegen") ||
     typeof value.data !== "string"
   )

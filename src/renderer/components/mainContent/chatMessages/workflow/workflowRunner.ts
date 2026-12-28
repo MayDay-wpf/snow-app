@@ -66,6 +66,7 @@ import {
   type HookGateDeps,
 } from "../hooks/agentHookGates";
 import { buildHookDeniedResult } from "../hooks/hookOutcome";
+import { parseToolPhase } from "../hooks/toolWatchdog";
 import { SUB_AGENT_MAIN_TOOL_NAMES } from "../hooks/subAgentActivation";
 import { appendToolCorrectionNote } from "../hooks/toolCorrection";
 import {
@@ -2554,7 +2555,8 @@ export function createWorkflowRunner(
                   if (
                     chunk.stream === "interactive_session" ||
                     chunk.stream === "tool_execution" ||
-                    chunk.stream === "tool_execution_detachable"
+                    chunk.stream === "tool_execution_detachable" ||
+                    chunk.stream === "tool_phase"
                   ) {
                     updateAssistantToolCalls(
                       assistantMessageId,
@@ -2574,6 +2576,10 @@ export function createWorkflowRunner(
                           chunk.stream === "tool_execution_detachable"
                             ? chunk.data === "1"
                             : currentToolCall.detachSupported,
+                        executionPhase:
+                          chunk.stream === "tool_phase"
+                            ? parseToolPhase(chunk.data)
+                            : currentToolCall.executionPhase,
                       }),
                     );
                     return;

@@ -264,6 +264,16 @@ pub(crate) fn emit_stream_chunk(on_chunk: &BashStreamCallback, stream: &str, dat
     );
 }
 
+/// 上报执行阶段（preparing / executing / finalizing）及其时间预算：渲染层
+/// 看门狗按阶段重新计时，checkpoint 扫描不再占用命令自身的超时。
+pub(crate) fn emit_tool_phase(on_chunk: &BashStreamCallback, phase: &str, budget_ms: u64) {
+    emit_stream_chunk(
+        on_chunk,
+        "tool_phase",
+        json!({ "phase": phase, "budgetMs": budget_ms }).to_string(),
+    );
+}
+
 /// Strip ANSI escape sequences (CSI/SGR color codes, cursor movement,
 /// OSC hyperlinks, etc.) from terminal output. These codes are emitted
 /// by tools like `vite build` / `npm run build` when they detect a TTY

@@ -16,6 +16,12 @@ import {
 import { Tooltip } from "../../../common/Tooltip";
 import { useI18n } from "../../../../i18n";
 import { updateFirstMatchingToolCall } from "../utils/conversationHelpers";
+import {
+  DEFAULT_BASH_TIMEOUT_MS,
+  WATCHDOG_GRACE_MS,
+  WATCHDOG_SETTLE_GRACE_MS,
+  buildUnsettledBashResult,
+} from "../hooks/toolWatchdog";
 import type {
   ConversationContextValue,
   ToolCallInfo,
@@ -73,17 +79,9 @@ type ParsedBashResult =
   | { type: "raw"; text: string }
   | { type: "empty" };
 
-const DEFAULT_TIMEOUT_MS = 30000;
-
 /** 终止二次确认的自动收起时限：首次点击后若未在此时限内再次点击，确认态
  *  自动失效（命令不受影响），避免按钮长时间停留在「确认终止」状态被误点。 */
 const KILL_CONFIRM_TIMEOUT_MS = 4000;
-
-/** 后端自身超时先返回；渲染层看门狗只兜底后端完全无响应的情况。 */
-const WATCHDOG_GRACE_MS = 30_000;
-
-/** 中止请求未被后端接受（执行已结束）时，等待真实结果回填的宽限时间。 */
-const LOCAL_SETTLE_GRACE_MS = 5_000;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -369,18 +367,23 @@ export const BashToolCall = ({
 
   const isRunning = toolCall.status === "running";
   const [cmdCopied, setCmdCopied] = useState(false);
-  const timeoutMs = parsedArgs?.timeout ?? DEFAULT_TIMEOUT_MS;
+  const timeoutMs = parsedArgs?.timeout ?? DEFAULT_BASH_TIMEOUT_MS;
   const startedAt = toolCall.startedAt;
+  const executionPhase = toolCall.executionPhase;
   const isInteractive = parsedArgs?.isInteractive === true;
   const interactiveSessionId = toolCall.interactiveSessionId;
   const toolExecutionId = toolCall.toolExecutionId;
   const canSendInput =
     isInteractive && isRunning && Boolean(interactiveSessionId);
 
+  // 命令已结束、仅剩收尾快照：没有可终止或移交的进程。
+  const isFinalizing = executionPhase?.phase === "finalizing";
+
   // 前台命令移入后台：后端只在一次性前台进程上声明该能力（常驻会话与
   // SSH 通道无法交出进程）。交互式命令没有 stdin 交接语义，同样不允许。
   const canDetach =
     isRunning &&
+    !isFinalizing &&
     Boolean(toolExecutionId) &&
     toolCall.detachSupported === true &&
     !isInteractive;
@@ -420,38 +423,56 @@ export const BashToolCall = ({
   // Interactive commands have no meaningful countdown, so we skip it.
   // Detached commands ignore the timeout entirely (the call returns
   // immediately), so a countdown would be misleading — skip it too.
+  // Only the executing phase counts down: checkpoint scans before and after
+  // the command do not consume its timeout.
   const [remainingMs, setRemainingMs] = useState<number | null>(null);
+  const executingSince =
+    executionPhase?.phase === "executing" ? executionPhase.startedAt : null;
   useEffect(() => {
-    if (!isRunning || !startedAt || isInteractive || parsedArgs?.detach) {
+    if (
+      !isRunning ||
+      executingSince === null ||
+      isInteractive ||
+      parsedArgs?.detach
+    ) {
       setRemainingMs(null);
       return;
     }
     const update = () => {
-      const elapsed = Date.now() - startedAt;
+      const elapsed = Date.now() - executingSince;
       setRemainingMs(Math.max(0, timeoutMs - elapsed));
     };
     update();
     const interval = setInterval(update, 200);
     return () => clearInterval(interval);
-  }, [isRunning, startedAt, timeoutMs, isInteractive, parsedArgs?.detach]);
+  }, [isRunning, executingSince, timeoutMs, isInteractive, parsedArgs?.detach]);
 
   const countdownSeconds =
     remainingMs !== null ? Math.ceil(remainingMs / 1000) : null;
 
-  // 看门狗触发点：后端超时（timeoutMs）之后再过宽限期才兜底中止，
-  // 避免渲染层计时早于后端超时把已完成的命令误判为超时。
+  // 看门狗触发点与主循环一致：当前阶段预算（未上报阶段时为命令超时）之后
+  // 再过宽限期才兜底中止，避免把已完成的命令误判为超时。
   const [watchdogDue, setWatchdogDue] = useState(false);
+  const watchdogDeadline = executionPhase
+    ? executionPhase.startedAt + executionPhase.budgetMs + WATCHDOG_GRACE_MS
+    : startedAt
+      ? startedAt + timeoutMs + WATCHDOG_GRACE_MS
+      : null;
   useEffect(() => {
-    if (!isRunning || !startedAt || isInteractive || parsedArgs?.detach) {
+    if (
+      !isRunning ||
+      watchdogDeadline === null ||
+      isInteractive ||
+      parsedArgs?.detach
+    ) {
       setWatchdogDue(false);
       return;
     }
-    const deadline = startedAt + timeoutMs + WATCHDOG_GRACE_MS;
-    const update = () => setWatchdogDue(Date.now() >= deadline);
+    const update = () => setWatchdogDue(Date.now() >= watchdogDeadline);
     update();
     const interval = setInterval(update, 200);
     return () => clearInterval(interval);
-  }, [isRunning, startedAt, timeoutMs, isInteractive, parsedArgs?.detach]);
+  }, [isRunning, watchdogDeadline, isInteractive, parsedArgs?.detach]);
 
   // Interactive input state
   const [inputValue, setInputValue] = useState("");
@@ -552,13 +573,14 @@ export const BashToolCall = ({
       document.removeEventListener("mousedown", handlePointerDown, true);
   }, [isKillConfirmArmed]);
 
+  // 调用结束或后端进入新阶段（说明仍有响应）时，撤销待执行的本地收口。
   const localSettleTimerRef = useRef<number | null>(null);
   useEffect(() => {
-    if (!isRunning && localSettleTimerRef.current !== null) {
+    if (localSettleTimerRef.current !== null) {
       window.clearTimeout(localSettleTimerRef.current);
       localSettleTimerRef.current = null;
     }
-  }, [isRunning]);
+  }, [isRunning, executionPhase]);
   useEffect(
     () => () => {
       if (localSettleTimerRef.current !== null) {
@@ -592,22 +614,14 @@ export const BashToolCall = ({
                   (currentToolCall) => ({
                     ...currentToolCall,
                     status: "completed" as const,
-                    result: JSON.stringify({
-                      status: reason === "timeout" ? "timed_out" : "cancelled",
-                      reason:
-                        reason === "timeout" ? "watchdog_timeout" : "user",
-                      error:
-                        reason === "timeout"
-                          ? `Command timed out after ${timeoutMs}ms: ${command}`
-                          : `Command was stopped by the user: ${command}`,
-                      stdout: currentToolCall.streamingStdout ?? "",
-                      stderr: currentToolCall.streamingStderr ?? "",
-                      exitCode: null,
+                    result: buildUnsettledBashResult({
+                      reason,
                       command,
-                      interactive: isInteractive,
-                      elapsedMs: startedAt ? Date.now() - startedAt : undefined,
                       timeoutMs,
-                      outputComplete: false,
+                      interactive: isInteractive,
+                      startedAt,
+                      stdout: currentToolCall.streamingStdout,
+                      stderr: currentToolCall.streamingStderr,
                     }),
                   }),
                 ),
@@ -637,7 +651,7 @@ export const BashToolCall = ({
       localSettleTimerRef.current = window.setTimeout(() => {
         localSettleTimerRef.current = null;
         settleToolExecutionLocally(reason);
-      }, LOCAL_SETTLE_GRACE_MS);
+      }, WATCHDOG_SETTLE_GRACE_MS);
     },
     [settleToolExecutionLocally],
   );
@@ -966,7 +980,7 @@ export const BashToolCall = ({
               </button>
             </Tooltip>
           ) : null}
-          {isRunning && toolExecutionId ? (
+          {isRunning && toolExecutionId && !isFinalizing ? (
             <Tooltip
               placement="top"
               // 确认态由点击驱动（受控显示）；未进入确认态时回退到组件内部

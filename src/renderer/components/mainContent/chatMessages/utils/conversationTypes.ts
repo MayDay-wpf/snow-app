@@ -210,6 +210,14 @@ export type ToolCallInfo = {
   /** 后端声明这条执行支持在运行中切换到后台任务（一次性前台进程）。
    *  常驻会话与远程通道不发该标记，卡片不显示「移入后台」。 */
   detachSupported?: boolean;
+  /** 后端上报的当前执行阶段：倒计时与看门狗都按阶段起点计时。 */
+  executionPhase?: ToolExecutionPhase;
+};
+
+export type ToolExecutionPhase = {
+  phase: "preparing" | "executing" | "finalizing";
+  startedAt: number;
+  budgetMs: number;
 };
 
 export type ChatConversationMessage = {

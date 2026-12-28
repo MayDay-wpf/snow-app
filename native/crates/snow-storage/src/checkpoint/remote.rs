@@ -116,6 +116,10 @@ struct RemoteRestoreResult {
 /// 批量 stat 每次命令的路径上限。
 const STAT_BATCH_MAX_PATHS: usize = 512;
 
+/// before 快照单批入库的文件数与字节上限。
+const STORE_BATCH_MAX_FILES: usize = 500;
+const STORE_BATCH_MAX_BYTES: u64 = 32 * 1024 * 1024;
+
 /// SSH 工作区 checkpoint 的远程文件访问客户端。每个方法发起一次
 /// checkpoint-* 远程命令并等待 Electron 侧 SFTP 完成。持有 callback
 /// 的借用（napi ThreadsafeFunction 不支持 Clone）。
@@ -1048,7 +1052,7 @@ where
 }
 
 /// 远程版 before 捕获：一次 list-tree 拿到全树 stat，未变化文件命中指纹
-/// 缓存（mtime+size）零内容 IO；未命中文件由远程一次性批量计算哈希并写入
+/// 缓存（mtime+size）零内容 IO；未命中文件由远程分批计算哈希并写入
 /// 远程对象库（内容不经网络传输），回写指纹缓存。
 pub async fn capture_checkpoint_worktree_before_remote(
     client: &RemoteCheckpointClient<'_>,
@@ -1136,33 +1140,46 @@ pub async fn capture_checkpoint_worktree_before_remote(
         ));
     }
 
-    let store_paths: Vec<String> = pending_stores
-        .iter()
-        .map(|(_, absolute, _, _)| absolute.clone())
-        .collect();
-    let mut hashes = client.hash_files(&store_paths, true).await?;
-    for (relative, absolute, mtime_ms, size) in pending_stores {
-        let state = match hashes.remove(&absolute) {
-            Some(RemoteHashResult::File(object_id)) => {
-                fingerprint_store(&work_dir, &relative, mtime_ms, size, object_id.clone());
-                PendingFileState {
-                    object_id: Some(object_id),
-                    skipped: false,
+    // 分批入库并逐批写指纹缓存：扫描超时被中止后，下次只需处理剩余文件。
+    let mut remaining = pending_stores.into_iter().peekable();
+    while remaining.peek().is_some() {
+        let mut batch: Vec<(String, String, u64, u64)> = Vec::new();
+        let mut batch_bytes = 0u64;
+        while batch.len() < STORE_BATCH_MAX_FILES && batch_bytes < STORE_BATCH_MAX_BYTES {
+            let Some(item) = remaining.next() else {
+                break;
+            };
+            batch_bytes = batch_bytes.saturating_add(item.3);
+            batch.push(item);
+        }
+        let store_paths: Vec<String> = batch
+            .iter()
+            .map(|(_, absolute, _, _)| absolute.clone())
+            .collect();
+        let mut hashes = client.hash_files(&store_paths, true).await?;
+        for (relative, absolute, mtime_ms, size) in batch {
+            let state = match hashes.remove(&absolute) {
+                Some(RemoteHashResult::File(object_id)) => {
+                    fingerprint_store(&work_dir, &relative, mtime_ms, size, object_id.clone());
+                    PendingFileState {
+                        object_id: Some(object_id),
+                        skipped: false,
+                        mtime_ms,
+                        size,
+                    }
+                }
+                // 扫描后被删除：不记录状态（与旧版一致，保留在 before_paths）。
+                Some(RemoteHashResult::Missing) => continue,
+                // 无法入库：命令前内容不可恢复，after 阶段跳过该文件。
+                _ => PendingFileState {
+                    object_id: None,
+                    skipped: true,
                     mtime_ms,
                     size,
-                }
-            }
-            // 扫描后被删除：不记录状态（与旧版一致，保留在 before_paths）。
-            Some(RemoteHashResult::Missing) => continue,
-            // 无法入库：命令前内容不可恢复，after 阶段跳过该文件。
-            _ => PendingFileState {
-                object_id: None,
-                skipped: true,
-                mtime_ms,
-                size,
-            },
-        };
-        before_states.insert(relative, state);
+                },
+            };
+            before_states.insert(relative, state);
+        }
     }
 
     Ok(Some(CheckpointWorktreeCapture {

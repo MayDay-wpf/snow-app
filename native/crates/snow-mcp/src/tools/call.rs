@@ -32,6 +32,9 @@ use super::worktree_execution::{
     force_worktree_execution_args, is_builtin_mcp_tool, load_conversation_worktree_binding,
 };
 
+/// 命令结束后收尾（变更追踪、本地 after 快照）的看门狗预算。
+const TOOL_FINALIZE_BUDGET_MS: u64 = 30_000;
+
 /// Register a cancellation token for a remote (SSH) tool execution and emit
 /// its id as a `tool_execution` stream chunk so the frontend can abort the
 /// pending Electron-side command (per-tool stop button / session stop).
@@ -524,6 +527,7 @@ pub async fn call_mcp_tool(
     let returns_plain_text = tool_full_name == "skills-skill-execute";
     let masking_tool_name = tool_full_name.clone();
     let result = if tool_full_name == "bash-terminal-execute" {
+        let on_chunk = std::sync::Arc::new(on_chunk);
         let tracking =
             super::file_tracking::TerminalTracking::begin(&args, uses_remote_workspace).await;
         let terminal_result = BashService::new()
@@ -531,20 +535,20 @@ pub async fn call_mcp_tool(
                 &args,
                 project_id.as_deref(),
                 sensitive_authorization_token.as_deref(),
-                on_chunk,
+                std::sync::Arc::clone(&on_chunk),
                 &on_remote_workspace_command,
             )
             .await;
+        emit_tool_phase(&on_chunk, "finalizing", TOOL_FINALIZE_BUDGET_MS);
         // Even nonzero, timeout and N-API errors get an after scan. Collection
         // failures never replace the executor's output/status/security error.
         let mut file_tracking = tracking.finish().await;
         if let ToolCheckpointCapture::Worktree(Some(capture)) = checkpoint_capture {
             let after_result = if uses_remote_workspace {
-                // on_chunk 已被流式执行器占用，after 阶段不发提示
                 capture_checkpoint_after_tool_remote(
                     ToolCheckpointCapture::Worktree(Some(capture)),
                     &on_remote_workspace_command,
-                    None,
+                    &on_chunk,
                 )
                 .await
             } else {
@@ -649,7 +653,7 @@ pub async fn call_mcp_tool(
         capture_checkpoint_after_tool_remote(
             checkpoint_capture,
             &on_remote_workspace_command,
-            Some(&on_chunk),
+            &on_chunk,
         )
         .await?;
         fs_result.tool_feedback(is_sub_agent_call)?

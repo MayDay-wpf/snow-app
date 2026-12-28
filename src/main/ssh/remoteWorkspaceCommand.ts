@@ -1965,23 +1965,28 @@ const executeBashCommand = async (
         };
       } catch (error) {
         if (
-          isSshOperationError(error) &&
-          error.code === "SSH_COMMAND_TIMED_OUT"
+          !isSshOperationError(error) ||
+          (error.code !== "SSH_COMMAND_TIMED_OUT" &&
+            error.code !== "SSH_COMMAND_CANCELLED")
         ) {
-          return {
-            status: "timed_out",
-            reason: "timeout",
-            error: `Command timed out after ${timeout}ms: ${command}`,
-            stdout: "",
-            stderr: "",
-            exitCode: null,
-            command,
-            executedAt,
-            timeoutMs: timeout,
-            outputComplete: false,
-          };
+          throw error;
         }
-        throw error;
+        const timedOut = error.code === "SSH_COMMAND_TIMED_OUT";
+        return {
+          status: timedOut ? "timed_out" : "cancelled",
+          reason: timedOut ? "timeout" : "user",
+          error: timedOut
+            ? `Command timed out after ${timeout}ms: ${command}`
+            : `Command was stopped by the user: ${command}`,
+          stdout: error.partialOutput?.stdout ?? "",
+          stderr: error.partialOutput?.stderr ?? "",
+          exitCode: null,
+          command,
+          executedAt,
+          timeoutMs: timeout,
+          outputComplete: false,
+          remoteProcessTermination: error.remoteProcessTermination,
+        };
       }
     },
     { signal },
@@ -2081,14 +2086,15 @@ const CHECKPOINT_GITIGNORE_DUMP_EXEC =
 // 内容：一次网络往返完成原本每目录一次 SFTP readdir 的遍历。
 // gnu 变体用 find -printf（NUL 分隔，文件名换行安全，mtime 纳秒级）；
 // bsd 变体（macOS 等）用 stat -f，换行分隔且 mtime 为整秒。
+// LC_ALL=C 固定错误文案，供 CHECKPOINT_FIND_DENIED_PATTERN 识别。
 const buildCheckpointTreeFindCommand = (
   remotePath: string,
   variant: "gnu" | "bsd",
 ): string => {
   const listFiles =
     variant === "gnu"
-      ? `find . ${CHECKPOINT_SKIP_DIR_PRUNE} -o \\( -type f -printf '%T@\\t%s\\t%P\\0' \\)`
-      : `find . ${CHECKPOINT_SKIP_DIR_PRUNE} -o \\( -type f -exec stat -f '%m\\t%z\\t%N' {} + \\)`;
+      ? `env LC_ALL=C find . -ignore_readdir_race ${CHECKPOINT_SKIP_DIR_PRUNE} -o \\( -type f -printf '%T@\\t%s\\t%P\\0' \\)`
+      : `env LC_ALL=C find . ${CHECKPOINT_SKIP_DIR_PRUNE} -o \\( -type f -exec stat -f '%m\\t%z\\t%N' {} + \\)`;
   return [
     `cd -- ${quoteRemoteShellPath(remotePath)}`,
     `&& ${listFiles}`,
@@ -2096,6 +2102,8 @@ const buildCheckpointTreeFindCommand = (
     `&& find . ${CHECKPOINT_SKIP_DIR_PRUNE} -o \\( -type f -name .gitignore ${CHECKPOINT_GITIGNORE_DUMP_EXEC} \\)`,
   ].join(" ");
 };
+
+const CHECKPOINT_FIND_DENIED_PATTERN = /^find: .*Permission denied/m;
 
 const stripDotSlash = (path: string): string =>
   path.startsWith("./") ? path.slice(2) : path;
@@ -2277,6 +2285,17 @@ const executeCheckpointListTree = async (
           // 连接级失败（断开/取消）直接上抛：回退变体共用同一传输层。
           if (isSshOperationError(error)) {
             throw error;
+          }
+          // 存在无权限目录时树不完整，SFTP 遍历同样会失败：直接报错，
+          // 避免空耗整个扫描预算。
+          const denied =
+            error instanceof Error
+              ? CHECKPOINT_FIND_DENIED_PATTERN.exec(error.message)
+              : null;
+          if (denied) {
+            throw new Error(
+              `Remote workspace is not fully readable: ${denied[0]}`,
+            );
           }
         }
       }
