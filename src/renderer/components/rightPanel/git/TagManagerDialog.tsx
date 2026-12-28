@@ -1,4 +1,11 @@
-import { Loader2, Tag, Trash2, X } from "lucide-react";
+import {
+  ArrowDownWideNarrow,
+  ArrowUpNarrowWide,
+  Loader2,
+  Tag,
+  Trash2,
+  X,
+} from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type {
@@ -70,6 +77,7 @@ export function TagManagerDialog({
   const [confirmTarget, setConfirmTarget] = useState<TagDeleteTarget | null>(
     null,
   );
+  const [sortDesc, setSortDesc] = useState(false);
 
   const pendingRef = useRef(pending);
   pendingRef.current = pending;
@@ -129,6 +137,7 @@ export function TagManagerDialog({
     setMessage("");
     setPending(null);
     setConfirmTarget(null);
+    setSortDesc(false);
     dialogRef.current?.focus();
     void load();
     return () => {
@@ -262,6 +271,7 @@ export function TagManagerDialog({
     label: remote.name,
   }));
   const shownError = error ?? loadError;
+  const orderedTags = sortDesc ? [...tags].reverse() : tags;
   const closeLabel = t("common.close", { defaultValue: "关闭" });
   const remoteLabel = t("git.tagRemoteLabel", { defaultValue: "远端" });
   const noRemoteLabel = t("git.tagNoRemotes", { defaultValue: "未配置远端" });
@@ -376,9 +386,38 @@ export function TagManagerDialog({
           ) : null}
 
           <div className="git-tag-toolbar">
-            <span className="git-tag-list-title">
-              {t("git.tagListTitle", { defaultValue: "标签列表" })}
-            </span>
+            <div className="git-tag-list-head">
+              <span className="git-tag-list-title">
+                {t("git.tagListTitle", { defaultValue: "标签列表" })}
+              </span>
+              <button
+                type="button"
+                className="git-tag-sort-btn"
+                aria-label={t("git.tagSortToggle", {
+                  defaultValue: "切换排序",
+                })}
+                title={
+                  sortDesc
+                    ? t("git.tagSortDesc", { defaultValue: "倒序" })
+                    : t("git.tagSortAsc", { defaultValue: "顺序" })
+                }
+                onClick={() => setSortDesc((prev) => !prev)}
+              >
+                {sortDesc ? (
+                  <ArrowDownWideNarrow
+                    size={14}
+                    strokeWidth={1.8}
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <ArrowUpNarrowWide
+                    size={14}
+                    strokeWidth={1.8}
+                    aria-hidden="true"
+                  />
+                )}
+              </button>
+            </div>
             <div className="git-tag-remote">
               <span className="git-tag-remote-label">{remoteLabel}</span>
               {remotes.length > 0 ? (
@@ -409,7 +448,7 @@ export function TagManagerDialog({
             </div>
           ) : (
             <ul className="git-tag-list">
-              {tags.map((tag) => {
+              {orderedTags.map((tag) => {
                 const date = formatShortDate(tag.date);
                 const remoteDisabled = busy || !selectedRemote;
                 return (

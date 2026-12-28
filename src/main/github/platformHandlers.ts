@@ -4,6 +4,8 @@ import type {
   GitCiStatus,
   GitPrCreateInput,
   GitPrCreateResult,
+  GitPrForBranchResult,
+  GitPrListResult,
   GitPullRequestInfo,
   GitRemoteInfo,
   GitStageResult,
@@ -12,7 +14,7 @@ import { remoteGetRemotes } from "../ssh/remoteGit";
 import {
   githubFetch,
   parseRemote,
-  readGithubToken,
+  resolveGithubToken,
   type ParsedRemote,
   type PlatformFetchResult,
 } from "./githubApi";
@@ -86,7 +88,7 @@ const resolveRepoRemote = async (
 };
 
 /** 按 provider 读取对应 token 并调用平台 API。 */
-const platformRequest = <T>(
+const platformRequest = async <T>(
   remote: ParsedRemote,
   path: string,
   init?: { method?: string; body?: unknown },
@@ -95,7 +97,7 @@ const platformRequest = <T>(
     return githubFetch<T>(path, {
       method: init?.method,
       body: init?.body,
-      token: readGithubToken(),
+      token: await resolveGithubToken(),
     });
   }
   return gitlabFetch<T>(path, {
@@ -104,6 +106,29 @@ const platformRequest = <T>(
     token: readGitlabToken(),
     host: remote.host,
   });
+};
+
+/**
+ * 把平台 API 的失败响应转成可读消息。
+ * 404 对私有仓库意味着「无令牌或令牌无权访问」，直接透出 "Not Found" 无法定位问题。
+ */
+const describePlatformFailure = (
+  remote: ParsedRemote,
+  result: PlatformFetchResult<unknown>,
+  fallback: string,
+): string => {
+  const repoLabel = `${remote.owner}/${remote.repo}`;
+  if (result.status === 404) {
+    return remote.provider === "github"
+      ? `GitHub 仓库 ${repoLabel} 不存在或无权访问（HTTP 404）。私有仓库请先执行 gh auth login，或设置 GITHUB_TOKEN / GH_TOKEN 环境变量。`
+      : `GitLab 项目 ${repoLabel} 不存在或无权访问（HTTP 404）。私有项目请设置 GITLAB_TOKEN 环境变量。`;
+  }
+  if (result.status === 401) {
+    return remote.provider === "github"
+      ? "GitHub 认证失败（HTTP 401）：令牌无效或已过期，请重新执行 gh auth login 或更新 GITHUB_TOKEN / GH_TOKEN。"
+      : "GitLab 认证失败（HTTP 401）：令牌无效或已过期，请更新 GITLAB_TOKEN。";
+  }
+  return result.message || fallback;
 };
 
 const mapGithubPull = (item: unknown): GitPullRequestInfo | null => {
@@ -147,38 +172,51 @@ const mapGitlabMergeRequest = (item: unknown): GitPullRequestInfo | null => {
 const fetchPullRequests = async (
   remote: ParsedRemote,
   state: "open" | "closed" | "all",
-): Promise<GitPullRequestInfo[]> => {
+): Promise<GitPrListResult> => {
   const path =
     remote.provider === "github"
       ? `/repos/${encodeURIComponent(remote.owner)}/${encodeURIComponent(remote.repo)}/pulls?state=${state}&per_page=${PR_LIST_PER_PAGE}`
       : `/projects/${remote.path}/merge_requests?state=${GITLAB_STATE_BY_STATE[state]}&per_page=${PR_LIST_PER_PAGE}`;
   const result = await platformRequest<unknown>(remote, path);
   if (result.status < 200 || result.status >= 300) {
-    throw new Error(
-      result.message || `Failed to load pull requests (HTTP ${result.status})`,
-    );
+    return {
+      items: [],
+      error: describePlatformFailure(
+        remote,
+        result,
+        `Failed to load pull requests (HTTP ${result.status})`,
+      ),
+    };
   }
   const items = Array.isArray(result.data) ? result.data : [];
   const mapper =
     remote.provider === "github" ? mapGithubPull : mapGitlabMergeRequest;
-  return items
-    .map(mapper)
-    .filter((item): item is GitPullRequestInfo => item !== null);
+  return {
+    items: items
+      .map(mapper)
+      .filter((item): item is GitPullRequestInfo => item !== null),
+    error: null,
+  };
 };
 
 const fetchPullRequestForBranch = async (
   remote: ParsedRemote,
   branch: string,
-): Promise<GitPullRequestInfo | null> => {
+): Promise<GitPrForBranchResult> => {
   const path =
     remote.provider === "github"
       ? `/repos/${encodeURIComponent(remote.owner)}/${encodeURIComponent(remote.repo)}/pulls?head=${encodeURIComponent(`${remote.owner}:${branch}`)}&state=all&per_page=${PR_FOR_BRANCH_PER_PAGE}`
       : `/projects/${remote.path}/merge_requests?source_branch=${encodeURIComponent(branch)}&state=opened&per_page=${PR_FOR_BRANCH_PER_PAGE}`;
   const result = await platformRequest<unknown>(remote, path);
   if (result.status < 200 || result.status >= 300) {
-    throw new Error(
-      result.message || `Failed to load pull request (HTTP ${result.status})`,
-    );
+    return {
+      pr: null,
+      error: describePlatformFailure(
+        remote,
+        result,
+        `Failed to load pull request (HTTP ${result.status})`,
+      ),
+    };
   }
   const items = Array.isArray(result.data) ? result.data : [];
   const mapper =
@@ -186,11 +224,14 @@ const fetchPullRequestForBranch = async (
   const list = items
     .map(mapper)
     .filter((item): item is GitPullRequestInfo => item !== null);
-  if (list.length === 0) return null;
+  if (list.length === 0) return { pr: null, error: null };
   if (remote.provider === "github") {
-    return list.find((item) => item.state === "open") ?? list[0];
+    return {
+      pr: list.find((item) => item.state === "open") ?? list[0],
+      error: null,
+    };
   }
-  return list[0];
+  return { pr: list[0], error: null };
 };
 
 const parsePrCreateInput = (input: unknown): GitPrCreateInput => {
@@ -260,9 +301,11 @@ const createPullRequest = async (
     }
     return {
       success: false,
-      message:
-        result.message ||
+      message: describePlatformFailure(
+        remote,
+        result,
         `Failed to create pull request (HTTP ${result.status})`,
+      ),
       url: null,
       number: null,
     };
@@ -303,9 +346,11 @@ const createPullRequest = async (
   }
   return {
     success: false,
-    message:
-      result.message ||
+    message: describePlatformFailure(
+      remote,
+      result,
       `Failed to create merge request (HTTP ${result.status})`,
+    ),
     url: null,
     number: null,
   };
@@ -334,9 +379,11 @@ const mergePullRequest = async (
     }
     return {
       success: false,
-      message:
-        result.message ||
+      message: describePlatformFailure(
+        remote,
+        result,
         `Failed to merge pull request (HTTP ${result.status})`,
+      ),
     };
   }
 
@@ -359,8 +406,11 @@ const mergePullRequest = async (
   }
   return {
     success: false,
-    message:
-      result.message || `Failed to merge merge request (HTTP ${result.status})`,
+    message: describePlatformFailure(
+      remote,
+      result,
+      `Failed to merge merge request (HTTP ${result.status})`,
+    ),
   };
 };
 
@@ -442,8 +492,11 @@ const fetchCommitCiStatus = async (
   if (result.status < 200 || result.status >= 300) {
     return {
       state: "error",
-      description:
-        result.message || `Failed to load CI status (HTTP ${result.status})`,
+      description: describePlatformFailure(
+        remote,
+        result,
+        `Failed to load CI status (HTTP ${result.status})`,
+      ),
       url: null,
     };
   }
@@ -528,7 +581,11 @@ const buildCiStatuses = async (
 export function registerPlatformGitHandlers(native: NativeBridge): void {
   ipcMain.handle(
     "git:pr-list",
-    async (_event, repoPath: unknown, state?: unknown) => {
+    async (
+      _event,
+      repoPath: unknown,
+      state?: unknown,
+    ): Promise<GitPrListResult> => {
       const path = requireRepoPath(repoPath);
       let normalizedState: "open" | "closed" | "all" = "open";
       if (state !== undefined && state !== null) {
@@ -538,20 +595,24 @@ export function registerPlatformGitHandlers(native: NativeBridge): void {
         normalizedState = state;
       }
       const remote = await resolveRepoRemote(native, path);
-      if (!remote) return [];
+      if (!remote) return { items: [], error: null };
       return fetchPullRequests(remote, normalizedState);
     },
   );
 
   ipcMain.handle(
     "git:pr-for-branch",
-    async (_event, repoPath: unknown, branch: unknown) => {
+    async (
+      _event,
+      repoPath: unknown,
+      branch: unknown,
+    ): Promise<GitPrForBranchResult> => {
       const path = requireRepoPath(repoPath);
       if (typeof branch !== "string" || !branch.trim()) {
         throw new Error("Branch name is required");
       }
       const remote = await resolveRepoRemote(native, path);
-      if (!remote) return null;
+      if (!remote) return { pr: null, error: null };
       return fetchPullRequestForBranch(remote, branch.trim());
     },
   );

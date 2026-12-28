@@ -109,8 +109,9 @@ export function PrPanelDialog({
     const requests: Promise<void>[] = [
       window.snow
         .gitPrList(repoPath, "open")
-        .then((items) => {
-          if (mountedRef.current) setList(items);
+        .then((result) => {
+          if (mountedRef.current) setList(result.items);
+          if (result.error) errors.push(result.error);
         })
         .catch((err: unknown) => {
           if (mountedRef.current) setList([]);
@@ -118,8 +119,9 @@ export function PrPanelDialog({
         }),
       window.snow
         .gitPrForBranch(repoPath, branch)
-        .then((pr) => {
-          if (mountedRef.current) setCurrentPr(pr);
+        .then((result) => {
+          if (mountedRef.current) setCurrentPr(result.pr);
+          if (result.error) errors.push(result.error);
         })
         .catch((err: unknown) => {
           if (mountedRef.current) setCurrentPr(null);

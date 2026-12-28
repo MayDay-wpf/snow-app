@@ -1,4 +1,4 @@
-import { Archive, Eye, Loader2, Trash2, X } from "lucide-react";
+import { ChevronDown, Eye, Loader2, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { GitDiffResult, GitStashEntry } from "../../../../preload";
@@ -71,6 +71,13 @@ export function StashPanel({
   const [diffTarget, setDiffTarget] = useState<GitStashEntry | null>(null);
   const [diffResult, setDiffResult] = useState<GitDiffResult | null>(null);
   const [diffLoading, setDiffLoading] = useState(false);
+  const [collapsed, setCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem("git-collapse-stash") === "true";
+    } catch {
+      return false;
+    }
+  });
   const listGeneration = useRef(0);
   const diffGeneration = useRef(0);
   const diffDialogRef = useRef<HTMLDivElement>(null);
@@ -225,6 +232,18 @@ export function StashPanel({
     setDiffLoading(false);
   };
 
+  const toggleCollapse = (): void => {
+    setCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem("git-collapse-stash", String(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
+
   const diffSections = useMemo(() => {
     if (!diffResult || diffResult.error || diffResult.isBinary) return [];
     return splitPatchSections(diffResult.content);
@@ -308,17 +327,34 @@ export function StashPanel({
 
   return (
     <section
-      className="git-stash-panel"
+      className={`git-stash-panel${collapsed ? " collapsed" : ""}`}
       aria-label={t("git.stashTitle", { defaultValue: "Stash" })}
     >
       <div className="git-stash-header">
-        <span className="git-stash-title">
-          <Archive size={12} strokeWidth={1.8} aria-hidden="true" />
+        <div
+          className="git-stash-title"
+          onClick={toggleCollapse}
+          role="button"
+          tabIndex={0}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" || event.key === " ") {
+              event.preventDefault();
+              toggleCollapse();
+            }
+          }}
+          title={collapsed ? t("git.expandSection") : t("git.collapseSection")}
+        >
+          <ChevronDown
+            size={14}
+            strokeWidth={1.8}
+            className={`git-stash-chevron${collapsed ? " collapsed" : ""}`}
+            aria-hidden="true"
+          />
           <span>{t("git.stashTitle", { defaultValue: "Stash" })}</span>
           {entries.length > 0 ? (
             <span className="git-stash-count">{entries.length}</span>
           ) : null}
-        </span>
+        </div>
         {pending === "push" ? (
           <Loader2 size={12} className="spin" aria-hidden="true" />
         ) : null}

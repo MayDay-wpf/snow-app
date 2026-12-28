@@ -22,7 +22,8 @@ import type {
   GitOperationState,
   GitPrCreateInput,
   GitPrCreateResult,
-  GitPullRequestInfo,
+  GitPrForBranchResult,
+  GitPrListResult,
   GitPushPullResult,
   GitReflogEntry,
   GitRemoteInfo,
@@ -497,12 +498,12 @@ export const gitApi = {
   gitPrList: (
     repoPath: string,
     state?: string,
-  ): Promise<GitPullRequestInfo[]> =>
+  ): Promise<GitPrListResult> =>
     ipcRenderer.invoke("git:pr-list", repoPath, state),
   gitPrForBranch: (
     repoPath: string,
     branch: string,
-  ): Promise<GitPullRequestInfo | null> =>
+  ): Promise<GitPrForBranchResult> =>
     ipcRenderer.invoke("git:pr-for-branch", repoPath, branch),
   gitPrCreate: (
     repoPath: string,

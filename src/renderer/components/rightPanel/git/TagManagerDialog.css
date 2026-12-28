@@ -194,10 +194,36 @@
   flex-wrap: wrap;
 }
 
+.git-tag-list-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
 .git-tag-list-title {
   color: var(--text-secondary);
   font-size: 12px;
   font-weight: 600;
+}
+
+.git-tag-sort-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-tertiary);
+  cursor: pointer;
+}
+
+.git-tag-sort-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
 }
 
 .git-tag-remote {

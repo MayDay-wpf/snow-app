@@ -269,6 +269,18 @@ export type GitPullRequestInfo = {
   provider: string;
 };
 
+/** PR 列表查询结果：平台 API 失败时通过 error 返回可读消息，不再抛出 IPC 异常。 */
+export type GitPrListResult = {
+  items: GitPullRequestInfo[];
+  error: string | null;
+};
+
+/** 当前分支 PR 查询结果：平台 API 失败时通过 error 返回可读消息。 */
+export type GitPrForBranchResult = {
+  pr: GitPullRequestInfo | null;
+  error: string | null;
+};
+
 export type GitPrCreateInput = {
   title: string;
   body: string;

@@ -1,9 +1,19 @@
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { net } from "electron";
 
 /** GitHub REST API 基址。 */
 const GITHUB_API = "https://api.github.com";
 const REQUEST_TIMEOUT_MS = 8000;
 const MAX_RATE_LIMIT_PAUSE_MS = 60 * 60 * 1000;
+/** gh CLI 令牌缓存时长：登录态变化不频繁，避免每次请求都起子进程。 */
+const GH_TOKEN_CACHE_TTL_MS = 5 * 60 * 1000;
+/** gh CLI 不可用 / 未登录时的负缓存时长，避免反复 spawn。 */
+const GH_TOKEN_MISS_TTL_MS = 60 * 1000;
+/** `gh auth token` 超时：读取系统钥匙串可能略慢，但不应阻塞界面。 */
+const GH_TOKEN_COMMAND_TIMEOUT_MS = 3000;
+
+const execFileAsync = promisify(execFile);
 
 export type RemoteProvider = "github" | "gitlab";
 
@@ -41,6 +51,54 @@ export const readGithubToken = (): string | null => {
     }
   }
   return null;
+};
+
+/** gh CLI 令牌缓存：value 为 null 表示未登录或 gh 不可用（负缓存）。 */
+let ghCliTokenCache: { value: string | null; expiresAt: number } | null = null;
+let ghCliTokenInFlight: Promise<string | null> | null = null;
+
+/** 调用 `gh auth token` 读取本机 gh CLI 登录态（令牌可能存放在系统钥匙串）。 */
+const readGhCliToken = async (): Promise<string | null> => {
+  try {
+    const { stdout } = await execFileAsync("gh", ["auth", "token"], {
+      timeout: GH_TOKEN_COMMAND_TIMEOUT_MS,
+      windowsHide: true,
+      maxBuffer: 64 * 1024,
+    });
+    const token = stdout.trim();
+    return token || null;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * 解析 GitHub token：环境变量优先，其次回退到 gh CLI 登录态。
+ * 私有仓库匿名访问会得到 404，因此 gh 已登录时必须带上令牌。
+ */
+export const resolveGithubToken = async (): Promise<string | null> => {
+  const envToken = readGithubToken();
+  if (envToken) return envToken;
+
+  const now = Date.now();
+  if (ghCliTokenCache && now < ghCliTokenCache.expiresAt) {
+    return ghCliTokenCache.value;
+  }
+  if (!ghCliTokenInFlight) {
+    ghCliTokenInFlight = readGhCliToken()
+      .then((value) => {
+        ghCliTokenCache = {
+          value,
+          expiresAt:
+            Date.now() + (value ? GH_TOKEN_CACHE_TTL_MS : GH_TOKEN_MISS_TTL_MS),
+        };
+        return value;
+      })
+      .finally(() => {
+        ghCliTokenInFlight = null;
+      });
+  }
+  return ghCliTokenInFlight;
 };
 
 /**

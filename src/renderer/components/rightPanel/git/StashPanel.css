@@ -24,6 +24,24 @@
   font-weight: 600;
   letter-spacing: 0.5px;
   text-transform: uppercase;
+  cursor: pointer;
+  user-select: none;
+}
+
+.git-stash-chevron {
+  flex-shrink: 0;
+  color: var(--text-muted);
+  transition: transform 0.15s ease;
+}
+
+.git-stash-chevron.collapsed {
+  transform: rotate(-90deg);
+}
+
+.git-stash-panel.collapsed .git-stash-create,
+.git-stash-panel.collapsed .git-stash-error,
+.git-stash-panel.collapsed .git-stash-list {
+  display: none;
 }
 
 .git-stash-count {
