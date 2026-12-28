@@ -57,6 +57,17 @@ export type PluginRecord = {
   updatedAt: string;
 };
 
+/** 插件后台模块当前监听的本地端口。 */
+export type PluginListenStatus = {
+  pluginId: string;
+  id: number;
+  host: string;
+  port: number;
+  url: string;
+  connections: number;
+  startedAt: number;
+};
+
 /** 插件持久化 KV 条目。 */
 export type PluginStorageValue = {
   key: string;

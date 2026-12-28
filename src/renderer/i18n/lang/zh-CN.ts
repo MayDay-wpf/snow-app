@@ -7766,6 +7766,9 @@ export const zhCN = {
   "plugins.scopes.network": "网络访问",
   "plugins.scopes.desc.network":
     "向外部服务器发起 HTTP / WebSocket 连接（含 api.net.fetch），插件须声明后方可使用网络。",
+  "plugins.scopes.listen": "本地监听",
+  "plugins.scopes.desc.listen":
+    "在 127.0.0.1 / ::1 上监听本地端口，向本机提供 HTTP / WebSocket 服务（ctx.net.listen）。",
   "plugins.scopes.apiKeys": "API 密钥",
   "plugins.scopes.privacyConfig": "隐私配置",
   "plugins.scopes.systemPrompts": "系统提示词",
@@ -7876,16 +7879,36 @@ export const zhCN = {
   "plugins.metadata.groups.other": "其他",
   "plugins.net.tabNet": "网络能力",
   "plugins.net.description":
-    "通过 api.net.fetch 的外部 HTTP 请求，以及插件直接发起的 WebSocket / HTTP 连接；插件须声明 network 隐私域。",
+    "通过 api.net.fetch 的外部 HTTP 请求、插件直接发起的 WebSocket / HTTP 连接，以及常驻后台模块的本地监听；出站需声明 network，本地监听需声明 listen。",
   "plugins.net.count": "{{matched}} / {{total}} 个能力",
   "plugins.net.badge": "需要声明",
   "plugins.net.fetchSummary":
     '发起外部 HTTP 请求（仅 http/https）：跟随应用代理设置、无 CORS 限制、不携带 Cookie。超时默认 30 秒（上限 120 秒），响应体上限 5MB（按原始字节计）；responseType 缺省 "text"（宿主按 UTF-8 解码 body），传 "arraybuffer" 时原始字节以 base64 放在 bodyBase64、由插件自行解码（如 GBK / GB18030）。网络层失败不抛异常，以结果里的 error 字段返回。',
   "plugins.net.wsSummary":
     "由常驻后台模块发起长连接（ctx.ws.connect）：http/https 地址自动转为 ws/wss，wss 使用系统 TLS；文本帧经 send() 发送，收到的帧触发 onMessage（二进制以 base64 传递）；后台模块停止时连接自动关闭。最多 32 个并发连接，单条消息上限 4 MiB。",
+  "plugins.net.listenSummary":
+    "由常驻后台模块监听本地端口（ctx.net.listen）：默认仅允许 127.0.0.1 / ::1，在插件详情页开启局域网访问后允许 0.0.0.0 / ::；端口优先级为用户覆盖（插件详情页）> plugin.json 的 listen.port > 调用参数，0 表示系统分配；handler 处理 HTTP 请求或返回 websocket 处理器完成升级；后台模块停止时监听自动关闭。请求体上限 1 MiB、响应体上限 5 MiB、单插件最多 4 个监听、每个监听最多 32 个并发连接、请求与 handler 超时 30 秒、WebSocket 单条消息上限 4 MiB。",
   "plugins.net.empty": "没有匹配的网络能力",
   "plugins.net.docHint":
     "完整说明见内置文档 ~/.snowapp/docs/zh-CN/2-使用指南/24-插件开发与安装.md",
+  "plugins.listen.statusLabel": "监听状态",
+  "plugins.listen.idle": "未监听",
+  "plugins.listen.connections": "{{count}} 个连接",
+  "plugins.listen.portLabel": "端口",
+  "plugins.listen.portDefault": "默认 {{port}}",
+  "plugins.listen.portAuto": "系统分配",
+  "plugins.listen.portSave": "保存",
+  "plugins.listen.portReset": "恢复默认",
+  "plugins.listen.portInvalid": "端口必须是 0-65535 的整数",
+  "plugins.listen.portZeroHint": "0 = 系统分配",
+  "plugins.listen.portManifestHint": "plugin.json 默认：{{port}}",
+  "plugins.listen.portManifestAutoHint": "plugin.json 默认：系统分配",
+  "plugins.listen.lanLabel": "允许局域网访问（0.0.0.0 / ::）",
+  "plugins.listen.lanReset": "恢复默认",
+  "plugins.listen.lanManifestOnHint": "plugin.json 默认：允许",
+  "plugins.listen.lanManifestOffHint": "plugin.json 默认：仅本机",
+  "plugins.listen.lanWarning":
+    "已允许局域网访问：插件可绑定 0.0.0.0 / ::，局域网内设备可访问其监听端口",
   "chatCommand.customCommandsDescription": "维护自定义指令（Prompt / Bash）",
   "chatCommand.customPromptType": "Prompt",
   "chatCommand.customBashType": "Bash",

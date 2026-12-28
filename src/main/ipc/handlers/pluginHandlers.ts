@@ -2,7 +2,14 @@ import { BrowserWindow, dialog, ipcMain, net } from "electron";
 import { extname } from "node:path";
 import { refreshUserscriptSyncStore } from "../../app/userscriptSyncStore";
 import { syncOAuthPlugins } from "../../oauthPlugins/oauthPluginHost";
-import { syncPluginBackgrounds } from "../../pluginBackground/pluginBackgroundHost";
+import {
+  getPluginListenLanOverrides,
+  getPluginListenPortOverrides,
+  getPluginListenStatus,
+  setPluginListenLanOverride,
+  setPluginListenPortOverride,
+  syncPluginBackgrounds,
+} from "../../pluginBackground/pluginBackgroundHost";
 import type {
   NativeBridge,
   PluginRecord,
@@ -69,6 +76,59 @@ const mimeTypeFor = (relativePath: string): string =>
 export const registerPluginHandlers = (native: NativeBridge): void => {
   ipcMain.handle("plugins:list", (): Promise<PluginRecord[]> =>
     native.listPlugins(),
+  );
+
+  ipcMain.handle("plugins:listen-status", () => getPluginListenStatus());
+
+  ipcMain.handle("plugins:listen-port-overrides", () =>
+    getPluginListenPortOverrides(),
+  );
+
+  ipcMain.handle(
+    "plugins:listen-port-set",
+    async (_event, pluginId: unknown, port: unknown): Promise<void> => {
+      if (!isNonEmptyString(pluginId)) {
+        throw new Error("Plugin id is required");
+      }
+      let normalized: number | null;
+      if (port === null || port === undefined || port === "") {
+        normalized = null;
+      } else if (
+        typeof port === "number" &&
+        Number.isInteger(port) &&
+        port >= 0 &&
+        port <= 65535
+      ) {
+        normalized = port;
+      } else {
+        throw new Error("Port must be an integer between 0 and 65535");
+      }
+      await setPluginListenPortOverride(pluginId.trim(), normalized);
+      void syncPluginBackgrounds();
+    },
+  );
+
+  ipcMain.handle("plugins:listen-lan-overrides", () =>
+    getPluginListenLanOverrides(),
+  );
+
+  ipcMain.handle(
+    "plugins:listen-lan-set",
+    async (_event, pluginId: unknown, allow: unknown): Promise<void> => {
+      if (!isNonEmptyString(pluginId)) {
+        throw new Error("Plugin id is required");
+      }
+      let normalized: boolean | null;
+      if (allow === null || allow === undefined) {
+        normalized = null;
+      } else if (typeof allow === "boolean") {
+        normalized = allow;
+      } else {
+        throw new Error("allowLan must be a boolean or null");
+      }
+      await setPluginListenLanOverride(pluginId.trim(), normalized);
+      void syncPluginBackgrounds();
+    },
   );
 
   ipcMain.handle(
@@ -350,6 +410,8 @@ export const registerPluginHandlers = (native: NativeBridge): void => {
         throw new Error("Plugin id is required");
       }
       await native.deletePlugin(pluginId.trim(), Boolean(deleteFiles));
+      await setPluginListenPortOverride(pluginId.trim(), null);
+      await setPluginListenLanOverride(pluginId.trim(), null);
       await syncOAuthPlugins();
       void syncPluginBackgrounds();
     },

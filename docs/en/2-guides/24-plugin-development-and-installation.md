@@ -29,7 +29,7 @@ The **Plugins** button at the bottom of the sidebar (with an installed-count bad
 | **Plugin market**    | Five categories: **Panel plugins** / **OAuth plugins** / **Tool plugins** / **Script plugins** come from the snow-plugin-store index (one-click install or update, entries carry an "Official store" / "Verified" badge), while **Community plugins** searches third-party repositories carrying the GitHub `snow-plugins` topic (labelled "Community — not published to the market"); the differences between the two channels are described in the plugin market section |
 | **Metadata catalog** | The app metadata domains plugins can read together with the write actions and the network capability a plugin can use                                                                                                                                                                                                                                                                                                                                                      |
 
-Under the **Panel plugins** sub-tab the toolbar offers **Install from folder** and **Refresh**; each row shows the plugin version, author and render mode, and a plugin that declares privacy scopes lists every requested data domain as an amber tag (localized, e.g. "API keys", "Messages") followed by the manifest `note`; clicking any amber tag opens the "Privacy scopes" dialog, which explains each scope in one line and lists the metadata domains it unlocks (field-level declarations name the exact fields) plus the writable capabilities aggregated per write domain, along with where it is declared (`privacy` in `plugin.json` / `@snow-privacy` in the script metadata header). The **Script plugins** sub-tab shows the script's `@snow-privacy` declarations as the same amber badges and opens the very same dialog. The **Metadata catalog** tab shows "Reading", "Writable" and "Network" sub-tabs: it groups all 37 domains with a one-line summary, the required privacy declaration, live-versus-polled behavior and accepted parameters, with keyword search, while the Writable sub-tab lists every write action with its required `scope` and declaration state and the Network sub-tab lists the `api.net.fetch` external request capability (forwarded by the main process, requires the `network` privacy scope). The per-row "Metadata n/37" and "Write n/208" links mark that plugin's declared (readable/writable) and undeclared (denied) domains and actions, so users can audit the `privacy` declaration. The page is management-only; open panels from the plus menu's Plugins group in the top bar or the right-panel plugin entry. The bottom of each plugin row shows collapsible sections listing every tool it ships (localized name, original tool name and description, taken from the `toolDescriptions.<originalName>` dictionary entry when present, otherwise the MCP description with its `[External MCP: …]` prefix removed) and its bundled Skills (name, relative path and description); both sections are collapsed by default and expand on a title click, using the same source as the tool-count badge. When the plugin is globally off or not enabled in the project, the tools section explains that it must be enabled and its MCP server started.
+Under the **Panel plugins** sub-tab the toolbar offers **Install from folder** and **Refresh**; each row shows the plugin version, author and render mode, and a plugin that declares privacy scopes lists every requested data domain as an amber tag (localized, e.g. "API keys", "Messages") followed by the manifest `note`; clicking any amber tag opens the "Privacy scopes" dialog, which explains each scope in one line and lists the metadata domains it unlocks (field-level declarations name the exact fields) plus the writable capabilities aggregated per write domain, along with where it is declared (`privacy` in `plugin.json` / `@snow-privacy` in the script metadata header). The **Script plugins** sub-tab shows the script's `@snow-privacy` declarations as the same amber badges and opens the very same dialog. The **Metadata catalog** tab shows "Reading", "Writable" and "Network" sub-tabs: it groups all 37 domains with a one-line summary, the required privacy declaration, live-versus-polled behavior and accepted parameters, with keyword search, while the Writable sub-tab lists every write action with its required `scope` and declaration state and the Network sub-tab lists the `api.net.fetch` external request capability, `ctx.ws.connect` long connections and `ctx.net.listen` local listeners (outbound access requires the `network` privacy scope, local listening requires `listen`). The per-row "Metadata n/37" and "Write n/208" links mark that plugin's declared (readable/writable) and undeclared (denied) domains and actions, so users can audit the `privacy` declaration. Rows for plugins that declare `listen` also show listener status and port configuration (the `plugin.json` `listen.port` default plus the detail-page user override), as well as the LAN access switch (off by default; only when enabled may the plugin bind `0.0.0.0` / `::`). The page is management-only; open panels from the plus menu's Plugins group in the top bar or the right-panel plugin entry. The bottom of each plugin row shows collapsible sections listing every tool it ships (localized name, original tool name and description, taken from the `toolDescriptions.<originalName>` dictionary entry when present, otherwise the MCP description with its `[External MCP: …]` prefix removed) and its bundled Skills (name, relative path and description); both sections are collapsed by default and expand on a title click, using the same source as the tool-count badge. When the plugin is globally off or not enabled in the project, the tools section explains that it must be enabled and its MCP server started.
 
 ## Script plugins (client UI scripts)
 
@@ -146,7 +146,8 @@ Field reference (actual parsed semantics):
 | `styles`                          | string array               | no       | `[]`           | CSS file paths injected while the panel is mounted and removed on unmount                                                                                                                                                                                                                                                                                                           |
 | `privacy`                         | array or object            | no       | `[]`           | The array form lists sensitive scopes; the object form reads `scopes` (also accepts `domains`) and `note`; `permissions` is accepted as an alternative key                                                                                                                                                                                                                          |
 | `privacyNote`                     | string                     | no       | empty          | Only the `note` of an object-form `privacy` is read and displayed                                                                                                                                                                                                                                                                                                                   |
-| `minAppVersion`                   | string                     | no       | empty          | Currently stored and displayed only; **no version gating**                                                                                                                                                                                                                                                                                                                          |
+| `listen`                          | object                     | no       | —              | Local listener defaults: `{ "port": 0-65535, "allowLan": false }`; `port` `0` means system-assigned, `allowLan` defaults to `false` (loopback only; when enabled `0.0.0.0` / `::` are allowed); users can override it on the plugin detail page with higher priority                                                                                                                |
+| `minAppVersion`                   | string                     | no       | empty          | Recorded and displayed only; **no version gating**                                                                                                                                                                                                                                                                                                                                  |
 
 > **Write `kind` explicitly when authoring a plugin.** The field itself is optional (when omitted it is derived from whether `oauth.entry` exists, so existing plugins keep their behavior), but declaring the type explicitly keeps the **Plugin list** grouping, the market index entry and the review flow from relying on inference: panel plugins write `"kind": "plugin"`, OAuth sign-in plugins must write `"kind": "oauth"` together with `oauth.entry` (declaring `oauth` without `oauth.entry` fails the install; conversely, providing `oauth.entry` without declaring `kind` is still treated as an OAuth plugin), and tool plugins write `"kind": "tool"` with a non-empty `mcpServers` (shipping `mcpServers` without declaring `kind` is likewise treated as a tool plugin).
 
@@ -1106,6 +1107,7 @@ Declare the background entry at the top level of `plugin.json` (the path is rela
   "name": "Acme Relay",
   "version": "1.0.0",
   "background": { "entry": "background.mjs" },
+  "listen": { "port": 0, "allowLan": false },
   "privacy": {
     "scopes": ["network", "messages", "toolApproval", "conversations"],
     "note": "Forward pending tool authorizations and questions to an external service"
@@ -1124,9 +1126,10 @@ Declare the background entry at the top level of `plugin.json` (the path is rela
 | ----------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Basics            | `ctx.id`, `ctx.version`, `ctx.installPath`, `ctx.signal`, `ctx.log(...args)`  | Plugin id and version, install folder, stop signal, writes a system log entry                                                                                                                                                               |
 | Private storage   | `await ctx.storage.get / set / remove / all / getJson / setJson`              | The same data as the panel `api.storage`. Panels keep a local cache, so reopen a panel to see values written by the background module                                                                                                       |
-| Plugin secrets    | `await ctx.secrets.set / get / remove`                                        | Encrypted at rest, see 13.4                                                                                                                                                                                                                 |
+| Plugin secrets    | `await ctx.secrets.set / get / remove`                                        | Encrypted at rest, see 13.5                                                                                                                                                                                                                 |
 | Network request   | `await ctx.net.fetch(url, { method, headers, body, timeoutMs })`              | Goes through the main-process network stack, follows the app proxy, sends no cookies, and requires `network`. Network failures do not throw; they return `error`. Default timeout 30 seconds, maximum 120 seconds; response body limit 5 MB |
 | Long connection   | `ctx.ws.connect(url, handlers)`                                               | Returns synchronously, see 13.3                                                                                                                                                                                                             |
+| Local listener    | `await ctx.net.listen({ host, port, handler })`                               | Serves local HTTP / WebSocket on 127.0.0.1 / ::1 (0.0.0.0 / :: once LAN access is enabled on the detail page), requires `listen`, see 13.4                                                                                                  |
 | Periodic callback | `ctx.every(ms, callback)`                                                     | Minimum interval 1000 ms; cleared automatically on stop; returns a cancel function                                                                                                                                                          |
 | App metadata      | `await ctx.metadata.get(domains, { params })`, `await ctx.metadata.domains()` | Executed through the renderer and subject to the same privacy declaration checks as the panel `api.metadata`                                                                                                                                |
 | App write actions | `await ctx.write.run(actionId, params)`, `await ctx.write.domains()`          | Executed through the renderer and subject to the same privacy declaration checks as the panel `api.write`                                                                                                                                   |
@@ -1155,7 +1158,47 @@ link.close(1000, "bye"); // returns boolean
 - Event order: `open`, then zero or more `message` events, then at most one `error`, then `close`. `close` is always the last event.
 - At most 32 connections at a time; a single message or frame is limited to 4 MiB; connections are closed automatically on stop. Reconnection policy is left to the plugin, implemented in `onClose`.
 
-#### 13.4 Plugin secrets with `ctx.secrets`
+#### 13.4 Local listeners with `ctx.net.listen`
+
+```javascript
+const server = await ctx.net.listen({
+  host: "127.0.0.1", // defaults to 127.0.0.1; loopback 127.0.0.1 or ::1 only, 0.0.0.0 / :: once LAN access is enabled
+  port: 0, // 0 = system-assigned; or 1-65535 (overridden by plugin.json listen.port and the detail page)
+  handler(request) {
+    // WebSocket upgrade: return websocket handlers
+    if (request.headers.upgrade === "websocket") {
+      return {
+        websocket: {
+          onOpen(socket) {},
+          onMessage(socket, data, binary) {},
+          onError(socket, message) {},
+          onClose(socket, code, reason) {},
+        },
+      };
+    }
+    // HTTP: return { status?, headers?, body?, bodyBase64? }
+    return {
+      status: 200,
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ok: true }),
+    };
+  },
+});
+
+ctx.log("listening", server.url); // http://127.0.0.1:<port>
+// server: { id, host, port, url, close() }
+```
+
+- Requires `listen`; an undeclared capability is denied. By default only `127.0.0.1` or `::1` may be bound; `0.0.0.0` / `::` are allowed only after LAN access is enabled on the plugin detail page (or `plugin.json` `listen.allowLan` is `true`), and other addresses are always rejected.
+- Port precedence: user override on the plugin detail page > `plugin.json` `listen.port` > the `ctx.net.listen({ port })` argument; `0` means system-assigned (read the actual port from the returned `port` / `url`). Leave the detail-page field empty to follow the default, or enter `0` to force system-assigned; `listen` fails when the port is already in use.
+- LAN access precedence: detail-page switch > `plugin.json` `listen.allowLan` (defaults to `false`, loopback only). The detail page can reset it to the default; once enabled the plugin may bind `0.0.0.0` / `::` and devices on the local network can reach its listener, so make sure the network is trusted.
+- `handler(request)` receives `{ method, url, path, query, headers, body, remoteAddress }` and may return synchronously or asynchronously:
+  - HTTP response: `{ status?, headers?, body?, bodyBase64? }`; returning a string is a 200 text response; returning `undefined` / `null` is 204.
+  - WebSocket upgrade: `{ websocket: { onOpen?, onMessage?, onError?, onClose? } }`; `onMessage(socket, data, binary)` passes binary data as base64, and `socket` provides `send(text)`, `sendBinary(base64)` and `close(code?, reason?)`.
+- Host limits: request body up to 1 MiB, response body up to 5 MiB, up to 4 listeners per plugin, 32 concurrent connections per listener, 30 s request and handler timeout, 4 MiB per WebSocket message (1 MiB send limit), 300 s WebSocket idle timeout.
+- Listeners close automatically when the plugin is disabled or uninstalled, when the manifest changes, or when the app quits; listener status, port configuration (`plugin.json` default plus the detail-page user override) and the LAN access switch are visible on the plugin detail page.
+
+#### 13.5 Plugin secrets with `ctx.secrets`
 
 - `await ctx.secrets.set(name, value)`, `await ctx.secrets.get(name)`, `await ctx.secrets.remove(name)`.
 - The name must match `[A-Za-z0-9._-]{1,64}`; otherwise the call fails.
@@ -1163,7 +1206,7 @@ link.close(1000, "bye"); // returns boolean
 - When the system secure storage is unavailable the call throws; it never falls back to plaintext.
 - The background module and the panel share plugin storage, but `ctx.storage.all()` only shows ciphertext. Put every confidential value in `secrets`, never in plain storage.
 
-#### 13.5 Interaction replies with `interactions`
+#### 13.6 Interaction replies with `interactions`
 
 `interactions` is a metadata domain with the privacy declaration `messages` (whole-domain sensitive). A read returns `{ authorizations, questions }` and only contains pending items of the **active conversation**, from the same source as mobile remote control:
 
@@ -1183,7 +1226,7 @@ Four write actions reply to these items (the `domain` is `interactions`):
 
 These actions share the authorization and question implementation with the mobile remote-control bridge and likewise act only on the active conversation. To handle another conversation, switch to it first with `conversations.activate`.
 
-#### 13.6 Minimal example
+#### 13.7 Minimal example
 
 ```javascript
 // background.mjs
@@ -1226,11 +1269,11 @@ export async function start(ctx) {
 }
 ```
 
-#### 13.7 Notes
+#### 13.8 Notes
 
 - The background module has no DOM and no `window`; interface work must go through write actions or metadata.
-- Every sensitive capability still needs a declaration in `privacy` (for example `network`, `messages`, `toolApproval`, `conversations`); an undeclared capability is denied.
-- Long connections, periodic callbacks and background tasks should respond to `ctx.signal` or to the cleanup function, so nothing keeps running after the module stops.
+- Every sensitive capability still needs a declaration in `privacy` (for example `network`, `listen`, `messages`, `toolApproval`, `conversations`); an undeclared capability is denied.
+- Long connections, local listeners, periodic callbacks and background tasks should respond to `ctx.signal` or to the cleanup function, so nothing keeps running after the module stops.
 
 ### 14. Tool plugins: ship MCP tools with a plugin
 
@@ -1464,6 +1507,7 @@ For verification, ask the Agent to inspect text length and line count. Confirm d
 - `native/crates/snow-plugin/src/store.rs::install_plugin_with_source`, `native/crates/snow-plugin/src/userscripts.rs::install_market_userscript`: market provenance recording and in-place script updates
 - `native/crates/snow-mcp/src/servers/config/plugins_scope.rs`, `native/crates/snow-mcp/src/servers/config/mod.rs`: the `plugins` scope of the `config` tool
 - `src/main/pluginBackground/pluginBackgroundHost.ts`: the resident background-module host (main-process loading, start/stop, cleanup and `ctx` assembly)
+- `src/main/pluginBackground/pluginNetListen.ts`: local listeners for background modules (HTTP / WebSocket, loopback only, host-enforced body, concurrency and timeout limits)
 - `src/renderer/plugins/PluginBackgroundBridge.tsx`: the metadata and write RPC bridge for background modules (executed in the renderer, 20-second timeout)
 - `native/crates/snow-plugin/src/ws.rs`, `native/crates/snow-exports/src/plugin_ws_exports.rs`: background-module long connections (tokio-tungstenite) and napi exports
 - `src/renderer/plugins/writes/domains/interactions.ts`, `src/mobile/interactions.ts`: interaction-reply write actions and the authorization and question implementation shared with mobile remote control

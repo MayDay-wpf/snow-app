@@ -7,6 +7,13 @@ import { snowLog } from "../../utils/snowLogger";
 import { getMainWindow } from "../app/mainWindow";
 import type { NativeBridge, PluginRecord } from "../native/types";
 import { safeSend } from "../utils/safeSend";
+import {
+  getPluginListenStatus,
+  startPluginListener,
+  type PluginListenServer,
+} from "./pluginNetListen";
+
+export { getPluginListenStatus };
 
 /**
  * 插件常驻后台宿主。
@@ -18,6 +25,7 @@ import { safeSend } from "../utils/safeSend";
  * 能力边界：
  * - storage / secrets / 定时器 / 生命周期信号：主进程直接提供；
  * - net.fetch / ws.connect：需要声明 `network` 隐私域，经主进程网络栈与 Rust 长连接执行；
+ * - net.listen：需要声明 `listen` 隐私域，仅允许回环地址，随后台模块停止自动关闭；
  * - metadata / write：经渲染层执行，与插件面板走同一套隐私声明校验；
  *   渲染层不可用时调用失败。
  */
@@ -33,6 +41,8 @@ type NativePluginBackgroundBridge = Pick<
   | "pluginWsSend"
   | "pluginWsSendBinary"
   | "pluginWsClose"
+  | "getSystemSettingValue"
+  | "setSystemSetting"
 >;
 
 type JsonObject = Record<string, unknown>;
@@ -53,6 +63,7 @@ type RunningInstance = {
   stop: (() => unknown) | null;
   timers: Set<ReturnType<typeof setInterval>>;
   sockets: Set<number>;
+  listeners: Set<PluginListenServer>;
 };
 
 type SocketOwner = {
@@ -72,8 +83,12 @@ const FETCH_DEFAULT_TIMEOUT_MS = 30_000;
 const FETCH_MAX_TIMEOUT_MS = 120_000;
 const FETCH_MAX_BYTES = 5 * 1024 * 1024;
 const EVERY_MIN_INTERVAL_MS = 1_000;
-const SECRET_PREFIX = "secret:";
+const SECRET_PREFIX = "secret:*";
 const SECRET_NAME_PATTERN = /^[A-Za-z0-9._-]{1,64}$/;
+const LISTEN_PORT_SETTING_CODE = "plugin_listen_ports";
+const LISTEN_PORT_SETTING_NAME = "Plugin listen ports";
+const LISTEN_LAN_SETTING_CODE = "plugin_listen_lan";
+const LISTEN_LAN_SETTING_NAME = "Plugin listen LAN access";
 const RESPONSE_CHANNEL = "plugin-background:response";
 const REQUEST_CHANNEL = "plugin-background:request";
 
@@ -140,6 +155,154 @@ const readBackgroundEntry = (record: PluginRecord): string => {
   }
 };
 
+const readManifestListenPort = (record: PluginRecord): number | null => {
+  try {
+    const manifest = JSON.parse(record.manifestJson || "{}") as unknown;
+    if (!isPlainObject(manifest) || !isPlainObject(manifest.listen)) {
+      return null;
+    }
+    const port = manifest.listen.port;
+    if (
+      typeof port !== "number" ||
+      !Number.isInteger(port) ||
+      port < 0 ||
+      port > 65535
+    ) {
+      return null;
+    }
+    return port;
+  } catch {
+    return null;
+  }
+};
+
+const readManifestListenAllowLan = (record: PluginRecord): boolean => {
+  try {
+    const manifest = JSON.parse(record.manifestJson || "{}") as unknown;
+    if (!isPlainObject(manifest) || !isPlainObject(manifest.listen)) {
+      return false;
+    }
+    return manifest.listen.allowLan === true;
+  } catch {
+    return false;
+  }
+};
+
+const readListenPortOverrides = async (): Promise<Record<string, number>> => {
+  try {
+    const raw = await native().getSystemSettingValue(LISTEN_PORT_SETTING_CODE);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!isPlainObject(parsed)) return {};
+    const overrides: Record<string, number> = {};
+    for (const [pluginId, value] of Object.entries(parsed)) {
+      if (
+        typeof value === "number" &&
+        Number.isInteger(value) &&
+        value >= 0 &&
+        value <= 65535
+      ) {
+        overrides[pluginId] = value;
+      }
+    }
+    return overrides;
+  } catch (error) {
+    logError("pluginBackground", "Failed to read listen port overrides", error);
+    return {};
+  }
+};
+
+let listenPortWriteChain: Promise<void> = Promise.resolve();
+
+const writeListenPortOverride = (
+  pluginId: string,
+  port: number | null,
+): Promise<void> => {
+  const task = listenPortWriteChain
+    .catch(() => undefined)
+    .then(async () => {
+      const overrides = await readListenPortOverrides();
+      if (port === null) {
+        delete overrides[pluginId];
+      } else {
+        overrides[pluginId] = port;
+      }
+      await native().setSystemSetting(
+        LISTEN_PORT_SETTING_NAME,
+        LISTEN_PORT_SETTING_CODE,
+        JSON.stringify(overrides),
+      );
+    });
+  listenPortWriteChain = task.catch(() => undefined);
+  return task;
+};
+
+/** 读取用户为各插件覆盖的监听端口（未覆盖的插件不在表中）。 */
+export const getPluginListenPortOverrides = (): Promise<
+  Record<string, number>
+> => readListenPortOverrides();
+
+/** 设置或清除用户覆盖的监听端口；port 为 null 表示恢复跟随默认。 */
+export const setPluginListenPortOverride = (
+  pluginId: string,
+  port: number | null,
+): Promise<void> => writeListenPortOverride(pluginId, port);
+
+const readListenLanOverrides = async (): Promise<Record<string, boolean>> => {
+  try {
+    const raw = await native().getSystemSettingValue(LISTEN_LAN_SETTING_CODE);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!isPlainObject(parsed)) return {};
+    const overrides: Record<string, boolean> = {};
+    for (const [pluginId, value] of Object.entries(parsed)) {
+      if (typeof value === "boolean") {
+        overrides[pluginId] = value;
+      }
+    }
+    return overrides;
+  } catch (error) {
+    logError("pluginBackground", "Failed to read listen LAN overrides", error);
+    return {};
+  }
+};
+
+let listenLanWriteChain: Promise<void> = Promise.resolve();
+
+const writeListenLanOverride = (
+  pluginId: string,
+  allow: boolean | null,
+): Promise<void> => {
+  const task = listenLanWriteChain
+    .catch(() => undefined)
+    .then(async () => {
+      const overrides = await readListenLanOverrides();
+      if (allow === null) {
+        delete overrides[pluginId];
+      } else {
+        overrides[pluginId] = allow;
+      }
+      await native().setSystemSetting(
+        LISTEN_LAN_SETTING_NAME,
+        LISTEN_LAN_SETTING_CODE,
+        JSON.stringify(overrides),
+      );
+    });
+  listenLanWriteChain = task.catch(() => undefined);
+  return task;
+};
+
+/** 读取用户为各插件覆盖的局域网访问开关（未覆盖的插件不在表中）。 */
+export const getPluginListenLanOverrides = (): Promise<
+  Record<string, boolean>
+> => readListenLanOverrides();
+
+/** 设置或清除用户覆盖的局域网访问开关；allow 为 null 表示恢复跟随默认。 */
+export const setPluginListenLanOverride = (
+  pluginId: string,
+  allow: boolean | null,
+): Promise<void> => writeListenLanOverride(pluginId, allow);
+
 const requireScope = (record: PluginRecord, scope: string): void => {
   if (!record.privacy.includes(scope)) {
     throw new Error(
@@ -196,6 +359,14 @@ const disposeInstance = (instance: RunningInstance): void => {
     native().pluginWsClose(id, 1001, "Plugin background stopped");
   }
   instance.sockets.clear();
+  for (const listener of instance.listeners) {
+    try {
+      listener.close();
+    } catch (error) {
+      logError(instance.pluginId, "Failed to close listener", error);
+    }
+  }
+  instance.listeners.clear();
   if (instance.stop) {
     invokeCleanup(instance.pluginId, instance.stop);
     instance.stop = null;
@@ -446,6 +617,43 @@ const buildContext = (
     };
   };
 
+  const listen = async (options: unknown): Promise<PluginListenServer> => {
+    requireScope(record, "listen");
+    if (signal.aborted) {
+      throw new Error("Plugin background is stopped");
+    }
+    const overrides = await readListenPortOverrides();
+    const override = overrides[pluginId];
+    const manifestPort = readManifestListenPort(record);
+    const portOverride = override !== undefined ? override : manifestPort;
+    const lanOverrides = await readListenLanOverrides();
+    const lanOverride = lanOverrides[pluginId];
+    const allowLan =
+      lanOverride !== undefined
+        ? lanOverride
+        : readManifestListenAllowLan(record);
+    const server = await startPluginListener(
+      pluginId,
+      options,
+      signal,
+      portOverride,
+      allowLan,
+    );
+    if (signal.aborted) {
+      server.close();
+      throw new Error("Plugin background is stopped");
+    }
+    const handle: PluginListenServer = {
+      ...server,
+      close: () => {
+        instance.listeners.delete(handle);
+        server.close();
+      },
+    };
+    instance.listeners.add(handle);
+    return handle;
+  };
+
   return {
     id: pluginId,
     version: record.version,
@@ -460,7 +668,7 @@ const buildContext = (
     },
     storage,
     secrets: createSecrets(storage),
-    net: { fetch: fetchOverNetwork },
+    net: { fetch: fetchOverNetwork, listen },
     ws: { connect },
     /** 每隔 ms 执行一次回调，停止时自动清除。返回取消函数。 */
     every: (ms: unknown, callback: unknown) => {
@@ -544,6 +752,8 @@ const startInstance = async (
 const syncOnce = async (): Promise<void> => {
   if (!nativeRef) return;
   const records = await native().listPlugins();
+  const listenPortOverrides = await readListenPortOverrides();
+  const listenLanOverrides = await readListenLanOverrides();
   const desired = new Map<
     string,
     { record: PluginRecord; entryPath: string; key: string }
@@ -572,7 +782,9 @@ const syncOnce = async (): Promise<void> => {
     desired.set(record.pluginId, {
       record,
       entryPath,
-      key: `${record.manifestJson}|${mtimeMs}|${entryPath}`,
+      key: `${record.manifestJson}|${mtimeMs}|${entryPath}|${
+        listenPortOverrides[record.pluginId] ?? ""
+      }|${listenLanOverrides[record.pluginId] ?? ""}`,
     });
   }
 
@@ -593,6 +805,7 @@ const syncOnce = async (): Promise<void> => {
       stop: null,
       timers: new Set(),
       sockets: new Set(),
+      listeners: new Set(),
     };
     running.set(pluginId, instance);
     void startInstance(instance, next.record, next.entryPath);

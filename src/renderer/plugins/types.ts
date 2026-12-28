@@ -40,6 +40,7 @@ export const SENSITIVE_SCOPES = [
   "updater",
   "toolApproval",
   "network",
+  "listen",
 ] as const;
 
 export type SensitiveScope = (typeof SENSITIVE_SCOPES)[number];
@@ -117,6 +118,10 @@ export type PluginView = {
   styles: string[];
   privacy: SensitiveScope[];
   privacyNote: string;
+  /** plugin.json 的 listen.port 默认端口；null 表示未声明。 */
+  listenPort: number | null;
+  /** plugin.json 的 listen.allowLan 默认值；缺省 false。 */
+  listenAllowLan: boolean;
   minAppVersion: string;
   enabled: boolean;
   installPath: string;

@@ -258,6 +258,7 @@ const SENSITIVE_SCOPES: &[&str] = &[
     "storage",
     "updater",
     "toolApproval",
+    "listen",
 ];
 
 /// 解析 `@snow-privacy apiKeys, conversations`：大小写不敏感，规范化到上表；

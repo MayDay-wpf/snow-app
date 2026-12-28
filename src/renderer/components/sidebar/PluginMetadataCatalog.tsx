@@ -126,6 +126,14 @@ export const PluginMetadataCatalog = ({
         }),
         params: ["url", "headers", "onOpen", "onMessage", "onError", "onClose"],
       },
+      {
+        id: "ctx.net.listen",
+        summary: t("plugins.net.listenSummary", {
+          defaultValue:
+            "Listens on a local port from a resident background module: only 127.0.0.1 / ::1 are allowed, port 0 lets the system assign one, the handler serves HTTP requests or returns websocket handlers to complete an upgrade, and listeners close when the background module stops. Request body up to 1 MiB, response body up to 5 MiB, up to 4 listeners per plugin, 32 concurrent connections per listener, 30 s request and handler timeout, 4 MiB per WebSocket message.",
+        }),
+        params: ["host", "port", "handler"],
+      },
     ],
     [t],
   );

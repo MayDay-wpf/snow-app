@@ -63,6 +63,8 @@ const buildScriptPluginView = (
       )
     : [],
   privacyNote: "",
+  listenPort: null,
+  listenAllowLan: false,
   minAppVersion: "",
   enabled: true,
   installPath: "",

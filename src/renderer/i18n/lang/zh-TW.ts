@@ -7775,6 +7775,9 @@ export const zhTW = {
   "plugins.scopes.network": "網路存取",
   "plugins.scopes.desc.network":
     "向外部伺服器發起 HTTP / WebSocket 連線（含 api.net.fetch），外掛須宣告後方可使用網路。",
+  "plugins.scopes.listen": "本機監聽",
+  "plugins.scopes.desc.listen":
+    "在 127.0.0.1 / ::1 上監聽本機連接埠，向本機提供 HTTP / WebSocket 服務（ctx.net.listen）。",
   "plugins.scopes.apiKeys": "API 金鑰",
   "plugins.scopes.privacyConfig": "隱私設定",
   "plugins.scopes.systemPrompts": "系統提示詞",
@@ -7886,16 +7889,36 @@ export const zhTW = {
   "plugins.metadata.groups.other": "其他",
   "plugins.net.tabNet": "網路能力",
   "plugins.net.description":
-    "通過 api.net.fetch 的外部 HTTP 請求，以及外掛直接發起的 WebSocket / HTTP 連線；外掛須宣告 network 隱私域。",
+    "透過 api.net.fetch 的外部 HTTP 請求、外掛直接發起的 WebSocket / HTTP 連線，以及常駐背景模組的本機監聽；出站需宣告 network，本機監聽需宣告 listen。",
   "plugins.net.count": "{{matched}} / {{total}} 個能力",
   "plugins.net.badge": "需要宣告",
   "plugins.net.fetchSummary":
     '發起外部 HTTP 請求（僅 http/https）：跟隨應用代理設定、無 CORS 限制、不攜帶 Cookie。逾時預設 30 秒（上限 120 秒），回應主體上限 5MB（按原始位元組計）；responseType 預設 "text"（宿主以 UTF-8 解碼 body），傳 "arraybuffer" 時原始位元組以 base64 放在 bodyBase64、由外掛自行解碼（如 GBK / GB18030）。網路層失敗不拋例外，以結果中的 error 欄位回傳。',
   "plugins.net.wsSummary":
     "由常駐背景模組發起長連線（ctx.ws.connect）：http/https 位址自動轉為 ws/wss，wss 使用系統 TLS；文字框架經 send() 傳送，收到的框架觸發 onMessage（二進位以 base64 傳遞）；背景模組停止時連線自動關閉。最多 32 個並行連線，單則訊息上限 4 MiB。",
+  "plugins.net.listenSummary":
+    "由常駐背景模組監聽本機連接埠（ctx.net.listen）：預設僅允許 127.0.0.1 / ::1，在外掛詳情頁開啟區域網路存取後允許 0.0.0.0 / ::；連接埠優先順序為使用者覆寫（外掛詳情頁）> plugin.json 的 listen.port > 呼叫參數，0 表示系統分配；handler 處理 HTTP 請求或回傳 websocket 處理器完成升級；背景模組停止時監聽自動關閉。請求主體上限 1 MiB、回應主體上限 5 MiB、單一外掛最多 4 個監聽、每個監聽最多 32 個並行連線、請求與 handler 逾時 30 秒、WebSocket 單則訊息上限 4 MiB。",
   "plugins.net.empty": "沒有符合的網路能力",
   "plugins.net.docHint":
     "完整說明見內建文件 ~/.snowapp/docs/zh-CN/2-使用指南/24-插件开发与安装.md",
+  "plugins.listen.statusLabel": "監聽狀態",
+  "plugins.listen.idle": "未監聽",
+  "plugins.listen.connections": "{{count}} 個連線",
+  "plugins.listen.portLabel": "連接埠",
+  "plugins.listen.portDefault": "預設 {{port}}",
+  "plugins.listen.portAuto": "系統分配",
+  "plugins.listen.portSave": "儲存",
+  "plugins.listen.portReset": "恢復預設",
+  "plugins.listen.portInvalid": "連接埠必須是 0-65535 的整數",
+  "plugins.listen.portZeroHint": "0 = 系統分配",
+  "plugins.listen.portManifestHint": "plugin.json 預設：{{port}}",
+  "plugins.listen.portManifestAutoHint": "plugin.json 預設：系統分配",
+  "plugins.listen.lanLabel": "允許區域網路存取（0.0.0.0 / ::）",
+  "plugins.listen.lanReset": "恢復預設",
+  "plugins.listen.lanManifestOnHint": "plugin.json 預設：允許",
+  "plugins.listen.lanManifestOffHint": "plugin.json 預設：僅本機",
+  "plugins.listen.lanWarning":
+    "已允許區域網路存取：外掛可綁定 0.0.0.0 / ::，區域網路內裝置可存取其監聽連接埠",
   "chatCommand.customCommandsDescription": "維護自訂指令（Prompt / Bash）",
   "chatCommand.customPromptType": "Prompt",
   "chatCommand.customBashType": "Bash",

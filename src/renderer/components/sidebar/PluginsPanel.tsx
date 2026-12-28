@@ -8,6 +8,7 @@ import {
   FolderOpen,
   KeyRound,
   Loader2,
+  Radio,
   RefreshCw,
   ShieldAlert,
   Sparkles,
@@ -27,6 +28,7 @@ import {
 
 import type {
   PluginsProjectScope,
+  PluginListenStatus,
   PluginToolInfo,
   PluginToolServerInfo,
 } from "../../../preload/types/plugins";
@@ -163,6 +165,18 @@ export const PluginsPanel = ({
   const [pluginMessages, setPluginMessages] = useState<
     Record<string, Record<string, string>>
   >({});
+  const [listenStatus, setListenStatus] = useState<PluginListenStatus[]>([]);
+  const [listenPortOverrides, setListenPortOverrides] = useState<
+    Record<string, number>
+  >({});
+  const [listenPortDrafts, setListenPortDrafts] = useState<
+    Record<string, string>
+  >({});
+  const [listenPortBusyId, setListenPortBusyId] = useState<string | null>(null);
+  const [listenLanOverrides, setListenLanOverrides] = useState<
+    Record<string, boolean>
+  >({});
+  const [listenLanBusyId, setListenLanBusyId] = useState<string | null>(null);
   const [scopeOpen, setScopeOpen] = useState(false);
   // 工具与技能清单默认收起，按插件分别记录展开状态。
   const [openDetailSections, setOpenDetailSections] = useState<
@@ -391,6 +405,70 @@ export const PluginsPanel = ({
     };
   }, [state.plugins, locale]);
 
+  // 本地监听状态：后台模块启停后端口会变化，详情页打开期间轮询刷新。
+  useEffect(() => {
+    let disposed = false;
+    const load = (): void => {
+      void window.snow
+        .getPluginListenStatus()
+        .then((status) => {
+          if (!disposed) {
+            setListenStatus((prev) =>
+              JSON.stringify(prev) === JSON.stringify(status) ? prev : status,
+            );
+          }
+        })
+        .catch((loadError) => {
+          console.error("Failed to load plugin listen status:", loadError);
+        });
+    };
+    load();
+    const timer = setInterval(load, 3000);
+    return () => {
+      disposed = true;
+      clearInterval(timer);
+    };
+  }, [state.plugins]);
+
+  // 用户覆盖的监听端口：插件列表变化时重新读取。
+  useEffect(() => {
+    let disposed = false;
+    void window.snow
+      .getPluginListenPortOverrides()
+      .then((overrides) => {
+        if (!disposed) {
+          setListenPortOverrides(overrides);
+        }
+      })
+      .catch((loadError) => {
+        console.error(
+          "Failed to load plugin listen port overrides:",
+          loadError,
+        );
+      });
+    return () => {
+      disposed = true;
+    };
+  }, [state.plugins]);
+
+  // 用户覆盖的局域网访问开关：插件列表变化时重新读取。
+  useEffect(() => {
+    let disposed = false;
+    void window.snow
+      .getPluginListenLanOverrides()
+      .then((overrides) => {
+        if (!disposed) {
+          setListenLanOverrides(overrides);
+        }
+      })
+      .catch((loadError) => {
+        console.error("Failed to load plugin listen LAN overrides:", loadError);
+      });
+    return () => {
+      disposed = true;
+    };
+  }, [state.plugins]);
+
   // 项目范围：读取当前项目的插件覆盖（缺省表示该项目禁用）。
   useEffect(() => {
     if (!projectId) {
@@ -490,6 +568,79 @@ export const PluginsPanel = ({
       setBusyPluginId(null);
     }
   }, []);
+
+  /** 保存或清除用户覆盖的监听端口；空字符串表示恢复跟随默认。 */
+  const handleSaveListenPort = useCallback(
+    async (plugin: PluginView, rawValue: string): Promise<void> => {
+      const trimmed = rawValue.trim();
+      let port: number | null = null;
+      if (trimmed !== "") {
+        const parsed = Number(trimmed);
+        if (!Number.isInteger(parsed) || parsed < 0 || parsed > 65535) {
+          setError(
+            t("plugins.listen.portInvalid", {
+              defaultValue: "Port must be an integer between 0 and 65535",
+            }),
+          );
+          return;
+        }
+        port = parsed;
+      }
+      setListenPortBusyId(plugin.pluginId);
+      setError(null);
+      try {
+        await window.snow.setPluginListenPort(plugin.pluginId, port);
+        setListenPortOverrides((prev) => {
+          const next = { ...prev };
+          if (port === null) {
+            delete next[plugin.pluginId];
+          } else {
+            next[plugin.pluginId] = port;
+          }
+          return next;
+        });
+        setListenPortDrafts((prev) => {
+          const next = { ...prev };
+          delete next[plugin.pluginId];
+          return next;
+        });
+      } catch (saveError) {
+        setError(
+          saveError instanceof Error ? saveError.message : String(saveError),
+        );
+      } finally {
+        setListenPortBusyId(null);
+      }
+    },
+    [t],
+  );
+
+  /** 设置或清除用户覆盖的局域网访问开关；null 表示恢复跟随默认。 */
+  const handleSetListenLan = useCallback(
+    async (plugin: PluginView, allow: boolean | null): Promise<void> => {
+      setListenLanBusyId(plugin.pluginId);
+      setError(null);
+      try {
+        await window.snow.setPluginListenLan(plugin.pluginId, allow);
+        setListenLanOverrides((prev) => {
+          const next = { ...prev };
+          if (allow === null) {
+            delete next[plugin.pluginId];
+          } else {
+            next[plugin.pluginId] = allow;
+          }
+          return next;
+        });
+      } catch (saveError) {
+        setError(
+          saveError instanceof Error ? saveError.message : String(saveError),
+        );
+      } finally {
+        setListenLanBusyId(null);
+      }
+    },
+    [],
+  );
 
   /** 项目范围勾选：写入项目覆盖后同步本地状态（缺省 = 跟随全局启用）。 */
   const handleScopeToggle = useCallback(
@@ -1113,6 +1264,20 @@ export const PluginsPanel = ({
                         pluginSkills[plugin.pluginId] ?? [];
                       const pluginMessageTable =
                         pluginMessages[plugin.pluginId];
+                      const pluginListeners = listenStatus.filter(
+                        (item) => item.pluginId === plugin.pluginId,
+                      );
+                      const listenPortOverride =
+                        listenPortOverrides[plugin.pluginId];
+                      const listenPortDraft =
+                        listenPortDrafts[plugin.pluginId] ??
+                        (listenPortOverride === undefined
+                          ? ""
+                          : String(listenPortOverride));
+                      const listenLanOverride =
+                        listenLanOverrides[plugin.pluginId];
+                      const listenLanEffective =
+                        listenLanOverride ?? plugin.listenAllowLan;
                       const toolsOpen =
                         openDetailSections[`${plugin.pluginId}:tools`] === true;
                       const skillsOpen =
@@ -1461,6 +1626,191 @@ export const PluginsPanel = ({
                             scopes={plugin.privacy}
                             onOpen={() => openPrivacy(plugin)}
                           />
+
+                          {(plugin.privacy.includes("listen") ||
+                            pluginListeners.length > 0) && (
+                            <>
+                              <div className="plugins-listen-status">
+                                <Radio size={12} strokeWidth={1.8} />
+                                <span className="plugins-listen-label">
+                                  {t("plugins.listen.statusLabel", {
+                                    defaultValue: "Listening",
+                                  })}
+                                </span>
+                                {pluginListeners.length > 0 ? (
+                                  pluginListeners.map((listener) => (
+                                    <span
+                                      className="plugins-listen-entry"
+                                      key={listener.id}
+                                    >
+                                      <code className="plugins-listen-url">
+                                        {listener.url}
+                                      </code>
+                                      <span className="plugins-listen-connections">
+                                        {t("plugins.listen.connections", {
+                                          values: {
+                                            count: listener.connections,
+                                          },
+                                          defaultValue: "{{count}} connections",
+                                        })}
+                                      </span>
+                                    </span>
+                                  ))
+                                ) : (
+                                  <span className="plugins-listen-idle">
+                                    {t("plugins.listen.idle", {
+                                      defaultValue: "Not listening",
+                                    })}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="plugins-listen-config">
+                                <label className="plugins-listen-port-label">
+                                  <span>
+                                    {t("plugins.listen.portLabel", {
+                                      defaultValue: "Port",
+                                    })}
+                                  </span>
+                                  <input
+                                    className="plugins-listen-port-input"
+                                    type="number"
+                                    min={0}
+                                    max={65535}
+                                    step={1}
+                                    value={listenPortDraft}
+                                    title={t("plugins.listen.portZeroHint", {
+                                      defaultValue: "0 = system-assigned",
+                                    })}
+                                    placeholder={
+                                      plugin.listenPort !== null &&
+                                      plugin.listenPort > 0
+                                        ? t("plugins.listen.portDefault", {
+                                            values: { port: plugin.listenPort },
+                                            defaultValue: "Default {{port}}",
+                                          })
+                                        : t("plugins.listen.portAuto", {
+                                            defaultValue: "System-assigned",
+                                          })
+                                    }
+                                    disabled={
+                                      listenPortBusyId === plugin.pluginId
+                                    }
+                                    onChange={(event) => {
+                                      const value = event.target.value;
+                                      setListenPortDrafts((prev) => ({
+                                        ...prev,
+                                        [plugin.pluginId]: value,
+                                      }));
+                                    }}
+                                  />
+                                </label>
+                                <button
+                                  className="plugins-listen-port-btn"
+                                  type="button"
+                                  disabled={
+                                    listenPortBusyId === plugin.pluginId
+                                  }
+                                  onClick={() =>
+                                    void handleSaveListenPort(
+                                      plugin,
+                                      listenPortDraft,
+                                    )
+                                  }
+                                >
+                                  {t("plugins.listen.portSave", {
+                                    defaultValue: "Save",
+                                  })}
+                                </button>
+                                {listenPortOverride !== undefined && (
+                                  <button
+                                    className="plugins-listen-port-btn"
+                                    type="button"
+                                    disabled={
+                                      listenPortBusyId === plugin.pluginId
+                                    }
+                                    onClick={() =>
+                                      void handleSaveListenPort(plugin, "")
+                                    }
+                                  >
+                                    {t("plugins.listen.portReset", {
+                                      defaultValue: "Reset",
+                                    })}
+                                  </button>
+                                )}
+                                <span className="plugins-listen-port-hint">
+                                  {plugin.listenPort !== null &&
+                                  plugin.listenPort > 0
+                                    ? t("plugins.listen.portManifestHint", {
+                                        values: { port: plugin.listenPort },
+                                        defaultValue:
+                                          "plugin.json default: {{port}}",
+                                      })
+                                    : t("plugins.listen.portManifestAutoHint", {
+                                        defaultValue:
+                                          "plugin.json default: system-assigned",
+                                      })}
+                                </span>
+                              </div>
+                              <div className="plugins-listen-lan">
+                                <label className="plugins-listen-lan-label">
+                                  <input
+                                    type="checkbox"
+                                    checked={listenLanEffective}
+                                    disabled={
+                                      listenLanBusyId === plugin.pluginId
+                                    }
+                                    onChange={(event) =>
+                                      void handleSetListenLan(
+                                        plugin,
+                                        event.target.checked,
+                                      )
+                                    }
+                                  />
+                                  <span>
+                                    {t("plugins.listen.lanLabel", {
+                                      defaultValue:
+                                        "Allow LAN access (0.0.0.0 / ::)",
+                                    })}
+                                  </span>
+                                </label>
+                                {listenLanOverride !== undefined && (
+                                  <button
+                                    className="plugins-listen-port-btn"
+                                    type="button"
+                                    disabled={
+                                      listenLanBusyId === plugin.pluginId
+                                    }
+                                    onClick={() =>
+                                      void handleSetListenLan(plugin, null)
+                                    }
+                                  >
+                                    {t("plugins.listen.lanReset", {
+                                      defaultValue: "Reset",
+                                    })}
+                                  </button>
+                                )}
+                                <span className="plugins-listen-port-hint">
+                                  {plugin.listenAllowLan
+                                    ? t("plugins.listen.lanManifestOnHint", {
+                                        defaultValue:
+                                          "plugin.json default: allowed",
+                                      })
+                                    : t("plugins.listen.lanManifestOffHint", {
+                                        defaultValue:
+                                          "plugin.json default: loopback only",
+                                      })}
+                                </span>
+                                {listenLanEffective && (
+                                  <span className="plugins-listen-lan-warning">
+                                    {t("plugins.listen.lanWarning", {
+                                      defaultValue:
+                                        "LAN access enabled: the plugin may bind 0.0.0.0 / :: and devices on the local network can reach its listener",
+                                    })}
+                                  </span>
+                                )}
+                              </div>
+                            </>
+                          )}
 
                           <button
                             className="plugins-metadata-link"

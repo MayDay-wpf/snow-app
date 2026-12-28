@@ -4,6 +4,7 @@ import type {
   PluginBackgroundResponse,
   PluginHttpRequestOptions,
   PluginHttpResponse,
+  PluginListenStatus,
   PluginRecord,
   PluginStorageValue,
   PluginToolServerInfo,
@@ -14,6 +15,24 @@ export const pluginsApi = {
   /** 列出全部已安装插件。 */
   listPlugins: (): Promise<PluginRecord[]> =>
     ipcRenderer.invoke("plugins:list"),
+  /** 读取插件后台模块当前的本地监听状态。 */
+  getPluginListenStatus: (): Promise<PluginListenStatus[]> =>
+    ipcRenderer.invoke("plugins:listen-status"),
+  /** 读取用户为各插件覆盖的监听端口。 */
+  getPluginListenPortOverrides: (): Promise<Record<string, number>> =>
+    ipcRenderer.invoke("plugins:listen-port-overrides"),
+  /** 设置或清除用户覆盖的监听端口；port 为 null 表示恢复跟随默认。 */
+  setPluginListenPort: (pluginId: string, port: number | null): Promise<void> =>
+    ipcRenderer.invoke("plugins:listen-port-set", pluginId, port),
+  /** 读取用户为各插件覆盖的局域网访问开关。 */
+  getPluginListenLanOverrides: (): Promise<Record<string, boolean>> =>
+    ipcRenderer.invoke("plugins:listen-lan-overrides"),
+  /** 设置或清除用户覆盖的局域网访问开关；allow 为 null 表示恢复跟随默认。 */
+  setPluginListenLan: (
+    pluginId: string,
+    allow: boolean | null,
+  ): Promise<void> =>
+    ipcRenderer.invoke("plugins:listen-lan-set", pluginId, allow),
   /** 发现已启用工具插件的工具清单（按项目作用域，不受会话 `@` 门控）。 */
   listPluginTools: (projectId?: string): Promise<PluginToolServerInfo[]> =>
     ipcRenderer.invoke("plugins:list-tools", projectId),

@@ -8292,6 +8292,9 @@ export const en = {
   "plugins.scopes.network": "Network access",
   "plugins.scopes.desc.network":
     "Open HTTP / WebSocket connections to external servers (including api.net.fetch); a plugin must declare this to use the network.",
+  "plugins.scopes.listen": "Local listening",
+  "plugins.scopes.desc.listen":
+    "Listen on 127.0.0.1 / ::1 and serve local HTTP / WebSocket endpoints (ctx.net.listen).",
   "plugins.scopes.apiKeys": "API keys",
   "plugins.scopes.privacyConfig": "Privacy config",
   "plugins.scopes.systemPrompts": "System prompts",
@@ -8411,16 +8414,36 @@ export const en = {
   "plugins.metadata.groups.other": "Other",
   "plugins.net.tabNet": "Network",
   "plugins.net.description":
-    "External HTTP requests through api.net.fetch and direct WebSocket / HTTP connections; the plugin must declare the network privacy scope.",
+    "External HTTP requests through api.net.fetch, direct WebSocket / HTTP connections, and local listeners from resident background modules; outbound access requires network, local listening requires listen.",
   "plugins.net.count": "{{matched}} / {{total}} capabilities",
   "plugins.net.badge": "Declaration required",
   "plugins.net.fetchSummary":
     'Sends an external HTTP request (http/https only): follows the app proxy settings, bypasses CORS, and sends no cookies. Timeout defaults to 30 s (max 120 s), response body limit 5 MB of raw bytes; responseType "text" (default) decodes body as UTF-8, while "arraybuffer" returns the raw bytes as base64 in bodyBase64 so the plugin decodes them itself (e.g. GBK / GB18030). Network failures never throw and are reported in the error field.',
   "plugins.net.wsSummary":
     "Opens a long-lived WebSocket connection from a resident background module (ctx.ws.connect): http/https URLs map to ws/wss, wss uses the system TLS, text frames are sent with send(), received frames fire onMessage (binary as base64), and connections close automatically when the background module stops. Up to 32 concurrent connections, 4 MiB per message.",
+  "plugins.net.listenSummary":
+    "Listens on a local port from a resident background module (ctx.net.listen): loopback 127.0.0.1 / ::1 only by default; 0.0.0.0 / :: become available after LAN access is enabled on the plugin detail page; port precedence is user override (plugin detail page) > plugin.json listen.port > call argument, with 0 meaning system-assigned; the handler serves HTTP requests or returns websocket handlers to complete an upgrade, and listeners close automatically when the background module stops. Request body up to 1 MiB, response body up to 5 MiB, up to 4 listeners per plugin, 32 concurrent connections per listener, 30 s request and handler timeout, 4 MiB per WebSocket message.",
   "plugins.net.empty": "No matching network capability",
   "plugins.net.docHint":
     "Full reference: the built-in plugin development guide ~/.snowapp/docs/en/2-guides/24-plugin-development-and-installation.md",
+  "plugins.listen.statusLabel": "Listening",
+  "plugins.listen.idle": "Not listening",
+  "plugins.listen.connections": "{{count}} connections",
+  "plugins.listen.portLabel": "Port",
+  "plugins.listen.portDefault": "Default {{port}}",
+  "plugins.listen.portAuto": "System-assigned",
+  "plugins.listen.portSave": "Save",
+  "plugins.listen.portReset": "Reset",
+  "plugins.listen.portInvalid": "Port must be an integer between 0 and 65535",
+  "plugins.listen.portZeroHint": "0 = system-assigned",
+  "plugins.listen.portManifestHint": "plugin.json default: {{port}}",
+  "plugins.listen.portManifestAutoHint": "plugin.json default: system-assigned",
+  "plugins.listen.lanLabel": "Allow LAN access (0.0.0.0 / ::)",
+  "plugins.listen.lanReset": "Reset",
+  "plugins.listen.lanManifestOnHint": "plugin.json default: allowed",
+  "plugins.listen.lanManifestOffHint": "plugin.json default: loopback only",
+  "plugins.listen.lanWarning":
+    "LAN access enabled: the plugin may bind 0.0.0.0 / :: and devices on the local network can reach its listener",
   "chatCommand.customCommandsDescription":
     "Manage custom commands (Prompt / Bash)",
   "chatCommand.customPromptType": "Prompt",

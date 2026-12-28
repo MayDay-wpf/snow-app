@@ -420,6 +420,39 @@ const readOAuthEntry = (record: PluginRecord): string => {
   return typeof entry === "string" ? entry.trim() : "";
 };
 
+const readListenPort = (record: PluginRecord): number | null => {
+  const manifest = parseJson<Record<string, unknown> | null>(
+    record.manifestJson,
+    null,
+  );
+  const listen = manifest?.listen;
+  if (!listen || typeof listen !== "object" || Array.isArray(listen)) {
+    return null;
+  }
+  const port = (listen as Record<string, unknown>).port;
+  if (
+    typeof port !== "number" ||
+    !Number.isInteger(port) ||
+    port < 0 ||
+    port > 65535
+  ) {
+    return null;
+  }
+  return port;
+};
+
+const readListenAllowLan = (record: PluginRecord): boolean => {
+  const manifest = parseJson<Record<string, unknown> | null>(
+    record.manifestJson,
+    null,
+  );
+  const listen = manifest?.listen;
+  if (!listen || typeof listen !== "object" || Array.isArray(listen)) {
+    return false;
+  }
+  return (listen as Record<string, unknown>).allowLan === true;
+};
+
 export const parsePluginRecord = (record: PluginRecord): PluginView => {
   const oauthEntry = readOAuthEntry(record);
   return {
@@ -456,6 +489,8 @@ export const parsePluginRecord = (record: PluginRecord): PluginView => {
       ? record.privacy.filter(isSensitiveScope)
       : [],
     privacyNote: record.privacyNote,
+    listenPort: readListenPort(record),
+    listenAllowLan: readListenAllowLan(record),
     minAppVersion: record.minAppVersion,
     enabled: record.enabled,
     installPath: record.installPath,
