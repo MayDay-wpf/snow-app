@@ -263,19 +263,20 @@ impl ResponsesAttemptState {
         {
             return stop("non_retriable_failure", StreamRecoveryOutcome::NonRetriable);
         }
-        let Some(policy_reason) = self
+        let policy_reason = self
             .failure_reason
             .as_ref()
-            .and_then(super::event::ResponsesFailure::retry_policy_reason)
-        else {
+            .and_then(super::event::ResponsesFailure::retry_policy_reason);
+        // 「任意错误重试」开启时，未归一化的失败（如流内 502）同样允许重试。
+        if policy_reason.is_none() && !options.retry_always {
             return stop("non_retriable_failure", StreamRecoveryOutcome::NonRetriable);
-        };
+        }
         if !self.failure_replay_safe(request_replay_safe) {
             return stop("unsafe_to_replay", StreamRecoveryOutcome::NonRetriable);
         }
         // Normalize known transport/throttle failures for existing policy keywords;
         // preserve the provider's redacted reason for diagnostics/custom keywords.
-        if !retry_policy_allows(policy_reason, &self.failure_reason(), options) {
+        if !retry_policy_allows(policy_reason.unwrap_or(""), &self.failure_reason(), options) {
             return stop("retry_policy_disabled", StreamRecoveryOutcome::NonRetriable);
         }
         if attempt >= options.max_retries {
