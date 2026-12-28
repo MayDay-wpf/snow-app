@@ -1,4 +1,4 @@
-import { BrowserWindow, dialog, ipcMain } from "electron";
+import { BrowserWindow, clipboard, dialog, ipcMain } from "electron";
 import { readFile, writeFile } from "node:fs/promises";
 import type {
   ApiModelsConfig,
@@ -73,6 +73,14 @@ const readImportFileContent = async (filePath: string): Promise<string> => {
       }`,
     );
   }
+};
+
+/** 校验剪贴板导入文本：必须是非空字符串。 */
+const readRequiredImportContent = (value: unknown): string => {
+  if (typeof value !== "string" || !value.trim()) {
+    throw new Error("Import content is required");
+  }
+  return value;
 };
 
 /** 非 LLM 配置迁移类别（图像渠道 / 决策 / 嵌入 / 重排）。 */
@@ -377,6 +385,39 @@ export const registerApiConfigHandlers = (native: NativeBridge): void => {
     },
   );
 
+  // 剪贴板迁移：导出直接写入系统剪贴板，导入直接解析剪贴板文本。
+  ipcMain.handle(
+    "api-configs:export-clipboard",
+    async (_event, profileNames: unknown) => {
+      const names = normalizeExportProfileNames(profileNames);
+      const { content, exportedCount } = await native.exportApiConfigs(names);
+      clipboard.writeText(content);
+      return { exportedCount };
+    },
+  );
+
+  ipcMain.handle(
+    "api-configs:inspect-import-content",
+    async (_event, content: unknown) =>
+      native.inspectApiConfigImport(readRequiredImportContent(content)),
+  );
+
+  ipcMain.handle(
+    "api-configs:import-content",
+    async (_event, content: unknown, conflictStrategy: unknown) => {
+      if (!isImportConflictStrategy(conflictStrategy)) {
+        throw new Error(
+          `Unsupported API config import strategy: ${String(conflictStrategy)}`,
+        );
+      }
+      const outcome = await native.importApiConfigs(
+        readRequiredImportContent(content),
+        conflictStrategy,
+      );
+      return { outcome, configs: await native.listApiConfigs() };
+    },
+  );
+
   // 图像渠道 / 决策 / 嵌入 / 重排配置迁移：文档构造、冲突判定与落库都在 Rust。
   ipcMain.handle(
     "model-configs:export-file",
@@ -449,6 +490,52 @@ export const registerApiConfigHandlers = (native: NativeBridge): void => {
       return native.importModelConfigs(
         transferKind,
         await readImportFileContent(filePath.trim()),
+        conflictStrategy,
+      );
+    },
+  );
+
+  ipcMain.handle(
+    "model-configs:export-clipboard",
+    async (_event, kind: unknown, ids: unknown) => {
+      const transferKind = readModelTransferKind(kind);
+      const { content, exportedCount } = await native.exportModelConfigs(
+        transferKind,
+        normalizeExportIds(ids),
+      );
+      clipboard.writeText(content);
+      return { exportedCount };
+    },
+  );
+
+  ipcMain.handle(
+    "model-configs:inspect-import-content",
+    async (_event, kind: unknown, content: unknown) => {
+      const transferKind = readModelTransferKind(kind);
+      return native.inspectModelConfigImport(
+        transferKind,
+        readRequiredImportContent(content),
+      );
+    },
+  );
+
+  ipcMain.handle(
+    "model-configs:import-content",
+    async (
+      _event,
+      kind: unknown,
+      content: unknown,
+      conflictStrategy: unknown,
+    ) => {
+      const transferKind = readModelTransferKind(kind);
+      if (!isImportConflictStrategy(conflictStrategy)) {
+        throw new Error(
+          `Unsupported import strategy: ${String(conflictStrategy)}`,
+        );
+      }
+      return native.importModelConfigs(
+        transferKind,
+        readRequiredImportContent(content),
         conflictStrategy,
       );
     },

@@ -12,6 +12,7 @@ import { Modal } from "../common/Modal";
 import { useI18n } from "../../i18n";
 import type { ApiConfigImportOutcome, ApiConfigRecord } from "../../../preload";
 import { ApiSettingsActions } from "./apiSettings/ApiSettingsActions";
+import { ConfigTransferChoiceModal } from "./apiSettings/ConfigTransferChoiceModal";
 import { ImportConflictModal } from "./apiSettings/ImportConflictModal";
 import { OAuthLoginDialog } from "./apiSettings/OAuthLoginDialog";
 import {
@@ -46,12 +47,16 @@ import type {
   ApiSettingsTab,
 } from "./apiSettings/types";
 
-/** 导入文件中与现有配置同名的待确认状态。 */
+/** 导入来源：文件路径或剪贴板文本。 */
+type ApiConfigImportSource =
+  { kind: "file"; filePath: string } | { kind: "clipboard"; content: string };
+
+/** 导入内容中与现有配置同名的待确认状态。 */
 type PendingApiConfigImport = {
-  filePath: string;
-  /** 文件中可导入的配置总数。 */
+  source: ApiConfigImportSource;
+  /** 导入内容中可导入的配置总数。 */
   totalCount: number;
-  /** 文件中与现有配置同名的配置名。 */
+  /** 导入内容中与现有配置同名的配置名。 */
   conflictNames: string[];
 };
 
@@ -76,6 +81,10 @@ export function ApiSettingsTreePanel({
   );
   const [pendingImport, setPendingImport] =
     useState<PendingApiConfigImport | null>(null);
+  const [transferChoice, setTransferChoice] = useState<
+    "import" | "export" | null
+  >(null);
+  const [exportTargetNames, setExportTargetNames] = useState<string[]>([]);
   const [showOAuthLogin, setShowOAuthLogin] = useState(false);
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
@@ -307,7 +316,7 @@ export function ApiSettingsTreePanel({
   };
 
   const applyImport = async (
-    filePath: string,
+    source: ApiConfigImportSource,
     conflictStrategy: "overwrite" | "duplicate",
   ) => {
     setIsSaving(true);
@@ -316,10 +325,16 @@ export function ApiSettingsTreePanel({
     setStatus("");
 
     try {
-      const result = await window.snow.importApiConfigsFile(
-        filePath,
-        conflictStrategy,
-      );
+      const result =
+        source.kind === "file"
+          ? await window.snow.importApiConfigsFile(
+              source.filePath,
+              conflictStrategy,
+            )
+          : await window.snow.importApiConfigsContent(
+              source.content,
+              conflictStrategy,
+            );
       setConfigs(result.configs);
       setAddForm(
         emptyApiConfigForm(
@@ -343,7 +358,28 @@ export function ApiSettingsTreePanel({
     }
   };
 
+  /** 按预览结果决定直接导入或弹出同名冲突确认。 */
+  const resolveImportPreview = async (
+    source: ApiConfigImportSource,
+    profileNames: string[],
+  ) => {
+    const existingNames = new Set(configs.map((config) => config.profileName));
+    const conflictNames = profileNames.filter((name) =>
+      existingNames.has(name),
+    );
+    if (conflictNames.length > 0) {
+      setPendingImport({
+        source,
+        totalCount: profileNames.length,
+        conflictNames,
+      });
+      return;
+    }
+    await applyImport(source, "overwrite");
+  };
+
   const handleImportFile = async () => {
+    setTransferChoice(null);
     setIsImporting(true);
     setError("");
     setStatus("");
@@ -353,24 +389,10 @@ export function ApiSettingsTreePanel({
       if (result.canceled || !result.preview) {
         return;
       }
-
-      const existingNames = new Set(
-        configs.map((config) => config.profileName),
+      await resolveImportPreview(
+        { kind: "file", filePath: result.filePath },
+        result.preview.profiles.map((profile) => profile.profileName),
       );
-      const conflictNames = result.preview.profiles
-        .map((profile) => profile.profileName)
-        .filter((profileName) => existingNames.has(profileName));
-
-      if (conflictNames.length > 0) {
-        setPendingImport({
-          filePath: result.filePath,
-          totalCount: result.preview.profiles.length,
-          conflictNames,
-        });
-        return;
-      }
-
-      await applyImport(result.filePath, "overwrite");
     } catch (e) {
       setError(
         e instanceof Error
@@ -384,13 +406,55 @@ export function ApiSettingsTreePanel({
     }
   };
 
-  const handleExportSelected = async (profileNames: string[]) => {
+  const handleImportClipboard = async () => {
+    setTransferChoice(null);
+    setIsImporting(true);
+    setError("");
+    setStatus("");
+
+    try {
+      const content = await window.snow.readClipboardText();
+      if (!content.trim()) {
+        setError(
+          t("settings.configTransferClipboardEmpty", {
+            defaultValue: "The clipboard does not contain any text.",
+          }),
+        );
+        return;
+      }
+      const preview = await window.snow.inspectApiConfigImportContent(content);
+      await resolveImportPreview(
+        { kind: "clipboard", content },
+        preview.profiles.map((profile) => profile.profileName),
+      );
+    } catch (e) {
+      setError(
+        e instanceof Error
+          ? e.message
+          : t("settings.apiImportFileError", {
+              defaultValue: "Failed to import API profiles",
+            }),
+      );
+    } finally {
+      setIsImporting(false);
+    }
+  };
+
+  const handleExportSelected = (profileNames: string[]) => {
+    setError("");
+    setStatus("");
+    setExportTargetNames(profileNames);
+    setTransferChoice("export");
+  };
+
+  const exportSelectedToFile = async () => {
+    setTransferChoice(null);
     setIsSaving(true);
     setError("");
     setStatus("");
 
     try {
-      const result = await window.snow.exportApiConfigsFile(profileNames);
+      const result = await window.snow.exportApiConfigsFile(exportTargetNames);
       if (result.canceled) {
         return;
       }
@@ -401,6 +465,39 @@ export function ApiSettingsTreePanel({
         })
           .replace("{count}", String(result.exportedCount))
           .replace("{path}", result.filePath)} ${t(
+          "settings.apiExportKeysWarning",
+          {
+            defaultValue:
+              "The exported file contains API keys in plain text. Keep it safe.",
+          },
+        )}`,
+      );
+    } catch (e) {
+      setError(
+        e instanceof Error
+          ? e.message
+          : t("settings.apiExportError", {
+              defaultValue: "Failed to export API profiles",
+            }),
+      );
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const exportSelectedToClipboard = async () => {
+    setTransferChoice(null);
+    setIsSaving(true);
+    setError("");
+    setStatus("");
+
+    try {
+      const result =
+        await window.snow.exportApiConfigsClipboard(exportTargetNames);
+      setStatus(
+        `${t("settings.apiExportClipboardSuccess", {
+          defaultValue: "Copied {count} API profile(s) to the clipboard.",
+        }).replace("{count}", String(result.exportedCount))} ${t(
           "settings.apiExportKeysWarning",
           {
             defaultValue:
@@ -694,7 +791,7 @@ export function ApiSettingsTreePanel({
             isImporting={isImporting}
             showAddForm={showAddForm}
             onImport={() => void handleImport()}
-            onImportFile={() => void handleImportFile()}
+            onImportFile={() => setTransferChoice("import")}
             onOAuthLogin={() => setShowOAuthLogin(true)}
             onToggleAddForm={toggleAddForm}
           />
@@ -718,9 +815,7 @@ export function ApiSettingsTreePanel({
               void handleDelete(profileName, displayName)
             }
             onToggleActive={(config) => void handleToggleActive(config)}
-            onExportSelected={(profileNames) =>
-              void handleExportSelected(profileNames)
-            }
+            onExportSelected={handleExportSelected}
             onDeleteSelected={(profileNames) =>
               void handleDeleteSelected(profileNames)
             }
@@ -791,10 +886,36 @@ export function ApiSettingsTreePanel({
         isBusy={isSaving}
         onCancel={() => setPendingImport(null)}
         onDuplicate={() =>
-          pendingImport && void applyImport(pendingImport.filePath, "duplicate")
+          pendingImport && void applyImport(pendingImport.source, "duplicate")
         }
         onOverwrite={() =>
-          pendingImport && void applyImport(pendingImport.filePath, "overwrite")
+          pendingImport && void applyImport(pendingImport.source, "overwrite")
+        }
+      />
+
+      <ConfigTransferChoiceModal
+        open={transferChoice !== null}
+        mode={transferChoice === "export" ? "export" : "import"}
+        title={
+          transferChoice === "export"
+            ? t("settings.apiExportChoiceTitle", {
+                defaultValue: "Export API profiles",
+              })
+            : t("settings.apiImportChoiceTitle", {
+                defaultValue: "Import API profiles",
+              })
+        }
+        isBusy={isBusy}
+        onCancel={() => setTransferChoice(null)}
+        onFile={() =>
+          void (transferChoice === "export"
+            ? exportSelectedToFile()
+            : handleImportFile())
+        }
+        onClipboard={() =>
+          void (transferChoice === "export"
+            ? exportSelectedToClipboard()
+            : handleImportClipboard())
         }
       />
 

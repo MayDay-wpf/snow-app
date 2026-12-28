@@ -3134,6 +3134,29 @@ export const en = {
   "settings.apiExportError": "Failed to export API profiles",
   "settings.apiExportKeysWarning":
     "The exported file contains API keys in plain text. Keep it safe.",
+  "settings.configTransferExportTitle": "Export config",
+  "settings.configTransferImportTitle": "Import config",
+  "settings.configTransferExportInfo":
+    "Choose how to export the selected configs.",
+  "settings.configTransferImportInfo":
+    "Choose where to import the configs from.",
+  "settings.configTransferExportFile": "Save to file",
+  "settings.configTransferExportFileHint":
+    "Choose a location and write a JSON file.",
+  "settings.configTransferExportClipboard": "Copy to clipboard",
+  "settings.configTransferExportClipboardHint":
+    "Copy the JSON text to the clipboard.",
+  "settings.configTransferImportFile": "Import from file",
+  "settings.configTransferImportFileHint": "Pick a local JSON file.",
+  "settings.configTransferImportClipboard": "Import from clipboard",
+  "settings.configTransferImportClipboardHint":
+    "Read the JSON text from the clipboard.",
+  "settings.configTransferClipboardEmpty":
+    "The clipboard does not contain any text.",
+  "settings.apiExportChoiceTitle": "Export API profiles",
+  "settings.apiImportChoiceTitle": "Import API profiles",
+  "settings.apiExportClipboardSuccess":
+    "Copied {count} API profile(s) to the clipboard.",
   "settings.apiImportFile": "Import config",
   "settings.apiImportFileSuccess": "Imported {count} API profile(s).",
   "settings.apiImportOverwriteCount": "Overwrote {count} same-name profile(s).",
@@ -3157,6 +3180,8 @@ export const en = {
   "settings.apiEditProfile": "Edit {name}",
   "settings.clearSelection": "Clear selection",
   "settings.modelTransferExportSuccess": "Exported {count} item(s) to {path}.",
+  "settings.modelTransferExportClipboardSuccess":
+    "Copied {count} item(s) to the clipboard.",
   "settings.modelTransferExportError": "Failed to export configs",
   "settings.modelTransferImportSuccess": "Imported {count} item(s).",
   "settings.modelTransferImportError": "Failed to import configs",
@@ -3606,6 +3631,10 @@ export const en = {
   "settings.systemPromptExport": "Export prompts",
   "settings.systemPromptExportSuccess":
     "Exported {count} system prompt(s) to {path}.",
+  "settings.systemPromptExportChoiceTitle": "Export system prompts",
+  "settings.systemPromptImportChoiceTitle": "Import system prompts",
+  "settings.systemPromptExportClipboardSuccess":
+    "Copied {count} system prompt(s) to the clipboard.",
   "settings.systemPromptExportError": "Failed to export system prompts",
   "settings.systemPromptImportFileSuccess":
     "Imported {count} system prompt(s).",
@@ -3640,6 +3669,10 @@ export const en = {
   "settings.customHeadersExport": "Export schemes",
   "settings.customHeadersExportSuccess":
     "Exported {count} custom header scheme(s) to {path}.",
+  "settings.customHeadersExportChoiceTitle": "Export custom header schemes",
+  "settings.customHeadersImportChoiceTitle": "Import custom header schemes",
+  "settings.customHeadersExportClipboardSuccess":
+    "Copied {count} custom header scheme(s) to the clipboard.",
   "settings.customHeadersExportValuesWarning":
     "The exported file contains header values in plain text. Keep it safe.",
   "settings.customHeadersExportError": "Failed to export custom header schemes",
@@ -8697,7 +8730,8 @@ export const en = {
   "sidebar.globalRunningAttention": "Needs approval",
   "sidebar.globalRunningStreaming": "Running in background",
   "sidebar.globalRunningCompleted": "Just finished",
-  "sidebar.resizeRunningSection": "Drag to resize the running list; double-click to reset",
+  "sidebar.resizeRunningSection":
+    "Drag to resize the running list; double-click to reset",
   "sidebar.sessionsOfProject": "Chats · {{name}}",
   "sidebar.sessionGroupToday": "Today",
   "sidebar.sessionGroupEarlier": "Earlier",

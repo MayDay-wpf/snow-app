@@ -316,8 +316,7 @@ export const zhTW = {
   "sidebar.sshJumpHostInvalid":
     "無法解析此跳板機。請填寫 ssh config 中的別名或 user@host:port。",
   "sidebar.sshProxy": "網路代理",
-  "sidebar.sshProxyHint":
-    "SSH 連線使用的網路代理；預設跟隨系統啟用的代理。",
+  "sidebar.sshProxyHint": "SSH 連線使用的網路代理；預設跟隨系統啟用的代理。",
   "sidebar.sshProxyFollowSystem": "跟隨系統（未啟用代理）",
   "sidebar.sshProxyDirect": "直連（不使用代理）",
   "sidebar.sshSelectPrivateKey": "選擇金鑰檔案",
@@ -2963,6 +2962,22 @@ export const zhTW = {
   "settings.apiExportSuccess": "已匯出 {count} 個 API 配置到 {path}。",
   "settings.apiExportError": "匯出 API 配置失敗",
   "settings.apiExportKeysWarning": "匯出檔案包含明文 API Key，請妥善保管。",
+  "settings.configTransferExportTitle": "匯出配置",
+  "settings.configTransferImportTitle": "匯入配置",
+  "settings.configTransferExportInfo": "選擇匯出方式。",
+  "settings.configTransferImportInfo": "選擇匯入來源。",
+  "settings.configTransferExportFile": "儲存到檔案",
+  "settings.configTransferExportFileHint": "選擇儲存位置並寫入 JSON 檔案。",
+  "settings.configTransferExportClipboard": "複製到剪貼簿",
+  "settings.configTransferExportClipboardHint": "將 JSON 文字複製到剪貼簿。",
+  "settings.configTransferImportFile": "從檔案匯入",
+  "settings.configTransferImportFileHint": "選擇本機 JSON 檔案。",
+  "settings.configTransferImportClipboard": "從剪貼簿匯入",
+  "settings.configTransferImportClipboardHint": "讀取剪貼簿中的 JSON 文字。",
+  "settings.configTransferClipboardEmpty": "剪貼簿中沒有文字。",
+  "settings.apiExportChoiceTitle": "匯出 API 配置",
+  "settings.apiImportChoiceTitle": "匯入 API 配置",
+  "settings.apiExportClipboardSuccess": "已複製 {count} 個 API 配置到剪貼簿。",
   "settings.apiImportFile": "匯入配置",
   "settings.apiImportFileSuccess": "已匯入 {count} 個 API 配置。",
   "settings.apiImportOverwriteCount": "覆蓋同名配置 {count} 個。",
@@ -2985,6 +3000,8 @@ export const zhTW = {
   "settings.apiEditProfile": "編輯 {name}",
   "settings.clearSelection": "清空選取",
   "settings.modelTransferExportSuccess": "已匯出 {count} 項配置到 {path}。",
+  "settings.modelTransferExportClipboardSuccess":
+    "已複製 {count} 項配置到剪貼簿。",
   "settings.modelTransferExportError": "匯出配置失敗",
   "settings.modelTransferImportSuccess": "已匯入 {count} 項配置。",
   "settings.modelTransferImportError": "匯入配置失敗",
@@ -3413,6 +3430,10 @@ export const zhTW = {
   "settings.systemPromptExport": "匯出提示詞",
   "settings.systemPromptExportSuccess":
     "已匯出 {count} 個系統提示詞到 {path}。",
+  "settings.systemPromptExportChoiceTitle": "匯出系統提示詞",
+  "settings.systemPromptImportChoiceTitle": "匯入系統提示詞",
+  "settings.systemPromptExportClipboardSuccess":
+    "已複製 {count} 個系統提示詞到剪貼簿。",
   "settings.systemPromptExportError": "匯出系統提示詞失敗",
   "settings.systemPromptImportFileSuccess": "已匯入 {count} 個系統提示詞。",
   "settings.systemPromptImportFileError": "匯入系統提示詞失敗",
@@ -3445,6 +3466,10 @@ export const zhTW = {
   "settings.customHeadersExport": "匯出方案",
   "settings.customHeadersExportSuccess":
     "已匯出 {count} 個自訂請求標頭方案到 {path}。",
+  "settings.customHeadersExportChoiceTitle": "匯出自訂請求標頭方案",
+  "settings.customHeadersImportChoiceTitle": "匯入自訂請求標頭方案",
+  "settings.customHeadersExportClipboardSuccess":
+    "已複製 {count} 個自訂請求標頭方案到剪貼簿。",
   "settings.customHeadersExportValuesWarning":
     "匯出的檔案包含明文請求標頭值，請妥善保管。",
   "settings.customHeadersExportError": "匯出自訂請求標頭失敗",

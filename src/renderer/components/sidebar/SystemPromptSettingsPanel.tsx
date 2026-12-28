@@ -4,6 +4,7 @@ import { AutoDismissNotice } from "../AutoDismissNotice";
 import { Modal } from "../common/Modal";
 import { useI18n } from "../../i18n";
 import type { ConfigTransferImportOutcome } from "../../../preload";
+import { ConfigTransferChoiceModal } from "./apiSettings/ConfigTransferChoiceModal";
 import { ImportConflictModal } from "./apiSettings/ImportConflictModal";
 import {
   SystemPromptEditor,
@@ -14,9 +15,13 @@ import { SystemPromptSummary } from "./systemPrompt/SystemPromptSummary";
 import { EMPTY_SYSTEM_PROMPT_DRAFT } from "./systemPrompt/systemPromptConstants";
 import type { PromptDraft, SystemPromptItem } from "./systemPrompt/types";
 
-/** 导入文件中与现有提示词同名的待确认状态。 */
+/** 导入来源：文件路径或剪贴板文本。 */
+type PromptImportSource =
+  { kind: "file"; filePath: string } | { kind: "clipboard"; content: string };
+
+/** 导入内容中与现有提示词同名的待确认状态。 */
 type PendingPromptImport = {
-  filePath: string;
+  source: PromptImportSource;
   totalCount: number;
   conflictNames: string[];
 };
@@ -31,6 +36,9 @@ export function SystemPromptSettingsPanel(): React.JSX.Element {
   const [draft, setDraft] = useState<PromptDraft | null>(null);
   const [pendingImport, setPendingImport] =
     useState<PendingPromptImport | null>(null);
+  const [transferChoice, setTransferChoice] = useState<
+    "import" | "export" | null
+  >(null);
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
   const isBusy = isLoading || isSaving || isTransferring || isExporting;
@@ -112,7 +120,7 @@ export function SystemPromptSettingsPanel(): React.JSX.Element {
   };
 
   const applyImport = async (
-    filePath: string,
+    source: PromptImportSource,
     conflictStrategy: "overwrite" | "duplicate",
   ) => {
     setIsTransferring(true);
@@ -120,10 +128,16 @@ export function SystemPromptSettingsPanel(): React.JSX.Element {
     setStatus("");
 
     try {
-      const result = await window.snow.importSystemPromptsFile(
-        filePath,
-        conflictStrategy,
-      );
+      const result =
+        source.kind === "file"
+          ? await window.snow.importSystemPromptsFile(
+              source.filePath,
+              conflictStrategy,
+            )
+          : await window.snow.importSystemPromptsContent(
+              source.content,
+              conflictStrategy,
+            );
       setPrompts(result.items);
       setDraft(null);
       setPendingImport(null);
@@ -141,7 +155,22 @@ export function SystemPromptSettingsPanel(): React.JSX.Element {
     }
   };
 
+  /** 按预览结果决定直接导入或弹出同名冲突确认。 */
+  const resolveImportPreview = async (
+    source: PromptImportSource,
+    names: string[],
+  ) => {
+    const existingNames = new Set(prompts.map((prompt) => prompt.name));
+    const conflictNames = names.filter((name) => existingNames.has(name));
+    if (conflictNames.length > 0) {
+      setPendingImport({ source, totalCount: names.length, conflictNames });
+      return;
+    }
+    await applyImport(source, "overwrite");
+  };
+
   const handleImportFile = async () => {
+    setTransferChoice(null);
     setIsTransferring(true);
     setError("");
     setStatus("");
@@ -151,21 +180,10 @@ export function SystemPromptSettingsPanel(): React.JSX.Element {
       if (result.canceled || !result.preview) {
         return;
       }
-
-      const existingNames = new Set(prompts.map((prompt) => prompt.name));
-      const conflictNames = result.preview.names.filter((name) =>
-        existingNames.has(name),
+      await resolveImportPreview(
+        { kind: "file", filePath: result.filePath },
+        result.preview.names,
       );
-      if (conflictNames.length > 0) {
-        setPendingImport({
-          filePath: result.filePath,
-          totalCount: result.preview.names.length,
-          conflictNames,
-        });
-        return;
-      }
-
-      await applyImport(result.filePath, "overwrite");
     } catch (e) {
       setError(
         e instanceof Error
@@ -179,7 +197,46 @@ export function SystemPromptSettingsPanel(): React.JSX.Element {
     }
   };
 
-  const handleExport = async () => {
+  const handleImportClipboard = async () => {
+    setTransferChoice(null);
+    setIsTransferring(true);
+    setError("");
+    setStatus("");
+
+    try {
+      const content = await window.snow.readClipboardText();
+      if (!content.trim()) {
+        setError(
+          t("settings.configTransferClipboardEmpty", {
+            defaultValue: "The clipboard does not contain any text.",
+          }),
+        );
+        return;
+      }
+      const preview =
+        await window.snow.inspectSystemPromptImportContent(content);
+      await resolveImportPreview({ kind: "clipboard", content }, preview.names);
+    } catch (e) {
+      setError(
+        e instanceof Error
+          ? e.message
+          : t("settings.systemPromptImportFileError", {
+              defaultValue: "Failed to import system prompts",
+            }),
+      );
+    } finally {
+      setIsTransferring(false);
+    }
+  };
+
+  const handleExport = () => {
+    setError("");
+    setStatus("");
+    setTransferChoice("export");
+  };
+
+  const exportToFile = async () => {
+    setTransferChoice(null);
     setIsExporting(true);
     setError("");
     setStatus("");
@@ -196,6 +253,32 @@ export function SystemPromptSettingsPanel(): React.JSX.Element {
         })
           .replace("{count}", String(result.exportedCount))
           .replace("{path}", result.filePath),
+      );
+    } catch (e) {
+      setError(
+        e instanceof Error
+          ? e.message
+          : t("settings.systemPromptExportError", {
+              defaultValue: "Failed to export system prompts",
+            }),
+      );
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  const exportToClipboard = async () => {
+    setTransferChoice(null);
+    setIsExporting(true);
+    setError("");
+    setStatus("");
+
+    try {
+      const result = await window.snow.exportSystemPromptsClipboard();
+      setStatus(
+        t("settings.systemPromptExportClipboardSuccess", {
+          defaultValue: "Copied {count} system prompt(s) to the clipboard.",
+        }).replace("{count}", String(result.exportedCount)),
       );
     } catch (e) {
       setError(
@@ -388,7 +471,7 @@ export function SystemPromptSettingsPanel(): React.JSX.Element {
         </button>
         <button
           className="api-settings-action-btn secondary"
-          onClick={() => void handleImportFile()}
+          onClick={() => setTransferChoice("import")}
           type="button"
           disabled={isBusy}
         >
@@ -405,7 +488,7 @@ export function SystemPromptSettingsPanel(): React.JSX.Element {
         </button>
         <button
           className="api-settings-action-btn secondary"
-          onClick={() => void handleExport()}
+          onClick={handleExport}
           type="button"
           disabled={isBusy}
         >
@@ -515,10 +598,36 @@ export function SystemPromptSettingsPanel(): React.JSX.Element {
         isBusy={isTransferring}
         onCancel={() => setPendingImport(null)}
         onDuplicate={() =>
-          pendingImport && void applyImport(pendingImport.filePath, "duplicate")
+          pendingImport && void applyImport(pendingImport.source, "duplicate")
         }
         onOverwrite={() =>
-          pendingImport && void applyImport(pendingImport.filePath, "overwrite")
+          pendingImport && void applyImport(pendingImport.source, "overwrite")
+        }
+      />
+
+      <ConfigTransferChoiceModal
+        open={transferChoice !== null}
+        mode={transferChoice === "export" ? "export" : "import"}
+        title={
+          transferChoice === "export"
+            ? t("settings.systemPromptExportChoiceTitle", {
+                defaultValue: "Export system prompts",
+              })
+            : t("settings.systemPromptImportChoiceTitle", {
+                defaultValue: "Import system prompts",
+              })
+        }
+        isBusy={isBusy}
+        onCancel={() => setTransferChoice(null)}
+        onFile={() =>
+          void (transferChoice === "export"
+            ? exportToFile()
+            : handleImportFile())
+        }
+        onClipboard={() =>
+          void (transferChoice === "export"
+            ? exportToClipboard()
+            : handleImportClipboard())
         }
       />
     </div>

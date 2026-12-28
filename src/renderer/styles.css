@@ -9573,6 +9573,51 @@ body.is-panel-resizing * {
   font-size: 11.5px;
 }
 
+/* 配置导入导出方式选择：文件 / 剪贴板 */
+.config-transfer-choice {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.config-transfer-choice-option {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 12px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+}
+
+.config-transfer-choice-option:hover:not(:disabled) {
+  border-color: var(--accent-color);
+  background: var(--bg-hover);
+}
+
+.config-transfer-choice-option:disabled {
+  cursor: default;
+  opacity: 0.68;
+}
+
+.config-transfer-choice-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 650;
+}
+
+.config-transfer-choice-hint {
+  color: var(--text-muted);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
 .api-settings-table-search {
   display: flex;
   align-items: center;

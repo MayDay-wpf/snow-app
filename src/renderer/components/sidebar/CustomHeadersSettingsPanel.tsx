@@ -4,6 +4,7 @@ import { useI18n } from "../../i18n";
 import type { ConfigTransferImportOutcome } from "../../../preload";
 import { AutoDismissNotice } from "../AutoDismissNotice";
 import { Modal } from "../common/Modal";
+import { ConfigTransferChoiceModal } from "./apiSettings/ConfigTransferChoiceModal";
 import { ImportConflictModal } from "./apiSettings/ImportConflictModal";
 import {
   CustomHeadersEditor,
@@ -20,9 +21,13 @@ import {
 } from "./customHeaders/customHeadersUtils";
 import type { CustomHeaderScheme, SchemeDraft } from "./customHeaders/types";
 
-/** 导入文件中与现有方案同名的待确认状态。 */
+/** 导入来源：文件路径或剪贴板文本。 */
+type SchemeImportSource =
+  { kind: "file"; filePath: string } | { kind: "clipboard"; content: string };
+
+/** 导入内容中与现有方案同名的待确认状态。 */
 type PendingSchemeImport = {
-  filePath: string;
+  source: SchemeImportSource;
   totalCount: number;
   conflictNames: string[];
 };
@@ -37,11 +42,13 @@ export function CustomHeadersSettingsPanel(): React.JSX.Element {
   const [draft, setDraft] = useState<SchemeDraft | null>(null);
   const [pendingImport, setPendingImport] =
     useState<PendingSchemeImport | null>(null);
+  const [transferChoice, setTransferChoice] = useState<
+    "import" | "export" | null
+  >(null);
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
 
-  const isBusy =
-    isLoading || isSaving || isTransferring || isExporting;
+  const isBusy = isLoading || isSaving || isTransferring || isExporting;
 
   const load = useCallback(async () => {
     setIsLoading(true);
@@ -120,7 +127,7 @@ export function CustomHeadersSettingsPanel(): React.JSX.Element {
   };
 
   const applyImport = async (
-    filePath: string,
+    source: SchemeImportSource,
     conflictStrategy: "overwrite" | "duplicate",
   ) => {
     setIsTransferring(true);
@@ -128,10 +135,16 @@ export function CustomHeadersSettingsPanel(): React.JSX.Element {
     setStatus("");
 
     try {
-      const result = await window.snow.importCustomHeaderSchemesFile(
-        filePath,
-        conflictStrategy,
-      );
+      const result =
+        source.kind === "file"
+          ? await window.snow.importCustomHeaderSchemesFile(
+              source.filePath,
+              conflictStrategy,
+            )
+          : await window.snow.importCustomHeaderSchemesContent(
+              source.content,
+              conflictStrategy,
+            );
       setSchemes(result.items);
       setDraft(null);
       setPendingImport(null);
@@ -149,7 +162,22 @@ export function CustomHeadersSettingsPanel(): React.JSX.Element {
     }
   };
 
+  /** 按预览结果决定直接导入或弹出同名冲突确认。 */
+  const resolveImportPreview = async (
+    source: SchemeImportSource,
+    names: string[],
+  ) => {
+    const existingNames = new Set(schemes.map((scheme) => scheme.name));
+    const conflictNames = names.filter((name) => existingNames.has(name));
+    if (conflictNames.length > 0) {
+      setPendingImport({ source, totalCount: names.length, conflictNames });
+      return;
+    }
+    await applyImport(source, "overwrite");
+  };
+
   const handleImportFile = async () => {
+    setTransferChoice(null);
     setIsTransferring(true);
     setError("");
     setStatus("");
@@ -159,21 +187,10 @@ export function CustomHeadersSettingsPanel(): React.JSX.Element {
       if (result.canceled || !result.preview) {
         return;
       }
-
-      const existingNames = new Set(schemes.map((scheme) => scheme.name));
-      const conflictNames = result.preview.names.filter((name) =>
-        existingNames.has(name),
+      await resolveImportPreview(
+        { kind: "file", filePath: result.filePath },
+        result.preview.names,
       );
-      if (conflictNames.length > 0) {
-        setPendingImport({
-          filePath: result.filePath,
-          totalCount: result.preview.names.length,
-          conflictNames,
-        });
-        return;
-      }
-
-      await applyImport(result.filePath, "overwrite");
     } catch (e) {
       setError(
         e instanceof Error
@@ -187,7 +204,46 @@ export function CustomHeadersSettingsPanel(): React.JSX.Element {
     }
   };
 
-  const handleExport = async () => {
+  const handleImportClipboard = async () => {
+    setTransferChoice(null);
+    setIsTransferring(true);
+    setError("");
+    setStatus("");
+
+    try {
+      const content = await window.snow.readClipboardText();
+      if (!content.trim()) {
+        setError(
+          t("settings.configTransferClipboardEmpty", {
+            defaultValue: "The clipboard does not contain any text.",
+          }),
+        );
+        return;
+      }
+      const preview =
+        await window.snow.inspectCustomHeaderImportContent(content);
+      await resolveImportPreview({ kind: "clipboard", content }, preview.names);
+    } catch (e) {
+      setError(
+        e instanceof Error
+          ? e.message
+          : t("settings.customHeadersImportFileError", {
+              defaultValue: "Failed to import custom header schemes",
+            }),
+      );
+    } finally {
+      setIsTransferring(false);
+    }
+  };
+
+  const handleExport = () => {
+    setError("");
+    setStatus("");
+    setTransferChoice("export");
+  };
+
+  const exportToFile = async () => {
+    setTransferChoice(null);
     setIsExporting(true);
     setError("");
     setStatus("");
@@ -204,6 +260,39 @@ export function CustomHeadersSettingsPanel(): React.JSX.Element {
         })
           .replace("{count}", String(result.exportedCount))
           .replace("{path}", result.filePath)} ${t(
+          "settings.customHeadersExportValuesWarning",
+          {
+            defaultValue:
+              "The exported file contains header values in plain text. Keep it safe.",
+          },
+        )}`,
+      );
+    } catch (e) {
+      setError(
+        e instanceof Error
+          ? e.message
+          : t("settings.customHeadersExportError", {
+              defaultValue: "Failed to export custom header schemes",
+            }),
+      );
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  const exportToClipboard = async () => {
+    setTransferChoice(null);
+    setIsExporting(true);
+    setError("");
+    setStatus("");
+
+    try {
+      const result = await window.snow.exportCustomHeaderSchemesClipboard();
+      setStatus(
+        `${t("settings.customHeadersExportClipboardSuccess", {
+          defaultValue:
+            "Copied {count} custom header scheme(s) to the clipboard.",
+        }).replace("{count}", String(result.exportedCount))} ${t(
           "settings.customHeadersExportValuesWarning",
           {
             defaultValue:
@@ -448,7 +537,7 @@ export function CustomHeadersSettingsPanel(): React.JSX.Element {
         </button>
         <button
           className="api-settings-action-btn secondary"
-          onClick={() => void handleImportFile()}
+          onClick={() => setTransferChoice("import")}
           type="button"
           disabled={isBusy}
         >
@@ -465,7 +554,7 @@ export function CustomHeadersSettingsPanel(): React.JSX.Element {
         </button>
         <button
           className="api-settings-action-btn secondary"
-          onClick={() => void handleExport()}
+          onClick={handleExport}
           type="button"
           disabled={isBusy}
         >
@@ -574,10 +663,36 @@ export function CustomHeadersSettingsPanel(): React.JSX.Element {
         isBusy={isTransferring}
         onCancel={() => setPendingImport(null)}
         onDuplicate={() =>
-          pendingImport && void applyImport(pendingImport.filePath, "duplicate")
+          pendingImport && void applyImport(pendingImport.source, "duplicate")
         }
         onOverwrite={() =>
-          pendingImport && void applyImport(pendingImport.filePath, "overwrite")
+          pendingImport && void applyImport(pendingImport.source, "overwrite")
+        }
+      />
+
+      <ConfigTransferChoiceModal
+        open={transferChoice !== null}
+        mode={transferChoice === "export" ? "export" : "import"}
+        title={
+          transferChoice === "export"
+            ? t("settings.customHeadersExportChoiceTitle", {
+                defaultValue: "Export custom header schemes",
+              })
+            : t("settings.customHeadersImportChoiceTitle", {
+                defaultValue: "Import custom header schemes",
+              })
+        }
+        isBusy={isBusy}
+        onCancel={() => setTransferChoice(null)}
+        onFile={() =>
+          void (transferChoice === "export"
+            ? exportToFile()
+            : handleImportFile())
+        }
+        onClipboard={() =>
+          void (transferChoice === "export"
+            ? exportToClipboard()
+            : handleImportClipboard())
         }
       />
     </div>

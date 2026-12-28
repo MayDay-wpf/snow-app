@@ -1,7 +1,9 @@
 import { ipcRenderer } from "electron";
 import type {
+  ConfigClipboardExportResult,
   ConfigTransferExportFileResult,
   ConfigTransferImportPickResult,
+  ConfigTransferImportPreview,
   CustomCommandInput,
   CustomCommandRecord,
   CustomHeaderImportApplyResult,
@@ -76,6 +78,24 @@ export const configApi = {
       filePath,
       conflictStrategy,
     ),
+  /** 导出全部系统提示词到系统剪贴板。 */
+  exportSystemPromptsClipboard: (): Promise<ConfigClipboardExportResult> =>
+    ipcRenderer.invoke("system-prompts:export-clipboard"),
+  /** 解析剪贴板导入文本并返回预览（不写库）。 */
+  inspectSystemPromptImportContent: (
+    content: string,
+  ): Promise<ConfigTransferImportPreview> =>
+    ipcRenderer.invoke("system-prompts:inspect-import-content", content),
+  /** 按同名冲突策略导入剪贴板文本。 */
+  importSystemPromptsContent: (
+    content: string,
+    conflictStrategy: "overwrite" | "duplicate",
+  ): Promise<SystemPromptImportApplyResult> =>
+    ipcRenderer.invoke(
+      "system-prompts:import-content",
+      content,
+      conflictStrategy,
+    ),
   listCustomHeaderSchemes: (): Promise<CustomHeaderSchemeRecord[]> =>
     ipcRenderer.invoke("custom-header-schemes:list"),
   upsertCustomHeaderScheme: (
@@ -102,6 +122,25 @@ export const configApi = {
     ipcRenderer.invoke(
       "custom-header-schemes:import-file",
       filePath,
+      conflictStrategy,
+    ),
+  /** 导出全部自定义请求头方案到系统剪贴板。 */
+  exportCustomHeaderSchemesClipboard:
+    (): Promise<ConfigClipboardExportResult> =>
+      ipcRenderer.invoke("custom-header-schemes:export-clipboard"),
+  /** 解析剪贴板导入文本并返回预览（不写库）。 */
+  inspectCustomHeaderImportContent: (
+    content: string,
+  ): Promise<ConfigTransferImportPreview> =>
+    ipcRenderer.invoke("custom-header-schemes:inspect-import-content", content),
+  /** 按同名冲突策略导入剪贴板文本。 */
+  importCustomHeaderSchemesContent: (
+    content: string,
+    conflictStrategy: "overwrite" | "duplicate",
+  ): Promise<CustomHeaderImportApplyResult> =>
+    ipcRenderer.invoke(
+      "custom-header-schemes:import-content",
+      content,
       conflictStrategy,
     ),
   listCustomCommands: (projectId?: string): Promise<CustomCommandRecord[]> =>

@@ -57,6 +57,7 @@ import {
   readProxyBindingValue,
   writeProxyBinding,
 } from "../proxyBrowserSettings/proxyBindings";
+import { ConfigTransferChoiceModal } from "./ConfigTransferChoiceModal";
 import { ImportConflictModal } from "./ImportConflictModal";
 import { useModelConfigTransfer } from "./useModelConfigTransfer";
 import { useRowSelection } from "./useRowSelection";
@@ -1065,6 +1066,8 @@ export function DecisionModelsPanel(): React.JSX.Element {
         onOverwrite={() => void transfer.resolveImport("overwrite")}
         onDuplicate={() => void transfer.resolveImport("duplicate")}
       />
+
+      <ConfigTransferChoiceModal {...transfer.choiceModalProps} />
     </>
   );
 }

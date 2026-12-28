@@ -13,6 +13,7 @@ import {
   applyTypographyToDocument,
   DEFAULT_THEME_SETTINGS,
   normalizeThemeSettings,
+  readThemeCache,
   resolveActivePalette,
   syncMacTrafficLightPosition,
   writeThemeCache,
@@ -34,8 +35,9 @@ export const useTheme = (): {
   themeSettings: ThemeSettings;
   reloadTheme: () => Promise<void>;
 } => {
+  // 首帧即用缓存快照，避免紧凑模式启动时先按默认宽度渲染再收缩。
   const [themeSettings, setThemeSettings] = useState<ThemeSettings>(
-    DEFAULT_THEME_SETTINGS,
+    () => readThemeCache() ?? DEFAULT_THEME_SETTINGS,
   );
 
   const applyTheme = useCallback(

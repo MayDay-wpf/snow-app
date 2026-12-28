@@ -1,4 +1,4 @@
-import { BrowserWindow, dialog, ipcMain } from "electron";
+import { BrowserWindow, clipboard, dialog, ipcMain } from "electron";
 import { spawn } from "node:child_process";
 import { readFile, writeFile } from "node:fs/promises";
 import { isAbsolute, win32 } from "node:path";
@@ -170,6 +170,14 @@ const readRequiredImportPath = (value: unknown): string => {
   return value.trim();
 };
 
+/** 校验剪贴板导入文本：必须是非空字符串。 */
+const readRequiredImportContent = (value: unknown): string => {
+  if (typeof value !== "string" || !value.trim()) {
+    throw new Error("Import content is required");
+  }
+  return value;
+};
+
 const readRequiredConflictStrategy = (
   value: unknown,
   label: string,
@@ -260,6 +268,30 @@ export const registerConfigHandlers = (native: NativeBridge): void => {
       return { outcome, items: await native.listSystemPrompts() };
     },
   );
+  ipcMain.handle("system-prompts:export-clipboard", async () => {
+    const { content, exportedCount } = await native.exportSystemPrompts();
+    clipboard.writeText(content);
+    return { exportedCount };
+  });
+  ipcMain.handle(
+    "system-prompts:inspect-import-content",
+    async (_event, content: unknown) =>
+      native.inspectSystemPromptImport(readRequiredImportContent(content)),
+  );
+  ipcMain.handle(
+    "system-prompts:import-content",
+    async (_event, content: unknown, conflictStrategy: unknown) => {
+      const strategy = readRequiredConflictStrategy(
+        conflictStrategy,
+        "system prompt",
+      );
+      const outcome = await native.importSystemPrompts(
+        readRequiredImportContent(content),
+        strategy,
+      );
+      return { outcome, items: await native.listSystemPrompts() };
+    },
+  );
 
   // ===== Custom Header Schemes =====
   ipcMain.handle("custom-header-schemes:list", () =>
@@ -332,6 +364,30 @@ export const registerConfigHandlers = (native: NativeBridge): void => {
       );
       const outcome = await native.importCustomHeaderSchemes(
         await readImportFileContent(targetPath, "custom header"),
+        strategy,
+      );
+      return { outcome, items: await native.listCustomHeaderSchemes() };
+    },
+  );
+  ipcMain.handle("custom-header-schemes:export-clipboard", async () => {
+    const { content, exportedCount } = await native.exportCustomHeaderSchemes();
+    clipboard.writeText(content);
+    return { exportedCount };
+  });
+  ipcMain.handle(
+    "custom-header-schemes:inspect-import-content",
+    async (_event, content: unknown) =>
+      native.inspectCustomHeaderImport(readRequiredImportContent(content)),
+  );
+  ipcMain.handle(
+    "custom-header-schemes:import-content",
+    async (_event, content: unknown, conflictStrategy: unknown) => {
+      const strategy = readRequiredConflictStrategy(
+        conflictStrategy,
+        "custom header",
+      );
+      const outcome = await native.importCustomHeaderSchemes(
+        readRequiredImportContent(content),
         strategy,
       );
       return { outcome, items: await native.listCustomHeaderSchemes() };

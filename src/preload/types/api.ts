@@ -185,6 +185,11 @@ export type ApiConfigExportFileResult = {
   exportedCount: number;
 };
 
+/** 剪贴板导出结果：导出内容已写入系统剪贴板。 */
+export type ConfigClipboardExportResult = {
+  exportedCount: number;
+};
+
 export type ApiConfigImportPickResult = {
   canceled: boolean;
   filePath: string;

@@ -316,8 +316,7 @@ export const zhCN = {
   "sidebar.sshJumpHostInvalid":
     "无法解析该跳板机。请填写 ssh config 中的别名或 user@host:port。",
   "sidebar.sshProxy": "网络代理",
-  "sidebar.sshProxyHint":
-    "SSH 连接使用的网络代理；默认跟随系统启用的代理。",
+  "sidebar.sshProxyHint": "SSH 连接使用的网络代理；默认跟随系统启用的代理。",
   "sidebar.sshProxyFollowSystem": "跟随系统（未启用代理）",
   "sidebar.sshProxyDirect": "直连（不使用代理）",
   "sidebar.sshSelectPrivateKey": "选择密钥文件",
@@ -2962,6 +2961,22 @@ export const zhCN = {
   "settings.apiExportSuccess": "已导出 {count} 个 API 配置到 {path}。",
   "settings.apiExportError": "导出 API 配置失败",
   "settings.apiExportKeysWarning": "导出文件包含明文 API Key，请妥善保管。",
+  "settings.configTransferExportTitle": "导出配置",
+  "settings.configTransferImportTitle": "导入配置",
+  "settings.configTransferExportInfo": "选择导出方式。",
+  "settings.configTransferImportInfo": "选择导入来源。",
+  "settings.configTransferExportFile": "保存到文件",
+  "settings.configTransferExportFileHint": "选择保存位置并写入 JSON 文件。",
+  "settings.configTransferExportClipboard": "复制到剪贴板",
+  "settings.configTransferExportClipboardHint": "将 JSON 文本复制到剪贴板。",
+  "settings.configTransferImportFile": "从文件导入",
+  "settings.configTransferImportFileHint": "选择本地 JSON 文件。",
+  "settings.configTransferImportClipboard": "从剪贴板导入",
+  "settings.configTransferImportClipboardHint": "读取剪贴板中的 JSON 文本。",
+  "settings.configTransferClipboardEmpty": "剪贴板中没有文本。",
+  "settings.apiExportChoiceTitle": "导出 API 配置",
+  "settings.apiImportChoiceTitle": "导入 API 配置",
+  "settings.apiExportClipboardSuccess": "已复制 {count} 个 API 配置到剪贴板。",
   "settings.apiImportFile": "导入配置",
   "settings.apiImportFileSuccess": "已导入 {count} 个 API 配置。",
   "settings.apiImportOverwriteCount": "覆盖同名配置 {count} 个。",
@@ -2984,6 +2999,8 @@ export const zhCN = {
   "settings.apiEditProfile": "编辑 {name}",
   "settings.clearSelection": "清空选择",
   "settings.modelTransferExportSuccess": "已导出 {count} 项配置到 {path}。",
+  "settings.modelTransferExportClipboardSuccess":
+    "已复制 {count} 项配置到剪贴板。",
   "settings.modelTransferExportError": "导出配置失败",
   "settings.modelTransferImportSuccess": "已导入 {count} 项配置。",
   "settings.modelTransferImportError": "导入配置失败",
@@ -3412,6 +3429,10 @@ export const zhCN = {
   "settings.systemPromptExport": "导出提示词",
   "settings.systemPromptExportSuccess":
     "已导出 {count} 个系统提示词到 {path}。",
+  "settings.systemPromptExportChoiceTitle": "导出系统提示词",
+  "settings.systemPromptImportChoiceTitle": "导入系统提示词",
+  "settings.systemPromptExportClipboardSuccess":
+    "已复制 {count} 个系统提示词到剪贴板。",
   "settings.systemPromptExportError": "导出系统提示词失败",
   "settings.systemPromptImportFileSuccess": "已导入 {count} 个系统提示词。",
   "settings.systemPromptImportFileError": "导入系统提示词失败",
@@ -3444,6 +3465,10 @@ export const zhCN = {
   "settings.customHeadersExport": "导出方案",
   "settings.customHeadersExportSuccess":
     "已导出 {count} 个自定义请求头方案到 {path}。",
+  "settings.customHeadersExportChoiceTitle": "导出自定义请求头方案",
+  "settings.customHeadersImportChoiceTitle": "导入自定义请求头方案",
+  "settings.customHeadersExportClipboardSuccess":
+    "已复制 {count} 个自定义请求头方案到剪贴板。",
   "settings.customHeadersExportValuesWarning":
     "导出的文件包含明文请求头值，请妥善保管。",
   "settings.customHeadersExportError": "导出自定义请求头失败",

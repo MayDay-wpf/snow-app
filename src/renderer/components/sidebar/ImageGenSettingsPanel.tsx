@@ -50,6 +50,7 @@ import {
 import { ApiSettingsFormActions } from "./apiSettings/ApiSettingsFormPanel";
 import { ProxySettingSelect } from "./proxyBrowserSettings/ProxySettingSelect";
 import { ApiSettingsSelectionBar } from "./apiSettings/ApiSettingsSelectionBar";
+import { ConfigTransferChoiceModal } from "./apiSettings/ConfigTransferChoiceModal";
 import { ImportConflictModal } from "./apiSettings/ImportConflictModal";
 import { useModelConfigTransfer } from "./apiSettings/useModelConfigTransfer";
 import { buildDuplicateName } from "./duplicateName";
@@ -5790,6 +5791,8 @@ export function ImageGenSettingsPanel(): React.JSX.Element {
         onOverwrite={() => void transfer.resolveImport("overwrite")}
         onDuplicate={() => void transfer.resolveImport("duplicate")}
       />
+
+      <ConfigTransferChoiceModal {...transfer.choiceModalProps} />
 
       {/* 批量删除已选渠道（与 LLM 模型表格一致） */}
       <ConfirmDialog

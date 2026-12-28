@@ -3,12 +3,14 @@ import type {
   ApiConfigExportFileResult,
   ApiConfigImportApplyResult,
   ApiConfigImportPickResult,
+  ApiConfigImportPreview,
   ApiConfigInput,
   ApiConfigRecord,
   ApiModelsConfig,
   AppLogExportResult,
   AppLogPage,
   CodebaseSettingsInput,
+  ConfigClipboardExportResult,
   ConversationModesResult,
   ConversationRuntimeConfig,
   SwarmBoardPost,
@@ -19,6 +21,7 @@ import type {
   Model,
   ModelConfigImportOutcome,
   ModelConfigImportPickResult,
+  ModelConfigImportPreview,
   ModelConfigTransferKind,
   ModelLimits,
   ModelUsageBreakdown,
@@ -465,6 +468,22 @@ export const apiConfigApi = {
     conflictStrategy: "overwrite" | "duplicate",
   ): Promise<ApiConfigImportApplyResult> =>
     ipcRenderer.invoke("api-configs:import-file", filePath, conflictStrategy),
+  /** 导出选中的 API 配置到系统剪贴板（含明文密钥）。 */
+  exportApiConfigsClipboard: (
+    profileNames: string[],
+  ): Promise<ConfigClipboardExportResult> =>
+    ipcRenderer.invoke("api-configs:export-clipboard", profileNames),
+  /** 解析剪贴板导入文本并返回预览（不写库）。 */
+  inspectApiConfigImportContent: (
+    content: string,
+  ): Promise<ApiConfigImportPreview> =>
+    ipcRenderer.invoke("api-configs:inspect-import-content", content),
+  /** 按同名冲突策略导入剪贴板文本。 */
+  importApiConfigsContent: (
+    content: string,
+    conflictStrategy: "overwrite" | "duplicate",
+  ): Promise<ApiConfigImportApplyResult> =>
+    ipcRenderer.invoke("api-configs:import-content", content, conflictStrategy),
   /** 图像渠道 / 决策 / 嵌入 / 重排：导出选中项为迁移文件。 */
   exportModelConfigsFile: (
     kind: ModelConfigTransferKind,
@@ -485,6 +504,29 @@ export const apiConfigApi = {
       "model-configs:import-file",
       kind,
       filePath,
+      conflictStrategy,
+    ),
+  /** 图像渠道 / 决策 / 嵌入 / 重排：导出选中项到系统剪贴板。 */
+  exportModelConfigsClipboard: (
+    kind: ModelConfigTransferKind,
+    ids: string[],
+  ): Promise<ConfigClipboardExportResult> =>
+    ipcRenderer.invoke("model-configs:export-clipboard", kind, ids),
+  /** 解析剪贴板导入文本并返回冲突预览（不写库）。 */
+  inspectModelConfigImportContent: (
+    kind: ModelConfigTransferKind,
+    content: string,
+  ): Promise<ModelConfigImportPreview> =>
+    ipcRenderer.invoke("model-configs:inspect-import-content", kind, content),
+  importModelConfigsContent: (
+    kind: ModelConfigTransferKind,
+    content: string,
+    conflictStrategy: "overwrite" | "duplicate",
+  ): Promise<ModelConfigImportOutcome> =>
+    ipcRenderer.invoke(
+      "model-configs:import-content",
+      kind,
+      content,
       conflictStrategy,
     ),
   importSnowCliProxyConfig: (): Promise<ProxyBrowserSettings> =>
