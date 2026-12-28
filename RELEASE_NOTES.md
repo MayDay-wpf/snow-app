@@ -1,5 +1,37 @@
 # Release Notes
 
+## v0.6.10
+
+### New Features
+
+- **Git Panel Overhaul**: the Git panel gains full history operations (cherry-pick, revert, reset, amend, merge, rebase and interactive squash/reword/fixup), conflict detection with a resolver banner and dialog, a stash panel, tag and remote managers, reflog, commit compare, blame, file history, commit signature status, hunk and line-level staging, `.gitignore` updates, force push, pull strategies, branch divergence and upstream management, workspace change badges and Git panel shortcuts, with matching SSH remote implementations.
+- **GitHub/GitLab PR and CI**: a PR panel creates, merges and lists pull/merge requests with CI status; GitHub tokens fall back to the `gh` CLI when no environment token is set, and platform API errors surface as readable messages.
+- **Git AI Assist**: streaming AI tasks explain commits, review staged changes, suggest conflict resolutions, draft PR descriptions and generate branch names; a commit convention check hints on messages that do not follow Conventional Commits.
+- **Plugin Local Listeners**: resident background modules can serve local HTTP and WebSocket endpoints through `ctx.net.listen`, gated behind a new `listen` privacy scope; port and LAN access are configurable in `plugin.json` and overridable per plugin on the detail page.
+- **Clipboard Config Transfer**: API profiles, model configs, system prompts and custom header schemes can be exported to and imported from the clipboard in addition to files.
+- **SSH Connection Proxy**: SSH connections support a per-connection network proxy (follow system, direct, or a specified HTTP/HTTPS CONNECT or SOCKS5 proxy), persisted with credentials and configured in the connection wizard.
+- **Todo Tool Rendering**: todo tool calls render the todo list with status icons and a content preview.
+- **Chrome UA Client Hints**: the built-in browser completes Chrome UA Client Hints request headers and `navigator.userAgentData` brands.
+- **Reply Prediction Role**: reply prediction reads the ROLE.md role definition from the session worktree or working directory to match the user's language and tone.
+
+### Improvements
+
+- The tool watchdog resets by execution phase (preparing / executing / finalizing), and aborted remote commands return a structured `timed_out` / `cancelled` result carrying the output already produced.
+- Read-only command detection supports pipeline segmentation and safe redirection stripping, adds `cut` / `tr`, and excludes `find` write operations.
+- Remote before-snapshots and the fingerprint cache are stored in batches, so an aborted scan resumes with only the remaining files.
+- The sidebar running group keeps parent conversations that have running sub-agents.
+- The stash panel gains a persisted collapse toggle and the tag manager gains ascending/descending sorting.
+- Input box padding and popover offsets derive from shared CSS variables, and commit graph rows and expanded details share variables so indentation and lines stay consistent in compact density.
+
+### Bug Fixes
+
+- Failed non-normalized attempts are retried when "any error retry" is allowed.
+- CI queries are skipped for unpushed commits, and a 422 response is treated as no CI.
+- Writing the fingerprint cache now overwrites the old value.
+- The remote workspace system prompt uses the SSH login shell description instead of local terminal settings.
+- Private repositories no longer fail with 404 when the `gh` CLI provides the token.
+- Swarm board writes are hardened, and sub-agent rollback retains dispatch history when no unique boundary exists.
+
 ## v0.6.9
 
 ### New Features
