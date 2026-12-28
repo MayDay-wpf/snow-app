@@ -408,6 +408,13 @@
   cursor: pointer;
 }
 
+.pr-panel-checkbox input[type="checkbox"] {
+  flex-shrink: 0;
+  margin: 0;
+  accent-color: var(--accent-color, #4a9eff);
+  cursor: pointer;
+}
+
 .pr-panel-ai-row {
   display: flex;
   align-items: center;

@@ -19591,6 +19591,27 @@ img.tool-call-plugin-origin-icon {
   flex-shrink: 0;
 }
 
+.tool-call-todo-preview {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-secondary);
+  font-weight: 400;
+}
+
+.tool-call-todo-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 240px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  white-space: pre-wrap;
+}
+
+.tool-call-todo-list .is-target {
+  background: var(--bg-active);
+}
+
 .tool-call-todo-args {
   display: flex;
   flex-direction: column;

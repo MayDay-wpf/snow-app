@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { useI18n } from "../../../../i18n";
 import { shortcutEvents } from "../../../shortcutEvents";
+import { parseTodoResult, type TodoItem, type TodoStatus } from "../hooks/useTodoPanel";
 import type { ToolCallInfo } from "../utils/conversationTypes";
 import { ToolCallNode } from "./shared/ToolCallNode";
 import { localizeToolError } from "./shared/toolErrorDisplay";
@@ -23,7 +24,6 @@ type TodoToolCallProps = {
 };
 
 type TodoAction = "get" | "add" | "update" | "delete";
-type TodoStatus = "pending" | "inProgress" | "completed";
 
 type ParsedTodoArgs = {
   action: TodoAction;
@@ -34,7 +34,7 @@ type ParsedTodoArgs = {
 };
 
 type ParsedTodoResult =
-  | { type: "success"; todoCount: number; completedCount: number }
+  | { type: "success"; todos: TodoItem[]; todoCount: number; completedCount: number }
   | { type: "error"; message: string }
   | { type: "raw"; text: string }
   | { type: "empty" };
@@ -94,6 +94,17 @@ const parseResult = (result: string | undefined): ParsedTodoResult => {
     return { type: "empty" };
   }
 
+  const list = parseTodoResult(result);
+  if (list) {
+    const { todos } = list;
+    return {
+      type: "success",
+      todos,
+      todoCount: todos.length,
+      completedCount: todos.filter((todo) => todo.status === "completed").length,
+    };
+  }
+
   try {
     const parsed: unknown = JSON.parse(result);
     if (!isRecord(parsed)) {
@@ -102,18 +113,6 @@ const parseResult = (result: string | undefined): ParsedTodoResult => {
 
     if (typeof parsed.error === "string") {
       return { type: "error", message: parsed.error };
-    }
-
-    if (typeof parsed.sessionId === "string" && Array.isArray(parsed.todos)) {
-      const todos = parsed.todos.filter(isRecord);
-      const completedCount = todos.filter(
-        (t) => isValidStatus(t.status) && t.status === "completed",
-      ).length;
-      return {
-        type: "success",
-        todoCount: todos.length,
-        completedCount,
-      };
     }
 
     if (typeof parsed.message === "string") {
@@ -132,10 +131,22 @@ const formatContent = (content: string | string[] | undefined): string => {
   return content;
 };
 
-const formatTodoId = (todoId: string | string[] | undefined): string => {
-  if (!todoId) return "";
-  if (Array.isArray(todoId)) return todoId.join(", ");
-  return todoId;
+const getPreview = (
+  action: TodoAction,
+  todos: TodoItem[],
+  targetIds: Set<string>,
+  content: string,
+): string => {
+  if (action === "get") {
+    const current = todos.find((todo) => todo.status === "inProgress") ??
+      todos.find((todo) => todo.status === "pending") ?? todos[0];
+    return current?.content ?? "";
+  }
+  if (action === "update") {
+    const targets = todos.filter((todo) => targetIds.has(todo.id));
+    if (targets.length) return targets.map((todo) => todo.content).join("\n");
+  }
+  return content;
 };
 
 const ACTION_ICON_MAP: Record<TodoAction, typeof Eye> = {
@@ -149,6 +160,36 @@ const STATUS_ICON_MAP: Record<TodoStatus, typeof Circle> = {
   pending: Circle,
   inProgress: CircleDot,
   completed: CheckCircle2,
+};
+
+const TodoList = ({ todos, targetIds }: {
+  todos: TodoItem[];
+  targetIds: Set<string>;
+}): React.JSX.Element => {
+  const { t } = useI18n();
+  return (
+    <ul className="tool-call-todo-list">
+      {todos.map((todo) => {
+        const Icon = STATUS_ICON_MAP[todo.status];
+        const statusLabel = t(`toolCall.todo.statusValue.${todo.status}`);
+        return (
+          <li
+            key={todo.id}
+            className={`top-bar-todo-item top-bar-todo-item-${todo.status}${targetIds.has(todo.id) ? " is-target" : ""}`}
+            title={statusLabel}
+          >
+            <Icon
+              className="top-bar-todo-item-icon"
+              size={14}
+              role="img"
+              aria-label={statusLabel}
+            />
+            <span className="top-bar-todo-item-content">{todo.content}</span>
+          </li>
+        );
+      })}
+    </ul>
+  );
 };
 
 export const TodoToolCall = ({
@@ -173,9 +214,13 @@ export const TodoToolCall = ({
   const effectiveStatus =
     parsedResult.type === "error" ? "error" : toolCall.status;
 
+  const todos = parsedResult.type === "success" ? parsedResult.todos : [];
+  const todoId = parsedArgs?.todoId;
+  const targetIds = new Set(Array.isArray(todoId) ? todoId : todoId ? [todoId] : []);
+  const todoIdText = [...targetIds].join(", ");
   const contentText = formatContent(parsedArgs?.content);
-  const todoIdText = formatTodoId(parsedArgs?.todoId);
-
+  const preview = getPreview(action, todos, targetIds, contentText);
+  const showContentArg = contentText && !todos.length;
   const hasError = parsedResult.type === "error";
 
   return (
@@ -183,7 +228,18 @@ export const TodoToolCall = ({
       toolName={toolCall.name}
       badgeName={t("toolCall.todo.name")}
       category="todo"
-      displayName={actionLabel}
+      displayName={
+        preview ? (
+          <>
+            {actionLabel}
+            <span className="tool-call-todo-preview">
+              {preview.replace(/\n/g, " · ")}
+            </span>
+          </>
+        ) : actionLabel
+      }
+      displayNameTitle={preview || undefined}
+      lazyBody
       status={effectiveStatus}
       meta={
         parsedResult.type === "success" ? (
@@ -252,10 +308,11 @@ export const TodoToolCall = ({
           </div>
         )}
 
-        {/* Arguments */}
-        {parsedArgs ? (
+        {todos.length > 0 && <TodoList todos={todos} targetIds={targetIds} />}
+
+        {parsedArgs && (showContentArg || todoIdText || parsedArgs.status || parsedArgs.parentId) ? (
           <div className="tool-call-todo-args">
-            {contentText ? (
+            {showContentArg ? (
               <div className="tool-call-todo-arg-item">
                 <span className="tool-call-todo-arg-label">
                   {t("toolCall.todo.content")}
