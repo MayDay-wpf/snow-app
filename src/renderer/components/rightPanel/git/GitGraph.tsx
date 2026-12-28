@@ -477,13 +477,14 @@ export const GitGraph = ({
     (value) => value.trim() !== "",
   );
 
-  // CI 状态：固定取最近 5 条提交（HEAD 即首条），不受过滤切换影响，避免重复请求。
+  // CI 状态：固定取最近 5 条已推送提交（HEAD 即首条），不受过滤切换影响，避免重复请求。
+  // 未推送的提交在远端不存在，查询只会得到 422；推送后 pushed 翻转，key 变化触发重新查询。
   const ciHashKey = useMemo(() => {
     const hashes: string[] = [];
-    const headHash = commits[0]?.hash;
-    if (headHash) hashes.push(headHash);
     for (const commit of commits.slice(0, CI_STATUS_MAX_HASHES)) {
-      if (!hashes.includes(commit.hash)) hashes.push(commit.hash);
+      if (commit.pushed && !hashes.includes(commit.hash)) {
+        hashes.push(commit.hash);
+      }
     }
     return hashes.join(",");
   }, [commits]);
@@ -493,7 +494,11 @@ export const GitGraph = ({
   }, [repoPath]);
 
   useEffect(() => {
-    if (!repoPath || !ciHashKey) return;
+    if (!repoPath) return;
+    if (!ciHashKey) {
+      setCiStatuses({});
+      return;
+    }
     let cancelled = false;
     const hashes = ciHashKey.split(",");
     window.snow

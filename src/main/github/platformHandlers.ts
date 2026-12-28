@@ -490,6 +490,10 @@ const fetchCommitCiStatus = async (
   const path = `/repos/${encodeURIComponent(remote.owner)}/${encodeURIComponent(remote.repo)}/commits/${encodeURIComponent(sha)}/check-runs?per_page=100`;
   const result = await platformRequest<unknown>(remote, path);
   if (result.status < 200 || result.status >= 300) {
+    // 422 "No commit found for SHA"：提交刚推送时 GitHub 可能尚未索引，按无 CI 处理。
+    if (result.status === 422 && /no commit found for sha/i.test(result.message)) {
+      return noneCiStatus();
+    }
     return {
       state: "error",
       description: describePlatformFailure(
