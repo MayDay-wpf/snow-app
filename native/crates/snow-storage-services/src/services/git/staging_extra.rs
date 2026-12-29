@@ -1,6 +1,8 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io::Read;
 use std::path::Path;
+use std::sync::{Mutex, OnceLock};
+use std::time::UNIX_EPOCH;
 
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
@@ -128,18 +130,50 @@ fn count_text_lines(path: &Path) -> Option<i32> {
     Some(lines.min(i32::MAX as i64) as i32)
 }
 
+/// 未跟踪文件行数缓存：key = 文件绝对路径，值 = (mtime 纳秒, size, 行数)。
+/// Git 面板在 AI 连续写文件期间刷新频繁，未变化的未跟踪文件直接复用上次结果，
+/// 避免每次刷新都整读文件。
+type UntrackedLineCache = HashMap<String, (u128, u64, Option<i32>)>;
+const UNTRACKED_LINE_CACHE_MAX_ENTRIES: usize = 4096;
+
+fn untracked_line_cache() -> &'static Mutex<UntrackedLineCache> {
+    static CACHE: OnceLock<Mutex<UntrackedLineCache>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// 带缓存的文本行数统计：mtime 与 size 未变直接复用上次结果（含二进制判定）。
+fn cached_text_lines(path: &Path, key: &str, meta: &std::fs::Metadata) -> Option<i32> {
+    let mtime_nanos = meta
+        .modified()
+        .ok()
+        .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+        .map(|duration| duration.as_nanos())
+        .unwrap_or(0);
+    let size = meta.len();
+    if let Ok(cache) = untracked_line_cache().lock() {
+        if let Some(&(cached_mtime, cached_size, lines)) = cache.get(key) {
+            if cached_mtime == mtime_nanos && cached_size == size {
+                return lines;
+            }
+        }
+    }
+    let lines = count_text_lines(path);
+    if let Ok(mut cache) = untracked_line_cache().lock() {
+        if cache.len() >= UNTRACKED_LINE_CACHE_MAX_ENTRIES {
+            cache.clear();
+        }
+        cache.insert(key.to_string(), (mtime_nanos, size, lines));
+    }
+    lines
+}
+
 /// 未跟踪文件不在 `git diff` 输出里，按工作区内容补一份新增行数。
-fn collect_untracked_stats(repo_path: &str, out: &mut Vec<GitFileDiffStat>) {
+/// `listed` 为 `git ls-files --others --exclude-standard -z` 的输出。
+fn collect_untracked_stats(repo_path: &str, listed: &str, out: &mut Vec<GitFileDiffStat>) {
     const MAX_FILE_BYTES: u64 = 2 * 1024 * 1024;
     const MAX_TOTAL_BYTES: u64 = 16 * 1024 * 1024;
-    let Ok(output) = run_git(
-        repo_path,
-        &["ls-files", "--others", "--exclude-standard", "-z"],
-    ) else {
-        return;
-    };
     let mut budget = MAX_TOTAL_BYTES;
-    for rel in output.split('\0') {
+    for rel in listed.split('\0') {
         if rel.is_empty() {
             continue;
         }
@@ -151,7 +185,8 @@ fn collect_untracked_stats(repo_path: &str, out: &mut Vec<GitFileDiffStat>) {
             continue;
         }
         budget -= meta.len();
-        if let Some(additions) = count_text_lines(&full) {
+        let key = full.to_string_lossy();
+        if let Some(additions) = cached_text_lines(&full, &key, &meta) {
             out.push(GitFileDiffStat {
                 path: rel.to_string(),
                 additions,
@@ -168,12 +203,38 @@ pub fn diff_stats(repo_path: &str) -> Result<Vec<GitFileDiffStat>> {
         return Err(Error::from_reason("Not a git repository"));
     }
 
+    // 三个 git 查询互不依赖，并行执行：总耗时取决于最慢的一个而不是三者之和。
+    let (working, cached, untracked) = std::thread::scope(|scope| {
+        let working = scope.spawn(|| {
+            run_git(
+                repo_path,
+                &["diff", "--no-ext-diff", "--numstat", "-z"],
+            )
+        });
+        let cached = scope.spawn(|| {
+            run_git(
+                repo_path,
+                &["diff", "--cached", "--no-ext-diff", "--numstat", "-z"],
+            )
+        });
+        let untracked = scope.spawn(|| {
+            run_git(
+                repo_path,
+                &["ls-files", "--others", "--exclude-standard", "-z"],
+            )
+        });
+        (working.join(), cached.join(), untracked.join())
+    });
+    let join_error =
+        |_: Box<dyn std::any::Any + Send>| Error::from_reason("Git diff stats thread panicked");
+    let working = working.map_err(join_error)??;
+    let cached = cached.map_err(join_error)??;
+    let untracked = untracked.map_err(join_error)??;
+
     let mut stats: Vec<GitFileDiffStat> = Vec::new();
-    let working = run_git(repo_path, &["diff", "--numstat", "-z"])?;
     parse_numstat_z(&working, false, &mut stats);
-    let cached = run_git(repo_path, &["diff", "--cached", "--numstat", "-z"])?;
     parse_numstat_z(&cached, true, &mut stats);
-    collect_untracked_stats(repo_path, &mut stats);
+    collect_untracked_stats(repo_path, &untracked, &mut stats);
     Ok(stats)
 }
 

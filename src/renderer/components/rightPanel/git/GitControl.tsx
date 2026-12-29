@@ -180,23 +180,37 @@ export const GitControl = ({
   // remote; a successful fetch refreshes the status so the pull button
   // badge reflects the latest remote state.
   useRemotePolling(repoPath, refresh);
-  // 变更统计：状态变化后 300ms 防抖拉取，失败静默；两个分区共用同一份结果。
+  // 变更统计：状态变化后防抖拉取，失败静默；两个分区共用同一份结果。
+  // 同一时刻只保留一个在途请求，期间状态再次变化就排队补拉一次（尾随刷新）。
+  // 在途响应不因新的状态刷新而作废：AI 连续写文件时状态刷新很频繁，若每次刷新
+  // 都丢弃在途结果，统计请求会一直等不到落地机会，+- 行数长时间不显示。
   const [diffStats, setDiffStats] = useState<GitFileDiffStatMap>(() => new Map());
   const prevStatsRepoRef = useRef(repoPath);
-  useEffect(() => {
-    if (prevStatsRepoRef.current !== repoPath) {
-      prevStatsRepoRef.current = repoPath;
-      setDiffStats(new Map());
-    }
-    if (!active || !repoPath || !status || isStale || !status.isRepo) {
-      return;
-    }
-    let cancelled = false;
-    const timer = window.setTimeout(() => {
+  const statsRequestRef = useRef<{
+    targetRepo: string | null | undefined;
+    timer: number | null;
+    inFlight: boolean;
+    pending: boolean;
+  }>({ targetRepo: null, timer: null, inFlight: false, pending: false });
+
+  const requestDiffStats = useCallback(
+    function request(targetRepo: string): void {
+      const state = statsRequestRef.current;
+      if (state.inFlight) {
+        state.pending = true;
+        return;
+      }
+      if (state.timer !== null) {
+        window.clearTimeout(state.timer);
+        state.timer = null;
+      }
+      state.inFlight = true;
+      state.pending = false;
       void window.snow
-        .gitDiffStats(repoPath)
+        .gitDiffStats(targetRepo)
         .then((stats) => {
-          if (cancelled) {
+          // 仓库已切换或面板已失效：丢弃过期结果。
+          if (statsRequestRef.current.targetRepo !== targetRepo) {
             return;
           }
           const next: GitFileDiffStatMap = new Map();
@@ -210,13 +224,66 @@ export const GitControl = ({
         })
         .catch(() => {
           // 统计失败不影响列表
+        })
+        .finally(() => {
+          const current = statsRequestRef.current;
+          current.inFlight = false;
+          const nextRepo = current.targetRepo;
+          if (current.pending && nextRepo) {
+            current.pending = false;
+            request(nextRepo);
+          }
         });
-    }, 300);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [active, isStale, repoPath, status]);
+    },
+    [],
+  );
+
+  useEffect(() => {
+    const state = statsRequestRef.current;
+    if (prevStatsRepoRef.current !== repoPath) {
+      prevStatsRepoRef.current = repoPath;
+      // 切换仓库：丢弃旧仓库的在途结果、排队刷新与待触发的定时器。
+      state.targetRepo = repoPath;
+      state.pending = false;
+      if (state.timer !== null) {
+        window.clearTimeout(state.timer);
+        state.timer = null;
+      }
+      setDiffStats(new Map());
+    }
+    if (!active || !repoPath || !status || isStale || !status.isRepo) {
+      state.targetRepo = null;
+      state.pending = false;
+      if (state.timer !== null) {
+        window.clearTimeout(state.timer);
+        state.timer = null;
+      }
+      return;
+    }
+    state.targetRepo = repoPath;
+    // 已有排队的拉取就沿用它，不因又一轮状态刷新往后顺延（避免请求被饿死）。
+    if (state.timer !== null) {
+      return;
+    }
+    state.timer = window.setTimeout(() => {
+      state.timer = null;
+      requestDiffStats(repoPath);
+    }, 200);
+  }, [active, isStale, repoPath, status, requestDiffStats]);
+
+  // 卸载时停止后续刷新；在途响应因 targetRepo 已置空而丢弃。
+  useEffect(
+    () => () => {
+      const state = statsRequestRef.current;
+      state.targetRepo = null;
+      state.pending = false;
+      if (state.timer !== null) {
+        window.clearTimeout(state.timer);
+        state.timer = null;
+      }
+    },
+    [],
+  );
   // 提交信息草稿：state 只表达“当前显示值”，权威存储是模块级
   // commitMessageDrafts 缓存（按仓库路径隔离）。挂载时回显缓存，
   // 折叠右面板后重新展开草稿也不丢失。
