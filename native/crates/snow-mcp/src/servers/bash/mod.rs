@@ -642,6 +642,9 @@ impl BashService {
                     "cancelled",
                     "Remote terminal command was cancelled",
                 ),
+                (Ok(_), Some("failed"), _) => {
+                    ("ERROR", "failed", "Remote terminal command failed")
+                }
                 (Ok(_), _, Some(0) | None) => {
                     ("INFO", "completed", "Remote terminal command completed")
                 }

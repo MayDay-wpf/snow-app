@@ -50,6 +50,10 @@ const DEFAULT_RECONNECT_DELAYS_MS = [
   1_000, 2_000, 4_000, 8_000, 15_000, 30_000,
 ];
 const DEFAULT_IDLE_TIMEOUT_MS = SSH_IDLE_TIMEOUT_DEFAULT_SECS * 1_000;
+/** 命令等待连接恢复的上限，须小于渲染层工具看门狗的 30s 宽限。 */
+const CONNECTION_WAIT_MS = 25_000;
+/** 连续重连超过该次数视为长时间离线，命令不再等待退避。 */
+const MAX_AWAITED_RECONNECT_ATTEMPTS = 4;
 
 /** 设置范围校验用到的上限（毫秒）。 */
 const MAX_IDLE_TIMEOUT_MS = SSH_IDLE_TIMEOUT_MAX_SECS * 1_000;
@@ -141,11 +145,56 @@ export class SshConnectionManager {
     return Array.from(this.entries.values(), clonePublicState);
   }
 
-  // 只等待工作区已发起的握手，工具本身不新建连接。
-  async retainWhenReady(profileId: string): Promise<SshProfileConnection | null> {
-    const pending = this.entries.get(profileId)?.connectPromise;
-    if (pending) await pending;
-    return this.retain(profileId);
+  // 只等待工作区已发起的握手与自动重连，工具本身不新建连接。
+  async retainWhenReady(
+    profileId: string,
+    signal?: AbortSignal,
+  ): Promise<SshProfileConnection | null> {
+    const entry = this.entries.get(profileId);
+    if (
+      entry &&
+      (entry.connectPromise ||
+        entry.status === "degraded" ||
+        (entry.reconnectTimer &&
+          entry.reconnectAttempt <= MAX_AWAITED_RECONNECT_ATTEMPTS))
+    ) {
+      await this.waitForConnection(entry, signal);
+    }
+    return signal?.aborted ? null : this.retain(profileId);
+  }
+
+  private waitForConnection(
+    entry: ProfileEntry,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    if (signal?.aborted) {
+      return Promise.resolve();
+    }
+    return new Promise((resolve) => {
+      const finish = (): void => {
+        clearTimeout(timer);
+        unsubscribe();
+        signal?.removeEventListener("abort", finish);
+        resolve();
+      };
+      const unsubscribe = this.subscribe((state) => {
+        if (state.profileId !== entry.profileId) {
+          return;
+        }
+        const recovering =
+          state.status === "connecting" ||
+          state.status === "reconnecting" ||
+          state.status === "degraded";
+        const retriesExhausted =
+          state.lastError !== undefined &&
+          entry.reconnectAttempt >= MAX_AWAITED_RECONNECT_ATTEMPTS;
+        if (!recovering || retriesExhausted) {
+          finish();
+        }
+      });
+      const timer = setTimeout(finish, CONNECTION_WAIT_MS);
+      signal?.addEventListener("abort", finish, { once: true });
+    });
   }
 
   resolveSessionId(profileIdOrSessionId: string): string | undefined {
@@ -409,12 +458,10 @@ export class SshConnectionManager {
     const delay = Math.floor(this.random() * (maxDelay + 1));
     entry.reconnectTimer = setTimeout(() => {
       entry.reconnectTimer = undefined;
-      if (entry.references === 0 || entry.sessionId || entry.connectPromise) {
+      if (entry.references === 0 || entry.sessionId) {
         return;
       }
-      void this.connect(entry, true).catch(() => {
-        // State and the next retry are handled in connect().
-      });
+      this.reconnect(entry.profileId);
     }, delay);
   }
 

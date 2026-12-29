@@ -246,8 +246,11 @@ const parseResult = (result: string | undefined): ParsedBashResult => {
       diagnostics: parseDiagnostics(parsed),
     };
     const partialOutput = joinOutput(stdout, stderr);
-    const errorMessage =
-      typeof parsed.error === "string" ? parsed.error : undefined;
+    // 历史记录中的 SSH 失败以 { code, message } 对象保存。
+    const rawError = isRecord(parsed.error)
+      ? parsed.error.message
+      : parsed.error;
+    const errorMessage = typeof rawError === "string" ? rawError : undefined;
 
     // Structured terminal statuses from the backend: completed / timed_out /
     // cancelled / failed / spawn_failed. timed_out covers both the backend

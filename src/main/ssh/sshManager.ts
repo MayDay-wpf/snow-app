@@ -959,6 +959,7 @@ export const executeSshCommand = (
           message: `SSH connection error: ${err.message}`,
           sideEffect: "possible",
           remoteProcessTermination: "unconfirmed",
+          partialOutput: readPartialOutput(),
         }),
         false,
       );
@@ -971,6 +972,7 @@ export const executeSshCommand = (
           message: "SSH connection closed before command completed",
           sideEffect: "possible",
           remoteProcessTermination: "unconfirmed",
+          partialOutput: readPartialOutput(),
         }),
         false,
       );

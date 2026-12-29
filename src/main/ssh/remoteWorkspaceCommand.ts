@@ -250,17 +250,18 @@ export const withSshSession = async <T>(
   const parsedPath = parseSshUrl(workspacePath);
   const profile = await sshConnectionManager.retainWhenReady(
     getSshWorkspaceProfileId(workspacePath),
+    options?.signal,
   );
-  if (!profile?.sessionId) {
-    throw sshWorkspaceNotConnectedError("remote_workspace");
-  }
   if (options?.signal?.aborted) {
-    sshConnectionManager.release(profile.profileId);
+    if (profile) sshConnectionManager.release(profile.profileId);
     throw new SshOperationError({
       code: "SSH_OPERATION_CANCELLED",
       operation: "remote_workspace",
       message: "Remote workspace operation cancelled",
     });
+  }
+  if (!profile?.sessionId) {
+    throw sshWorkspaceNotConnectedError("remote_workspace");
   }
   try {
     return await action(profile.sessionId, parsedPath.remotePath, parsedPath);
@@ -1929,6 +1930,30 @@ const executeGrepFind = async (
   );
 };
 
+const describeBashFailure = (
+  error: SshOperationError,
+  command: string,
+  timeoutMs: number,
+): { status: string; reason: string; error: string } => {
+  switch (error.code) {
+    case "SSH_COMMAND_TIMED_OUT":
+      return {
+        status: "timed_out",
+        reason: "timeout",
+        error: `Command timed out after ${timeoutMs}ms: ${command}`,
+      };
+    case "SSH_COMMAND_CANCELLED":
+    case "SSH_OPERATION_CANCELLED":
+      return {
+        status: "cancelled",
+        reason: "user",
+        error: `Command was stopped by the user: ${command}`,
+      };
+    default:
+      return { status: "failed", reason: error.code, error: error.message };
+  }
+};
+
 const executeBashCommand = async (
   args: RemoteWorkspaceCommandArgs,
   signal?: AbortSignal,
@@ -1943,15 +1968,16 @@ const executeBashCommand = async (
       ? Math.max(1, Math.floor(args.timeout))
       : 30_000;
 
-  return withSshSession(
-    workspacePath,
-    async (sessionId, remotePath) => {
-      const wrappedCommand = `cd -- ${quoteRemoteShellPath(remotePath)} && ${command}`;
-      const executedAt = new Date().toISOString();
-      // The timeout lives inside executeSshCommand so a timed-out command also
-      // closes the exec channel and signals the remote process instead of
-      // merely racing the promise and leaking the underlying process.
-      try {
+  let executedAt = new Date().toISOString();
+  try {
+    return await withSshSession(
+      workspacePath,
+      async (sessionId, remotePath) => {
+        const wrappedCommand = `cd -- ${quoteRemoteShellPath(remotePath)} && ${command}`;
+        executedAt = new Date().toISOString();
+        // The timeout lives inside executeSshCommand so a timed-out command also
+        // closes the exec channel and signals the remote process instead of
+        // merely racing the promise and leaking the underlying process.
         const output = await executeSshCommand(sessionId, wrappedCommand, {
           timeoutMs: timeout,
           signal,
@@ -1963,34 +1989,26 @@ const executeBashCommand = async (
           command,
           executedAt,
         };
-      } catch (error) {
-        if (
-          !isSshOperationError(error) ||
-          (error.code !== "SSH_COMMAND_TIMED_OUT" &&
-            error.code !== "SSH_COMMAND_CANCELLED")
-        ) {
-          throw error;
-        }
-        const timedOut = error.code === "SSH_COMMAND_TIMED_OUT";
-        return {
-          status: timedOut ? "timed_out" : "cancelled",
-          reason: timedOut ? "timeout" : "user",
-          error: timedOut
-            ? `Command timed out after ${timeout}ms: ${command}`
-            : `Command was stopped by the user: ${command}`,
-          stdout: error.partialOutput?.stdout ?? "",
-          stderr: error.partialOutput?.stderr ?? "",
-          exitCode: null,
-          command,
-          executedAt,
-          timeoutMs: timeout,
-          outputComplete: false,
-          remoteProcessTermination: error.remoteProcessTermination,
-        };
-      }
-    },
-    { signal },
-  );
+      },
+      { signal },
+    );
+  } catch (error) {
+    if (!isSshOperationError(error)) {
+      throw error;
+    }
+    return {
+      ...describeBashFailure(error, command, timeout),
+      stdout: error.partialOutput?.stdout ?? "",
+      stderr: error.partialOutput?.stderr ?? "",
+      exitCode: null,
+      command,
+      executedAt,
+      timeoutMs: timeout,
+      outputComplete: false,
+      sideEffect: error.sideEffect,
+      remoteProcessTermination: error.remoteProcessTermination,
+    };
+  }
 };
 
 // Mirrors SKIP_DIRS in native/src/storage/services/checkpoint/mod.rs so remote
