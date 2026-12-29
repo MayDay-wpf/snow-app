@@ -251,7 +251,7 @@ async fn create_chat_completion_response_async(
             return Err(Error::from_reason(failure.reason().unwrap_or_default()));
         }
     };
-    let response_body_json = serde_json::json!({
+    let mut response_body_json = serde_json::json!({
         "id": streamed_response.id,
         "model": streamed_response.model,
         "status": streamed_response.status,
@@ -264,6 +264,9 @@ async fn create_chat_completion_response_async(
             "output_tokens": streamed_response.token_usage.output_tokens,
         },
     });
+    if let Some(tier) = streamed_response.service_tier {
+        response_body_json["service_tier"] = Value::String(tier);
+    }
     maybe_log_api_response_for_conversation(
         database_path.clone(),
         "chat".to_string(),

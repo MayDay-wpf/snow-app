@@ -1,4 +1,5 @@
 import type { ApiConfigInput, ApiConfigRecord } from "../../../../preload";
+import { supportsFastMode } from "../../../../shared/fastMode";
 import {
   buildModelParamOverrideMap,
   firstInvalidModelOverride,
@@ -108,10 +109,23 @@ export const extractResponsesVerbosityFromConfigJson = (
 
 export const extractResponsesServiceTierFromConfigJson = (
   configJson: string,
+  requestMethod?: string,
 ): string => {
   const value = readSnowcfg(configJson).responsesFastMode;
-  if (value === "fast" || value === "ultrafast") return value;
-  return value === true ? "fast" : "";
+  if (value === "ultrafast" && requestMethod !== "chat") return value;
+  return value === "fast" || value === true ? "fast" : "";
+};
+
+export const resolveChatFastMode = (
+  data: ApiConfigFormData,
+): "fast" | "off" | undefined => {
+  if (
+    data.requestMethod !== "chat" ||
+    !supportsFastMode("chat", data.advancedModel)
+  ) {
+    return undefined;
+  }
+  return data.responsesServiceTier === "fast" ? "fast" : "off";
 };
 
 /** 读取 Responses WebSocket 开关（snowcfg.responsesWebSocket，默认关闭） */
@@ -372,6 +386,7 @@ export function apiConfigToForm(config: ApiConfigRecord): ApiConfigFormData {
     ),
     responsesServiceTier: extractResponsesServiceTierFromConfigJson(
       config.configJson,
+      config.requestMethod || DEFAULT_REQUEST_METHOD,
     ),
     responsesWebSocket: extractResponsesWebSocketFromConfigJson(
       config.configJson,
@@ -604,7 +619,7 @@ export function toApiConfigPayload(
           ? data.responsesServiceTier
             ? "fast"
             : "off"
-          : undefined,
+          : resolveChatFastMode(data),
       responsesWebSocket: data.responsesWebSocket,
       responsesNativeTools: isResponses
         ? {

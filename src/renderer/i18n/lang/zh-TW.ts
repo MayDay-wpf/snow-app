@@ -2820,6 +2820,9 @@ export const zhTW = {
   "settings.apiResponsesVerbosityDefault": "預設（不傳）",
   "settings.apiResponsesVerbosityHint":
     "對應 text.verbosity，僅適用於 Responses API。",
+  "settings.apiChatFastMode": "Chat Fast Mode",
+  "settings.apiChatFastModeHint":
+    "僅適用於 GPT 模型。Fast 傳送 service_tier: priority，可能額外收費。關閉時不傳送 service_tier。",
   "settings.apiResponsesFastMode": "Responses Fast Mode",
   "settings.apiResponsesFastModeOff": "關閉（不傳送）",
   "settings.apiResponsesFastModeFast": "Fast（priority）",

@@ -62,9 +62,7 @@ export type ChatInputSendOptions = {
   /** Effective thinking strength for this request ("none" | "low" | "medium" |
    *  "high" | custom). Applied in-memory; never mutates the profile config. */
   thinkingStrength?: string;
-  /** Per-request Responses Fast Mode tier ("off" | "fast" | "ultrafast").
-   *  `null` means use the profile default and is ignored by non-Responses
-   *  request methods. */
+  /** Per-request Fast Mode tier. `null` inherits the profile; UltraFast is Responses-only. */
   responsesFastMode?: string | null;
   /** Per-request Responses native tools override JSON; omitted or null follows
    *  the active profile defaults. */

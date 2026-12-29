@@ -71,9 +71,11 @@ Snow App 通过 **API 档案（Profile）** 管理模型服务商的接入信息
 - **Google 搜索（Gemini）**：开启 `googleSearch` 后，Gemini 聊天请求会注入
   Google Search 工具实现实时联网接地（Grounding with Google Search）；
   视觉模型独立配置区另有 `visionGoogleSearch` 开关，可单独控制视觉请求；
-- **Responses Fast Mode**：当请求方法为 `responses` 时，可选择
-  `responsesFastMode` 档位——关闭（不发送 `service_tier`）、Fast（发送
-  `service_tier: priority`）或 UltraFast（发送 `service_tier: ultrafast`）。
+- **OpenAI Fast Mode**：在 API 设置或会话模型选择器中设置 `responsesFastMode`。
+  默认关闭，不发送 `service_tier`；Fast 发送 `service_tier: priority`，可能额外收费。
+  `chat` 仅对 GPT 型号（如 `gpt-5.4`、`openai/gpt-5.4`）提供 Fast；
+  只有 `responses` 提供 UltraFast（`service_tier: ultrafast`）。
+  开启请求日志后，可在 Chat 响应中查看上游实际返回的 `service_tier`（如有）。
 
 表单会按请求方法校验字段：切换请求方法时，不适用于该方法的字段会被
 重置或跳过（如思考强度、Responses 专属选项），避免提交无效组合。

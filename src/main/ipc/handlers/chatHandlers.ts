@@ -183,10 +183,7 @@ const normalizeResponsesApiRequest = (value: unknown): ResponsesApiRequest => {
         : undefined,
     // napi-rs reads #[napi(object)] Option fields via Object::get, which
     // only treats `undefined` as absent; an explicit `null` reaches
-    // `String::from_napi_value` and throws. Chat requests
-    // (requestMethod != "responses") carry `responsesFastMode: null`, so
-    // collapse null to undefined — Rust maps both to None ("follow the
-    // profile default").
+    // `String::from_napi_value` and throws. Omit null to inherit the profile.
     responsesFastMode:
       typeof source.responsesFastMode === "string"
         ? source.responsesFastMode

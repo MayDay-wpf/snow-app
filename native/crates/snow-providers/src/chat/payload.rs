@@ -312,6 +312,12 @@ pub(super) fn build_chat_completions_payload(
         payload["reasoning_effort"] = json!(reasoning_effort);
     }
 
+    if is_gpt_model(&model) {
+        if let Some(tier @ "priority") = crate::common::openai_service_tier(&api_config.config_json) {
+            payload["service_tier"] = json!(tier);
+        }
+    }
+
     if let Some(tools) = tools {
         if tools.as_array().is_some_and(|items| !items.is_empty()) {
             payload["tools"] = tools;
@@ -383,6 +389,11 @@ fn normalize_message_role(role: &str) -> &str {
         "developer" => "developer",
         _ => "user",
     }
+}
+
+fn is_gpt_model(model: &str) -> bool {
+    let id = model.trim().rsplit('/').next().unwrap_or_default().as_bytes();
+    id.len() > 4 && id[..4].eq_ignore_ascii_case(b"gpt-") && id[4].is_ascii_digit()
 }
 
 pub fn build_chat_reasoning_effort(config_json: &str) -> Option<String> {

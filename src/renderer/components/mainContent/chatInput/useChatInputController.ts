@@ -9,6 +9,7 @@ import {
 import { ThinkingHighIcon } from "./thinkingIcons";
 import type { ApiConfigRecord, Model } from "../../../../preload";
 import { useI18n } from "../../../i18n";
+import { supportsFastMode } from "../../../../shared/fastMode";
 import { isImeComposing } from "../../../../shared/imeKeyboard";
 import { shortcutEvents } from "../../shortcutEvents";
 import {
@@ -767,22 +768,16 @@ export const useChatInputController = ({
   );
   const thinkingDefaultLabel =
     profileThinkingOption?.label ?? profileThinkingValue;
-  const profileResponsesFastMode = runtimeApiConfig
-    ? getResponsesFastModeFromConfig(runtimeApiConfig)
-    : "off";
-  // Do not use truthy fallback here: an explicit conversation override must
-  // remain distinct from `null` (inherit profile default).
+  const canUseFastMode = supportsFastMode(requestMethod, selectedModel);
   const rawResponsesFastMode =
-    responsesFastModeOverride !== null
-      ? responsesFastModeOverride
-      : profileResponsesFastMode;
-  // anthropic 仅有 fast 一档，ultrafast 归一为 fast。
-  const supportsFastMode =
-    requestMethod === "responses" || requestMethod === "anthropic";
+    responsesFastModeOverride ??
+    (runtimeApiConfig ? getResponsesFastModeFromConfig(runtimeApiConfig) : "off");
   const responsesFastMode =
-    requestMethod === "anthropic" && rawResponsesFastMode === "ultrafast"
-      ? "fast"
-      : rawResponsesFastMode;
+    requestMethod === "chat" && (!canUseFastMode || rawResponsesFastMode !== "fast")
+      ? "off"
+      : requestMethod === "anthropic" && rawResponsesFastMode === "ultrafast"
+        ? "fast"
+        : rawResponsesFastMode;
 
   const profileResponsesNativeToolsConfig = useMemo(
     () => getResponsesNativeToolsFromConfig(runtimeApiConfig),
@@ -835,7 +830,7 @@ export const useChatInputController = ({
       model: selectedModel || undefined,
       apiProfile: selectedApiProfile || undefined,
       thinkingStrength: effectiveThinkingValue,
-      responsesFastMode: supportsFastMode ? responsesFastMode : null,
+      responsesFastMode: canUseFastMode ? responsesFastMode : null,
       responsesNativeToolsJson:
         responsesNativeToolsOverride !== null
           ? serializeResponsesNativeToolsOverride(responsesNativeToolsOverride)
@@ -849,7 +844,7 @@ export const useChatInputController = ({
       selectedModel,
       selectedApiProfile,
       effectiveThinkingValue,
-      supportsFastMode,
+      canUseFastMode,
       responsesFastMode,
       responsesNativeToolsOverride,
       thinkingOverride,
@@ -1238,7 +1233,7 @@ export const useChatInputController = ({
     (tier: string): void => {
       if (
         !runtimeApiConfig ||
-        !supportsFastMode ||
+        !canUseFastMode ||
         isStreaming ||
         isSubAgentConversation
       ) {
@@ -1251,7 +1246,7 @@ export const useChatInputController = ({
       setFastModeError(null);
       setIsModelMenuOpen(false);
     },
-    [isStreaming, isSubAgentConversation, supportsFastMode, runtimeApiConfig],
+    [isStreaming, isSubAgentConversation, canUseFastMode, runtimeApiConfig],
   );
 
   const handleToggleNativeWebSearch = useCallback((): void => {

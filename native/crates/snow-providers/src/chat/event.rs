@@ -7,6 +7,13 @@ use crate::storage::services::chat_conversations::ChatTokenUsage;
 use crate::api::failure::ProviderFailure;
 use serde_json::Value;
 
+#[derive(Default)]
+pub(super) struct ChatResponseMetadata {
+    pub id: String,
+    pub model: String,
+    pub service_tier: Option<String>,
+}
+
 /// Process a raw SSE event block (text between two separators) for the
 /// Chat Completions streaming protocol. Each `data:` line is parsed
 /// independently.
@@ -17,8 +24,7 @@ pub(super) fn process_sse_event_block(
     thinking_chunks: &mut Vec<String>,
     tool_calls: &mut Vec<Value>,
     tool_call_positions_by_index: &mut HashMap<usize, usize>,
-    response_id: &mut String,
-    response_model: &mut String,
+    metadata: &mut ChatResponseMetadata,
     response_status: &mut String,
     token_usage: &mut ChatTokenUsage,
     tool_args_delta: &mut String,
@@ -60,8 +66,7 @@ pub(super) fn process_sse_event_block(
             thinking_chunks,
             tool_calls,
             tool_call_positions_by_index,
-            response_id,
-            response_model,
+            metadata,
             response_status,
             token_usage,
             tool_args_delta,
@@ -99,8 +104,7 @@ pub(super) fn process_sse_event_block(
                 thinking_chunks,
                 tool_calls,
                 tool_call_positions_by_index,
-                response_id,
-                response_model,
+                metadata,
                 response_status,
                 token_usage,
                 tool_args_delta,
@@ -126,23 +130,23 @@ fn process_chat_completion_event(
     thinking_chunks: &mut Vec<String>,
     tool_calls: &mut Vec<Value>,
     tool_call_positions_by_index: &mut HashMap<usize, usize>,
-    response_id: &mut String,
-    response_model: &mut String,
+    metadata: &mut ChatResponseMetadata,
     response_status: &mut String,
     token_usage: &mut ChatTokenUsage,
     tool_args_delta: &mut String,
     finish_reason_seen: &mut bool,
 ) -> std::result::Result<(), ProviderFailure> {
+    if let Some(id) = read_string(event, "id") {
+        metadata.id = id;
+    }
     if event.get("error").is_some_and(|error| !error.is_null()) {
-        if let Some(id) = read_string(event, "id") { *response_id = id; }
         return Err(ProviderFailure::from_event(event));
     }
-
-    if let Some(id) = read_string(event, "id") {
-        *response_id = id;
-    }
     if let Some(model) = read_string(event, "model") {
-        *response_model = model;
+        metadata.model = model;
+    }
+    if let Some(tier) = read_string(event, "service_tier") {
+        metadata.service_tier = Some(tier);
     }
     if let Some(usage) = event.get("usage").filter(|value| !value.is_null()) {
         *token_usage = extract_token_usage(usage);

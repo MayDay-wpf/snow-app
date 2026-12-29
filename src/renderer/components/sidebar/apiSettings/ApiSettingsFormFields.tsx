@@ -40,7 +40,7 @@ import {
   TOOL_RESULT_LIMIT_STEP_PERCENT,
   normalizeToolResultLimitPercent,
 } from "./toolResultLimit";
-import { resolveThinkingValue } from "./apiSettingsUtils";
+import { resolveChatFastMode, resolveThinkingValue } from "./apiSettingsUtils";
 import type {
   ApiConfigRecord,
   Model,
@@ -178,6 +178,11 @@ export function ApiSettingsFormFields({
   const activeThinkingLabel =
     thinkingOptions.find((option) => option.value === data.thinkingValue)
       ?.label ?? data.thinkingValue;
+  const chatFastMode = resolveChatFastMode(data);
+  const fastModeOptions = [
+    { value: "", label: t("settings.apiResponsesFastModeOff") },
+    { value: "fast", label: t("settings.apiResponsesFastModeFast") },
+  ];
 
   // 已保存档案的名称：OAuth 档案由主进程按名读取库内最新 token，不使用编辑框里的旧快照
   const savedProfileName = savedConfig?.profileName;
@@ -646,6 +651,19 @@ export function ApiSettingsFormFields({
               </label>
             </div>
           )}
+          {chatFastMode !== undefined && (
+            <label className="api-settings-field">
+              <ApiSettingsFieldLabel hint={t("settings.apiChatFastModeHint")}>
+                {t("settings.apiChatFastMode")}
+              </ApiSettingsFieldLabel>
+              <CustomSelect
+                value={chatFastMode === "off" ? "" : chatFastMode}
+                options={fastModeOptions}
+                onChange={(value) => onChange("responsesServiceTier", value)}
+                disabled={disabled}
+              />
+            </label>
+          )}
           {data.requestMethod === "responses" && (
             <>
               <label className="api-settings-field">
@@ -678,14 +696,7 @@ export function ApiSettingsFormFields({
                 <CustomSelect
                   value={data.responsesServiceTier}
                   options={[
-                    {
-                      value: "",
-                      label: t("settings.apiResponsesFastModeOff"),
-                    },
-                    {
-                      value: "fast",
-                      label: t("settings.apiResponsesFastModeFast"),
-                    },
+                    ...fastModeOptions,
                     {
                       value: "ultrafast",
                       label: t("settings.apiResponsesFastModeUltrafast"),

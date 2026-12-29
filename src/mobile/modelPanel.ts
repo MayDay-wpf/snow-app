@@ -1,4 +1,5 @@
 import type { SnowRemoteChatInputState } from "../renderer/types/remoteControl";
+import { supportsFastMode } from "../shared/fastMode";
 import {
   setApiProfile,
   setModel,
@@ -26,9 +27,13 @@ const FAST_MODE_OPTIONS: Array<{ value: string; labelKey: string }> = [
   { value: "ultrafast", labelKey: "remote.model.fastModeUltrafast" },
 ];
 
-const fastModeLabel = (tier: string | undefined): string => {
-  const option = FAST_MODE_OPTIONS.find((item) => item.value === tier);
-  return option ? t(option.labelKey) : t("remote.model.fastModeOff");
+const fastModeOptions = (input: SnowRemoteChatInputState | null) => {
+  if (!input || !supportsFastMode(input.requestMethod, input.selectedModel)) {
+    return [];
+  }
+  return FAST_MODE_OPTIONS.filter(
+    (option) => option.value !== "ultrafast" || input.requestMethod === "responses",
+  );
 };
 
 let view: ModelPanelView = "root";
@@ -82,12 +87,10 @@ const listHtml = (): string => {
     );
   }
   if (view === "fastMode") {
+    const options = fastModeOptions(input);
+    if (!options.length) return emptyState("remote.model.unavailable");
     const active = input.responsesFastMode ?? "off";
-    // anthropic 仅支持 off / fast。
-    const isAnthropic = input.requestMethod === "anthropic";
-    return FAST_MODE_OPTIONS.filter(
-      (option) => !isAnthropic || option.value !== "ultrafast",
-    )
+    return options
       .map((option) =>
         itemHtml(
           t(option.labelKey),
@@ -161,14 +164,14 @@ const rootHtml = (): string => {
       `<span class="model-menu-value"><span class="model-menu-value-text">${escapeHtml(effectiveThinkingLabel(input))}</span>${iconMarkup("chevron-right")}</span>` +
       `</button>`,
   ];
-  if (
-    input?.requestMethod === "responses" ||
-    input?.requestMethod === "anthropic"
-  ) {
+  const options = fastModeOptions(input);
+  if (options.length) {
+    const active = options.find((option) => option.value === input?.responsesFastMode);
+    const label = t(active?.labelKey ?? "remote.model.fastModeOff");
     rows.push(
       `<button class="model-menu-row" type="button" data-model-view="fastMode">` +
         `<span class="model-menu-label">${t("remote.model.fastMode")}</span>` +
-        `<span class="model-menu-value"><span class="model-menu-value-text">${escapeHtml(fastModeLabel(input?.responsesFastMode))}</span>${iconMarkup("chevron-right")}</span>` +
+        `<span class="model-menu-value"><span class="model-menu-value-text">${escapeHtml(label)}</span>${iconMarkup("chevron-right")}</span>` +
         `</button>`,
     );
   }
@@ -285,7 +288,11 @@ const handleAction = async (
   }
   const fastModeItem = target.closest<HTMLElement>("[data-fast-mode]");
   if (fastModeItem) {
-    await setResponsesFastMode(fastModeItem.dataset.fastMode ?? "off");
+    const tier = fastModeItem.dataset.fastMode;
+    if (!tier || !fastModeOptions(latestInput).some((item) => item.value === tier)) {
+      return;
+    }
+    await setResponsesFastMode(tier);
     showNotice(t("remote.notice.settingsUpdated"));
     await ctx.refresh(false);
   }

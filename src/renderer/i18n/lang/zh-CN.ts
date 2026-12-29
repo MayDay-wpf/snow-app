@@ -2819,6 +2819,9 @@ export const zhCN = {
   "settings.apiResponsesVerbosityDefault": "默认（不传）",
   "settings.apiResponsesVerbosityHint":
     "映射到 text.verbosity，仅适用于 Responses API。",
+  "settings.apiChatFastMode": "Chat Fast Mode",
+  "settings.apiChatFastModeHint":
+    "仅适用于 GPT 模型。Fast 发送 service_tier: priority，可能额外收费。关闭时不发送 service_tier。",
   "settings.apiResponsesFastMode": "Responses Fast Mode",
   "settings.apiResponsesFastModeOff": "关闭（不发送）",
   "settings.apiResponsesFastModeFast": "Fast（priority）",

@@ -32,6 +32,7 @@ pub(super) struct ChatCompletionStreamResult {
     pub content: String,
     pub thinking: String,
     pub model: String,
+    pub service_tier: Option<String>,
     pub status: String,
     pub interruption_reason: Option<StreamInterruptionReason>,
     pub recovery_outcome: Option<StreamRecoveryOutcome>,
@@ -76,8 +77,7 @@ pub(super) async fn collect_chat_completions_stream(
     let mut thinking_chunks: Vec<String> = Vec::new();
     let mut tool_calls: Vec<Value> = Vec::new();
     let mut tool_call_positions_by_index: HashMap<usize, usize> = HashMap::new();
-    let mut response_id = String::new();
-    let mut response_model = String::new();
+    let mut metadata: super::event::ChatResponseMetadata;
     let mut response_status: String;
     let mut token_usage: ChatTokenUsage;
     let mut byte_buffer: Vec<u8> = Vec::new();
@@ -145,6 +145,7 @@ pub(super) async fn collect_chat_completions_stream(
                     content: String::new(),
                     thinking: String::new(),
                     model: String::new(),
+                    service_tier: None,
                     status: String::from("cancelled"),
                     interruption_reason: None,
                     recovery_outcome: None,
@@ -177,6 +178,7 @@ pub(super) async fn collect_chat_completions_stream(
                         content: String::new(),
                         thinking: String::new(),
                         model: String::new(),
+                        service_tier: None,
                         status: String::from("cancelled"),
                         interruption_reason: None,
                         recovery_outcome: None,
@@ -320,8 +322,7 @@ pub(super) async fn collect_chat_completions_stream(
         thinking_chunks.clear();
         tool_calls.clear();
         tool_call_positions_by_index.clear();
-        response_id.clear();
-        response_model.clear();
+        metadata = Default::default();
         response_status = String::from("completed");
         token_usage = ChatTokenUsage::default();
         byte_buffer.clear();
@@ -345,8 +346,7 @@ pub(super) async fn collect_chat_completions_stream(
                     &mut thinking_chunks,
                     &mut tool_calls,
                     &mut tool_call_positions_by_index,
-                    &mut response_id,
-                    &mut response_model,
+                    &mut metadata,
                     &mut response_status,
                     &mut token_usage,
                     &mut tool_args_delta,
@@ -599,10 +599,11 @@ pub(super) async fn collect_chat_completions_stream(
     }
 
     Ok(ChatCompletionStreamResult {
-        id: response_id,
+        id: metadata.id,
         content,
         thinking,
-        model: response_model,
+        model: metadata.model,
+        service_tier: metadata.service_tier,
         status: response_status,
         interruption_reason,
         recovery_outcome,

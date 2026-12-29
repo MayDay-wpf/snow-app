@@ -2984,6 +2984,9 @@ export const en = {
   "settings.apiResponsesVerbosityDefault": "Default (omit)",
   "settings.apiResponsesVerbosityHint":
     "Maps to text.verbosity and only applies to the Responses API.",
+  "settings.apiChatFastMode": "Chat Fast Mode",
+  "settings.apiChatFastModeHint":
+    "GPT models only. Fast sends service_tier: priority and may incur extra charges. Off omits service_tier.",
   "settings.apiResponsesFastMode": "Responses Fast Mode",
   "settings.apiResponsesFastModeOff": "Off (omit)",
   "settings.apiResponsesFastModeFast": "Fast (priority)",

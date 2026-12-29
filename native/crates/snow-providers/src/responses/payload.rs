@@ -467,7 +467,7 @@ pub(super) fn build_responses_payload(
         payload["text"] = text;
     }
 
-    if let Some(service_tier) = build_responses_service_tier(&api_config.config_json) {
+    if let Some(service_tier) = crate::common::openai_service_tier(&api_config.config_json) {
         payload["service_tier"] = json!(service_tier);
     }
 
@@ -619,21 +619,6 @@ fn build_responses_text_config(config_json: &str) -> Option<Value> {
         "low" | "medium" | "high" => Some(json!({
             "verbosity": verbosity,
         })),
-        _ => None,
-    }
-}
-
-fn build_responses_service_tier(config_json: &str) -> Option<&'static str> {
-    let parsed = serde_json::from_str::<Value>(config_json).ok()?;
-    let tier = match parsed.get("snowcfg")?.get("responsesFastMode")? {
-        Value::Bool(true) => "fast",
-        Value::String(text) => text.trim(),
-        _ => return None,
-    };
-
-    match tier {
-        "fast" => Some("priority"),
-        "ultrafast" => Some("ultrafast"),
         _ => None,
     }
 }

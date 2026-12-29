@@ -27,6 +27,7 @@ import {
   createDefaultResponsesNativeToolsConfig,
   type WebSearchMode,
 } from "../../../../shared/nativeTools";
+import { supportsFastMode } from "../../../../shared/fastMode";
 import { supportsNativeWebSearchToggle } from "./configThinking";
 import { ModelBrandIcon } from "../../common/ModelBrandIcon";
 import { DoubleZapIcon } from "../../common/DoubleZapIcon";
@@ -195,7 +196,9 @@ export const ModelSelector = ({
     }
   }, [isModelMenuOpen, modelMenuView]);
 
-  const displayView = isModelMenuOpen ? modelMenuView : lastMenuView;
+  const showFastMode = supportsFastMode(requestMethod, selectedModel);
+  const currentView = isModelMenuOpen ? modelMenuView : lastMenuView;
+  const displayView = currentView === "fastMode" && !showFastMode ? "root" : currentView;
   const menuHidden = !isModelMenuOpen && !isMenuClosing;
   // 在渠道菜单内直接编辑配置后，用最新列表覆盖 props（props 仅在会话切换时刷新）
   const [apiConfigsOverride, setApiConfigsOverride] = useState<
@@ -451,28 +454,28 @@ export const ModelSelector = ({
     filteredApiConfigs,
   ]);
 
-  // anthropic 仅支持 off / fast。
-  const isAnthropicFastMode = requestMethod === "anthropic";
-  const supportsFastMode = requestMethod === "responses" || isAnthropicFastMode;
   const fastModeOptions = useMemo(
     () => [
       { value: "off", label: t("chat.fastModeOff"), icon: CircleOff },
       { value: "fast", label: t("chat.fastModeFast"), icon: Zap },
-      ...(isAnthropicFastMode
-        ? []
-        : [
+      ...(requestMethod === "responses"
+        ? [
             {
               value: "ultrafast",
               label: t("chat.fastModeUltrafast"),
               icon: DoubleZapIcon,
             },
-          ]),
+          ]
+        : []),
     ],
-    [isAnthropicFastMode, t],
+    [requestMethod, t],
   );
-  const fastModeHint = isAnthropicFastMode
-    ? t("chat.fastModeHintAnthropic")
-    : t("chat.fastModeHint");
+  const fastModeHint =
+    requestMethod === "chat"
+      ? t("settings.apiChatFastModeHint")
+      : requestMethod === "anthropic"
+        ? t("chat.fastModeHintAnthropic")
+        : t("chat.fastModeHint");
   const activeFastModeOption = fastModeOptions.find(
     (option) => option.value === responsesFastMode,
   );
@@ -573,7 +576,7 @@ export const ModelSelector = ({
             )}
           </span>
         </Tooltip>
-        {supportsFastMode && (
+        {showFastMode && (
           <Tooltip
             content={
               fastModeError ??
@@ -705,7 +708,7 @@ export const ModelSelector = ({
                   <ChevronRight size={12} />
                 </span>
               </button>
-              {supportsFastMode && (
+              {showFastMode && (
                 <button
                   className="model-dropdown-item"
                   disabled={
