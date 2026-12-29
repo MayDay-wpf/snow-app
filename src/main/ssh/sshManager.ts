@@ -874,11 +874,20 @@ export type SshCommandOptions = {
   stdin?: string;
 };
 
-export const executeSshCommand = (
+export type SshCommandResult = {
+  stdout: string;
+  stderr: string;
+  /** 远端退出码；通道关闭时未收到状态则为 null。 */
+  exitCode: number | null;
+};
+
+/** 执行远程命令并返回完整输出；非零退出码由调用方按需处理，不视为异常。
+ *  超时、取消与连接异常仍以 SshOperationError 拒绝。 */
+export const executeSshCommandDetailed = (
   sessionId: string,
   command: string,
   options?: SshCommandOptions,
-): Promise<string> => {
+): Promise<SshCommandResult> => {
   return new Promise((resolve, reject) => {
     const session = getSshSession(sessionId);
     if (!session) {
@@ -1031,16 +1040,11 @@ export const executeSshCommand = (
         }
         settled = true;
         cleanup();
-        const errorOutput = Buffer.concat(stderr).toString("utf-8").trim();
-        if (exitCode !== 0) {
-          reject(
-            new Error(
-              errorOutput || `Remote command failed with exit code ${exitCode}`,
-            ),
-          );
-          return;
-        }
-        resolve(Buffer.concat(stdout).toString("utf-8"));
+        resolve({
+          stdout: Buffer.concat(stdout).toString("utf-8"),
+          stderr: Buffer.concat(stderr).toString("utf-8"),
+          exitCode,
+        });
       });
       stream.on("error", (streamError: Error) => {
         settleAndReject(
@@ -1052,6 +1056,22 @@ export const executeSshCommand = (
       }
     });
   });
+};
+
+/** 执行远程命令并返回 stdout；非零退出码视为失败并抛错（保留既有调用方契约）。 */
+export const executeSshCommand = async (
+  sessionId: string,
+  command: string,
+  options?: SshCommandOptions,
+): Promise<string> => {
+  const result = await executeSshCommandDetailed(sessionId, command, options);
+  if (result.exitCode !== 0) {
+    const errorOutput = result.stderr.trim();
+    throw new Error(
+      errorOutput || `Remote command failed with exit code ${result.exitCode}`,
+    );
+  }
+  return result.stdout;
 };
 
 /** Confirms that this SSH server permits PTY allocation before an interactive job starts. */

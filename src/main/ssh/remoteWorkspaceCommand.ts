@@ -10,6 +10,7 @@ import {
 import { processFileContent } from "../utils/fileReader";
 import {
   executeSshCommand,
+  executeSshCommandDetailed,
   isSshPathWithinRoot,
   listSshDirectory,
   assertSshReadBoundary,
@@ -1975,19 +1976,24 @@ const executeBashCommand = async (
       async (sessionId, remotePath) => {
         const wrappedCommand = `cd -- ${quoteRemoteShellPath(remotePath)} && ${command}`;
         executedAt = new Date().toISOString();
-        // The timeout lives inside executeSshCommand so a timed-out command also
-        // closes the exec channel and signals the remote process instead of
-        // merely racing the promise and leaking the underlying process.
-        const output = await executeSshCommand(sessionId, wrappedCommand, {
+        // The timeout lives inside executeSshCommandDetailed so a timed-out command
+        // also closes the exec channel and signals the remote process instead of
+        // merely racing the promise and leaking the underlying process. Non-zero
+        // exit codes are normal results: stdout/stderr/exitCode are all preserved
+        // like the local terminal path.
+        const output = await executeSshCommandDetailed(sessionId, wrappedCommand, {
           timeoutMs: timeout,
           signal,
         });
         return {
-          stdout: output,
-          stderr: "",
-          exitCode: 0,
+          status: "completed",
+          stdout: output.stdout,
+          stderr: output.stderr,
+          exitCode: output.exitCode ?? 1,
           command,
           executedAt,
+          timeoutMs: timeout,
+          outputComplete: true,
         };
       },
       { signal },
