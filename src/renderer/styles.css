@@ -26194,6 +26194,14 @@ img.tool-call-plugin-origin-icon {
   }
 }
 
+.tool-call-body.tool-call-dbx-body > button[aria-expanded] {
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  gap: 6px;
+  padding-inline: 0;
+}
+
 .tool-call-dbx-meta {
   display: inline-flex;
   align-items: center;
@@ -41701,6 +41709,13 @@ body.is-git-pane-resizing :is(.git-panel-changes, .git-panel-graph) {
   border-color: transparent;
   background: var(--text-primary);
   color: var(--on-solid);
+}
+
+.git-control-state-btn.is-primary:hover:not(:disabled) {
+  border-color: transparent;
+  background: var(--text-primary);
+  color: var(--on-solid);
+  opacity: 0.92;
 }
 
 .git-control-state-btn:disabled {
