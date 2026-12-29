@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use std::io::Read;
 use std::path::Path;
 
 use napi::bindgen_prelude::*;
@@ -91,6 +92,76 @@ fn parse_numstat_z(output: &str, staged: bool, out: &mut Vec<GitFileDiffStat>) {
     }
 }
 
+/// 统计文本文件行数；前 8000 字节含 NUL 视为二进制返回 None。
+fn count_text_lines(path: &Path) -> Option<i32> {
+    let file = std::fs::File::open(path).ok()?;
+    let mut reader = std::io::BufReader::new(file);
+    let mut buf = [0u8; 8192];
+    let mut examined = 0usize;
+    let mut newlines: i64 = 0;
+    let mut last_byte = 0u8;
+    let mut total: u64 = 0;
+    loop {
+        let n = reader.read(&mut buf).ok()?;
+        if n == 0 {
+            break;
+        }
+        if examined < 8000 {
+            let check = (8000 - examined).min(n);
+            if buf[..check].contains(&0) {
+                return None;
+            }
+            examined += n;
+        }
+        newlines += buf[..n].iter().filter(|&&b| b == b'\n').count() as i64;
+        last_byte = buf[n - 1];
+        total += n as u64;
+    }
+    if total == 0 {
+        return Some(0);
+    }
+    let lines = if last_byte == b'\n' {
+        newlines
+    } else {
+        newlines + 1
+    };
+    Some(lines.min(i32::MAX as i64) as i32)
+}
+
+/// 未跟踪文件不在 `git diff` 输出里，按工作区内容补一份新增行数。
+fn collect_untracked_stats(repo_path: &str, out: &mut Vec<GitFileDiffStat>) {
+    const MAX_FILE_BYTES: u64 = 2 * 1024 * 1024;
+    const MAX_TOTAL_BYTES: u64 = 16 * 1024 * 1024;
+    let Ok(output) = run_git(
+        repo_path,
+        &["ls-files", "--others", "--exclude-standard", "-z"],
+    ) else {
+        return;
+    };
+    let mut budget = MAX_TOTAL_BYTES;
+    for rel in output.split('\0') {
+        if rel.is_empty() {
+            continue;
+        }
+        let full = Path::new(repo_path).join(rel);
+        let Ok(meta) = std::fs::symlink_metadata(&full) else {
+            continue;
+        };
+        if !meta.file_type().is_file() || meta.len() > MAX_FILE_BYTES || meta.len() > budget {
+            continue;
+        }
+        budget -= meta.len();
+        if let Some(additions) = count_text_lines(&full) {
+            out.push(GitFileDiffStat {
+                path: rel.to_string(),
+                additions,
+                deletions: 0,
+                staged: false,
+            });
+        }
+    }
+}
+
 /// 工作区与暂存区的逐文件增删统计；同一路径可同时出现 staged=false / staged=true。
 pub fn diff_stats(repo_path: &str) -> Result<Vec<GitFileDiffStat>> {
     if !is_git_repo(repo_path) {
@@ -102,6 +173,7 @@ pub fn diff_stats(repo_path: &str) -> Result<Vec<GitFileDiffStat>> {
     parse_numstat_z(&working, false, &mut stats);
     let cached = run_git(repo_path, &["diff", "--cached", "--numstat", "-z"])?;
     parse_numstat_z(&cached, true, &mut stats);
+    collect_untracked_stats(repo_path, &mut stats);
     Ok(stats)
 }
 

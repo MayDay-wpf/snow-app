@@ -2401,6 +2401,10 @@ const parseNumstatZ = (
   }
 };
 
+// 未跟踪文件不在 `git diff` 输出里：逐个用 --no-index 生成 numstat（与 Rust 侧一致）。
+const REMOTE_UNTRACKED_STAT_SCRIPT =
+  "git -c core.quotepath=false -c 'safe.directory=*' -c color.ui=false ls-files --others --exclude-standard -z | xargs -0 -I{} git -c core.quotepath=false -c 'safe.directory=*' -c color.ui=false diff --no-index --numstat -z -- /dev/null \"{}\" || true";
+
 export const remoteGitDiffStats = async (
   workspacePath: string,
 ): Promise<GitFileDiffStat[]> => {
@@ -2419,6 +2423,11 @@ export const remoteGitDiffStats = async (
       "-z",
     ]);
     parseNumstatZ(cached, true, stats);
+    const untracked = await runRemoteShellScript(
+      workspacePath,
+      REMOTE_UNTRACKED_STAT_SCRIPT,
+    );
+    parseNumstatZ(untracked, false, stats);
   } catch {
     return [];
   }

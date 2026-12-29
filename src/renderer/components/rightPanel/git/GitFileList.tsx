@@ -28,9 +28,15 @@ import {
 } from "./useGitFileListViewport";
 import "./GitFileListExtra.css";
 
+export type GitFileDiffStatMap = Map<
+  string,
+  { additions: number; deletions: number }
+>;
+
 type GitFileListProps = {
   repoPath: string;
   files: GitFileStatus[];
+  diffStats: GitFileDiffStatMap;
   section: "staged" | "unstaged";
   /** 承载本列表的滚动容器：只渲染落在其可视区域内的行。 */
   scrollRef: React.RefObject<HTMLDivElement | null>;
@@ -229,6 +235,7 @@ const treeIndent = (depth: number): React.CSSProperties | undefined =>
 export const GitFileList = ({
   repoPath,
   files,
+  diffStats,
   section,
   scrollRef,
   selectedPaths,
@@ -250,47 +257,15 @@ export const GitFileList = ({
   const headerCount = files.length;
   const [filterQuery, setFilterQuery] = useState("");
   const [addError, setAddError] = useState<string | null>(null);
-  const [diffStats, setDiffStats] = useState<
-    Map<string, { additions: number; deletions: number }>
-  >(() => new Map());
   const prevRepoRef = useRef(repoPath);
 
-  // 变更统计：文件变化后 300ms 防抖拉取，失败静默。
+  // 切换仓库时清掉上一个仓库的 .gitignore 错误提示。
   useEffect(() => {
     if (prevRepoRef.current !== repoPath) {
       prevRepoRef.current = repoPath;
-      setDiffStats(new Map());
       setAddError(null);
     }
-    let cancelled = false;
-    const timer = window.setTimeout(() => {
-      void window.snow
-        .gitDiffStats(repoPath)
-        .then((stats) => {
-          if (cancelled) {
-            return;
-          }
-          const next = new Map<
-            string,
-            { additions: number; deletions: number }
-          >();
-          for (const stat of stats ?? []) {
-            next.set(`${Boolean(stat.staged)}:${stat.path}`, {
-              additions: stat.additions ?? 0,
-              deletions: stat.deletions ?? 0,
-            });
-          }
-          setDiffStats(next);
-        })
-        .catch(() => {
-          // 统计失败不影响列表
-        });
-    }, 300);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [repoPath, files]);
+  }, [repoPath]);
 
   const normalizedQuery = filterQuery.toLowerCase();
   const visibleFiles = useMemo(
@@ -606,7 +581,10 @@ export const GitFileList = ({
     const dirPath = lastSep === -1 ? "" : file.path.slice(0, lastSep + 1);
     const displayStatus = getSectionStatus(file, section);
     const conflict = isConflictFile(file);
-    const stat = diffStats.get(`${isStaged}:${file.path}`);
+    // 暂存/取消暂存后文件会在两个分区之间移动，新统计到达前先沿用另一分区的数字，避免闪烁。
+    const stat =
+      diffStats.get(`${isStaged}:${file.path}`) ??
+      diffStats.get(`${!isStaged}:${file.path}`);
     return (
       <div
         key={`${section}-${file.path}`}

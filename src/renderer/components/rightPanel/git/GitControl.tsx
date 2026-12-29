@@ -44,7 +44,7 @@ import { ConflictResolverDialog } from "./ConflictResolverDialog";
 import { getConflictedFiles } from "./conflictUtils";
 import { commitConventionHint } from "./commitConvention";
 import { GitConfirmBubble, type GitConfirmAnchor } from "./GitConfirmBubble";
-import { GitFileList } from "./GitFileList";
+import { GitFileList, type GitFileDiffStatMap } from "./GitFileList";
 import { RemoteManagerDialog } from "./RemoteManagerDialog";
 import { ReflogDialog } from "./ReflogDialog";
 import { RepoSelector } from "./RepoSelector";
@@ -180,6 +180,43 @@ export const GitControl = ({
   // remote; a successful fetch refreshes the status so the pull button
   // badge reflects the latest remote state.
   useRemotePolling(repoPath, refresh);
+  // 变更统计：状态变化后 300ms 防抖拉取，失败静默；两个分区共用同一份结果。
+  const [diffStats, setDiffStats] = useState<GitFileDiffStatMap>(() => new Map());
+  const prevStatsRepoRef = useRef(repoPath);
+  useEffect(() => {
+    if (prevStatsRepoRef.current !== repoPath) {
+      prevStatsRepoRef.current = repoPath;
+      setDiffStats(new Map());
+    }
+    if (!active || !repoPath || !status || isStale || !status.isRepo) {
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void window.snow
+        .gitDiffStats(repoPath)
+        .then((stats) => {
+          if (cancelled) {
+            return;
+          }
+          const next: GitFileDiffStatMap = new Map();
+          for (const stat of stats ?? []) {
+            next.set(`${Boolean(stat.staged)}:${stat.path}`, {
+              additions: stat.additions ?? 0,
+              deletions: stat.deletions ?? 0,
+            });
+          }
+          setDiffStats(next);
+        })
+        .catch(() => {
+          // 统计失败不影响列表
+        });
+    }, 300);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [active, isStale, repoPath, status]);
   // 提交信息草稿：state 只表达“当前显示值”，权威存储是模块级
   // commitMessageDrafts 缓存（按仓库路径隔离）。挂载时回显缓存，
   // 折叠右面板后重新展开草稿也不丢失。
@@ -1957,6 +1994,7 @@ export const GitControl = ({
         <GitFileList
           repoPath={repoPath}
           files={stagedFiles}
+          diffStats={diffStats}
           section="staged"
           scrollRef={scrollRef}
           selectedPaths={selectedPaths}
@@ -1973,6 +2011,7 @@ export const GitControl = ({
         <GitFileList
           repoPath={repoPath}
           files={unstagedFiles}
+          diffStats={diffStats}
           section="unstaged"
           scrollRef={scrollRef}
           selectedPaths={selectedPaths}
