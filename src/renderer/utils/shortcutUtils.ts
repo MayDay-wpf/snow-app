@@ -234,6 +234,7 @@ export const SHORTCUT_ACTIONS: KeyboardShortcutAction[] = [
   "focusInput",
   "openSearch",
   "openMemo",
+  "saveInputAsMemo",
   "openTodo",
   "openUserMessageRail",
   "cycleProject",
@@ -342,6 +343,11 @@ export const SHORTCUT_META: Record<KeyboardShortcutAction, ShortcutMeta> = {
     descKey: "settings.shortcutOpenMemo",
     descDefault: "Open memos",
     group: "navigation",
+  },
+  saveInputAsMemo: {
+    descKey: "settings.shortcutSaveInputAsMemo",
+    descDefault: "Save input as memo",
+    group: "conversation",
   },
   openTodo: {
     descKey: "settings.shortcutOpenTodo",

@@ -35,6 +35,11 @@ const DEFAULT_SETTINGS: KeyboardShortcutsSettings = {
   cancelSession: { key: "escape", enabled: true, foregroundOnly: true },
   openSearch: { key: "mod+f", enabled: true, foregroundOnly: true },
   openMemo: { key: "mod+b", enabled: true, foregroundOnly: true },
+  saveInputAsMemo: {
+    key: "mod+shift+s",
+    enabled: true,
+    foregroundOnly: true,
+  },
   openTodo: { key: "mod+t", enabled: true, foregroundOnly: true },
   cycleProject: { key: "mod+backtick", enabled: true, foregroundOnly: true },
   openProjectExplorer: { key: "mod+d", enabled: true, foregroundOnly: true },

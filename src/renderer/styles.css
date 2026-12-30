@@ -43239,25 +43239,48 @@ body.is-git-pane-resizing :is(.git-panel-changes, .git-panel-graph) {
   opacity: 0.6;
 }
 
+/* 行内操作按钮平时折叠不占位，悬停时才展开并压缩文字 */
+.git-file-actions {
+  display: grid;
+  grid-template-columns: 0fr;
+  flex-shrink: 0;
+  margin-left: -8px;
+  opacity: 0;
+  pointer-events: none;
+  visibility: hidden;
+  transition:
+    grid-template-columns 0.12s ease,
+    margin-left 0.12s ease,
+    opacity 0.1s;
+}
+
+.git-file-actions-inner {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.git-file-item:hover .git-file-actions {
+  grid-template-columns: 1fr;
+  margin-left: 0;
+  opacity: 1;
+  pointer-events: auto;
+  visibility: visible;
+}
+
 .git-file-action {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   width: 18px;
   height: 18px;
+  flex-shrink: 0;
   border-radius: var(--radius-sm);
   color: var(--text-muted);
   font-size: 12px;
   font-weight: 700;
-  opacity: 0;
-  transition:
-    opacity 0.1s,
-    background 0.1s,
-    color 0.1s;
-}
-
-.git-file-item:hover .git-file-action {
-  opacity: 1;
 }
 
 .git-file-action:hover {

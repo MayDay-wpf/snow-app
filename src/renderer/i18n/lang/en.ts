@@ -51,6 +51,12 @@ export const en = {
     "Sent one by one after the current run finishes",
   "chatInput.busySendSteerDesc":
     "Appended at the next safe boundary to continue the current task",
+  "chatInput.saveAsMemo.created": "Memo created",
+  "chatInput.saveAsMemo.duplicate":
+    "A memo with the same content already exists",
+  "chatInput.saveAsMemo.empty": "Input is empty, cannot create a memo",
+  "chatInput.saveAsMemo.noProject": "Select a project first",
+  "chatInput.saveAsMemo.failed": "Failed to create memo",
 
   "git.manageActions": "Manage branch…",
   "git.manageCreate": "Create branch from here…",
@@ -5215,6 +5221,7 @@ export const en = {
   "settings.shortcutCancelSession": "Interrupt current session",
   "settings.shortcutOpenSearch": "Open global search",
   "settings.shortcutOpenMemo": "Open memos",
+  "settings.shortcutSaveInputAsMemo": "Save input as memo",
   "settings.shortcutOpenTodo": "Open todo list",
   "settings.shortcutOpenUserMessageRail": "Open/close user message panel",
   "settings.shortcutCycleProject": "Cycle through projects",

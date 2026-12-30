@@ -648,6 +648,7 @@ export type KeyboardShortcutsSettings = {
   cancelSession: KeyboardShortcutConfig;
   openSearch: KeyboardShortcutConfig;
   openMemo: KeyboardShortcutConfig;
+  saveInputAsMemo: KeyboardShortcutConfig;
   openTodo: KeyboardShortcutConfig;
   cycleProject: KeyboardShortcutConfig;
   openProjectExplorer: KeyboardShortcutConfig;

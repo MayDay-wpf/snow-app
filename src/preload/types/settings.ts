@@ -871,6 +871,7 @@ export type KeyboardShortcutAction =
   | "cancelSession"
   | "openSearch"
   | "openMemo"
+  | "saveInputAsMemo"
   | "openTodo"
   | "cycleProject"
   | "openProjectExplorer"
@@ -923,6 +924,8 @@ export type KeyboardShortcutsSettings = {
   cancelSession: KeyboardShortcutConfig;
   openSearch: KeyboardShortcutConfig;
   openMemo: KeyboardShortcutConfig;
+  /** 把聊天输入框内容存为备忘录（重复内容不新建） */
+  saveInputAsMemo: KeyboardShortcutConfig;
   openTodo: KeyboardShortcutConfig;
   cycleProject: KeyboardShortcutConfig;
   openProjectExplorer: KeyboardShortcutConfig;

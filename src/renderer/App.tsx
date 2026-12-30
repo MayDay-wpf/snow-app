@@ -147,6 +147,7 @@ const GLOBAL_ACTION_EVENTS: Record<
   cancelSession: "stop-generation",
   openSearch: "toggle-search",
   openMemo: "toggle-memo",
+  saveInputAsMemo: "save-input-as-memo",
   openTodo: "toggle-todo",
   openUserMessageRail: "toggle-user-message-rail",
   cycleProject: "cycle-project",
@@ -350,6 +351,9 @@ const ShortcutHandlerBridge = (): React.JSX.Element => {
     const unsubMemo = registerHandler("openMemo", () => {
       shortcutEvents.emit("toggle-memo");
     });
+    const unsubSaveInputAsMemo = registerHandler("saveInputAsMemo", () => {
+      shortcutEvents.emit("save-input-as-memo");
+    });
     const unsubTodo = registerHandler("openTodo", () => {
       shortcutEvents.emit("toggle-todo");
     });
@@ -472,6 +476,7 @@ const ShortcutHandlerBridge = (): React.JSX.Element => {
       unsubStopGeneration();
       unsubSearch();
       unsubMemo();
+      unsubSaveInputAsMemo();
       unsubTodo();
       unsubUserMessageRail();
       unsubCycle();

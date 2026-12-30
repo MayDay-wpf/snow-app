@@ -20,6 +20,7 @@ const GLOBAL_ACTIONS = [
   "cancelSession",
   "openSearch",
   "openMemo",
+  "saveInputAsMemo",
   "openTodo",
   "openUserMessageRail",
   "cycleProject",

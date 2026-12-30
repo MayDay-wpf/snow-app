@@ -294,6 +294,16 @@ fn default_browser_pick_element_config() -> KeyboardShortcutConfig {
     }
 }
 
+/// 把聊天输入内容存为备忘录的默认配置：mod+shift+s。
+/// foreground_only 默认 true：由渲染进程快捷键触发（应用聚焦时生效）。
+fn default_save_input_as_memo_config() -> KeyboardShortcutConfig {
+    KeyboardShortcutConfig {
+        key: DEFAULT_SAVE_INPUT_AS_MEMO_KEY.to_string(),
+        enabled: true,
+        foreground_only: true,
+    }
+}
+
 /// 打开/关闭用户消息面板的默认配置：mod+shift+j。
 /// foreground_only 默认 true：面板由渲染进程控制（打开后聚焦搜索框）。
 fn default_open_user_message_rail_config() -> KeyboardShortcutConfig {
@@ -337,6 +347,10 @@ pub struct KeyboardShortcutsSettings {
     pub cancel_session: KeyboardShortcutConfig,
     pub open_search: KeyboardShortcutConfig,
     pub open_memo: KeyboardShortcutConfig,
+    /// 把聊天输入内容存为备忘录。旧 JSON 缺少该字段时回退到默认配置
+    /// （mod+shift+s，见 default_save_input_as_memo_config）。
+    #[serde(default = "default_save_input_as_memo_config")]
+    pub save_input_as_memo: KeyboardShortcutConfig,
     pub open_todo: KeyboardShortcutConfig,
     pub cycle_project: KeyboardShortcutConfig,
     pub open_project_explorer: KeyboardShortcutConfig,
@@ -463,6 +477,7 @@ impl Default for KeyboardShortcutsSettings {
                 enabled: true,
                 foreground_only: true,
             },
+            save_input_as_memo: default_save_input_as_memo_config(),
             open_todo: KeyboardShortcutConfig {
                 key: DEFAULT_OPEN_TODO_KEY.to_string(),
                 enabled: true,
@@ -532,6 +547,7 @@ impl Default for KeyboardShortcutsSettings {
 const DEFAULT_CANCEL_SESSION_KEY: &str = "escape";
 const DEFAULT_OPEN_SEARCH_KEY: &str = "mod+f";
 const DEFAULT_OPEN_MEMO_KEY: &str = "mod+b";
+const DEFAULT_SAVE_INPUT_AS_MEMO_KEY: &str = "mod+shift+s";
 const DEFAULT_OPEN_TODO_KEY: &str = "mod+t";
 const DEFAULT_CYCLE_PROJECT_KEY: &str = "mod+backtick";
 const DEFAULT_OPEN_PROJECT_EXPLORER_KEY: &str = "mod+d";
@@ -589,6 +605,9 @@ impl KeyboardShortcutsSettings {
         }
         if !is_valid_key(&self.open_memo.key) {
             self.open_memo.key = DEFAULT_OPEN_MEMO_KEY.to_string();
+        }
+        if !is_valid_key(&self.save_input_as_memo.key) {
+            self.save_input_as_memo.key = DEFAULT_SAVE_INPUT_AS_MEMO_KEY.to_string();
         }
         if !is_valid_key(&self.open_todo.key) {
             self.open_todo.key = DEFAULT_OPEN_TODO_KEY.to_string();
@@ -715,7 +734,7 @@ impl KeyboardShortcutsSettings {
 /// 平台相关，动态构造。
 fn default_keyboard_shortcuts_value() -> String {
     format!(
-        r#"{{"cancelSession":{{"key":"escape","enabled":true,"foregroundOnly":true}},"openSearch":{{"key":"mod+f","enabled":true,"foregroundOnly":true}},"openMemo":{{"key":"mod+b","enabled":true,"foregroundOnly":true}},"openTodo":{{"key":"mod+t","enabled":true,"foregroundOnly":true}},"cycleProject":{{"key":"mod+backtick","enabled":true,"foregroundOnly":true}},"openProjectExplorer":{{"key":"mod+d","enabled":true,"foregroundOnly":true}},"openProjectMemory":{{"key":"mod+shift+m","enabled":true,"foregroundOnly":true}},"openScheduledTasks":{{"key":"mod+shift+t","enabled":true,"foregroundOnly":true}},"openPlugins":{{"key":"mod+shift+x","enabled":true,"foregroundOnly":true}},"cycleApiProfile":{{"key":"{DEFAULT_CYCLE_API_PROFILE_KEY}","enabled":true,"foregroundOnly":true}},"toggleWindow":{{"key":"mod+shift+h","enabled":true,"foregroundOnly":false}},"togglePet":{{"key":"mod+shift+p","enabled":true,"foregroundOnly":true}},"focusInput":{{"key":"mod+i","enabled":true,"foregroundOnly":true}},"toggleSidebar":{{"key":"mod+shift+l","enabled":true,"foregroundOnly":true}},"toggleRightPanel":{{"key":"mod+shift+r","enabled":true,"foregroundOnly":true}},"newChat":{{"key":"mod+n","enabled":true,"foregroundOnly":true}},"sendMessage":{{"key":"mod+enter","enabled":true,"foregroundOnly":true}},"sendMessageNow":{{"key":"alt+enter","enabled":true,"foregroundOnly":true}},"stopGeneration":{{"key":"mod+.","enabled":true,"foregroundOnly":true}},"prevConversation":{{"key":"alt+left","enabled":true,"foregroundOnly":true}},"nextConversation":{{"key":"alt+right","enabled":true,"foregroundOnly":true}},"scrollToTop":{{"key":"mod+up","enabled":true,"foregroundOnly":true}},"scrollToBottom":{{"key":"mod+down","enabled":true,"foregroundOnly":true}},"openSettings":{{"key":"mod+,","enabled":true,"foregroundOnly":true}},"copyLastResponse":{{"key":"mod+shift+c","enabled":true,"foregroundOnly":true}},"toggleRightPanelFullscreen":{{"key":"mod+shift+f","enabled":true,"foregroundOnly":true}},"showShortcutHelp":{{"key":"mod+/","enabled":true,"foregroundOnly":true}},"toggleMessageTime":{{"key":"mod+shift+y","enabled":true,"foregroundOnly":true}},"uiZoomIn":{{"key":"mod+=","enabled":true,"foregroundOnly":true}},"uiZoomOut":{{"key":"mod+-","enabled":true,"foregroundOnly":true}},"uiZoomReset":{{"key":"mod+0","enabled":true,"foregroundOnly":true}},"newChatInNewWindow":{{"key":"mod+shift+n","enabled":true,"foregroundOnly":true}},"cycleDetachedWindow":{{"key":"mod+shift+w","enabled":true,"foregroundOnly":true}},"browserToggleShareWithAgent":{{"key":"mod+shift+a","enabled":true,"foregroundOnly":true}},"browserPickElement":{{"key":"mod+shift+e","enabled":true,"foregroundOnly":true}},"openUserMessageRail":{{"key":"mod+shift+j","enabled":true,"foregroundOnly":true}},"gitStageAll":{{"key":"","enabled":true,"foregroundOnly":true}},"gitCommit":{{"key":"","enabled":true,"foregroundOnly":true}},"gitRefresh":{{"key":"","enabled":true,"foregroundOnly":true}}}}"#
+        r#"{{"cancelSession":{{"key":"escape","enabled":true,"foregroundOnly":true}},"openSearch":{{"key":"mod+f","enabled":true,"foregroundOnly":true}},"openMemo":{{"key":"mod+b","enabled":true,"foregroundOnly":true}},"saveInputAsMemo":{{"key":"mod+shift+s","enabled":true,"foregroundOnly":true}},"openTodo":{{"key":"mod+t","enabled":true,"foregroundOnly":true}},"cycleProject":{{"key":"mod+backtick","enabled":true,"foregroundOnly":true}},"openProjectExplorer":{{"key":"mod+d","enabled":true,"foregroundOnly":true}},"openProjectMemory":{{"key":"mod+shift+m","enabled":true,"foregroundOnly":true}},"openScheduledTasks":{{"key":"mod+shift+t","enabled":true,"foregroundOnly":true}},"openPlugins":{{"key":"mod+shift+x","enabled":true,"foregroundOnly":true}},"cycleApiProfile":{{"key":"{DEFAULT_CYCLE_API_PROFILE_KEY}","enabled":true,"foregroundOnly":true}},"toggleWindow":{{"key":"mod+shift+h","enabled":true,"foregroundOnly":false}},"togglePet":{{"key":"mod+shift+p","enabled":true,"foregroundOnly":true}},"focusInput":{{"key":"mod+i","enabled":true,"foregroundOnly":true}},"toggleSidebar":{{"key":"mod+shift+l","enabled":true,"foregroundOnly":true}},"toggleRightPanel":{{"key":"mod+shift+r","enabled":true,"foregroundOnly":true}},"newChat":{{"key":"mod+n","enabled":true,"foregroundOnly":true}},"sendMessage":{{"key":"mod+enter","enabled":true,"foregroundOnly":true}},"sendMessageNow":{{"key":"alt+enter","enabled":true,"foregroundOnly":true}},"stopGeneration":{{"key":"mod+.","enabled":true,"foregroundOnly":true}},"prevConversation":{{"key":"alt+left","enabled":true,"foregroundOnly":true}},"nextConversation":{{"key":"alt+right","enabled":true,"foregroundOnly":true}},"scrollToTop":{{"key":"mod+up","enabled":true,"foregroundOnly":true}},"scrollToBottom":{{"key":"mod+down","enabled":true,"foregroundOnly":true}},"openSettings":{{"key":"mod+,","enabled":true,"foregroundOnly":true}},"copyLastResponse":{{"key":"mod+shift+c","enabled":true,"foregroundOnly":true}},"toggleRightPanelFullscreen":{{"key":"mod+shift+f","enabled":true,"foregroundOnly":true}},"showShortcutHelp":{{"key":"mod+/","enabled":true,"foregroundOnly":true}},"toggleMessageTime":{{"key":"mod+shift+y","enabled":true,"foregroundOnly":true}},"uiZoomIn":{{"key":"mod+=","enabled":true,"foregroundOnly":true}},"uiZoomOut":{{"key":"mod+-","enabled":true,"foregroundOnly":true}},"uiZoomReset":{{"key":"mod+0","enabled":true,"foregroundOnly":true}},"newChatInNewWindow":{{"key":"mod+shift+n","enabled":true,"foregroundOnly":true}},"cycleDetachedWindow":{{"key":"mod+shift+w","enabled":true,"foregroundOnly":true}},"browserToggleShareWithAgent":{{"key":"mod+shift+a","enabled":true,"foregroundOnly":true}},"browserPickElement":{{"key":"mod+shift+e","enabled":true,"foregroundOnly":true}},"openUserMessageRail":{{"key":"mod+shift+j","enabled":true,"foregroundOnly":true}},"gitStageAll":{{"key":"","enabled":true,"foregroundOnly":true}},"gitCommit":{{"key":"","enabled":true,"foregroundOnly":true}},"gitRefresh":{{"key":"","enabled":true,"foregroundOnly":true}}}}"#
     )
 }
 

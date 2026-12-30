@@ -29,6 +29,7 @@ const ACTIONS: &[&str] = &[
     "cancelSession",
     "openSearch",
     "openMemo",
+    "saveInputAsMemo",
     "openTodo",
     "cycleProject",
     "openProjectExplorer",

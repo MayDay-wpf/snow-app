@@ -2773,6 +2773,14 @@ const RAW_GROUPS: RawGroup[] = [
         ["备忘录", "笔记"],
       ],
       [
+        "shortcuts.saveInputAsMemo",
+        "field",
+        "settings.shortcutSaveInputAsMemo",
+        "Save input as memo",
+        [],
+        ["保存输入", "备忘录"],
+      ],
+      [
         "shortcuts.openTodo",
         "field",
         "settings.shortcutOpenTodo",

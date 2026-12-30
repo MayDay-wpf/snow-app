@@ -648,52 +648,60 @@ export const GitFileList = ({
             )}
           </span>
         )}
-        <button
-          type="button"
-          className="git-file-action"
-          onClick={(e) => {
-            e.stopPropagation();
-            const filesToToggle = isSelected
-              ? files.filter((f) => selectedPaths.has(`${section}:${f.path}`))
-              : [file];
-            onStageToggle(filesToToggle, section);
-          }}
-          disabled={actionInProgress !== null}
-          title={isStaged ? t("git.unstageFile") : t("git.stageFile")}
-        >
-          <span>{isStaged ? "-" : "+"}</span>
-        </button>
-        {!isStaged && onDiscard && (
-          <button
-            type="button"
-            className="git-file-action git-discard-action"
-            onClick={(e) => {
-              e.stopPropagation();
-              const filesToDiscard = isSelected
-                ? files.filter((f) => selectedPaths.has(`${section}:${f.path}`))
-                : [file];
-              onDiscard(filesToDiscard);
-            }}
-            disabled={actionInProgress !== null}
-            title={t("git.discardFile")}
-          >
-            <Undo2 size={12} strokeWidth={1.8} />
-          </button>
-        )}
-        {onOpenFile && (
-          <button
-            type="button"
-            className="git-file-action git-open-action"
-            onClick={(e) => {
-              e.stopPropagation();
-              onOpenFile(file);
-            }}
-            disabled={actionInProgress !== null}
-            title={t("git.openFile")}
-          >
-            <FileText size={12} strokeWidth={1.8} />
-          </button>
-        )}
+        <div className="git-file-actions">
+          <div className="git-file-actions-inner">
+            <button
+              type="button"
+              className="git-file-action"
+              onClick={(e) => {
+                e.stopPropagation();
+                const filesToToggle = isSelected
+                  ? files.filter((f) =>
+                      selectedPaths.has(`${section}:${f.path}`),
+                    )
+                  : [file];
+                onStageToggle(filesToToggle, section);
+              }}
+              disabled={actionInProgress !== null}
+              title={isStaged ? t("git.unstageFile") : t("git.stageFile")}
+            >
+              <span>{isStaged ? "-" : "+"}</span>
+            </button>
+            {!isStaged && onDiscard && (
+              <button
+                type="button"
+                className="git-file-action git-discard-action"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  const filesToDiscard = isSelected
+                    ? files.filter((f) =>
+                        selectedPaths.has(`${section}:${f.path}`),
+                      )
+                    : [file];
+                  onDiscard(filesToDiscard);
+                }}
+                disabled={actionInProgress !== null}
+                title={t("git.discardFile")}
+              >
+                <Undo2 size={12} strokeWidth={1.8} />
+              </button>
+            )}
+            {onOpenFile && (
+              <button
+                type="button"
+                className="git-file-action git-open-action"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenFile(file);
+                }}
+                disabled={actionInProgress !== null}
+                title={t("git.openFile")}
+              >
+                <FileText size={12} strokeWidth={1.8} />
+              </button>
+            )}
+          </div>
+        </div>
       </div>
     );
   };

@@ -16,6 +16,7 @@
 export type ShortcutAction =
   | "toggle-search"
   | "toggle-memo"
+  | "save-input-as-memo"
   | "toggle-todo"
   | "open-todo"
   | "toggle-user-message-rail"
@@ -50,6 +51,7 @@ export type ShortcutAction =
 type ListenerMap = {
   "toggle-search": Set<() => void>;
   "toggle-memo": Set<() => void>;
+  "save-input-as-memo": Set<() => void>;
   "toggle-todo": Set<() => void>;
   "open-todo": Set<() => void>;
   "toggle-user-message-rail": Set<() => void>;
@@ -85,6 +87,7 @@ type ListenerMap = {
 const listeners: ListenerMap = {
   "toggle-search": new Set(),
   "toggle-memo": new Set(),
+  "save-input-as-memo": new Set(),
   "toggle-todo": new Set(),
   "open-todo": new Set(),
   "toggle-user-message-rail": new Set(),

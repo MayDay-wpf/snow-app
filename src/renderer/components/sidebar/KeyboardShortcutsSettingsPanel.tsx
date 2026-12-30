@@ -36,6 +36,7 @@ const DEFAULT_KEYS: Record<KeyboardShortcutAction, string> = {
   cancelSession: "escape",
   openSearch: "mod+f",
   openMemo: "mod+b",
+  saveInputAsMemo: "mod+shift+s",
   openTodo: "mod+t",
   cycleProject: "mod+backtick",
   openProjectExplorer: "mod+d",

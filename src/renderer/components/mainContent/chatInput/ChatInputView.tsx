@@ -58,6 +58,12 @@ import {
 } from "../../rightPanel/terminal/terminalMonitor";
 import { rightPanelEvents } from "../../rightPanel/rightPanelEvents";
 import { shortcutEvents } from "../../shortcutEvents";
+import { AutoDismissNotice } from "../../AutoDismissNotice";
+import { notifyMemosAiChanged } from "../../sidebar/memoEvents";
+import {
+  buildMemoContentFromChatInput,
+  hasDuplicateMemo,
+} from "./chatInputMemo";
 import { CommandPanel } from "./commands/CommandPanel";
 import { createChatCommands } from "./commands/commandRegistry";
 import {
@@ -1034,6 +1040,79 @@ export const ChatInputView = ({
     return shortcutEvents.on("send-message-now", handleSendNow);
   }, [handleSendNow]);
 
+  // 输入内容存为备忘录：快捷键触发，重复内容不新建
+  const [memoNotice, setMemoNotice] = useState<{
+    message: string;
+    tone: "success" | "info" | "warning" | "error";
+    seq: number;
+  } | null>(null);
+  const dismissMemoNotice = useCallback((): void => {
+    setMemoNotice(null);
+  }, []);
+  const showMemoNotice = useCallback(
+    (message: string, tone: "success" | "info" | "warning" | "error"): void => {
+      setMemoNotice((prev) => ({
+        message,
+        tone,
+        seq: (prev?.seq ?? 0) + 1,
+      }));
+    },
+    [],
+  );
+  const memoCreateBusyRef = useRef(false);
+  const handleSaveInputAsMemo = useCallback((): void => {
+    if (memoCreateBusyRef.current) return;
+    const directoryId = projectId?.trim() ?? "";
+    if (!directoryId) {
+      showMemoNotice(
+        t("chatInput.saveAsMemo.noProject", { defaultValue: "请先选择项目" }),
+        "warning",
+      );
+      return;
+    }
+    const memoContent = buildMemoContentFromChatInput(value);
+    if (!memoContent) {
+      showMemoNotice(
+        t("chatInput.saveAsMemo.empty", {
+          defaultValue: "输入框为空，无法新建备忘录",
+        }),
+        "info",
+      );
+      return;
+    }
+    memoCreateBusyRef.current = true;
+    void (async () => {
+      try {
+        if (await hasDuplicateMemo(directoryId, memoContent)) {
+          showMemoNotice(
+            t("chatInput.saveAsMemo.duplicate", {
+              defaultValue: "已存在相同内容的备忘录",
+            }),
+            "info",
+          );
+          return;
+        }
+        await window.snow.createMemo(directoryId, memoContent);
+        notifyMemosAiChanged();
+        showMemoNotice(
+          t("chatInput.saveAsMemo.created", { defaultValue: "已新建备忘录" }),
+          "success",
+        );
+      } catch {
+        showMemoNotice(
+          t("chatInput.saveAsMemo.failed", { defaultValue: "新建备忘录失败" }),
+          "error",
+        );
+      } finally {
+        memoCreateBusyRef.current = false;
+      }
+    })();
+  }, [projectId, showMemoNotice, t, value]);
+
+  useEffect(() => {
+    return shortcutEvents.on("save-input-as-memo", handleSaveInputAsMemo);
+  }, [handleSaveInputAsMemo]);
+
   // 用户消息「写回输入框」入口：注册真实的 restoreContent 供消息侧调用。
   useEffect(() => registerChatInputDraftSink(restoreContent), [restoreContent]);
 
@@ -1067,6 +1146,13 @@ export const ChatInputView = ({
         isResizing ? " is-resizing" : ""
       }`}
     >
+      <AutoDismissNotice
+        key={memoNotice?.seq ?? 0}
+        message={memoNotice?.message ?? ""}
+        tone={memoNotice?.tone ?? "info"}
+        durationMs={2200}
+        onDismiss={dismissMemoNotice}
+      />
       <ChatInputPanels
         projectId={projectId}
         projectName={projectName}
