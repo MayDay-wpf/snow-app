@@ -57,6 +57,7 @@ type ChatInputToolbarProps = ComponentProps<typeof ModelSelector> &
     | "isUpdatingSwarmMode"
     | "onSwarmModeChange"
     | "onRefreshSwarmMode"
+    | "isSubAgentConversation"
     | "goalModeTokenBudget"
     | "onGoalModeTokenBudgetChange"
     | "autoFormatEnabled"
@@ -99,6 +100,7 @@ export const ChatInputToolbar = ({
   handleAbort,
   handleSend,
   isVideoUploading = false,
+  isSubAgentConversation,
   sendKeyMode,
   setSendKeyMode,
   ...modelSelectorProps
@@ -143,7 +145,6 @@ export const ChatInputToolbar = ({
     checkpointEnabled,
     onCheckpointChange,
     onRefreshCheckpoint,
-    isSubAgentConversation,
     isStreaming,
     runtimeApiConfig,
     isLoadingApiConfig,

@@ -56,6 +56,7 @@ import {
   remapPersistedUserMessageIds,
   resetIterationStreamMetrics,
   resetRunStreamMetrics,
+  persistConversationModelSelection,
 } from "../hooks/agentLoopHelpers";
 import {
   applyUserMessageHookOutcome,
@@ -1687,7 +1688,7 @@ export function createWorkflowRunner(
     // 思考强度：沿用父会话本次运行捕获的用户选择（输入区可能已改成与
     // Profile 默认不同的档位）；该档位不被解析后 Profile 的请求方法支持时，
     // 由 resolveEffectiveThinkingValue 回落 Profile 自身配置值。
-    // Freeze it for the entire delegated task, including steering.
+    // 初始快照作为默认；运行中会话级切换会覆盖后续请求。
     const thinkingStrength = apiSnapshot
       ? resolveEffectiveThinkingValue(
           apiSnapshot,
@@ -1762,6 +1763,12 @@ export function createWorkflowRunner(
       sessionRef.isSending = true;
       sessionRef.isAbortRequested = false;
       sessionRef.worktreeMode = nodeWorktreeMode;
+      sessionRef.activeSendOptions = {
+        apiProfile: effectiveApiProfile || undefined,
+        model: effectiveModel || undefined,
+        thinkingStrength,
+        responsesFastMode,
+      };
     }
     ctx.updateSessionField(conversationId, "isStreaming", true);
     resetRunStreamMetrics(ctx, conversationId);
@@ -1982,6 +1989,7 @@ export function createWorkflowRunner(
         prompt.length,
       );
 
+      let lastAppliedSendOptions: ChatInputSendOptions | undefined;
       const runLoop = async (
         requestMessages: {
           role: "user" | "assistant" | "tool";
@@ -2004,6 +2012,24 @@ export function createWorkflowRunner(
             };
           }
 
+          const sessionOptions = ctx.sessionsRefData.current.get(
+            conversationId,
+          )?.activeSendOptions;
+          const requestApiProfile =
+            sessionOptions?.apiProfile || effectiveApiProfile;
+          const requestModel = sessionOptions?.model || effectiveModel;
+          const requestThinkingStrength =
+            sessionOptions?.thinkingStrength ?? thinkingStrength;
+          const requestResponsesFastMode = sessionOptions
+            ? sessionOptions.responsesFastMode
+            : responsesFastMode;
+          const requestNativeToolsJson =
+            sessionOptions?.responsesNativeToolsJson;
+          if (sessionOptions && sessionOptions !== lastAppliedSendOptions) {
+            lastAppliedSendOptions = sessionOptions;
+            void persistConversationModelSelection(conversationId, sessionOptions);
+          }
+
           // 统一自动压缩闸门：节点每一次「确认要发起下一次请求」的入口（首轮、
           // 续跑复用旧会话、内部排队、强行发送、插话续跑）都汇合到本循环，阈值
           // 检查因此不再依赖各调用方自己的续跑判断。携带工具结果的请求与压缩
@@ -2011,10 +2037,10 @@ export function createWorkflowRunner(
           const gateCompaction = await runAutoCompactionGate(ctx, {
             conversationId,
             requestMessages,
-            model: effectiveModel || undefined,
-            apiProfile: effectiveApiProfile || undefined,
-            thinkingStrength,
-            responsesFastMode,
+            model: requestModel || undefined,
+            apiProfile: requestApiProfile || undefined,
+            thinkingStrength: requestThinkingStrength,
+            responsesFastMode: requestResponsesFastMode,
             resumeAfterCompaction,
           });
           if (gateCompaction) {
@@ -2052,7 +2078,7 @@ export function createWorkflowRunner(
               content: "",
               timestamp: formatMessageTime(),
               status: "sending",
-              model: effectiveModel || undefined,
+              model: requestModel || undefined,
             },
           ]);
 
@@ -2073,10 +2099,11 @@ export function createWorkflowRunner(
                 conversationId,
                 checkpointId: activeCheckpointId,
                 directoryId: dirId || undefined,
-                apiProfile: effectiveApiProfile || undefined,
-                model: effectiveModel || undefined,
-                thinkingStrength,
-                responsesFastMode,
+                apiProfile: requestApiProfile || undefined,
+                model: requestModel || undefined,
+                thinkingStrength: requestThinkingStrength,
+                responsesFastMode: requestResponsesFastMode,
+                responsesNativeToolsJson: requestNativeToolsJson ?? undefined,
                 goalMode: false,
                 worktreeMode: nodeWorktreeMode,
                 workflowMode: false,
@@ -2240,10 +2267,10 @@ export function createWorkflowRunner(
             const compaction = await runAutoCompactionGate(ctx, {
               conversationId,
               requestMessages: [],
-              model: effectiveModel || undefined,
-              apiProfile: effectiveApiProfile || undefined,
-              thinkingStrength,
-              responsesFastMode,
+              model: requestModel || undefined,
+              apiProfile: requestApiProfile || undefined,
+              thinkingStrength: requestThinkingStrength,
+              responsesFastMode: requestResponsesFastMode,
               tokenUsage: response.tokenUsage,
               pendingToolCalls: true,
               // 固化跨阈值轮次的消息，其工具调用被压缩交接放弃。
@@ -2713,7 +2740,7 @@ export function createWorkflowRunner(
               const corrected = await correctFailedToolCall({
                 toolCall,
                 failedResult,
-                apiProfile: effectiveApiProfile || undefined,
+                apiProfile: requestApiProfile || undefined,
                 conversationId,
                 responseId: response.id || undefined,
                 getToolDefinition,
@@ -2828,7 +2855,10 @@ export function createWorkflowRunner(
         }
       };
 
-      const startTask = (messages: WorkflowUserMessage[]): void => {
+      const startTask = (
+        messages: WorkflowUserMessage[],
+        options?: ChatInputSendOptions,
+      ): void => {
         // 新回合取代上一回合的父任务（同步子代理此时均已结算）。
         if (nodeTask.current)
           void finishAgentTask(nodeTask.current, conversationId).catch(
@@ -2846,22 +2876,12 @@ export function createWorkflowRunner(
           model: effectiveModel || undefined,
           thinkingStrength,
           responsesFastMode,
+          ...ref.activeSendOptions,
+          ...options,
         };
         ref.activeTaskMessages = messages;
       };
       const supportsQueuedOptions = (send: ChatInputSendOptions): boolean =>
-        (!send.apiProfile || send.apiProfile === effectiveApiProfile) &&
-        (!send.model || send.model === effectiveModel) &&
-        (send.thinkingStrength === undefined ||
-          send.thinkingStrength === thinkingStrength) &&
-        (send.responsesFastMode == null ||
-          send.responsesFastMode === responsesFastMode) &&
-        (send.conversationRuntimeConfigOverride?.thinkingStrength == null ||
-          send.conversationRuntimeConfigOverride.thinkingStrength ===
-            thinkingStrength) &&
-        (send.conversationRuntimeConfigOverride?.responsesFastMode == null ||
-          send.conversationRuntimeConfigOverride.responsesFastMode ===
-            responsesFastMode) &&
         (!send.targetSessionKey || send.targetSessionKey === conversationId) &&
         (!send.kind || send.kind === "chat");
       // 原始需求进 activeTaskMessages（与主 loop 一致），Hook 上下文只进请求。
@@ -2940,7 +2960,7 @@ export function createWorkflowRunner(
             content: item.text,
             origin: item.options.origin ?? "unknown",
           };
-          startTask([queuedMessage]);
+          startTask([queuedMessage], item.options);
           const appended = appendPendingUsers([queuedMessage], checkpointId);
           // startTask already protects the original user instruction.
           forceRef.activeTaskMessages = [queuedMessage];

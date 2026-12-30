@@ -100,7 +100,7 @@ impl McpService for AppControlService {
             McpTool {
                 server_id: SERVER_ID.to_string(),
                 name: TOOL_SET_MODE.to_string(),
-                description: "Enable or disable Goal Mode, WorkTree Mode or Swarm Mode in the Snow App. Goal Mode enables autonomous long-running execution with a token budget. WorkTree Mode isolates implementation on a local Git branch or worktree. Swarm Mode makes the main agent delegate to parallel sub-agents that coordinate through a shared board; it can be combined with WorkTree Mode, but is mutually exclusive with Goal Mode and WorkFlow Mode.".to_string(),
+                description: "Enable or disable Persistent Mode, WorkTree Mode or Swarm Mode in the Snow App. Persistent Mode enables autonomous long-running execution with a token budget. WorkTree Mode isolates implementation on a local Git branch or worktree. Swarm Mode makes the main agent delegate to parallel sub-agents that coordinate through a shared board; it can be combined with WorkTree Mode, but is mutually exclusive with Persistent Mode and WorkFlow Mode.".to_string(),
                 input_schema: json!({
                     "type": "object",
                     "properties": {

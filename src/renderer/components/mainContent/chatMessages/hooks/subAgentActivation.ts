@@ -142,6 +142,7 @@ import {
   resetIterationStreamMetrics,
   resetRunStreamMetrics,
   markRunStarted,
+  persistConversationModelSelection,
 } from "./agentLoopHelpers";
 
 /** Communication is explicitly authorized per durable run, never ambient. */
@@ -289,25 +290,12 @@ const createSubAgentRunLoop = (deps: SubAgentRunLoopDeps): SubAgentRunLoop => {
     thinkingStrength: runtimeConfig.effectiveThinkingStrength,
     responsesFastMode: runtimeConfig.effectiveResponsesFastMode,
   };
-  // Delegated sessions keep their configured tool set/prompt. A request to
-  // change that run's configuration stays queued, rather than being discarded
-  // or silently executed with a different configuration.
+  // 工具集与系统提示保持委派配置；模型/渠道/思考强度允许在运行中热切换。
   const supportsQueuedOptions = (options: ChatInputSendOptions): boolean =>
-    (!options.apiProfile || options.apiProfile === sendOptions.apiProfile) &&
-    (!options.model || options.model === sendOptions.model) &&
-    (options.thinkingStrength === undefined ||
-      options.thinkingStrength === sendOptions.thinkingStrength) &&
-    (options.responsesFastMode == null ||
-      options.responsesFastMode === sendOptions.responsesFastMode) &&
     (!options.kind || options.kind === "chat") &&
-    (!options.targetSessionKey || options.targetSessionKey === subConvId) &&
-    (options.conversationRuntimeConfigOverride?.thinkingStrength == null ||
-      options.conversationRuntimeConfigOverride.thinkingStrength ===
-        sendOptions.thinkingStrength) &&
-    (options.conversationRuntimeConfigOverride?.responsesFastMode == null ||
-      options.conversationRuntimeConfigOverride.responsesFastMode ===
-        sendOptions.responsesFastMode);
+    (!options.targetSessionKey || options.targetSessionKey === subConvId);
   let stopped = false;
+  let lastAppliedSendOptions: ChatInputSendOptions | undefined;
   // 用户「立即发送」软中断当前回合：不是取消，回合收尾后由强行发送循环继续。
   const isForceSendInterrupted = (): boolean => {
     const ref = ctx.sessionsRefData.current.get(subConvId);
@@ -436,6 +424,24 @@ const createSubAgentRunLoop = (deps: SubAgentRunLoopDeps): SubAgentRunLoop => {
         return "Sub-agent interrupted by user";
       }
 
+      const sessionOptions = ctx.sessionsRefData.current.get(
+        subConvId,
+      )?.activeSendOptions;
+      const requestApiProfile =
+        sessionOptions?.apiProfile || runtimeConfig.apiProfile;
+      const requestModel = sessionOptions?.model || runtimeConfig.model;
+      const requestThinkingStrength =
+        sessionOptions?.thinkingStrength ??
+        runtimeConfig.effectiveThinkingStrength;
+      const requestResponsesFastMode = sessionOptions
+        ? sessionOptions.responsesFastMode
+        : runtimeConfig.effectiveResponsesFastMode;
+      const requestNativeToolsJson = sessionOptions?.responsesNativeToolsJson;
+      if (sessionOptions && sessionOptions !== lastAppliedSendOptions) {
+        lastAppliedSendOptions = sessionOptions;
+        void persistConversationModelSelection(subConvId, sessionOptions);
+      }
+
       // 统一自动压缩闸门：子代理每一次「确认要发起下一次请求」的入口（首次
       // 激活、插话续跑、旧会话恢复、内部排队、强行发送、失败重试）都汇合到本循环，
       // 阈值检查因此不再依赖各调用方自己的续跑判断。携带工具结果的请求与压缩边界
@@ -443,14 +449,13 @@ const createSubAgentRunLoop = (deps: SubAgentRunLoopDeps): SubAgentRunLoop => {
       const gateCompaction = await runAutoCompactionGate(ctx, {
         conversationId: subConvId,
         requestMessages: subMessages,
-        model: runtimeConfig.model,
-        // 子代理严格绑定自身 Profile，找不到时不回落全局活动档案。
-        apiProfile: runtimeConfig.apiProfile,
+        model: requestModel,
+        apiProfile: requestApiProfile,
         strictProfile: true,
         subAgentToolsJson: runtimeConfig.toolsJson,
         subAgentSystemPrompt: runtimeConfig.systemPrompt || undefined,
-        thinkingStrength: runtimeConfig.effectiveThinkingStrength,
-        responsesFastMode: runtimeConfig.effectiveResponsesFastMode,
+        thinkingStrength: requestThinkingStrength,
+        responsesFastMode: requestResponsesFastMode,
         resumeAfterCompaction,
       });
       if (gateCompaction) {
@@ -476,6 +481,7 @@ const createSubAgentRunLoop = (deps: SubAgentRunLoopDeps): SubAgentRunLoop => {
         content: "",
         timestamp: formatMessageTime(),
         status: "sending",
+        model: requestModel,
       };
 
       ctx.updateSessionMessages(subConvId, (currentMessages) => [
@@ -507,12 +513,11 @@ const createSubAgentRunLoop = (deps: SubAgentRunLoopDeps): SubAgentRunLoop => {
           conversationId: subConvId,
           checkpointId: activeCheckpointId,
           directoryId: dirId,
-          apiProfile: runtimeConfig.apiProfile,
-          model: runtimeConfig.model,
-          // Use the resolved per-run snapshot so restore/compaction cannot
-          // re-read a changed Profile default mid-run.
-          thinkingStrength: runtimeConfig.effectiveThinkingStrength,
-          responsesFastMode: runtimeConfig.effectiveResponsesFastMode,
+          apiProfile: requestApiProfile,
+          model: requestModel,
+          thinkingStrength: requestThinkingStrength,
+          responsesFastMode: requestResponsesFastMode,
+          responsesNativeToolsJson: requestNativeToolsJson ?? undefined,
           resumeAfterCompaction,
           // 失败重试：请求消息已随失败回合落库，Rust 只补助手行并替换末尾失败行。
           retryFailedResponse,
@@ -730,13 +735,13 @@ const createSubAgentRunLoop = (deps: SubAgentRunLoopDeps): SubAgentRunLoop => {
         const subCompaction = await runAutoCompactionGate(ctx, {
           conversationId: subConvId,
           requestMessages: [],
-          model: runtimeConfig.model,
-          apiProfile: runtimeConfig.apiProfile,
+          model: requestModel,
+          apiProfile: requestApiProfile,
           strictProfile: true,
           subAgentToolsJson: runtimeConfig.toolsJson,
           subAgentSystemPrompt: runtimeConfig.systemPrompt || undefined,
-          thinkingStrength: runtimeConfig.effectiveThinkingStrength,
-          responsesFastMode: runtimeConfig.effectiveResponsesFastMode,
+          thinkingStrength: requestThinkingStrength,
+          responsesFastMode: requestResponsesFastMode,
           tokenUsage: subResponse.tokenUsage,
           pendingToolCalls: true,
           beforeCompaction: () => {
@@ -754,7 +759,7 @@ const createSubAgentRunLoop = (deps: SubAgentRunLoopDeps): SubAgentRunLoop => {
                       timestamp: formatMessageTime(),
                       status: "sent",
                       responseId: subResponse.id || undefined,
-                      model: subResponse.model || undefined,
+                      model: subResponse.model || requestModel,
                       isRetrying: false,
                     }
                   : currentMessage,
@@ -795,7 +800,7 @@ const createSubAgentRunLoop = (deps: SubAgentRunLoopDeps): SubAgentRunLoop => {
                     "Sub-agent completed with no output.",
                   status: "sent" as const,
                   responseId: subResponse.id || undefined,
-                  model: subResponse.model || undefined,
+                  model: subResponse.model || requestModel,
                   isRetrying: false,
                 }
               : currentMessage,
@@ -820,7 +825,7 @@ const createSubAgentRunLoop = (deps: SubAgentRunLoopDeps): SubAgentRunLoop => {
                 })),
                 status: "sent" as const,
                 responseId: subResponse.id || undefined,
-                model: subResponse.model || undefined,
+                model: subResponse.model || requestModel,
                 isRetrying: false,
               }
             : currentMessage,
@@ -1160,7 +1165,7 @@ const createSubAgentRunLoop = (deps: SubAgentRunLoopDeps): SubAgentRunLoop => {
           const corrected = await correctFailedToolCall({
             toolCall: subToolCall,
             failedResult,
-            apiProfile: runtimeConfig.apiProfile,
+            apiProfile: requestApiProfile,
             conversationId: subConvId,
             responseId: subResponse.id || undefined,
             getToolDefinition,
@@ -1412,7 +1417,7 @@ const createSubAgentRunLoop = (deps: SubAgentRunLoopDeps): SubAgentRunLoop => {
           ref.runId += 1;
         }
         prepared = false;
-        ref.activeSendOptions = { ...sendOptions };
+        ref.activeSendOptions = { ...sendOptions, ...ref.activeSendOptions };
         ref.activeTaskMessages = nextMessages
           .filter((message) => message.role === "user")
           .map((message) => ({
@@ -1455,6 +1460,7 @@ const createSubAgentRunLoop = (deps: SubAgentRunLoopDeps): SubAgentRunLoop => {
             if (checkpointId) deleteCheckpoints([checkpointId]);
             return summary;
           }
+          ref.activeSendOptions = { ...sendOptions, ...item.options };
           ref.activeTaskMessages = [];
           nextMessages = appendPendingUsers(
             [
@@ -1516,8 +1522,8 @@ const createSubAgentRunLoop = (deps: SubAgentRunLoopDeps): SubAgentRunLoop => {
 
 /** 用户强行发送的循环处理工厂（sendPendingMessageNow 已 handleAbort 中断当前
  * 回合并把消息暂存到会话的 forceSendMessages）：复用自动发送路径 —— 暂存
- * 消息作为新回合继续在本子代理会话处理，保持子代理的模型/API 配置/工具集/
- * 系统提示，绝不转交父会话、也绝不走主流程 handleSendMessage（那会把子代理
+ * 消息作为新回合继续在本子代理会话处理，保持子代理的工具集/系统提示，
+ * 模型与渠道跟随会话当前选择，绝不转交父会话、也绝不走主流程 handleSendMessage（那会把子代理
  * 当成主会话发送，还会被侧边栏 upsert 成"新主会话"）。直到没有新的强行
  * 发送为止。 */
 const createRunForceSendLoop = (
@@ -2542,11 +2548,17 @@ const dispatchPreparedSubAgentRun = async (
             },
           ];
           ref.activeTaskMessages = messages;
+          const savedInput =
+            ctx.runtimeInputStateRef.current[actualConversationId];
           ref.activeSendOptions = {
-            apiProfile: runtimeConfig.apiProfile,
-            model: runtimeConfig.model,
-            thinkingStrength: runtimeConfig.effectiveThinkingStrength,
-            responsesFastMode: runtimeConfig.effectiveResponsesFastMode,
+            apiProfile: savedInput?.apiProfile || runtimeConfig.apiProfile,
+            model: savedInput?.model || runtimeConfig.model,
+            thinkingStrength:
+              savedInput?.thinkingStrength ??
+              runtimeConfig.effectiveThinkingStrength,
+            responsesFastMode:
+              savedInput?.responsesFastMode ??
+              runtimeConfig.effectiveResponsesFastMode,
           };
           ctx.sessionsRefData.current
             .get(scope.parentConversationId)

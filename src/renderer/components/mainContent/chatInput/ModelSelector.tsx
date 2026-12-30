@@ -54,7 +54,6 @@ type ModelSelectorProps = Pick<
   | "apiConfigs"
   | "selectedApiProfile"
   | "modelMenuView"
-  | "isSubAgentConversation"
   | "models"
   | "selectedModel"
   | "displayModel"
@@ -106,7 +105,6 @@ export const ModelSelector = ({
   apiConfigs,
   selectedApiProfile,
   modelMenuView,
-  isSubAgentConversation,
   models,
   selectedModel,
   displayModel,
@@ -515,23 +513,17 @@ export const ModelSelector = ({
   return (
     <div className="model-selector" ref={dropdownRef}>
       <button
-        className={`toolbar-btn model ${modelError ? "model-error" : ""}${
-          isSubAgentConversation ? " is-disabled" : ""
-        }`}
+        className={`toolbar-btn model ${modelError ? "model-error" : ""}`}
         aria-label={labels.selectModel}
         aria-expanded={isModelMenuOpen}
         onClick={handleToggleModelMenu}
         disabled={
-          isSubAgentConversation ||
-          effectiveApiConfigs.length === 0 ||
-          !runtimeApiConfig
+          effectiveApiConfigs.length === 0 || !runtimeApiConfig
         }
         title={
-          isSubAgentConversation
-            ? t("chat.subAgentModelFixed")
-            : effectiveApiConfigs.length === 0 || !runtimeApiConfig
-              ? labels.noApiConfig
-              : labels.selectModel
+          effectiveApiConfigs.length === 0 || !runtimeApiConfig
+            ? labels.noApiConfig
+            : labels.selectModel
         }
         type="button"
       >
@@ -630,11 +622,7 @@ export const ModelSelector = ({
               aria-pressed={true}
               onClick={(event) => {
                 event.stopPropagation();
-                if (
-                  !isLoadingApiConfig &&
-                  !isStreaming &&
-                  !isSubAgentConversation
-                ) {
+                if (!isLoadingApiConfig && !isStreaming) {
                   handleToggleNativeWebSearch?.();
                 }
               }}
@@ -712,10 +700,7 @@ export const ModelSelector = ({
                 <button
                   className="model-dropdown-item"
                   disabled={
-                    !runtimeApiConfig ||
-                    isLoadingApiConfig ||
-                    isStreaming ||
-                    isSubAgentConversation
+                    !runtimeApiConfig || isLoadingApiConfig || isStreaming
                   }
                   onClick={() => setModelMenuView("fastMode")}
                   type="button"
@@ -737,10 +722,7 @@ export const ModelSelector = ({
                 <button
                   className="model-dropdown-item"
                   disabled={
-                    !runtimeApiConfig ||
-                    isLoadingApiConfig ||
-                    isStreaming ||
-                    isSubAgentConversation
+                    !runtimeApiConfig || isLoadingApiConfig || isStreaming
                   }
                   onClick={() => setModelMenuView("nativeTools")}
                   type="button"
@@ -773,10 +755,7 @@ export const ModelSelector = ({
                     effectiveWebSearchEnabled ? "active" : ""
                   }`}
                   disabled={
-                    !runtimeApiConfig ||
-                    isLoadingApiConfig ||
-                    isStreaming ||
-                    isSubAgentConversation
+                    !runtimeApiConfig || isLoadingApiConfig || isStreaming
                   }
                   onClick={() => handleToggleNativeWebSearch?.()}
                   type="button"
@@ -790,7 +769,7 @@ export const ModelSelector = ({
                   )}
                 </button>
               )}
-              {!isSubAgentConversation && effectiveApiConfigs.length > 0 && (
+              {effectiveApiConfigs.length > 0 && (
                 <button
                   className="model-dropdown-item"
                   onClick={() => setModelMenuView("apiProfile")}

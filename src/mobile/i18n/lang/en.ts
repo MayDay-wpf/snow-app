@@ -195,7 +195,7 @@ export const en: Record<string, string> = {
   "remote.modes.worktree": "WorkTree",
   "remote.modes.workflow": "WorkFlow",
   "remote.modes.swarm": "Swarm",
-  "remote.modes.goal": "Goal",
+  "remote.modes.goal": "Persistent",
   "remote.modes.goalBudget": "Token Budget",
   "remote.modes.goalBudgetUnlimited": "Unlimited",
   "remote.modes.none": "None enabled",
@@ -209,7 +209,7 @@ export const en: Record<string, string> = {
     "WorkFlow mode active — visually orchestrate multi-node workflows",
   "remote.modes.swarmDescription":
     "Swarm mode active — sub-agents split the work and collaborate",
-  "remote.modes.goalDescription": "Goal mode active — keeps pursuing the goal",
+  "remote.modes.goalDescription": "Persistent mode active — keeps pursuing the goal",
   "remote.appSettings.sectionTitle": "App",
   "remote.appSettings.toolCorrection": "Auto tool correction",
 

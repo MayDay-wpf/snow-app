@@ -26,7 +26,7 @@ Global config shared with Snow CLI. Top-level fields are detailed in
 | `toolSearchEnabled`        | boolean | Legacy shared field; Snow App no longer reads this switch. Plugin tool search follows the project's enabled tool plugins. |
 | `hybridCompressEnabled`    | boolean | Hybrid compression toggle                                                                                                 |
 | `teamMode`                 | boolean | Team mode                                                                                                                 |
-| `goal`                     | object  | Goal mode config (`defaultTokenBudgetM`: default token budget in millions)                                                |
+| `goal`                     | object  | Persistent mode config (`defaultTokenBudgetM`: default token budget in millions)                                          |
 | `ultraTodoEnabled`         | boolean | Ultra-long TODO list toggle                                                                                               |
 
 ## 2. config.json (scope: `snowcfg`)

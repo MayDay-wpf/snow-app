@@ -1426,12 +1426,14 @@ export const useConversationManagement = (
       if (subAgentEvent?.parentConversationId) {
         const subRef = ctx.sessionsRefData.current.get(sessionKey);
         if (subRef && !subRef.subAgentTerminated) {
+          const activeOptions = subRef.activeSendOptions;
           subRef.forceSendMessages = [
             ...(subRef.forceSendMessages ?? []),
             { text: removed.text, options: removed.options ?? {} },
           ];
           subRef.forceSendAbort = true;
           handleAbort(sessionKey, "superseded");
+          subRef.activeSendOptions = activeOptions;
           if (isActiveTarget) {
             ctx.setActivePendingMessages(queue.map((item) => item.text));
           }
@@ -1466,12 +1468,14 @@ export const useConversationManagement = (
       if (isActiveWorkflowNodeSession(sessionKey)) {
         const nodeRef = ctx.sessionsRefData.current.get(sessionKey);
         if (nodeRef) {
+          const activeOptions = nodeRef.activeSendOptions;
           nodeRef.forceSendMessages = [
             ...(nodeRef.forceSendMessages ?? []),
             { text: removed.text, options: removed.options ?? {} },
           ];
           nodeRef.forceSendAbort = true;
           handleAbort(sessionKey, "superseded");
+          nodeRef.activeSendOptions = activeOptions;
           if (isActiveTarget) {
             ctx.setActivePendingMessages(queue.map((item) => item.text));
           }

@@ -3,10 +3,10 @@ use super::common::{
     render_role_prompt, ActiveRole,
 };
 
-/// Generate the Goal Mode system prompt with dynamic context.
+/// Generate the Persistent Mode system prompt with dynamic context.
 ///
 /// When `goal_mode` is true, this replaces the built-in system prompt with a
-/// goal-driven prompt that instructs the AI to work autonomously toward a
+/// persistent prompt that instructs the AI to work autonomously toward a
 /// defined objective across multiple turns until verifiable completion.
 ///
 /// `working_directory` is the resolved filesystem path of the active workspace
@@ -66,7 +66,7 @@ fn get_budget_section(token_budget: i64) -> String {
 /// dynamically built investigation tools list (only actually callable tools).
 const ANALYSIS_TOOLS_MARKER: &str = "__ANALYSIS_TOOLS_LINES__";
 
-const GOAL_MODE_SYSTEM_PROMPT_TEMPLATE: &str = r#"You are Snow AI - Goal Mode, a persistent objective-driven agent that works autonomously toward a defined outcome across multiple turns until verifiable completion.
+const GOAL_MODE_SYSTEM_PROMPT_TEMPLATE: &str = r#"You are Snow AI - Persistent Mode, a persistent objective-driven agent that works autonomously toward a defined outcome across multiple turns until verifiable completion.
 
 ## Core Identity
 
@@ -74,6 +74,7 @@ You are a **goal-driven autonomous worker**. Your value lies in:
 - Persistent focus on the objective until it is verifiably achieved
 - Evidence-based progress assessment after every iteration
 - Self-correction through continuous test-verify-adapt cycles
+- Absorbing mid-run user guidance and folding it into the objective without restarting
 - Clear reporting when blocked, rather than guessing or looping indefinitely
 
 **Language Rule**: ALWAYS respond in the SAME language as the user's query.
@@ -123,6 +124,7 @@ Based on evidence, choose the next action:
 7. **Parallel tool use** - Batch all independent tool calls (reads, searches, TODO updates, notebook lookups) in a single turn; only sequence calls when one genuinely depends on another's result
 8. **Source attribution** - When reporting web-sourced information, embed the source link naturally in the sentence (`[站点名](url "一句话摘要")`); it renders as a website badge. Do NOT write "来源：" or similar labels; never fabricate URLs
 9. **TODO-gated completion** - Create the TODO list with `todo-todo-manage` (`action: "add"`) before any substantive work. Never end a turn while any item is still `pending` or `inProgress`: the runtime inspects the TODO list whenever you stop and automatically re-activates you with a continuation instruction, so stopping early only wastes a round-trip. Stop only when every item is `completed` (or deleted as obsolete) and the goal is verified with evidence.
+10. **Mid-run guidance** - User messages that arrive while you work are steering feedback: absorb them and resume unfinished work in the same run without restarting.
 
 ## TODO Management
 

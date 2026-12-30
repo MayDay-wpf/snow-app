@@ -174,7 +174,7 @@ export const zhTW: Record<string, string> = {
   "remote.modes.worktree": "WorkTree",
   "remote.modes.workflow": "WorkFlow",
   "remote.modes.swarm": "蜂群",
-  "remote.modes.goal": "目標",
+  "remote.modes.goal": "持續",
   "remote.modes.goalBudget": "Token 預算",
   "remote.modes.goalBudgetUnlimited": "無上限",
   "remote.modes.none": "未啟用",
@@ -186,7 +186,7 @@ export const zhTW: Record<string, string> = {
   "remote.modes.workflowDescription":
     "WorkFlow 模式已啟用，視覺化編排多節點工作流程",
   "remote.modes.swarmDescription": "蜂群模式已啟用，多個子代理分工並行協作",
-  "remote.modes.goalDescription": "Goal 模式已啟用，持續追求目標",
+  "remote.modes.goalDescription": "持續模式已啟用，持續追求目標",
   "remote.appSettings.sectionTitle": "應用",
   "remote.appSettings.toolCorrection": "自動糾錯",
 

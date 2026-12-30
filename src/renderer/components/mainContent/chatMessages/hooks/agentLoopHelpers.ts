@@ -15,6 +15,7 @@ import type {
 import { formatMessageTime } from "../utils/conversationHelpers";
 import { dispatchImageLibraryChanged } from "../../../../utils/drawingReferenceBus";
 import { appendHookExecutionToMessage } from "./hookOutcome";
+import type { ChatInputSendOptions } from "../../chatInput/types";
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -828,4 +829,28 @@ export const createStreamIdHandler = (
       }
     }
   };
+};
+
+export const persistConversationModelSelection = async (
+  conversationId: string,
+  options: ChatInputSendOptions,
+): Promise<void> => {
+  try {
+    if (options.apiProfile) {
+      await window.snow.updateConversationApiProfile(
+        conversationId,
+        options.apiProfile,
+      );
+    }
+    const runtimeOverride = options.conversationRuntimeConfigOverride;
+    if (runtimeOverride) {
+      await window.snow.setConversationRuntimeConfig(
+        conversationId,
+        runtimeOverride.thinkingStrength,
+        runtimeOverride.responsesFastMode,
+      );
+    }
+  } catch {
+    // 持久化失败不影响当前运行内的热切换
+  }
 };

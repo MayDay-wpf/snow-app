@@ -860,11 +860,7 @@ export const useChatInputController = ({
       selectionEditedRef.current = false;
       return;
     }
-    const edited =
-      selectionEditedRef.current &&
-      isStreaming &&
-      !isAborting &&
-      !isSubAgentConversation;
+    const edited = selectionEditedRef.current && isStreaming && !isAborting;
     // 档案没有默认模型时，等列表加载或手动选定后再切换。
     selectionEditedRef.current = edited && !selectedModel;
     const applyToRun = edited && selectedModel && selectedApiProfile;
@@ -883,7 +879,6 @@ export const useChatInputController = ({
     targetKey,
     isStreaming,
     isAborting,
-    isSubAgentConversation,
     onRuntimeInputStateChange,
     selectedModel,
     selectedApiProfile,
@@ -1101,7 +1096,7 @@ export const useChatInputController = ({
       if (renamedSelected) {
         selectionEditedRef.current = true;
         setSelectedApiProfile(savedProfileName);
-        if (conversationId && !isSubAgentConversation) {
+        if (conversationId) {
           // 渠道被重命名后，已持久化的旧绑定名会失效；这里同步修复一次，
           // 避免摘要等读取持久绑定的路径找不到该渠道。
           void window.snow
@@ -1128,7 +1123,7 @@ export const useChatInputController = ({
       setResponsesNativeToolsOverride(null);
       void loadModels(true, record);
     },
-    [selectedApiProfile, conversationId, isSubAgentConversation, loadModels],
+    [selectedApiProfile, conversationId, loadModels],
   );
 
   const handleToggleModelMenu = useCallback(() => {
@@ -1183,16 +1178,12 @@ export const useChatInputController = ({
 
   // 档案快捷键与选择器使用相同的会话限制。
   const handleOpenApiProfileMenu = useCallback((): void => {
-    if (
-      isSubAgentConversation ||
-      apiConfigs.length === 0 ||
-      !runtimeApiConfig
-    ) {
+    if (apiConfigs.length === 0 || !runtimeApiConfig) {
       return;
     }
     setIsModelMenuOpen(true);
     setModelMenuView("apiProfile");
-  }, [apiConfigs.length, isSubAgentConversation, runtimeApiConfig]);
+  }, [apiConfigs.length, runtimeApiConfig]);
 
   useEffect(() => {
     return shortcutEvents.on("open-api-profile-menu", handleOpenApiProfileMenu);
@@ -1238,12 +1229,7 @@ export const useChatInputController = ({
 
   const handleSelectResponsesFastMode = useCallback(
     (tier: string): void => {
-      if (
-        !runtimeApiConfig ||
-        !canUseFastMode ||
-        isStreaming ||
-        isSubAgentConversation
-      ) {
+      if (!runtimeApiConfig || !canUseFastMode || isStreaming) {
         return;
       }
 
@@ -1253,22 +1239,21 @@ export const useChatInputController = ({
       setFastModeError(null);
       setIsModelMenuOpen(false);
     },
-    [isStreaming, isSubAgentConversation, canUseFastMode, runtimeApiConfig],
+    [isStreaming, canUseFastMode, runtimeApiConfig],
   );
 
   const handleToggleNativeWebSearch = useCallback((): void => {
     if (
       !runtimeApiConfig ||
       !supportsNativeWebSearchToggle(requestMethod) ||
-      isStreaming ||
-      isSubAgentConversation
+      isStreaming
     ) {
       return;
     }
     setResponsesNativeToolsOverride((prev) =>
       toggleQuickWebSearchOverride(requestMethod, runtimeApiConfig, prev),
     );
-  }, [isStreaming, isSubAgentConversation, requestMethod, runtimeApiConfig]);
+  }, [isStreaming, requestMethod, runtimeApiConfig]);
 
   const handleUpdateResponsesNativeToolsOverride = useCallback(
     (
@@ -1282,8 +1267,7 @@ export const useChatInputController = ({
       if (
         !runtimeApiConfig ||
         requestMethod !== "responses" ||
-        isStreaming ||
-        isSubAgentConversation
+        isStreaming
       ) {
         return;
       }
@@ -1297,7 +1281,6 @@ export const useChatInputController = ({
     },
     [
       isStreaming,
-      isSubAgentConversation,
       profileResponsesNativeToolsConfig,
       requestMethod,
       runtimeApiConfig,

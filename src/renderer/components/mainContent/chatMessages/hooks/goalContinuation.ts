@@ -67,7 +67,7 @@ export const buildGoalContinuationPrompt = (input: {
     return [
       title,
       "",
-      "You stopped, but Goal Mode requires a tracked plan before substantive work: no TODO item exists for this goal yet.",
+      "You stopped, but Persistent Mode requires a tracked plan before substantive work: no TODO item exists for this goal yet.",
       "",
       "Do this now, without asking for permission and without stopping:",
       '1. Call `todo-todo-manage` with `action: "add"` and create the TODO list for the current goal (one item per concrete step; pass `content` as a string array for a batch).',
@@ -88,7 +88,7 @@ export const buildGoalContinuationPrompt = (input: {
   return [
     title,
     "",
-    `You stopped, but the TODO list is still unfinished (${completed}/${todos.length} completed). Goal Mode requires continuing until the goal is verifiably achieved.`,
+    `You stopped, but the TODO list is still unfinished (${completed}/${todos.length} completed). Persistent Mode requires continuing until the goal is verifiably achieved.`,
     "",
     "Outstanding TODO items:",
     pendingLines,

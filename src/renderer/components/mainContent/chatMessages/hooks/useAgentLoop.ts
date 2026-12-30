@@ -1654,7 +1654,7 @@ export const useAgentLoop = (params: UseAgentLoopParams) => {
               conversationId: response.conversationId,
               directoryId: sessionDirId,
               heading: t("chat.agentLoop.goalAutoContinuation", {
-                defaultValue: "Goal Mode auto-continuation",
+                defaultValue: "Persistent Mode auto-continuation",
               }),
             });
             if (isRunCancelled(effectiveKey)) return;

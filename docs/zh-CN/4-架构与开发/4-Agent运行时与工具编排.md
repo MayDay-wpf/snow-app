@@ -123,7 +123,7 @@ sequenceDiagram
 
 适配器共同负责 provider payload、规范化消息转换、SSE 或等价流解析、文本/thinking/tool calls/usage 累积及 `store_chat_exchange`。工具定义分别由 `tools_as_openai_chat_json`、`tools_as_openai_responses_json`、`tools_as_anthropic_json`、`tools_as_gemini_json`、`tools_as_interactions_json` 生成；工具历史跨协议转换集中在 `api/conversation/tool_messages.rs`。各协议流中断时均由 `api/retry.rs` 提供统一的指数退避重试与 Partial 截断保留保护。
 
-API profile 解析优先考虑请求显式 profile、会话绑定 profile，再回退全局 active profile。子代理始终使用其配置 profile，并强制关闭主会话专属的 Goal Mode。
+API profile 解析优先考虑请求显式 profile、会话绑定 profile，再回退全局 active profile。子代理始终使用其配置 profile，并强制关闭主会话专属的持续模式。
 
 ### 2.1 动态上下文组装与系统提示词注入流水线
 
@@ -132,7 +132,7 @@ API profile 解析优先考虑请求显式 profile、会话绑定 profile，再�
 ```mermaid
 flowchart TD
     Req["ConversationContextRequest 调度进入"] --> ModeCheck{"当前会话模式判定"}
-    ModeCheck -->|Goal / Worktree / Workflow| ModePrompt["模式专属系统提示词模板<br/>(native/crates/snow-prompt/src/)"]
+    ModeCheck -->|持续模式 / Worktree / Workflow| ModePrompt["模式专属系统提示词模板<br/>(native/crates/snow-prompt/src/)"]
     ModeCheck -->|普通对话| BasePrompt["基础系统提示词 + 用户个性化 ~/.snow/ROLE.md"]
 
     ModePrompt --> InjectChapters["动态工具域指引章节按需注入"]
@@ -494,7 +494,7 @@ flowchart TD
 
 - **`## Language Servers`**：五个 provider 先收集最终 `allowed_tools`，再让 `ConversationContextRequest` 与 payload 序列化复用同一列表。`native/crates/snow-mcp/src/servers/lsp/prompt_context.rs::ToolSnapshot` 按全局/项目开关、能力与子代理白名单过滤后的实际名称逐项生成章节；不再用四个代表工具判断整个域，不独立重新发现工具。grep 描述也在最终列表形成后生成，结果提示与调用阶段 scope/allowed-tools 求交。可用不代表 running，更不代表索引 ready；提示词不保证预热完成、瞬时响应或诊断等价于构建通过。
 - **`## Image Generation`**（imagegen 域，`native/crates/snow-mcp/src/servers/imagegen/mod.rs` 的 `build_system_prompt_section`）：配置了至少一个可用生图渠道且域 scope 允许时注入。列出可用渠道（id / 名称 / 协议，非敏感摘要），并强制多图 MUST 并行多次调用 `imagegen-generate`（一次一图，legacy 的 `prompts` / `n>1` 不是多图路径）；连续 ≥2 个并行调用由 UI 自动合并为 `ImageGenGallery` 统一网格。
-- **调查阶段工具清单**：`native/crates/snow-prompt/src/tool_hints.rs` 读取同一个请求级快照，替换 Goal / WorkFlow 模板的 `__ANALYSIS_TOOLS_LINES__`。LSP、codebase、grep、filesystem-read 都逐项判断；禁用底行不出现，工具为空时清单也为空。未覆盖语言/扩展名/操作时没有额外静态分析服务，改用可见的检索/读取工具。
+- **调查阶段工具清单**：`native/crates/snow-prompt/src/tool_hints.rs` 读取同一个请求级快照，替换持续模式 / WorkFlow 模板的 `__ANALYSIS_TOOLS_LINES__`。LSP、codebase、grep、filesystem-read 都逐项判断；禁用底行不出现，工具为空时清单也为空。未覆盖语言/扩展名/操作时没有额外静态分析服务，改用可见的检索/读取工具。
 - LSP 章节追加在提示词末尾，稳定顺序避免不必要的前缀变化；工具收集失败时沿用请求的无工具结果，不重新查询放大权限。主请求和子代理使用同一套纯路由生成器，不新增跨会话可见性缓存。
 
 LSP 文档同步与结果可信度是另一层边界：`ensure_open` 比较实际磁盘全文并同步 didOpen/didChange；诊断不再读写持久结果缓存（不删除旧数据）。工作区搜索可用 `workspaceRoot` 显式指定绝对本地目录，完整候选与 `partial_symbol_search` 等元数据约束自动寻址；UI 的 partial/warnings 与 running 徽章都不应被解释为已完整验证。详见 [LSP 当前行为与待验收矩阵](7-LSP外部语言服务器接入设计.md)。

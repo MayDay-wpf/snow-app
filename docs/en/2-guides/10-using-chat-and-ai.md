@@ -195,16 +195,16 @@ While the AI is running, `/compact`, `/role`, `/sensitive-commands`, `/skills`, 
 
 To get started, use the "User guide" button at the bottom of the sidebar, click "Ask" under the greeting on an empty chat, or type `/help`. Each one only places the question in the input, so you can review it before sending. Choose "Don't show again" to hide the greeting hint for good. These entries rely on the built-in `snow-app-docs` skill: if that skill is turned off in Skills settings, a dialog asks you to turn it on first, and no prompt is added.
 
-## 4. Goal and YOLO
+## 4. Persistent Mode and YOLO
 
-### 4.1 Goal Mode
+### 4.1 Persistent Mode
 
-Goal Mode runs a continuing, goal-driven autonomous loop within its token budget and stop conditions. Adjust the per-conversation token budget from the plus menu (including an **Unlimited** option). Both the enabled state and the budget are saved per conversation.
+Persistent Mode runs a continuing, goal-driven autonomous loop within its token budget and stop conditions. Adjust the per-conversation token budget from the plus menu (including an **Unlimited** option). Both the enabled state and the budget are saved per conversation.
 
 Two constraints are enforced at runtime:
 
 - The AI must first create the TODO list for the goal with `todo-todo-manage`;
-- Whenever the AI stops while the TODO list is still unfinished, the app appends a "Goal Mode auto-continuation" user message (with the current TODO progress and token budget) and re-activates the loop from it until every item is completed or the token budget is exhausted.
+- Whenever the AI stops while the TODO list is still unfinished, the app appends a "Persistent Mode auto-continuation" user message (with the current TODO progress and token budget) and re-activates the loop from it until every item is completed or the token budget is exhausted.
 
 That continuation message is stored as a regular user message, so every automatic continuation is visible in the conversation and in the user-message rail, and it can be rolled back like any other turn. An explicit user stop (cancel) is never re-activated. The number of iterations is therefore bounded by the token budget: with an **Unlimited** budget the loop only ends when all TODOs are complete or the user stops it.
 
@@ -221,8 +221,8 @@ YOLO is a **global, persisted authorization policy**, not a conversation mode:
 ```mermaid
 stateDiagram-v2
     [*] --> Normal
-    Normal --> GoalRunning: Enable Goal
-    GoalRunning --> Normal: Stop or disable Goal
+    Normal --> GoalRunning: Enable Persistent
+    GoalRunning --> Normal: Stop or disable Persistent
     note right of Normal
       YOLO is a global authorization policy,
       not a conversation state.

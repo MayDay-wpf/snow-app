@@ -986,9 +986,7 @@ export const en = {
   "chat.hook.unknownBlock": "Hook blocked the action",
   "chat.responseFailedFallback":
     "The AI response failed. Please try again later.",
-  "chat.agentLoop.goalAutoContinuation": "Goal Mode auto-continuation",
-  "chat.subAgentModelFixed":
-    "Sub-agent uses the API profile and model resolved when it started",
+  "chat.agentLoop.goalAutoContinuation": "Persistent Mode auto-continuation",
   "chat.subAgentFinished.completed":
     "This sub-agent has finished. The conversation is read-only.",
   "chat.subAgentFinished.failed":
@@ -5564,11 +5562,11 @@ export const en = {
   "swarmBoard.authorMain": "Orchestrator",
   "swarmBoard.authorSubAgent": "Sub-agent",
   "swarmBoard.delete": "Delete post",
-  "plusMenu.goalMode": "Goal Mode",
+  "plusMenu.goalMode": "Persistent Mode",
   "plusMenu.goalModeDescription": "Persistent goal-driven loop",
   "plusMenu.goalBudgetTitle": "Token Budget",
   "plusMenu.goalBudgetUnlimited": "Unlimited",
-  "plusMenu.goalModeActive": "Goal Mode active",
+  "plusMenu.goalModeActive": "Persistent Mode active",
   "plusMenu.modeLockedRunning":
     "Session running — modes are locked until it ends",
   "toolAuthorization.title": "Allow tool execution",
@@ -5859,7 +5857,7 @@ export const en = {
     "Keep shared preferences active in this project, then add project-specific rules.",
   "personalization.overrideBuiltinTitle": "Override built-in prompt",
   "personalization.overrideBuiltinDesc":
-    "When enabled, the rules replace the built-in prompt in normal mode; Goal / WorkFlow / WorkTree modes keep their own built-in guidance. System prompts bound in the API profile still apply.",
+    "When enabled, the rules replace the built-in prompt in normal mode; Persistent / WorkFlow / WorkTree modes keep their own built-in guidance. System prompts bound in the API profile still apply.",
   "personalization.projectSaved": "Project rules saved.",
   "personalization.projectPlaceholder":
     "Enter rules for this project here, e.g. code style, architecture conventions, tech stack notes...",

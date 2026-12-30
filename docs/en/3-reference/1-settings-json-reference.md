@@ -23,7 +23,7 @@ The file is shared with Snow CLI. After modifying it, some settings (such as `mc
 | `toolSearchEnabled`        | boolean | Legacy shared field; Snow App no longer reads this switch. Plugin tool search follows the project's enabled tool plugins. |
 | `hybridCompressEnabled`    | boolean | Hybrid compression toggle                                                                                                 |
 | `teamMode`                 | boolean | Team mode                                                                                                                 |
-| `goal`                     | object  | Goal mode configuration                                                                                                   |
+| `goal`                     | object  | Persistent mode configuration                                                                                             |
 | `ultraTodoEnabled`         | boolean | Ultra-long TODO list toggle                                                                                               |
 
 ## 3. mcpServers Field
@@ -162,7 +162,7 @@ Array elements are used for sensitive command interception (GUI: **Settings → 
 | `hybridCompressEnabled`    | boolean | Hybrid compression toggle                                                      |
 | `teamMode`                 | boolean | Team mode                                                                      |
 | `ultraTodoEnabled`         | boolean | Ultra-long TODO list toggle                                                    |
-| `goal.defaultTokenBudgetM` | number  | Default token budget for Goal mode, in millions                                |
+| `goal.defaultTokenBudgetM` | number  | Default token budget for Persistent mode, in millions                          |
 
 ## 7. Companion Configuration Files
 
