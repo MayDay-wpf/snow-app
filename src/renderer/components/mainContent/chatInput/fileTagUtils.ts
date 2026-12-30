@@ -53,12 +53,32 @@ export type ImageTag = {
   index?: number;
 };
 
+/** 单帧关键帧：timestampSeconds 用于查看器的毫秒级时间展示（旧标签可能没有）。 */
+export type VideoKeyframeFrame = {
+  timestampLabel: string;
+  timestampSeconds?: number;
+  dataUrl: string;
+};
+
+/** 视频抽帧结果：输入框内合并为一个 chip，发送时展开为 caption + 多张图片标签。 */
+export type VideoKeyframesTag = {
+  /** 视频文件名 */
+  name: string;
+  /** 视频时长标签（如 00:03） */
+  durationLabel: string;
+  /** 发送给模型的 caption（[Video keyframes: ...]） */
+  caption: string;
+  frames: VideoKeyframeFrame[];
+};
+
 export type MediaTag = {
   kind: "video" | "audio";
   name: string;
   source: string;
   mimeType?: string;
   index?: number;
+  /** 仅输入框上传期 DOM 状态标识，不进入 @@media: 序列化值。 */
+  uploadId?: string;
 };
 
 export type CommitTag = {
@@ -290,7 +310,8 @@ export type ContentSegment =
   | { type: "annotation"; tag: AnnotationTag }
   | { type: "file-selection"; tag: FileSelectionTag }
   | { type: "selection"; tag: SelectionTag }
-  | { type: "workflow"; tag: WorkflowTag };
+  | { type: "workflow"; tag: WorkflowTag }
+  | { type: "video-keyframes"; tag: VideoKeyframesTag };
 
 /**
  * 将行号数组格式化为紧凑的字符串表示，连续区间合并为范围。
@@ -409,6 +430,91 @@ export const encodeFileTag = (tag: FileTag): string => {
 
 export const encodeImageTag = (tag: ImageTag): string =>
   `@@image:${tag.dataUrl}@@`;
+
+/**
+ * 视频关键帧标签：name/duration/caption 为自由文本以 base64 承载，
+ * 帧 dataUrl 是 base64 图片串（不含 `@@`，可安全内嵌 JSON）。
+ */
+export const encodeVideoKeyframesTag = (tag: VideoKeyframesTag): string =>
+  `@@video-keyframes:${JSON.stringify({
+    name: utf8ToBase64(tag.name),
+    duration: utf8ToBase64(tag.durationLabel),
+    caption: utf8ToBase64(tag.caption),
+    frames: tag.frames.map((frame) => ({
+      ts: frame.timestampLabel,
+      ...(typeof frame.timestampSeconds === "number"
+        ? { sec: frame.timestampSeconds }
+        : {}),
+      data: frame.dataUrl,
+    })),
+  })}@@`;
+
+export type RawVideoKeyframesData = {
+  name?: unknown;
+  duration?: unknown;
+  caption?: unknown;
+  frames?: { ts?: unknown; sec?: unknown; data?: unknown }[];
+};
+
+/** 解码 video-keyframes 的 JSON 数据（编码串与 chip dataset 共用）。 */
+export const decodeVideoKeyframesData = (
+  data: RawVideoKeyframesData,
+): VideoKeyframesTag | null => {
+  const rawFrames = Array.isArray(data.frames) ? data.frames : [];
+  const frames: VideoKeyframeFrame[] = [];
+  for (const frame of rawFrames) {
+    if (!frame || typeof frame.data !== "string" || frame.data.length === 0) {
+      continue;
+    }
+    frames.push({
+      timestampLabel: typeof frame.ts === "string" ? frame.ts : "",
+      timestampSeconds:
+        typeof frame.sec === "number" && Number.isFinite(frame.sec)
+          ? frame.sec
+          : undefined,
+      dataUrl: frame.data,
+    });
+  }
+  if (frames.length === 0) {
+    return null;
+  }
+  return {
+    name: typeof data.name === "string" ? base64ToUtf8(data.name) : "",
+    durationLabel:
+      typeof data.duration === "string" ? base64ToUtf8(data.duration) : "",
+    caption: typeof data.caption === "string" ? base64ToUtf8(data.caption) : "",
+    frames,
+  };
+};
+
+/** 帧 chip 的显示文本：`文件名 · N 帧`。 */
+export const formatVideoKeyframesLabel = (tag: VideoKeyframesTag): string =>
+  tGlobal("chatInput.media.keyframesChipLabel", {
+    defaultValue: "{{name}} · {{count}} frames",
+    values: { name: tag.name || "video", count: tag.frames.length },
+  });
+
+/** 展开 `@@video-keyframes:...@@` 为发送给模型的 caption + 多张 `@@image:...@@`。 */
+export const expandVideoKeyframesTags = (content: string): string => {
+  if (!content.includes("@@video-keyframes:")) {
+    return content;
+  }
+  return content.replace(/@@video-keyframes:(.+?)@@/g, (match, raw: string) => {
+    try {
+      const tag = decodeVideoKeyframesData(
+        JSON.parse(raw) as RawVideoKeyframesData,
+      );
+      if (!tag) {
+        return match;
+      }
+      const caption = tag.caption || formatVideoKeyframesLabel(tag);
+      const imageTags = tag.frames.map((frame) => `@@image:${frame.dataUrl}@@`);
+      return [caption, ...imageTags].join(" ");
+    } catch {
+      return match;
+    }
+  });
+};
 
 export const encodeMediaTag = (tag: MediaTag): string =>
   `@@media:${tag.source}@@`;
@@ -675,6 +781,11 @@ const MEDIA_EXT_BY_MIME: Record<string, string> = {
   "video/x-msvideo": "avi",
   "video/avi": "avi",
   "video/x-matroska": "mkv",
+  "video/mpeg": "mpeg",
+  "video/mpg": "mpg",
+  "video/x-flv": "flv",
+  "video/wmv": "wmv",
+  "video/3gpp": "3gp",
   "audio/mpeg": "mp3",
   "audio/mp3": "mp3",
   "audio/wav": "wav",
@@ -725,7 +836,7 @@ const parseMediaTagSegment = (rawValue: string, index: number): MediaTag => {
 };
 
 const contentTagPattern =
-  /@@(selection|file-selection|file|dir|media|image|commit|change|text-snippet|review|element|web|conversation|quote|command|skill|plugin|annotation|workflow):(.+?)@@/g;
+  /@@(selection|file-selection|file|dir|media|image|commit|change|text-snippet|review|element|web|conversation|quote|command|skill|plugin|annotation|workflow|video-keyframes):(.+?)@@/g;
 
 /** Treat chips as opaque encoded spans: no attachment loading or re-encoding. */
 export const splitDraftText = (
@@ -1075,6 +1186,19 @@ export const parseContentSegments = (content: string): ContentSegment[] => {
       } catch {
         segments.push({ type: "text", content: match[0] });
       }
+    } else if (kind === "video-keyframes") {
+      try {
+        const tag = decodeVideoKeyframesData(
+          JSON.parse(value) as RawVideoKeyframesData,
+        );
+        segments.push(
+          tag
+            ? { type: "video-keyframes", tag }
+            : { type: "text", content: match[0] },
+        );
+      } catch {
+        segments.push({ type: "text", content: match[0] });
+      }
     } else if (kind === "commit") {
       try {
         const data = JSON.parse(value) as Partial<CommitTag>;
@@ -1186,6 +1310,8 @@ export const summarizeContentAsPlainText = (content: string): string => {
       }
     } else if (segment.type === "image") {
       parts.push(`[${segment.tag.name}]`);
+    } else if (segment.type === "video-keyframes") {
+      parts.push(`[${formatVideoKeyframesLabel(segment.tag)}]`);
     } else if (segment.type === "media") {
       parts.push(`[${segment.tag.name}]`);
     } else if (segment.type === "commit") {
@@ -1265,6 +1391,8 @@ export const getChipDisplayLabel = (segment: ChipSegment): string => {
       const index = segment.tag.index ?? 0;
       return index > 0 ? `${segment.tag.name} #${index}` : segment.tag.name;
     }
+    case "video-keyframes":
+      return formatVideoKeyframesLabel(segment.tag);
     case "media": {
       const index = segment.tag.index ?? 0;
       return index > 0 ? `${segment.tag.name} #${index}` : segment.tag.name;
@@ -1375,6 +1503,32 @@ export const createImageChipHtml = (tag: ImageTag): string => {
   )}</span><span class="file-chip-remove" data-chip-remove="true">${CLOSE_ICON_SVG}</span></span>`;
 };
 
+export const createVideoKeyframesChipHtml = (
+  tag: VideoKeyframesTag,
+): string => {
+  const data = escapeHtml(
+    JSON.stringify({
+      name: utf8ToBase64(tag.name),
+      duration: utf8ToBase64(tag.durationLabel),
+      caption: utf8ToBase64(tag.caption),
+      frames: tag.frames.map((frame) => ({
+        ts: frame.timestampLabel,
+        ...(typeof frame.timestampSeconds === "number"
+          ? { sec: frame.timestampSeconds }
+          : {}),
+        data: frame.dataUrl,
+      })),
+    }),
+  );
+  const label = formatVideoKeyframesLabel(tag);
+  const icon = getFileTypeIconHtml(tag.name, false, false, 12);
+  return `<span class="file-chip video-keyframes-chip" contenteditable="false" data-video-keyframes-tag="true" data-video-keyframes-data="${data}" title="${escapeHtml(
+    tag.caption || label,
+  )}"><span class="file-chip-icon">${icon}</span><span class="file-chip-name">${escapeHtml(
+    label,
+  )}</span><span class="file-chip-remove" data-chip-remove="true">${CLOSE_ICON_SVG}</span></span>`;
+};
+
 export const createMediaChipHtml = (tag: MediaTag): string => {
   const icon = getFileTypeIconHtml(tag.name, false, false, 12);
   const indexSuffix =
@@ -1382,15 +1536,23 @@ export const createMediaChipHtml = (tag: MediaTag): string => {
   const mimeAttr = tag.mimeType
     ? ` data-media-mime="${escapeHtml(tag.mimeType)}"`
     : "";
-  return `<span class="file-chip media-chip" contenteditable="false" data-media-tag="true" data-media-kind="${escapeHtml(
+  const uploadId = tag.uploadId?.trim() || "";
+  const uploadClass = uploadId ? " is-upload-pending" : "";
+  const uploadIdAttr = uploadId
+    ? ` data-video-upload-id="${escapeHtml(uploadId)}"`
+    : "";
+  const uploadSlot = uploadId
+    ? `<span class="media-chip-upload-slot" data-video-upload-slot="${escapeHtml(uploadId)}"></span>`
+    : "";
+  return `<span class="file-chip media-chip${uploadClass}" contenteditable="false" data-media-tag="true" data-media-kind="${escapeHtml(
     tag.kind,
   )}" data-media-name="${escapeHtml(tag.name)}" data-media-source="${escapeHtml(
     tag.source,
-  )}"${mimeAttr} title="${escapeHtml(
+  )}"${mimeAttr}${uploadIdAttr} title="${escapeHtml(
     `${tag.name} (${tag.kind})`,
   )}"><span class="file-chip-icon">${icon}</span><span class="file-chip-name">${escapeHtml(
     `${tag.name}${indexSuffix}`,
-  )}</span><span class="file-chip-remove" data-chip-remove="true">${CLOSE_ICON_SVG}</span></span>`;
+  )}</span>${uploadSlot}<span class="file-chip-remove" data-chip-remove="true">${CLOSE_ICON_SVG}</span></span>`;
 };
 
 export const createCommitChipHtml = (tag: CommitTag): string => {
@@ -1709,6 +1871,9 @@ export const buildSegmentsHtml = (segments: ContentSegment[]): string =>
       if (segment.type === "image") {
         return createImageChipHtml(segment.tag);
       }
+      if (segment.type === "video-keyframes") {
+        return createVideoKeyframesChipHtml(segment.tag);
+      }
       if (segment.type === "media") {
         return createMediaChipHtml(segment.tag);
       }
@@ -1765,6 +1930,7 @@ export const buildSegmentsHtml = (segments: ContentSegment[]): string =>
 type ChipSerializers = {
   file: (tag: FileTag) => string;
   image: (tag: ImageTag) => string;
+  videoKeyframes: (tag: VideoKeyframesTag) => string;
   media: (tag: MediaTag) => string;
   commit: (tag: CommitTag) => string;
   change: (tag: ChangeTag) => string;
@@ -1807,6 +1973,19 @@ const readEditableContentWith = (
           name: elem.dataset.imageName || "image.png",
           dataUrl: elem.dataset.imageDataUrl || "",
         });
+      } else if (elem.dataset.videoKeyframesTag === "true") {
+        try {
+          const tag = decodeVideoKeyframesData(
+            JSON.parse(
+              elem.dataset.videoKeyframesData || "{}",
+            ) as RawVideoKeyframesData,
+          );
+          if (tag) {
+            result += serializers.videoKeyframes(tag);
+          }
+        } catch {
+          // Ignore malformed video-keyframes data
+        }
       } else if (elem.dataset.mediaTag === "true") {
         const kind = elem.dataset.mediaKind === "audio" ? "audio" : "video";
         const source = elem.dataset.mediaSource || "";
@@ -2122,6 +2301,7 @@ export const readEditableContent = (el: HTMLElement): string =>
   readEditableContentWith(el, {
     file: encodeFileTag,
     image: encodeImageTag,
+    videoKeyframes: encodeVideoKeyframesTag,
     media: encodeMediaTag,
     commit: encodeCommitTag,
     change: encodeChangeTag,
@@ -2177,6 +2357,7 @@ export const readEditableContentAsPlainText = (el: HTMLElement): string =>
       return linesStr ? `${tag.path}:${linesStr}` : tag.path;
     },
     image: (tag) => `[${tag.name}]`,
+    videoKeyframes: (tag) => tag.caption || formatVideoKeyframesLabel(tag),
     media: (tag) => `[${tag.name}]`,
     commit: (tag) => tag.shortHash,
     change: (tag) => tag.path,
@@ -2322,6 +2503,12 @@ export const hasVideoMediaContent = (content: string): boolean =>
   content.includes("@@media:") &&
   parseContentSegments(content).some(
     (segment) => segment.type === "media" && segment.tag.kind === "video",
+  );
+
+export const hasAudioMediaContent = (content: string): boolean =>
+  content.includes("@@media:") &&
+  parseContentSegments(content).some(
+    (segment) => segment.type === "media" && segment.tag.kind === "audio",
   );
 
 export const renumberImageChips = (el: HTMLElement): void => {

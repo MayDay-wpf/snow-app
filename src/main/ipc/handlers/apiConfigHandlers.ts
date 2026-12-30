@@ -152,6 +152,54 @@ const normalizeApiModelsConfig = (value: unknown): ApiModelsConfig => {
 
 export const registerApiConfigHandlers = (native: NativeBridge): void => {
   ipcMain.handle("api-configs:list", () => native.listApiConfigs());
+  ipcMain.handle("api-configs:upload-video", async (_event, input: unknown) => {
+    if (typeof input !== "object" || input === null || Array.isArray(input)) {
+      throw new Error("Video upload input must be an object");
+    }
+    const source = input as Record<string, unknown>;
+    const profileName =
+      typeof source.profileName === "string" ? source.profileName.trim() : "";
+    if (!profileName) {
+      throw new Error("Profile name is required");
+    }
+    const fileName =
+      typeof source.fileName === "string" && source.fileName.trim()
+        ? source.fileName.trim()
+        : "video.mp4";
+    const mimeType =
+      typeof source.mimeType === "string" && source.mimeType.trim()
+        ? source.mimeType.trim()
+        : undefined;
+    const filePath =
+      typeof source.filePath === "string" && source.filePath.trim()
+        ? source.filePath.trim()
+        : undefined;
+    const data =
+      source.data instanceof Uint8Array
+        ? new Uint8Array(source.data)
+        : Array.isArray(source.data)
+          ? new Uint8Array(source.data as number[])
+          : undefined;
+    return native.uploadChatVideo({
+      profileName,
+      fileName,
+      ...(mimeType ? { mimeType } : {}),
+      ...(filePath ? { filePath } : {}),
+      ...(data ? { data } : {}),
+      ...(typeof source.uploadId === "string" && source.uploadId.trim()
+        ? { uploadId: source.uploadId.trim() }
+        : {}),
+    });
+  });
+  ipcMain.handle(
+    "api-configs:cancel-video-upload",
+    (_event, uploadId: unknown) => {
+      if (typeof uploadId !== "string" || !uploadId.trim()) {
+        return Promise.resolve(false);
+      }
+      return native.cancelChatVideoUpload(uploadId.trim());
+    },
+  );
   ipcMain.handle("api-configs:retry-defaults", () => native.getRetryDefaults());
   // OAuth 登录：Rust 侧负责 PKCE、本机回调监听与 token 交换，主进程只做参数校验。
   // 列表前先同步插件 provider，保证启停 / 安装插件后立即可见。

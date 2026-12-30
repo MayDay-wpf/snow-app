@@ -793,7 +793,8 @@
   padding: 4px 6px;
 }
 
-:root[data-density="compact"] .custom-select-trigger {
+:root[data-density="compact"] .custom-select-trigger,
+:root[data-density="compact"] .api-settings-field .thinking-menu-trigger {
   padding: 5px 7px;
   gap: 4px;
 }

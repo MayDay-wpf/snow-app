@@ -12,16 +12,26 @@ import { useI18n } from "../../../i18n";
 import { subscribeChatInputInsert } from "../../../utils/chatInputInsertBus";
 import { libraryMediaUrl, pluginMediaUrl } from "../../../utils/pluginMediaUrl";
 import {
-  buildKeyframeImageName,
   extractVideoKeyframes,
+  formatKeyframeTimestamp,
+  type ExtractedVideoKeyframes,
 } from "../../../utils/videoKeyframeExtractor";
 
-const escapeHtmlText = (text: string): string =>
-  text
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
+/** 抽帧结果转为输入框内的单个关键帧 chip 数据。 */
+const buildVideoKeyframesTag = (
+  fileName: string,
+  result: ExtractedVideoKeyframes,
+): VideoKeyframesTag => ({
+  name: fileName,
+  durationLabel: formatKeyframeTimestamp(result.durationSeconds),
+  caption: result.caption,
+  frames: result.frames.map((frame) => ({
+    timestampLabel: frame.timestampLabel,
+    timestampSeconds: frame.timestampSeconds,
+    dataUrl: frame.dataUrl,
+  })),
+});
+
 import {
   MAX_INLINE_MEDIA_BYTES,
   classifyMediaKindFromPath,
@@ -43,6 +53,7 @@ import {
   createQuoteChipHtml,
   createSelectionChipHtml,
   createTextSnippetChipHtml,
+  createVideoKeyframesChipHtml,
   createWebTagChipHtml,
   insertHtmlAtSelection,
   isEditableContentEmpty,
@@ -58,6 +69,7 @@ import {
   type QuoteTag,
   type SelectionTag,
   type TextSnippetTag,
+  type VideoKeyframesTag,
   type WebTag,
 } from "./fileTagUtils";
 import { TEXT_SNIPPET_THRESHOLD } from "./constants";
@@ -80,6 +92,78 @@ import {
 type UseInputFileOperationsOptions = {
   textareaRef: RefObject<HTMLDivElement | null>;
   handleChange: (content: string) => void;
+  videoUpload?: { profileName: string } | null;
+};
+
+export type VideoUploadTaskStatus = "queued" | "uploading" | "error";
+
+export type VideoUploadTaskView = {
+  uploadId: string;
+  fileName: string;
+  status: VideoUploadTaskStatus;
+  error?: string;
+  slotEl: HTMLElement | null;
+};
+
+type VideoUploadTaskRecord = {
+  uploadId: string;
+  requestId: string;
+  fileName: string;
+  mimeType?: string;
+  filePath?: string;
+  file?: File;
+  chipEl: HTMLElement | null;
+  slotEl: HTMLElement | null;
+  status: VideoUploadTaskStatus;
+  error?: string;
+  cancelled: boolean;
+  runId: number;
+  remoteStarted: boolean;
+};
+
+type VideoUploadJobDraft = {
+  uploadId: string;
+  fileName: string;
+  mimeType?: string;
+  filePath?: string;
+  file?: File;
+};
+
+const findVideoChipByUploadId = (
+  root: HTMLElement | null,
+  uploadId: string,
+): HTMLElement | null => {
+  if (!root || !uploadId) return null;
+  const chips = root.querySelectorAll<HTMLElement>("[data-video-upload-id]");
+  for (const chip of chips) {
+    if (chip.dataset.videoUploadId === uploadId) return chip;
+  }
+  return null;
+};
+
+const markVideoChipUploading = (chip: HTMLElement): void => {
+  if (chip.dataset.videoPrevTitle === undefined) {
+    chip.dataset.videoPrevTitle = chip.getAttribute("title") ?? "";
+  }
+  chip.removeAttribute("title");
+};
+
+const clearVideoChipUploadChrome = (
+  chip: HTMLElement,
+  removeSlot: boolean,
+): void => {
+  chip.classList.remove("is-upload-pending", "is-upload-error");
+  delete chip.dataset.videoUploadId;
+  if (chip.dataset.videoPrevTitle !== undefined) {
+    chip.setAttribute("title", chip.dataset.videoPrevTitle);
+    delete chip.dataset.videoPrevTitle;
+  }
+  chip
+    .querySelector<HTMLElement>("[data-chip-remove]")
+    ?.removeAttribute("title");
+  if (removeSlot) {
+    chip.querySelector("[data-video-upload-slot]")?.remove();
+  }
 };
 
 export type InputFileOperationsResult = {
@@ -101,6 +185,12 @@ export type InputFileOperationsResult = {
   clearMediaNotice: () => void;
   extractingVideoKeyframes: boolean;
   convertMediaToKeyframes: () => Promise<void>;
+  isVideoUploading: boolean;
+  videoUploadTasks: VideoUploadTaskView[];
+  cancelVideoUploadForChip: (chip: HTMLElement) => void;
+  cancelVideoUploadAndRemove: (uploadId: string) => void;
+  retryVideoUpload: (uploadId: string) => void;
+  pruneRemovedVideoUploads: () => void;
 };
 
 const findWebChipByUrl = (
@@ -186,15 +276,44 @@ const readMediaChipHtml = (
   });
 };
 
+/** 关键帧转换完成提示的自动消失时长。 */
+const KEYFRAME_NOTICE_DISMISS_MS = 3000;
+
 export const useInputFileOperations = ({
   textareaRef,
   handleChange,
+  videoUpload = null,
 }: UseInputFileOperationsOptions): InputFileOperationsResult => {
   const { t } = useI18n();
   const [mediaError, setMediaError] = useState<string | null>(null);
   const clearMediaError = useCallback(() => setMediaError(null), []);
   const [mediaNotice, setMediaNotice] = useState<string | null>(null);
-  const clearMediaNotice = useCallback(() => setMediaNotice(null), []);
+  const mediaNoticeTimerRef = useRef<number | null>(null);
+  const clearMediaNoticeTimer = useCallback(() => {
+    if (mediaNoticeTimerRef.current !== null) {
+      window.clearTimeout(mediaNoticeTimerRef.current);
+      mediaNoticeTimerRef.current = null;
+    }
+  }, []);
+  const clearMediaNotice = useCallback(() => {
+    clearMediaNoticeTimer();
+    setMediaNotice(null);
+  }, [clearMediaNoticeTimer]);
+  /** 展示提示；autoDismissMs > 0 时到点自动消失。 */
+  const showMediaNotice = useCallback(
+    (text: string | null, autoDismissMs = 0): void => {
+      clearMediaNoticeTimer();
+      setMediaNotice(text);
+      if (text && autoDismissMs > 0) {
+        mediaNoticeTimerRef.current = window.setTimeout(() => {
+          mediaNoticeTimerRef.current = null;
+          setMediaNotice(null);
+        }, autoDismissMs);
+      }
+    },
+    [clearMediaNoticeTimer],
+  );
+  useEffect(() => clearMediaNoticeTimer, [clearMediaNoticeTimer]);
   const [extractingVideoKeyframes, setExtractingVideoKeyframes] =
     useState(false);
 
@@ -206,31 +325,32 @@ export const useInputFileOperations = ({
     ): Promise<string | null> => {
       setExtractingVideoKeyframes(true);
       setMediaError(null);
-      setMediaNotice(
+      showMediaNotice(
         t("chatInput.media.extractingKeyframes", {
           defaultValue: "Sampling timestamped keyframes for large video...",
         }),
       );
       try {
         const result = await extractVideoKeyframes({ src, fileName });
-        const chips = result.frames.map((frame) =>
-          createImageChipHtml({
-            name: buildKeyframeImageName(fileName, frame.timestampLabel),
-            dataUrl: frame.dataUrl,
-          }),
+        const chipHtml = createVideoKeyframesChipHtml(
+          buildVideoKeyframesTag(fileName, result),
         );
-        setMediaNotice(
+        showMediaNotice(
           t("chatInput.media.keyframesExtracted", {
-            defaultValue: "Converted video into {{count}} timestamped keyframe(s).",
+            defaultValue:
+              "Converted video into {{count}} timestamped keyframe(s).",
             values: { count: result.frames.length },
           }),
+          KEYFRAME_NOTICE_DISMISS_MS,
         );
-        return [escapeHtmlText(result.caption), ...chips].join(" ");
+        return chipHtml;
       } catch {
-        setMediaNotice(null);
-        setMediaError(t("chatInput.media.keyframeFailed", {
-          defaultValue: "Unable to sample keyframes from this video.",
-        }));
+        showMediaNotice(null);
+        setMediaError(
+          t("chatInput.media.keyframeFailed", {
+            defaultValue: "Unable to sample keyframes from this video.",
+          }),
+        );
         return null;
       } finally {
         if (revokeAfter) {
@@ -239,7 +359,7 @@ export const useInputFileOperations = ({
         setExtractingVideoKeyframes(false);
       }
     },
-    [t],
+    [showMediaNotice, t],
   );
   const pendingWebSnapshotRef = useRef<
     Map<number, { url: string; instanceId: string; title?: string }>
@@ -307,6 +427,329 @@ export const useInputFileOperations = ({
   useLayoutEffect(() => {
     syncContentRef.current = syncContent;
   }, [syncContent]);
+
+  const videoUploadProfileName = videoUpload?.profileName?.trim() || "";
+  const [videoUploadTasks, setVideoUploadTasks] = useState<
+    VideoUploadTaskView[]
+  >([]);
+  const videoUploadTasksRef = useRef<Map<string, VideoUploadTaskRecord>>(
+    new Map(),
+  );
+  const videoUploadQueueRef = useRef<Promise<unknown>>(Promise.resolve());
+
+  // 串行执行即时上传，避免多个大视频同时占用内存与带宽；Rust 侧另有按内容哈希的在途去重。
+  const enqueueVideoUpload = useCallback(
+    <T>(task: () => Promise<T>): Promise<T> => {
+      const run = videoUploadQueueRef.current.then(task, task);
+      videoUploadQueueRef.current = run.then(
+        () => undefined,
+        () => undefined,
+      );
+      return run;
+    },
+    [],
+  );
+
+  const publishVideoUploadTasks = useCallback(() => {
+    const views: VideoUploadTaskView[] = [];
+    for (const record of videoUploadTasksRef.current.values()) {
+      views.push({
+        uploadId: record.uploadId,
+        fileName: record.fileName,
+        status: record.status,
+        ...(record.error ? { error: record.error } : {}),
+        slotEl: record.slotEl,
+      });
+    }
+    setVideoUploadTasks(views);
+  }, []);
+
+  // removeChip=false 用于 × 删除（调用方紧接着移除 DOM 并 syncContent）或键盘删除后的清理。
+  const cancelTaskRecord = useCallback(
+    (record: VideoUploadTaskRecord, removeChip: boolean) => {
+      if (videoUploadTasksRef.current.get(record.uploadId) !== record) return;
+      const chip = record.chipEl;
+      record.cancelled = true;
+      record.runId += 1;
+      if (record.requestId && record.remoteStarted) {
+        record.remoteStarted = false;
+        void window.snow
+          .cancelChatVideoUpload(record.requestId)
+          .catch(() => undefined);
+      }
+      videoUploadTasksRef.current.delete(record.uploadId);
+      record.file = undefined;
+      record.chipEl = null;
+      record.slotEl = null;
+      publishVideoUploadTasks();
+      if (
+        removeChip &&
+        chip &&
+        chip.isConnected &&
+        textareaRef.current?.contains(chip)
+      ) {
+        chip.remove();
+        syncContent();
+      }
+    },
+    [publishVideoUploadTasks, syncContent, textareaRef],
+  );
+
+  const enqueueVideoUploadAttempt = useCallback(
+    (record: VideoUploadTaskRecord) => {
+      void enqueueVideoUpload(async () => {
+        if (
+          record.cancelled ||
+          videoUploadTasksRef.current.get(record.uploadId) !== record
+        ) {
+          return;
+        }
+        record.status = "uploading";
+        record.error = undefined;
+        record.runId += 1;
+        const runId = record.runId;
+        const requestId = crypto.randomUUID();
+        record.requestId = requestId;
+        record.remoteStarted = false;
+        if (record.chipEl && record.chipEl.isConnected) {
+          record.chipEl.classList.add("is-upload-pending");
+          record.chipEl.classList.remove("is-upload-error");
+          markVideoChipUploading(record.chipEl);
+        }
+        publishVideoUploadTasks();
+
+        const isStale = (): boolean =>
+          record.cancelled ||
+          record.runId !== runId ||
+          videoUploadTasksRef.current.get(record.uploadId) !== record;
+
+        try {
+          let data: Uint8Array | undefined;
+          if (!record.filePath && record.file) {
+            const buffer = await record.file.arrayBuffer();
+            if (isStale()) return;
+            data = new Uint8Array(buffer);
+          }
+          record.remoteStarted = true;
+          const result = await window.snow.uploadChatVideo({
+            profileName: videoUploadProfileName,
+            fileName: record.fileName || "video.mp4",
+            ...(record.mimeType ? { mimeType: record.mimeType } : {}),
+            ...(record.filePath ? { filePath: record.filePath } : {}),
+            ...(data ? { data } : {}),
+            uploadId: requestId,
+          });
+          if (isStale()) return;
+          record.remoteStarted = false;
+          if (result.cancelled || !result.localSource) {
+            cancelTaskRecord(record, true);
+            return;
+          }
+
+          const root = textareaRef.current;
+          const liveChip =
+            record.chipEl &&
+            record.chipEl.isConnected &&
+            root?.contains(record.chipEl)
+              ? record.chipEl
+              : findVideoChipByUploadId(root ?? null, record.uploadId);
+          if (liveChip) {
+            liveChip.dataset.mediaSource = result.localSource;
+            clearVideoChipUploadChrome(liveChip, true);
+          }
+          videoUploadTasksRef.current.delete(record.uploadId);
+          record.file = undefined;
+          record.chipEl = null;
+          record.slotEl = null;
+          publishVideoUploadTasks();
+          if (liveChip) {
+            syncContent();
+          }
+        } catch (error) {
+          if (isStale()) return;
+          record.remoteStarted = false;
+          record.status = "error";
+          record.error =
+            error instanceof Error ? error.message : String(error || "");
+          if (record.chipEl && record.chipEl.isConnected) {
+            record.chipEl.classList.add("is-upload-error");
+          }
+          publishVideoUploadTasks();
+        }
+      });
+    },
+    [
+      cancelTaskRecord,
+      enqueueVideoUpload,
+      publishVideoUploadTasks,
+      syncContent,
+      textareaRef,
+      videoUploadProfileName,
+    ],
+  );
+
+  const startVideoUploadJobs = useCallback(
+    (drafts: VideoUploadJobDraft[]) => {
+      if (!videoUploadProfileName || drafts.length === 0) return;
+      const records: VideoUploadTaskRecord[] = [];
+      for (const draft of drafts) {
+        const chip = findVideoChipByUploadId(
+          textareaRef.current,
+          draft.uploadId,
+        );
+        if (!chip) continue;
+        const slotEl = chip.querySelector<HTMLElement>(
+          "[data-video-upload-slot]",
+        );
+        const removeBtn = chip.querySelector<HTMLElement>("[data-chip-remove]");
+        markVideoChipUploading(chip);
+        if (removeBtn) {
+          removeBtn.setAttribute(
+            "title",
+            t("chatInput.media.cancelVideoUpload", {
+              defaultValue: "取消上传",
+            }),
+          );
+        }
+        const record: VideoUploadTaskRecord = {
+          uploadId: draft.uploadId,
+          requestId: "",
+          fileName: draft.fileName || "video.mp4",
+          ...(draft.mimeType ? { mimeType: draft.mimeType } : {}),
+          ...(draft.filePath ? { filePath: draft.filePath } : {}),
+          ...(draft.file ? { file: draft.file } : {}),
+          chipEl: chip,
+          slotEl,
+          status: "queued",
+          cancelled: false,
+          runId: 0,
+          remoteStarted: false,
+        };
+        videoUploadTasksRef.current.set(record.uploadId, record);
+        records.push(record);
+      }
+      if (records.length > 0) {
+        publishVideoUploadTasks();
+        for (const record of records) {
+          enqueueVideoUploadAttempt(record);
+        }
+      }
+    },
+    [
+      enqueueVideoUploadAttempt,
+      publishVideoUploadTasks,
+      t,
+      textareaRef,
+      videoUploadProfileName,
+    ],
+  );
+
+  const cancelVideoUploadForChip = useCallback(
+    (chip: HTMLElement) => {
+      const uploadId = chip.dataset.videoUploadId;
+      if (!uploadId) return;
+      const record = videoUploadTasksRef.current.get(uploadId);
+      if (record) cancelTaskRecord(record, false);
+    },
+    [cancelTaskRecord],
+  );
+
+  const cancelVideoUploadAndRemove = useCallback(
+    (uploadId: string) => {
+      const record = videoUploadTasksRef.current.get(uploadId);
+      if (record) cancelTaskRecord(record, true);
+    },
+    [cancelTaskRecord],
+  );
+
+  const retryVideoUpload = useCallback(
+    (uploadId: string) => {
+      const record = videoUploadTasksRef.current.get(uploadId);
+      if (!record || record.cancelled) return;
+      record.status = "queued";
+      record.error = undefined;
+      if (record.chipEl && record.chipEl.isConnected) {
+        record.chipEl.classList.remove("is-upload-error");
+      }
+      publishVideoUploadTasks();
+      enqueueVideoUploadAttempt(record);
+    },
+    [enqueueVideoUploadAttempt, publishVideoUploadTasks],
+  );
+
+  const pruneRemovedVideoUploads = useCallback(() => {
+    const root = textareaRef.current;
+    if (!root) return;
+    let changed = false;
+    let domChanged = false;
+    for (const record of Array.from(videoUploadTasksRef.current.values())) {
+      const byId = findVideoChipByUploadId(root, record.uploadId);
+      const chip =
+        byId ??
+        (record.chipEl &&
+        record.chipEl.isConnected &&
+        root.contains(record.chipEl)
+          ? record.chipEl
+          : null);
+      if (!chip) {
+        cancelTaskRecord(record, false);
+        changed = true;
+        continue;
+      }
+      const nextSlot = chip.querySelector<HTMLElement>(
+        "[data-video-upload-slot]",
+      );
+      if (chip !== record.chipEl || nextSlot !== record.slotEl) {
+        nextSlot?.replaceChildren();
+        record.chipEl = chip;
+        record.slotEl = nextSlot;
+        changed = true;
+      }
+      chip.classList.toggle("is-upload-pending", record.status !== "error");
+      chip.classList.toggle("is-upload-error", record.status === "error");
+      markVideoChipUploading(chip);
+    }
+    for (const orphan of Array.from(
+      root.querySelectorAll<HTMLElement>("[data-video-upload-id]"),
+    )) {
+      const id = orphan.dataset.videoUploadId || "";
+      if (id && videoUploadTasksRef.current.has(id)) continue;
+      if (!orphan.dataset.mediaSource) {
+        orphan.remove();
+        domChanged = true;
+        continue;
+      }
+      clearVideoChipUploadChrome(orphan, true);
+      domChanged = true;
+    }
+    if (changed) publishVideoUploadTasks();
+    if (domChanged) syncContent();
+  }, [cancelTaskRecord, publishVideoUploadTasks, syncContent, textareaRef]);
+
+  useEffect(() => {
+    const root = textareaRef.current;
+    if (!root) return;
+    pruneRemovedVideoUploads();
+    const observer = new MutationObserver(() => {
+      pruneRemovedVideoUploads();
+    });
+    observer.observe(root, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [pruneRemovedVideoUploads, textareaRef]);
+
+  useEffect(() => {
+    const records = videoUploadTasksRef.current;
+    return () => {
+      for (const record of records.values()) {
+        if (record.requestId && record.remoteStarted) {
+          void window.snow
+            .cancelChatVideoUpload(record.requestId)
+            .catch(() => undefined);
+        }
+      }
+      records.clear();
+    };
+  }, []);
 
   // layout 阶段挂载，早于草稿恢复等 effect，保证基线为初始内容
   useLayoutEffect(() => {
@@ -465,7 +908,10 @@ export const useInputFileOperations = ({
         insertSelectionTag(tag);
       }
     };
-    window.addEventListener(INSERT_SELECTION_TAG_EVENT, handleInsertSelectionTag);
+    window.addEventListener(
+      INSERT_SELECTION_TAG_EVENT,
+      handleInsertSelectionTag,
+    );
     return () => {
       window.removeEventListener(
         INSERT_SELECTION_TAG_EVENT,
@@ -510,7 +956,9 @@ export const useInputFileOperations = ({
       const html = parts.join(" ");
       if (!el || !html) return;
       const anchor =
-        captureSelectionIn(el) ?? lastCaretRangeRef.current?.cloneRange() ?? null;
+        captureSelectionIn(el) ??
+        lastCaretRangeRef.current?.cloneRange() ??
+        null;
       placeSelectionAt(el, anchor);
       insertHtmlAtSelection(html);
       syncContent();
@@ -527,19 +975,47 @@ export const useInputFileOperations = ({
         insertChips(chips);
       },
       onMedia: (media) => {
-        insertChips(
-          media.map((item) =>
-            createMediaChipHtml({
+        const uploadDrafts: VideoUploadJobDraft[] = [];
+        const parts = media.map((item) => {
+          if (
+            item.kind === "video" &&
+            videoUploadProfileName &&
+            item.source &&
+            !item.source.startsWith("data:")
+          ) {
+            const uploadId = crypto.randomUUID();
+            uploadDrafts.push({
+              uploadId,
+              fileName: item.name,
+              ...(item.mimeType ? { mimeType: item.mimeType } : {}),
+              filePath: item.source,
+            });
+            return createMediaChipHtml({
               kind: item.kind,
               name: item.name,
               source: item.source,
               ...(item.mimeType ? { mimeType: item.mimeType } : {}),
-            }),
-          ),
-        );
+              uploadId,
+            });
+          }
+          return createMediaChipHtml({
+            kind: item.kind,
+            name: item.name,
+            source: item.source,
+            ...(item.mimeType ? { mimeType: item.mimeType } : {}),
+          });
+        });
+        insertChips(parts);
+        startVideoUploadJobs(uploadDrafts);
       },
     });
-  }, [restoreCaret, syncContent, textareaRef]);
+  }, [
+    restoreCaret,
+    startVideoUploadJobs,
+    syncContent,
+    textareaRef,
+    videoUploadProfileName,
+  ]);
 
   useEffect(() => {
     return window.snow.onElementTagInserted((tag) => {
@@ -672,6 +1148,7 @@ export const useInputFileOperations = ({
         return;
       }
       const anchor = captureAnchor(target);
+      const uploadDrafts: VideoUploadJobDraft[] = [];
       void window.snow
         .resolveDroppedFiles(files)
         .then((entries) => {
@@ -689,6 +1166,29 @@ export const useInputFileOperations = ({
                   const kind =
                     classifyMediaKindFromPath(file.name) ??
                     (file.type.startsWith("audio/") ? "audio" : "video");
+                  if (kind === "video" && videoUploadProfileName) {
+                    const uploadId = crypto.randomUUID();
+                    const name = file.name || "video.mp4";
+                    const mimeType =
+                      (file.type && file.type.trim()) ||
+                      getMediaMimeTypeFromPath(name) ||
+                      undefined;
+                    uploadDrafts.push({
+                      uploadId,
+                      fileName: name,
+                      ...(mimeType ? { mimeType } : {}),
+                      file,
+                    });
+                    return Promise.resolve(
+                      createMediaChipHtml({
+                        kind: "video",
+                        name,
+                        source: "",
+                        ...(mimeType ? { mimeType } : {}),
+                        uploadId,
+                      }),
+                    );
+                  }
                   if (kind === "video" && file.size > MAX_INLINE_MEDIA_BYTES) {
                     const objUrl = URL.createObjectURL(file);
                     return extractLargeVideoToChipsHtml(
@@ -726,10 +1226,34 @@ export const useInputFileOperations = ({
               if (mediaKind) {
                 const name =
                   entry.path.split(/[\\/]/).filter(Boolean).pop() || entry.path;
+                const mimeType =
+                  (matchedFile?.type && matchedFile.type.trim()) ||
+                  getMediaMimeTypeFromPath(entry.path) ||
+                  undefined;
+                if (mediaKind === "video" && videoUploadProfileName) {
+                  const uploadId = crypto.randomUUID();
+                  uploadDrafts.push({
+                    uploadId,
+                    fileName: name,
+                    ...(mimeType ? { mimeType } : {}),
+                    filePath: entry.path,
+                  });
+                  setMediaError(null);
+                  return Promise.resolve(
+                    createMediaChipHtml({
+                      kind: mediaKind,
+                      name,
+                      source: entry.path,
+                      ...(mimeType ? { mimeType } : {}),
+                      uploadId,
+                    }),
+                  );
+                }
                 if (matchedFile && matchedFile.size > MAX_INLINE_MEDIA_BYTES) {
                   if (mediaKind === "video") {
                     const localStreamUrl = pluginMediaUrl(entry.path);
-                    const src = localStreamUrl ?? URL.createObjectURL(matchedFile);
+                    const src =
+                      localStreamUrl ?? URL.createObjectURL(matchedFile);
                     return extractLargeVideoToChipsHtml(
                       src,
                       name,
@@ -740,10 +1264,6 @@ export const useInputFileOperations = ({
                   return Promise.resolve(null);
                 }
                 setMediaError(null);
-                const mimeType =
-                  (matchedFile?.type && matchedFile.type.trim()) ||
-                  getMediaMimeTypeFromPath(entry.path) ||
-                  undefined;
                 return Promise.resolve(
                   createMediaChipHtml({
                     kind: mediaKind,
@@ -766,12 +1286,20 @@ export const useInputFileOperations = ({
         })
         .then((parts) => {
           insertChipsAt(parts, anchor);
+          startVideoUploadJobs(uploadDrafts);
         })
         .catch(() => {
           // Ignore path resolution failures
         });
     },
-    [extractLargeVideoToChipsHtml, captureAnchor, insertChipsAt, t],
+    [
+      captureAnchor,
+      extractLargeVideoToChipsHtml,
+      insertChipsAt,
+      startVideoUploadJobs,
+      t,
+      videoUploadProfileName,
+    ],
   );
 
   const insertDroppedPlainText = useCallback(
@@ -835,6 +1363,7 @@ export const useInputFileOperations = ({
       if (!selected || selected.length === 0) {
         return;
       }
+      const uploadDrafts: VideoUploadJobDraft[] = [];
       const parts = selected.map((item) => {
         const path = item.path;
         const name = path.split(/[\\/]/).filter(Boolean).pop() || path;
@@ -842,11 +1371,22 @@ export const useInputFileOperations = ({
           const mediaKind = classifyMediaKindFromPath(path);
           if (mediaKind) {
             const mimeType = getMediaMimeTypeFromPath(path) ?? undefined;
+            let uploadId: string | undefined;
+            if (mediaKind === "video" && videoUploadProfileName) {
+              uploadId = crypto.randomUUID();
+              uploadDrafts.push({
+                uploadId,
+                fileName: name,
+                ...(mimeType ? { mimeType } : {}),
+                filePath: path,
+              });
+            }
             return createMediaChipHtml({
               kind: mediaKind,
               name,
               source: path,
               ...(mimeType ? { mimeType } : {}),
+              ...(uploadId ? { uploadId } : {}),
             });
           }
         }
@@ -857,11 +1397,18 @@ export const useInputFileOperations = ({
         textareaRef.current.focus();
       }
       insertHtmlAtSelection(parts.join(" "));
+      startVideoUploadJobs(uploadDrafts);
       syncContent();
     } catch {
       // Dialog cancelled or failed
     }
-  }, [syncContent, t, textareaRef]);
+  }, [
+    startVideoUploadJobs,
+    syncContent,
+    t,
+    textareaRef,
+    videoUploadProfileName,
+  ]);
 
   const handleSelectFolders = useCallback(async () => {
     try {
@@ -871,6 +1418,7 @@ export const useInputFileOperations = ({
       if (!selected || selected.length === 0) {
         return;
       }
+      const uploadDrafts: VideoUploadJobDraft[] = [];
       const parts = selected.map((item) => {
         const path = item.path;
         const name = path.split(/[\\/]/).filter(Boolean).pop() || path;
@@ -878,11 +1426,22 @@ export const useInputFileOperations = ({
           const mediaKind = classifyMediaKindFromPath(path);
           if (mediaKind) {
             const mimeType = getMediaMimeTypeFromPath(path) ?? undefined;
+            let uploadId: string | undefined;
+            if (mediaKind === "video" && videoUploadProfileName) {
+              uploadId = crypto.randomUUID();
+              uploadDrafts.push({
+                uploadId,
+                fileName: name,
+                ...(mimeType ? { mimeType } : {}),
+                filePath: path,
+              });
+            }
             return createMediaChipHtml({
               kind: mediaKind,
               name,
               source: path,
               ...(mimeType ? { mimeType } : {}),
+              ...(uploadId ? { uploadId } : {}),
             });
           }
         }
@@ -893,11 +1452,18 @@ export const useInputFileOperations = ({
         textareaRef.current.focus();
       }
       insertHtmlAtSelection(parts.join(" "));
+      startVideoUploadJobs(uploadDrafts);
       syncContent();
     } catch {
       // Dialog cancelled or failed
     }
-  }, [syncContent, t, textareaRef]);
+  }, [
+    startVideoUploadJobs,
+    syncContent,
+    t,
+    textareaRef,
+    videoUploadProfileName,
+  ]);
 
   const plusMenuSections = useMemo<PlusMenuSection[]>(
     () => [
@@ -935,7 +1501,7 @@ export const useInputFileOperations = ({
 
     setExtractingVideoKeyframes(true);
     setMediaError(null);
-    setMediaNotice(
+    showMediaNotice(
       t("chatInput.media.extractingKeyframes", {
         defaultValue: "Sampling timestamped keyframes for large video...",
       }),
@@ -944,7 +1510,8 @@ export const useInputFileOperations = ({
     try {
       for (const chip of videoChips) {
         const source = chip.getAttribute("data-media-source")?.trim() ?? "";
-        const name = chip.getAttribute("data-media-name")?.trim() || "video.mp4";
+        const name =
+          chip.getAttribute("data-media-name")?.trim() || "video.mp4";
         const playableSrc = source.startsWith("data:")
           ? source
           : (libraryMediaUrl(source) ?? pluginMediaUrl(source) ?? "");
@@ -954,15 +1521,9 @@ export const useInputFileOperations = ({
           fileName: name,
         });
         totalFrames += result.frames.length;
-        const html = [
-          escapeHtmlText(result.caption),
-          ...result.frames.map((frame) =>
-            createImageChipHtml({
-              name: buildKeyframeImageName(name, frame.timestampLabel),
-              dataUrl: frame.dataUrl,
-            }),
-          ),
-        ].join(" ");
+        const html = createVideoKeyframesChipHtml(
+          buildVideoKeyframesTag(name, result),
+        );
         const tpl = document.createElement("template");
         tpl.innerHTML = html;
         if (chip.isConnected) {
@@ -971,15 +1532,16 @@ export const useInputFileOperations = ({
       }
       if (totalFrames > 0) {
         syncContent();
-        setMediaNotice(
+        showMediaNotice(
           t("chatInput.media.keyframesExtracted", {
             defaultValue:
               "Converted video into {{count}} timestamped keyframe(s).",
             values: { count: totalFrames },
           }),
+          KEYFRAME_NOTICE_DISMISS_MS,
         );
       } else {
-        setMediaNotice(null);
+        showMediaNotice(null);
         setMediaError(
           t("chatInput.media.keyframeFailed", {
             defaultValue: "Unable to sample keyframes from this video.",
@@ -987,7 +1549,7 @@ export const useInputFileOperations = ({
         );
       }
     } catch {
-      setMediaNotice(null);
+      showMediaNotice(null);
       setMediaError(
         t("chatInput.media.keyframeFailed", {
           defaultValue: "Unable to sample keyframes from this video.",
@@ -996,7 +1558,7 @@ export const useInputFileOperations = ({
     } finally {
       setExtractingVideoKeyframes(false);
     }
-  }, [extractingVideoKeyframes, syncContent, t, textareaRef]);
+  }, [extractingVideoKeyframes, showMediaNotice, syncContent, t, textareaRef]);
 
   return {
     syncContent,
@@ -1017,5 +1579,11 @@ export const useInputFileOperations = ({
     clearMediaNotice,
     extractingVideoKeyframes,
     convertMediaToKeyframes,
+    isVideoUploading: videoUploadTasks.length > 0,
+    videoUploadTasks,
+    cancelVideoUploadForChip,
+    cancelVideoUploadAndRemove,
+    retryVideoUpload,
+    pruneRemovedVideoUploads,
   };
 };

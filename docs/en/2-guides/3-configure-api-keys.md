@@ -163,7 +163,7 @@ config-manage action=set scope=apiProfiles key=profile-name value={"advancedMode
 
 Writable fields (all optional; omitted fields keep their current values):
 `displayName`, `baseUrl`, `baseUrlMode`, `apiKey`, `requestMethod`,
-`advancedModel`, `basicModel`, `supportsVision`, `visionBaseUrl`, `visionApiKey`,
+`advancedModel`, `basicModel`, `supportsVision`, `supportsVideo`, `videoUploadUrl`, `visionBaseUrl`, `visionApiKey`,
 `visionRequestMethod`, `visionModel`, `maxContextTokens`, `maxTokens`,
 `streamIdleTimeoutSec`, `enableAutoCompress`, `autoCompressThreshold`,
 `maxRetries`, `retryBaseDelayMs`, `partialRetryMaxChars`, `systemPromptIdsJson`,

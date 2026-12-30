@@ -3074,6 +3074,14 @@ KEY RULES: (1) hookType whitelist: onUserMessage, beforeToolCall, toolConfirmati
                     "advancedModel": record.advanced_model,
                     "basicModel": record.basic_model,
                     "supportsVision": record.supports_vision,
+                    "supportsVideo": snowcfg
+                        .and_then(|value| value.get("supportsVideo"))
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false),
+                    "videoUploadUrl": snowcfg
+                        .and_then(|value| value.get("videoUploadUrl"))
+                        .and_then(Value::as_str)
+                        .unwrap_or(""),
                     "visionBaseUrl": record.vision_base_url,
                     "visionBaseUrlMode": record.vision_base_url_mode,
                     "visionApiKey": imagegen_scope::mask_api_key(&record.vision_api_key),
@@ -3101,6 +3109,7 @@ KEY RULES: (1) hookType whitelist: onUserMessage, beforeToolCall, toolConfirmati
             "guidance": "API PROFILES - config-manage action=set scope=apiProfiles key=<profileName> value={...} creates or updates a profile in the app database (same as the UI; takes effect immediately).\n\
         KEY RULES: (1) an empty or omitted apiKey/visionApiKey ALWAYS keeps the existing key — create a keyless profile first (value={baseUrl, advancedModel, basicModel}), then ask the user for the key and fill it in with value={apiKey}; (2) switch the active profile with value={isActive:true} (the DB is the runtime source of truth and applies to NEW conversations - existing conversations keep the profile they bound at creation, and sub-agent sessions are strictly bound); unlike scope=app activeProfile which is only the CLI compatibility layer; (3) omitted fields keep current values for existing profiles and use defaults for new ones; configJson is generated automatically; (4) delete requires confirmed:true after askUserQuestion; (5) apiKey/visionApiKey are always masked in responses.\n\
         PARAM OVERRIDES: value.paramOverride (object; null clears) patches every request body: literal top-level keys plus operations:[{mode,path,value?,keep_origin?,conditions?,logic?,from?,to?}]. Paths support a.b.0.c, -1, * and a[0].b; modes include set/delete/merge/append/prepend/copy/move/replace/regex_replace/trim_prefix/trim_suffix/ensure_prefix/ensure_suffix/trim_space/to_lower/to_upper/return_error; conditions include full/prefix/suffix/contains/regex/gt/gte/lt/lte. value.modelOverrides is {modelId:{maxContextTokens?,maxTokens?,params?}} and is MERGED by model id (a modelId value of null removes that model; null clears all); params accepts the same override object. Read the current value before replacing paramOverride.\n\
+        VIDEO UPLOAD: supportsVideo (bool, default false) and videoUploadUrl (full multipart POST endpoint, e.g. https://api.moonshot.cn/v1/files) enable uploading composer videos with purpose=video and referencing them as video_url (ms://<id>) in Chat Completions.\n\
         Full guide: ~/.snowapp/docs/zh-CN/2-使用指南/3-配置API密钥与模型.md (en: en/2-guides/3-configure-api-keys.md)",
         }))
     }
@@ -3213,6 +3222,14 @@ KEY RULES: (1) hookType whitelist: onUserMessage, beforeToolCall, toolConfirmati
                 .map(|record| match key {
                     "isActive" => record.is_active,
                     "supportsVision" => record.supports_vision,
+                    "supportsVideo" => serde_json::from_str::<Value>(&record.config_json)
+                        .ok()
+                        .and_then(|json| {
+                            json.get("snowcfg")?
+                                .get("supportsVideo")?
+                                .as_bool()
+                        })
+                        .unwrap_or(default),
                     "enableAutoCompress" => record.enable_auto_compress,
                     _ => default,
                 })
@@ -3225,6 +3242,8 @@ KEY RULES: (1) hookType whitelist: onUserMessage, beforeToolCall, toolConfirmati
         let advanced_model = text_field("advancedModel", "");
         let basic_model = text_field("basicModel", "");
         let supports_vision = bool_field("supportsVision", true);
+        let supports_video = bool_field("supportsVideo", false);
+        let video_upload_url = text_field("videoUploadUrl", "");
         let vision_base_url = text_field("visionBaseUrl", "");
         let vision_base_url_mode = text_field("visionBaseUrlMode", "auto");
         let vision_request_method = text_field("visionRequestMethod", &request_method);
@@ -3373,6 +3392,8 @@ KEY RULES: (1) hookType whitelist: onUserMessage, beforeToolCall, toolConfirmati
                 "advancedModel": advanced_model,
                 "basicModel": basic_model,
                 "supportsVision": supports_vision,
+                "supportsVideo": supports_video,
+                "videoUploadUrl": video_upload_url,
                 "visionBaseUrl": vision_base_url,
                 "visionBaseUrlMode": vision_base_url_mode,
                 "visionApiKey": key_field("visionApiKey"),
@@ -4125,6 +4146,15 @@ fn api_config_record_field(record: &crate::storage::ApiConfigRecord, key: &str) 
         "advancedModel" => record.advanced_model.clone(),
         "basicModel" => record.basic_model.clone(),
         "visionBaseUrl" => record.vision_base_url.clone(),
+        "videoUploadUrl" => serde_json::from_str::<Value>(&record.config_json)
+            .ok()
+            .and_then(|json| {
+                json.get("snowcfg")?
+                    .get("videoUploadUrl")?
+                    .as_str()
+                    .map(str::to_string)
+            })
+            .unwrap_or_default(),
         "visionBaseUrlMode" => record.vision_base_url_mode.clone(),
         "visionRequestMethod" => record.vision_request_method.clone(),
         "visionModel" => record.vision_model.clone(),
@@ -4427,7 +4457,7 @@ SCOPE REFERENCE:
 15. skills (delegated to the skills config service): key=skillId; value {enabled: bool} toggles a skill, {url, location: "global"|"project"} installs from GitHub; delete uninstalls (requires confirmed).
 16. Logs are read with action=logs (Snow App SQLite). ~/.snow/log/ belongs to Snow CLI and is not exposed here.
 17. personalization (~/.snow/ROLE.md): key=role; plain markdown, not JSON; get returns the full text, set replaces the whole file (value must be a string; takes effect in the next conversation), delete removes it (restores default rules, requires confirmed).
-18. apiProfiles (app DB): key=profileName; value={displayName?, baseUrl?, baseUrlMode?, apiKey?, requestMethod?, advancedModel?, basicModel?, supportsVision?, visionBaseUrl?, visionApiKey?, visionRequestMethod?, visionModel?, maxContextTokens?, maxTokens?, streamIdleTimeoutSec?, enableAutoCompress?, autoCompressThreshold?, maxRetries?, retryBaseDelayMs?, partialRetryMaxChars?, systemPromptIdsJson?, customHeaderSchemeId?, isActive?, paramOverride?, modelOverrides?}. An empty or omitted apiKey/visionApiKey ALWAYS keeps the existing key (create keyless profiles first, fill the key later); isActive:true switches the active profile immediately; omitted fields keep current values; configJson is generated automatically; delete removes a profile (requires confirmed; if none is active afterwards one remaining profile is activated). paramOverride is a request-body override object applied to every chat request: literal top-level keys plus operations:[{mode, path, value?, keep_origin?, conditions?, logic?, from?, to?}]; null clears it. Paths support a.b.0.c, -1, * and a[0].b; modes: set/delete/merge/append/prepend/copy/move/replace/regex_replace/trim_prefix/trim_suffix/ensure_prefix/ensure_suffix/trim_space/to_lower/to_upper/return_error; conditions: full/prefix/suffix/contains/regex/gt/gte/lt/lte. modelOverrides is {modelId: {maxContextTokens?, maxTokens?, params?}} MERGED by model id (a modelId value of null removes that model; null clears all); params accepts the same override object. Read the current value before replacing paramOverride.
+18. apiProfiles (app DB): key=profileName; value={displayName?, baseUrl?, baseUrlMode?, apiKey?, requestMethod?, advancedModel?, basicModel?, supportsVision?, supportsVideo?, videoUploadUrl?, visionBaseUrl?, visionApiKey?, visionRequestMethod?, visionModel?, maxContextTokens?, maxTokens?, streamIdleTimeoutSec?, enableAutoCompress?, autoCompressThreshold?, maxRetries?, retryBaseDelayMs?, partialRetryMaxChars?, systemPromptIdsJson?, customHeaderSchemeId?, isActive?, paramOverride?, modelOverrides?}. An empty or omitted apiKey/visionApiKey ALWAYS keeps the existing key (create keyless profiles first, fill the key later); isActive:true switches the active profile immediately; omitted fields keep current values; configJson is generated automatically; delete removes a profile (requires confirmed; if none is active afterwards one remaining profile is activated). paramOverride is a request-body override object applied to every chat request: literal top-level keys plus operations:[{mode, path, value?, keep_origin?, conditions?, logic?, from?, to?}]; null clears it. Paths support a.b.0.c, -1, * and a[0].b; modes: set/delete/merge/append/prepend/copy/move/replace/regex_replace/trim_prefix/trim_suffix/ensure_prefix/ensure_suffix/trim_space/to_lower/to_upper/return_error; conditions: full/prefix/suffix/contains/regex/gt/gte/lt/lte. modelOverrides is {modelId: {maxContextTokens?, maxTokens?, params?}} MERGED by model id (a modelId value of null removes that model; null clears all); params accepts the same override object. Read the current value before replacing paramOverride.
 19. userscripts (app DB + ~/.snowapp/browser-script/): key=scriptId ("new" creates one). RECOMMENDED install flow: write the full source with the filesystem server first, then set value={sourcePath: "/abs/path/script.user.js"} — the backend reads the file, avoiding huge tool args; small scripts may use {raw: "..."}; {enabled: bool} toggles; {values: {...}} writes GM_* persisted values and {deleteValues: [...]} removes them; get returns metadata + full source + GM values; delete uninstalls (DB row + file, requires confirmed).
 20. customHeaderSchemes (app DB, live): key=schemeId ("new" generates an id); value={name?, headers?, isActive?, sortOrder?}; headers is {headerName: value} MERGED into the existing headers (null removes a header); name is required for a new scheme; isActive:true activates it exclusively, and an API profile with an empty customHeaderSchemeId then uses the active scheme; header values are masked on read and support the {{session_id}} placeholder; delete reports affectedProfiles (requires confirmed).
 21. mcpServers (app DB, live, project-level supported): key=server name ("new" creates one from value.name; renaming is unsupported); value={name?, type?("stdio"|"sse"|"http"), url?, command?, args?, env?, headers?, enabled?, timeoutMs?, deferLoading?} MERGED into the record (stdio needs command, http/sse need url; servers written here use source=manual so the Snow CLI sync never deletes them); deferLoading=true keeps the server's tool schemas out of the request context and makes them searchable via toolSearch-discover; value.tools={toolName:bool} or value.disabledTools=[...] flips tool-level switches; env/headers values are masked on read; delete removes one server (requires confirmed). Changes apply at the next tool discovery; a live MCP session may need an app restart or reconnect.

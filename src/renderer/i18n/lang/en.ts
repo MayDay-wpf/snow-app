@@ -2999,6 +2999,17 @@ export const en = {
   "settings.apiGoogleSearch": "Google Search grounding",
   "settings.apiGoogleSearchHint":
     "When enabled, Gemini requests (chat / vision image models) inject the Google Search tool (native Gemini grounding) for real-time web information.",
+  "settings.apiVideoUploadSection": "Video upload",
+  "settings.apiSupportsVideo": "Supports video",
+  "settings.apiSupportsVideoHint":
+    "When enabled, videos pasted, dropped, or selected in the composer are uploaded to the configured endpoint and sent as video_url file references (KIMI /files-compatible protocol; applies to Chat Completions).",
+  "settings.apiVideoUploadUrl": "Video upload URL",
+  "settings.apiVideoUploadUrlHint":
+    "Full POST multipart endpoint (file + purpose=video fields, authenticated with this profile's API key; response id is referenced as ms://<id>). Example: https://api.moonshot.cn/v1/files",
+  "settings.apiVideoUploadUrlRequired":
+    "Enter a video upload URL to enable video support.",
+  "settings.apiVideoUploadUrlInvalid":
+    "Video upload URL must be a valid http:// or https:// address.",
   "settings.apiAdvancedModel": "Advanced model",
   "settings.apiBasicModel": "Basic model",
   "settings.apiOneMContext": "1M context",

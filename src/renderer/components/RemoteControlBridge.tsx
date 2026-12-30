@@ -57,6 +57,7 @@ import {
   formatFileLinesLabel,
   formatSelectionLabel,
   formatWorkflowTagLabel,
+  formatVideoKeyframesLabel,
   parseContentSegments,
 } from "./mainContent/chatInput/fileTagUtils";
 import type {
@@ -348,6 +349,15 @@ const toRemoteContentBlocks = (
           },
         ];
       }
+      if (segment.type === "video-keyframes") {
+        return [
+          {
+            type: "file",
+            name: formatVideoKeyframesLabel(segment.tag),
+            isDirectory: false,
+          },
+        ];
+      }
       if (segment.type === "plugin") {
         return [
           {
@@ -455,6 +465,9 @@ const toRemotePreview = (content: string | undefined): string => {
       }
       if (segment.type === "file") {
         return `[${segment.tag.isDirectory ? "文件夹" : "文件"} ${segment.tag.name}]`;
+      }
+      if (segment.type === "video-keyframes") {
+        return `[关键帧 ${formatVideoKeyframesLabel(segment.tag)}]`;
       }
       if (segment.type === "commit") return `[Commit ${segment.tag.shortHash}]`;
       if (segment.type === "change") {
@@ -2539,7 +2552,9 @@ export const RemoteControlBridge = ({
           sendOptions.apiProfile = chatInput.selectedApiProfile || undefined;
           sendOptions.thinkingStrength =
             chatInput.effectiveThinkingValue || undefined;
-          if (supportsFastMode(chatInput.requestMethod, chatInput.selectedModel)) {
+          if (
+            supportsFastMode(chatInput.requestMethod, chatInput.selectedModel)
+          ) {
             sendOptions.responsesFastMode = chatInput.responsesFastMode;
           }
           sendOptions.conversationRuntimeConfigOverride = {

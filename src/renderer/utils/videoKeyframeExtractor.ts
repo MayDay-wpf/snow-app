@@ -23,6 +23,22 @@ export const formatKeyframeTimestamp = (seconds: number): string => {
   return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
 };
 
+/** 带十分位秒的时间戳（如 00:01.5），用于关键帧查看器展示。 */
+export const formatKeyframeTimestampPrecise = (seconds: number): string => {
+  if (!Number.isFinite(seconds) || seconds <= 0) return "00:00.0";
+  const totalTenths = Math.round(seconds * 10);
+  const whole = Math.floor(totalTenths / 10);
+  const tenths = totalTenths % 10;
+  const h = Math.floor(whole / 3600);
+  const m = Math.floor((whole % 3600) / 60);
+  const s = whole % 60;
+  const base =
+    h > 0
+      ? `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`
+      : `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+  return `${base}.${tenths}`;
+};
+
 /**
  * 计算均匀抽帧时间点：
  * - 无效/零时长返回 `[0]`；
@@ -40,17 +56,16 @@ export const computeSampleTimestamps = (
   if (durationSeconds <= 3) {
     const count = Math.min(safeMax, Math.max(1, Math.ceil(durationSeconds)));
     if (count === 1) {
-      return [Math.min(durationSeconds * 0.5, Math.max(0, durationSeconds - 0.05))];
+      return [
+        Math.min(durationSeconds * 0.5, Math.max(0, durationSeconds - 0.05)),
+      ];
     }
     const end = durationSeconds * 0.9;
     return Array.from({ length: count }, (_, idx) =>
       Number(((end * idx) / (count - 1)).toFixed(2)),
     );
   }
-  const count = Math.min(
-    safeMax,
-    Math.max(4, Math.ceil(durationSeconds / 15)),
-  );
+  const count = Math.min(safeMax, Math.max(4, Math.ceil(durationSeconds / 15)));
   const start = durationSeconds * 0.04;
   const end = durationSeconds * 0.96;
   return Array.from({ length: count }, (_, idx) =>
@@ -142,11 +157,17 @@ export const extractVideoKeyframes = async (options: {
   video.crossOrigin = "anonymous";
 
   try {
-    const metadataPromise = waitForMediaEvent(video, "loadedmetadata", timeoutMs);
+    const metadataPromise = waitForMediaEvent(
+      video,
+      "loadedmetadata",
+      timeoutMs,
+    );
     video.src = src;
     await metadataPromise;
 
-    const durationSeconds = Number.isFinite(video.duration) ? video.duration : 0;
+    const durationSeconds = Number.isFinite(video.duration)
+      ? video.duration
+      : 0;
     const timestamps = computeSampleTimestamps(durationSeconds, maxFrames);
     const rawW = video.videoWidth > 0 ? video.videoWidth : 640;
     const rawH = video.videoHeight > 0 ? video.videoHeight : 360;

@@ -24,6 +24,7 @@ import {
   formatLinesStr,
   formatSelectionLabel,
   formatWorkflowTagLabel,
+  formatVideoKeyframesLabel,
   parseContentSegments,
   type ContentSegment,
 } from "./fileTagUtils";
@@ -376,6 +377,24 @@ const renderSegments = (
           <QuoteChipBadge />
           <span className="user-message-file-chip-name">
             {formatSelectionLabel(segment.tag)}
+          </span>
+        </span>
+      );
+    }
+
+    if (segment.type === "video-keyframes") {
+      return (
+        <span
+          key={index}
+          className="user-message-file-chip video-keyframes-chip"
+          title={segment.tag.caption || undefined}
+        >
+          {getFileTypeIcon(segment.tag.name, false, false, {
+            size: 12,
+            className: "user-message-file-chip-icon",
+          })}
+          <span className="user-message-file-chip-name">
+            {formatVideoKeyframesLabel(segment.tag)}
           </span>
         </span>
       );

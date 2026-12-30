@@ -164,6 +164,16 @@ async fn create_chat_completion_response_async(
             .map_err(|error| {
                 Error::from_reason(format!("Failed to create HTTP client: {}", error))
             })?;
+    let remote_video_urls = crate::video_upload::prepare_remote_video_urls(
+        &prepared_messages,
+        &database_path,
+        &api_config,
+        &custom_headers,
+        &client,
+        request.skips_inline_image_parsing(),
+        Some(&cancel_token),
+    )
+    .await?;
     let tools = allowed_tools
         .as_deref()
         .map(crate::mcp::tools::tools_as_openai_chat_json);
@@ -175,6 +185,7 @@ async fn create_chat_completion_response_async(
         tools,
         &prepared_request.user_system_prompts,
         &prepared_request.host_system_prompts,
+        &remote_video_urls,
     )?;
     // 尾轮守卫：防止请求以 assistant(model) 轮收尾（Gemini 类上游直接 400）。
     let tail_guard = tail_guard::guard_chat_payload(&mut payload);

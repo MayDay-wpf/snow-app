@@ -771,9 +771,12 @@ export const useChatInputController = ({
   const canUseFastMode = supportsFastMode(requestMethod, selectedModel);
   const rawResponsesFastMode =
     responsesFastModeOverride ??
-    (runtimeApiConfig ? getResponsesFastModeFromConfig(runtimeApiConfig) : "off");
+    (runtimeApiConfig
+      ? getResponsesFastModeFromConfig(runtimeApiConfig)
+      : "off");
   const responsesFastMode =
-    requestMethod === "chat" && (!canUseFastMode || rawResponsesFastMode !== "fast")
+    requestMethod === "chat" &&
+    (!canUseFastMode || rawResponsesFastMode !== "fast")
       ? "off"
       : requestMethod === "anthropic" && rawResponsesFastMode === "ultrafast"
         ? "fast"
@@ -891,6 +894,10 @@ export const useChatInputController = ({
 
   const handleSend = useCallback(
     (deliveryMode?: BusySendBehavior, origin: "user" | "internal" = "user") => {
+      // 存在未上传完成（含失败待处理）的视频附件时，禁止任何发送入口发出。
+      if (textareaRef.current?.querySelector("[data-video-upload-id]")) {
+        return;
+      }
       const trimmed = value.trim();
       if (!trimmed) {
         return;

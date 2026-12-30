@@ -1,9 +1,20 @@
-import { Copy, ExternalLink, Loader2, Trash2 } from "lucide-react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  ExternalLink,
+  Loader2,
+  Trash2,
+  X,
+} from "lucide-react";
+import { useEffect } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import { createPortal } from "react-dom";
 import { useI18n } from "../../../i18n";
+import { formatKeyframeTimestampPrecise } from "../../../utils/videoKeyframeExtractor";
 import { ContextMenu } from "../../common/ContextMenu";
 import { HoverCopyButton } from "../../common/HoverCopyButton";
+import type { VideoKeyframeFrame } from "./fileTagUtils";
 import { TextSnippetOverlay } from "./TextSnippetOverlay";
 import type { TextSnippetOverlayApi } from "./useTextSnippetOverlay";
 
@@ -11,6 +22,20 @@ export type ImagePreviewState = {
   url: string;
   x: number;
   y: number;
+};
+
+/** 视频关键帧 chip 的二阶段悬停预览：帧缩略图网格。 */
+export type VideoKeyframesPreviewState = {
+  title: string;
+  frames: VideoKeyframeFrame[];
+  x: number;
+  y: number;
+};
+
+/** 视频关键帧大图查看器：点击 chip 打开，左右切换帧。 */
+export type VideoKeyframesViewerState = {
+  frames: VideoKeyframeFrame[];
+  index: number;
 };
 
 export type WebChipMenuState = {
@@ -40,6 +65,11 @@ export type ConversationPreviewState = {
 
 type InputOverlayLayerProps = {
   imagePreview: ImagePreviewState | null;
+  videoKeyframesPreview: VideoKeyframesPreviewState | null;
+  videoKeyframesViewer: VideoKeyframesViewerState | null;
+  setVideoKeyframesViewer: Dispatch<
+    SetStateAction<VideoKeyframesViewerState | null>
+  >;
   imageLightbox: string | null;
   setImageLightbox: Dispatch<SetStateAction<string | null>>;
   textSnippetOverlay: TextSnippetOverlayApi;
@@ -57,6 +87,9 @@ type InputOverlayLayerProps = {
 
 export const InputOverlayLayer = ({
   imagePreview,
+  videoKeyframesPreview,
+  videoKeyframesViewer,
+  setVideoKeyframesViewer,
   imageLightbox,
   setImageLightbox,
   textSnippetOverlay,
@@ -72,6 +105,51 @@ export const InputOverlayLayer = ({
   onOpenWebChip,
 }: InputOverlayLayerProps): React.JSX.Element => {
   const { t } = useI18n();
+
+  // 大图查看器打开时接管键盘：左右切换帧、Esc 关闭（捕获阶段，避免被全局快捷键吞掉）
+  useEffect(() => {
+    if (!videoKeyframesViewer) {
+      return;
+    }
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        setVideoKeyframesViewer(null);
+        return;
+      }
+      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      setVideoKeyframesViewer((prev) => {
+        if (!prev || prev.frames.length <= 1) {
+          return prev;
+        }
+        const total = prev.frames.length;
+        const step = event.key === "ArrowLeft" ? -1 : 1;
+        return { ...prev, index: (prev.index + step + total) % total };
+      });
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [videoKeyframesViewer, setVideoKeyframesViewer]);
+
+  const viewerFrames = videoKeyframesViewer?.frames ?? [];
+  const viewerIndex = videoKeyframesViewer?.index ?? 0;
+  const viewerFrame = videoKeyframesViewer
+    ? viewerFrames[Math.min(Math.max(viewerIndex, 0), viewerFrames.length - 1)]
+    : undefined;
+  const stepViewer = (delta: number): void => {
+    setVideoKeyframesViewer((prev) => {
+      if (!prev || prev.frames.length <= 1) {
+        return prev;
+      }
+      const total = prev.frames.length;
+      return { ...prev, index: (prev.index + delta + total) % total };
+    });
+  };
 
   return (
     <>
@@ -89,6 +167,40 @@ export const InputOverlayLayer = ({
           </div>,
           document.body,
         )}
+      {videoKeyframesPreview &&
+        createPortal(
+          <div
+            className="video-keyframes-preview"
+            style={{
+              left: videoKeyframesPreview.x,
+              top: videoKeyframesPreview.y,
+              transform: "translate(-50%, calc(-100% - 8px))",
+            }}
+          >
+            <div className="video-keyframes-preview-title">
+              {videoKeyframesPreview.title}
+            </div>
+            <div
+              className="video-keyframes-preview-grid"
+              style={{
+                gridTemplateColumns: `repeat(${Math.min(
+                  videoKeyframesPreview.frames.length,
+                  4,
+                )}, 108px)`,
+              }}
+            >
+              {videoKeyframesPreview.frames.map((frame, index) => (
+                <div className="video-keyframes-preview-frame" key={index}>
+                  <img src={frame.dataUrl} alt={frame.timestampLabel} />
+                  <span className="video-keyframes-preview-ts">
+                    {frame.timestampLabel}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>,
+          document.body,
+        )}
       {imageLightbox &&
         createPortal(
           <div
@@ -96,6 +208,80 @@ export const InputOverlayLayer = ({
             onClick={() => setImageLightbox(null)}
           >
             <img src={imageLightbox} alt="fullscreen" />
+          </div>,
+          document.body,
+        )}
+      {videoKeyframesViewer &&
+        viewerFrame &&
+        createPortal(
+          <div
+            className="video-keyframes-viewer-overlay"
+            onClick={() => setVideoKeyframesViewer(null)}
+          >
+            {viewerFrames.length > 1 && (
+              <button
+                type="button"
+                className="video-keyframes-viewer-nav is-prev"
+                aria-label={t("chatInput.media.keyframesViewerPrev", {
+                  defaultValue: "Previous frame",
+                })}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  stepViewer(-1);
+                }}
+              >
+                <ChevronLeft size={22} strokeWidth={1.8} />
+              </button>
+            )}
+            <div
+              className="video-keyframes-viewer-frame"
+              onClick={(event) => event.stopPropagation()}
+            >
+              <img src={viewerFrame.dataUrl} alt={viewerFrame.timestampLabel} />
+              <div className="video-keyframes-viewer-meta">
+                <span>
+                  {typeof viewerFrame.timestampSeconds === "number"
+                    ? formatKeyframeTimestampPrecise(
+                        viewerFrame.timestampSeconds,
+                      )
+                    : viewerFrame.timestampLabel}
+                </span>
+                {viewerFrames.length > 1 && (
+                  <span>
+                    {Math.min(viewerIndex, viewerFrames.length - 1) + 1} /{" "}
+                    {viewerFrames.length}
+                  </span>
+                )}
+              </div>
+            </div>
+            {viewerFrames.length > 1 && (
+              <button
+                type="button"
+                className="video-keyframes-viewer-nav is-next"
+                aria-label={t("chatInput.media.keyframesViewerNext", {
+                  defaultValue: "Next frame",
+                })}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  stepViewer(1);
+                }}
+              >
+                <ChevronRight size={22} strokeWidth={1.8} />
+              </button>
+            )}
+            <button
+              type="button"
+              className="video-keyframes-viewer-close"
+              aria-label={t("chatInput.media.keyframesViewerClose", {
+                defaultValue: "Close",
+              })}
+              onClick={(event) => {
+                event.stopPropagation();
+                setVideoKeyframesViewer(null);
+              }}
+            >
+              <X size={18} strokeWidth={1.8} />
+            </button>
           </div>,
           document.body,
         )}

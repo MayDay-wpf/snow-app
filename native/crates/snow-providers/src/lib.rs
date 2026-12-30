@@ -21,6 +21,7 @@ pub mod native_tools;
 pub mod param_override;
 pub mod responses;
 pub mod tail_guard;
+pub mod video_upload;
 pub mod vision;
 
 /// 过渡兼容外观：providers 内部沿用 `crate::api::*` / `crate::storage::*` 路径。

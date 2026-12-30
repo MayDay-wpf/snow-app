@@ -869,6 +869,65 @@ export function ApiSettingsFormFields({
 
       <div className="api-settings-form-section">
         <strong className="api-settings-form-section-title">
+          {t("settings.apiVideoUploadSection", {
+            defaultValue: "视频上传",
+          })}
+        </strong>
+        <div className="api-settings-form-grid">
+          <div className="api-settings-field">
+            <ApiSettingsFieldLabel
+              hint={t("settings.apiSupportsVideoHint", {
+                defaultValue:
+                  "开启后输入框粘贴、拖拽或选择的视频会先上传到指定接口，再在对话中以 video_url 文件引用发送（兼容 KIMI /files 协议，Chat Completions 生效）。",
+              })}
+            >
+              {t("settings.apiSupportsVideo", {
+                defaultValue: "支持视频",
+              })}
+            </ApiSettingsFieldLabel>
+            <label className="toggle-switch">
+              <input
+                type="checkbox"
+                checked={data.supportsVideo}
+                onChange={changeField("supportsVideo")}
+                disabled={disabled}
+                hidden
+              />
+              <span className="toggle-slider" />
+              <span>
+                {t(
+                  data.supportsVideo ? "settings.enabled" : "settings.disabled",
+                )}
+              </span>
+            </label>
+          </div>
+          {data.supportsVideo && (
+            <label className="api-settings-field span-2">
+              <ApiSettingsFieldLabel
+                hint={t("settings.apiVideoUploadUrlHint", {
+                  defaultValue:
+                    "完整的 POST 上传接口地址（multipart 字段 file 与 purpose=video，使用当前档案 API Key 鉴权，返回 id 后按 ms://<id> 引用）。",
+                })}
+              >
+                {t("settings.apiVideoUploadUrl", {
+                  defaultValue: "视频上传地址",
+                })}
+              </ApiSettingsFieldLabel>
+              <input
+                value={data.videoUploadUrl}
+                onChange={changeField("videoUploadUrl")}
+                placeholder="https://api.moonshot.cn/v1/files"
+                type="url"
+                required
+                disabled={disabled}
+              />
+            </label>
+          )}
+        </div>
+      </div>
+
+      <div className="api-settings-form-section">
+        <strong className="api-settings-form-section-title">
           {t("settings.formPromptHeaders", {
             defaultValue: "Prompt & Headers",
           })}

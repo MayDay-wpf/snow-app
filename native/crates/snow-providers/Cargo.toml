@@ -21,7 +21,8 @@ serde = { version = "1.0.204", features = ["derive"] }
 serde_json.workspace = true
 futures.workspace = true
 tokio-util = { version = "0.7", features = ["compat"] }
-reqwest = { version = "0.12.5", features = ["json", "stream"] }
+reqwest = { version = "0.12.5", features = ["json", "stream", "multipart"] }
+chrono = "0.4.38"
 base64 = "0.22"
 uuid = { version = "1", features = ["v4"] }
 regex = "1"

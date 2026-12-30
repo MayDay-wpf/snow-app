@@ -7,6 +7,8 @@ import type {
   ApiConfigInput,
   ApiConfigRecord,
   ApiModelsConfig,
+  ChatVideoUploadInput,
+  ChatVideoUploadResult,
   AppLogExportResult,
   AppLogPage,
   CodebaseSettingsInput,
@@ -364,6 +366,12 @@ export const apiConfigApi = {
     ipcRenderer.invoke("permissions:list-tool-readonly-actions"),
   listApiConfigs: (): Promise<ApiConfigRecord[]> =>
     ipcRenderer.invoke("api-configs:list"),
+  uploadChatVideo: (
+    input: ChatVideoUploadInput,
+  ): Promise<ChatVideoUploadResult> =>
+    ipcRenderer.invoke("api-configs:upload-video", input),
+  cancelChatVideoUpload: (uploadId: string): Promise<boolean> =>
+    ipcRenderer.invoke("api-configs:cancel-video-upload", uploadId),
   listOAuthProviders: (): Promise<OAuthProviderInfo[]> =>
     ipcRenderer.invoke("api-configs:oauth-providers"),
   startOAuthLogin: (

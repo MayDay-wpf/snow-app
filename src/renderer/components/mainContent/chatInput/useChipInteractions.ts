@@ -5,9 +5,18 @@ import {
   type ChipDetailsState,
   type ConversationPreviewState,
   type ImagePreviewState,
+  type VideoKeyframesPreviewState,
+  type VideoKeyframesViewerState,
   type WebChipMenuState,
 } from "./InputOverlayLayer";
-import { base64ToUtf8, type ChangeTag, type CommitTag } from "./fileTagUtils";
+import {
+  base64ToUtf8,
+  decodeVideoKeyframesData,
+  formatVideoKeyframesLabel,
+  type ChangeTag,
+  type CommitTag,
+  type RawVideoKeyframesData,
+} from "./fileTagUtils";
 import {
   useTextSnippetOverlay,
   type TextSnippetOverlayApi,
@@ -29,6 +38,11 @@ const CONVERSATION_PREVIEW_CACHE_TTL_MS = 30_000;
 const CONVERSATION_PREVIEW_HOVER_DELAY_MS = 120;
 /** 预览浮层宽度（与 styles.css 的 .conversation-chip-preview width 一致），用于水平定位钳制。 */
 const CONVERSATION_PREVIEW_WIDTH = 460;
+/** 关键帧缩略图预览：单列宽度、列间距与外框水平内边距/边框（与 styles.css 一致）。 */
+const KEYFRAMES_PREVIEW_COLUMN_WIDTH = 108;
+const KEYFRAMES_PREVIEW_COLUMN_GAP = 6;
+const KEYFRAMES_PREVIEW_CHROME_WIDTH = 18;
+const KEYFRAMES_PREVIEW_MAX_COLUMNS = 4;
 
 /** 读取会话 chip 的 conversationId；非会话 chip 或数据非法返回 null。 */
 const readConversationChipId = (chip: HTMLElement): string | null => {
@@ -51,11 +65,17 @@ const readConversationChipId = (chip: HTMLElement): string | null => {
 type UseChipInteractionsOptions = {
   textareaRef: RefObject<HTMLDivElement | null>;
   syncContent: () => void;
+  onChipRemove?: (chip: HTMLElement) => void;
 };
 
 export type ChipInteractionsResult = {
   imagePreview: ImagePreviewState | null;
   setImagePreview: Dispatch<SetStateAction<ImagePreviewState | null>>;
+  videoKeyframesPreview: VideoKeyframesPreviewState | null;
+  videoKeyframesViewer: VideoKeyframesViewerState | null;
+  setVideoKeyframesViewer: Dispatch<
+    SetStateAction<VideoKeyframesViewerState | null>
+  >;
   imageLightbox: string | null;
   setImageLightbox: Dispatch<SetStateAction<string | null>>;
   /** 片段 chip 的悬停预览与点击编辑（与提问卡片等复用同一 hook 与浮层）。 */
@@ -66,6 +86,11 @@ export type ChipInteractionsResult = {
   conversationPreview: ConversationPreviewState | null;
   showImagePreview: (event: React.MouseEvent<HTMLDivElement>) => void;
   scheduleHideImagePreview: () => void;
+  showVideoKeyframesPreview: (event: React.MouseEvent<HTMLDivElement>) => void;
+  scheduleHideVideoKeyframesPreview: () => void;
+  handleVideoKeyframesChipClick: (
+    event: React.MouseEvent<HTMLDivElement>,
+  ) => void;
   handleImageChipClick: (event: React.MouseEvent<HTMLDivElement>) => void;
   showChipDetails: (event: React.MouseEvent<HTMLDivElement>) => void;
   scheduleHideChipDetails: () => void;
@@ -81,6 +106,7 @@ export type ChipInteractionsResult = {
 export const useChipInteractions = ({
   textareaRef,
   syncContent,
+  onChipRemove,
 }: UseChipInteractionsOptions): ChipInteractionsResult => {
   const { t } = useI18n();
   const [imagePreview, setImagePreview] = useState<ImagePreviewState | null>(
@@ -89,6 +115,13 @@ export const useChipInteractions = ({
   const imagePreviewTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,
   );
+  const [videoKeyframesPreview, setVideoKeyframesPreview] =
+    useState<VideoKeyframesPreviewState | null>(null);
+  const videoKeyframesPreviewTimerRef = useRef<ReturnType<
+    typeof setTimeout
+  > | null>(null);
+  const [videoKeyframesViewer, setVideoKeyframesViewer] =
+    useState<VideoKeyframesViewerState | null>(null);
   const [imageLightbox, setImageLightbox] = useState<string | null>(null);
   // 片段 chip 的悬停预览与点击编辑走共用 hook（提问卡片复用同一套）。
   const textSnippetOverlay = useTextSnippetOverlay({
@@ -173,6 +206,110 @@ export const useChipInteractions = ({
       setImagePreview(null);
     }, 200);
   }, []);
+
+  const showVideoKeyframesPreview = useCallback(
+    (event: React.MouseEvent<HTMLDivElement>) => {
+      const target = event.target as HTMLElement;
+      const chip = target.closest(
+        "[data-video-keyframes-tag='true']",
+      ) as HTMLElement | null;
+      const clear = (): void => {
+        if (videoKeyframesPreviewTimerRef.current) {
+          clearTimeout(videoKeyframesPreviewTimerRef.current);
+          videoKeyframesPreviewTimerRef.current = null;
+        }
+        setVideoKeyframesPreview(null);
+      };
+      if (!chip) {
+        clear();
+        return;
+      }
+      const raw = chip.dataset.videoKeyframesData;
+      if (!raw) {
+        clear();
+        return;
+      }
+      try {
+        const tag = decodeVideoKeyframesData(
+          JSON.parse(raw) as RawVideoKeyframesData,
+        );
+        if (!tag) {
+          clear();
+          return;
+        }
+        if (videoKeyframesPreviewTimerRef.current) {
+          clearTimeout(videoKeyframesPreviewTimerRef.current);
+          videoKeyframesPreviewTimerRef.current = null;
+        }
+        const rect = chip.getBoundingClientRect();
+        const columns = Math.min(
+          tag.frames.length,
+          KEYFRAMES_PREVIEW_MAX_COLUMNS,
+        );
+        const previewWidth =
+          columns * KEYFRAMES_PREVIEW_COLUMN_WIDTH +
+          (columns - 1) * KEYFRAMES_PREVIEW_COLUMN_GAP +
+          KEYFRAMES_PREVIEW_CHROME_WIDTH;
+        const halfW = previewWidth / 2;
+        const clampedX = Math.max(
+          halfW + 4,
+          Math.min(rect.left + rect.width / 2, window.innerWidth - halfW - 4),
+        );
+        setVideoKeyframesPreview({
+          title: formatVideoKeyframesLabel(tag),
+          frames: tag.frames,
+          x: clampedX,
+          y: rect.top,
+        });
+      } catch {
+        clear();
+      }
+    },
+    [],
+  );
+
+  const scheduleHideVideoKeyframesPreview = useCallback(() => {
+    videoKeyframesPreviewTimerRef.current = setTimeout(() => {
+      setVideoKeyframesPreview(null);
+    }, 200);
+  }, []);
+
+  // 点击关键帧 chip 打开大图查看器（首帧起），悬停缩略图同时收起
+  const handleVideoKeyframesChipClick = useCallback(
+    (event: React.MouseEvent<HTMLDivElement>) => {
+      const target = event.target as HTMLElement;
+      if (target.closest("[data-chip-remove='true']")) {
+        return;
+      }
+      const chip = target.closest(
+        "[data-video-keyframes-tag='true']",
+      ) as HTMLElement | null;
+      if (!chip || !textareaRef.current?.contains(chip)) {
+        return;
+      }
+      const raw = chip.dataset.videoKeyframesData;
+      if (!raw) {
+        return;
+      }
+      try {
+        const tag = decodeVideoKeyframesData(
+          JSON.parse(raw) as RawVideoKeyframesData,
+        );
+        if (!tag || tag.frames.length === 0) {
+          return;
+        }
+        if (videoKeyframesPreviewTimerRef.current) {
+          clearTimeout(videoKeyframesPreviewTimerRef.current);
+          videoKeyframesPreviewTimerRef.current = null;
+        }
+        setVideoKeyframesPreview(null);
+        setVideoKeyframesViewer({ frames: tag.frames, index: 0 });
+      } catch {
+        // Ignore malformed chip data
+      }
+    },
+    [textareaRef],
+  );
 
   // 预览浮窗不接收指针（避免盖住上方各行 chip），点击 chip 本身打开大图
   const handleImageChipClick = useCallback(
@@ -603,13 +740,14 @@ export const useChipInteractions = ({
         chip === conversationPreviewChipRef.current ||
         (removedConversationId !== null &&
           conversationPreviewShownIdRef.current === removedConversationId);
+      onChipRemove?.(chip);
       chip.remove();
       syncContent();
       if (previewBelongsToChip) {
         hideConversationPreview();
       }
     },
-    [hideConversationPreview, syncContent, textareaRef],
+    [hideConversationPreview, onChipRemove, syncContent, textareaRef],
   );
 
   const scheduleHideConversationPreview = useCallback(() => {
@@ -778,6 +916,9 @@ export const useChipInteractions = ({
   return {
     imagePreview,
     setImagePreview,
+    videoKeyframesPreview,
+    videoKeyframesViewer,
+    setVideoKeyframesViewer,
     imageLightbox,
     setImageLightbox,
     textSnippetOverlay,
@@ -787,6 +928,9 @@ export const useChipInteractions = ({
     conversationPreview,
     showImagePreview,
     scheduleHideImagePreview,
+    showVideoKeyframesPreview,
+    scheduleHideVideoKeyframesPreview,
+    handleVideoKeyframesChipClick,
     handleImageChipClick,
     showChipDetails,
     scheduleHideChipDetails,

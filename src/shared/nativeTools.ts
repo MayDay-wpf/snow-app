@@ -8,6 +8,12 @@ export const SUPPORTED_VIDEO_EXTENSIONS = [
   ".m4v",
   ".avi",
   ".mkv",
+  ".mpg",
+  ".mpeg",
+  ".flv",
+  ".wmv",
+  ".3gp",
+  ".3gpp",
 ] as const;
 
 export const SUPPORTED_AUDIO_EXTENSIONS = [
@@ -31,10 +37,7 @@ export type NativeToolKind =
   | "unknown";
 
 export type NativeToolStatus =
-  | "in_progress"
-  | "completed"
-  | "failed"
-  | "incomplete";
+  "in_progress" | "completed" | "failed" | "incomplete";
 
 export type NativeToolProvider = "responses" | "gemini" | "anthropic";
 
@@ -193,24 +196,36 @@ export const createDefaultResponsesNativeToolsConfig =
     applyPatch: false,
   });
 
-export const parseWebSearchMode = (value: unknown): WebSearchMode | undefined => {
+export const parseWebSearchMode = (
+  value: unknown,
+): WebSearchMode | undefined => {
   if (value === true) return "live";
   if (value === false) return "off";
   if (typeof value !== "string") return undefined;
   const normalized = value.trim().toLowerCase();
-  if (normalized === "off" || normalized === "false" || normalized === "disabled") {
+  if (
+    normalized === "off" ||
+    normalized === "false" ||
+    normalized === "disabled"
+  ) {
     return "off";
   }
   if (normalized === "cached") {
     return "cached";
   }
-  if (normalized === "live" || normalized === "true" || normalized === "enabled") {
+  if (
+    normalized === "live" ||
+    normalized === "true" ||
+    normalized === "enabled"
+  ) {
     return "live";
   }
   return undefined;
 };
 
-const parseSnowcfg = (configJson: string | null | undefined): Record<string, unknown> | null => {
+const parseSnowcfg = (
+  configJson: string | null | undefined,
+): Record<string, unknown> | null => {
   if (!configJson || !configJson.trim()) {
     return null;
   }
@@ -236,7 +251,9 @@ export const parseResponsesNativeToolsConfig = (
     result.webSearch = webSearch;
   }
   if (typeof (raw.imageGeneration ?? raw.image_generation) === "boolean") {
-    result.imageGeneration = Boolean(raw.imageGeneration ?? raw.image_generation);
+    result.imageGeneration = Boolean(
+      raw.imageGeneration ?? raw.image_generation,
+    );
   }
   if (typeof (raw.videoRead ?? raw.video_read) === "boolean") {
     result.videoRead = Boolean(raw.videoRead ?? raw.video_read);
@@ -330,9 +347,15 @@ const normalizeSource = (value: unknown): NativeToolSource | null => {
   if (!url) return null;
   return {
     url,
-    ...(asOptionalString(value.title) ? { title: asOptionalString(value.title) } : {}),
-    ...(asOptionalString(value.domain) ? { domain: asOptionalString(value.domain) } : {}),
-    ...(asOptionalString(value.snippet) ? { snippet: asOptionalString(value.snippet) } : {}),
+    ...(asOptionalString(value.title)
+      ? { title: asOptionalString(value.title) }
+      : {}),
+    ...(asOptionalString(value.domain)
+      ? { domain: asOptionalString(value.domain) }
+      : {}),
+    ...(asOptionalString(value.snippet)
+      ? { snippet: asOptionalString(value.snippet) }
+      : {}),
   };
 };
 
@@ -342,17 +365,34 @@ const normalizeOutputItem = (value: unknown): NativeToolOutputItem | null => {
   if (!VALID_OUTPUT_TYPES.has(itemType)) return null;
   return {
     type: itemType,
-    ...(asOptionalString(value.text) ? { text: asOptionalString(value.text) } : {}),
-    ...(asOptionalString(value.url) ? { url: asOptionalString(value.url) } : {}),
-    ...(asOptionalString(value.mimeType) ? { mimeType: asOptionalString(value.mimeType) } : {}),
-    ...(asOptionalString(value.fileId) ? { fileId: asOptionalString(value.fileId) } : {}),
-    ...(asOptionalString(value.filename) ? { filename: asOptionalString(value.filename) } : {}),
-    ...(asOptionalString(value.dataUrl) ? { dataUrl: asOptionalString(value.dataUrl) } : {}),
-    ...(asOptionalString(value.path) ? { path: asOptionalString(value.path) } : {}),
+    ...(asOptionalString(value.text)
+      ? { text: asOptionalString(value.text) }
+      : {}),
+    ...(asOptionalString(value.url)
+      ? { url: asOptionalString(value.url) }
+      : {}),
+    ...(asOptionalString(value.mimeType)
+      ? { mimeType: asOptionalString(value.mimeType) }
+      : {}),
+    ...(asOptionalString(value.fileId)
+      ? { fileId: asOptionalString(value.fileId) }
+      : {}),
+    ...(asOptionalString(value.filename)
+      ? { filename: asOptionalString(value.filename) }
+      : {}),
+    ...(asOptionalString(value.dataUrl)
+      ? { dataUrl: asOptionalString(value.dataUrl) }
+      : {}),
+    ...(asOptionalString(value.path)
+      ? { path: asOptionalString(value.path) }
+      : {}),
   };
 };
 
-const normalizeCitation = (value: unknown, fallbackIndex: number): NativeToolCitation | null => {
+const normalizeCitation = (
+  value: unknown,
+  fallbackIndex: number,
+): NativeToolCitation | null => {
   if (!isRecord(value)) return null;
   const kind = value.kind as NativeToolCitationKind;
   if (!VALID_CITATION_KINDS.has(kind)) return null;
@@ -362,18 +402,32 @@ const normalizeCitation = (value: unknown, fallbackIndex: number): NativeToolCit
   return {
     id,
     kind,
-    ...(asOptionalString(value.url) ? { url: asOptionalString(value.url) } : {}),
-    ...(asOptionalString(value.title) ? { title: asOptionalString(value.title) } : {}),
-    ...(asOptionalString(value.domain) ? { domain: asOptionalString(value.domain) } : {}),
-    ...(asOptionalString(value.fileId) ? { fileId: asOptionalString(value.fileId) } : {}),
-    ...(asOptionalString(value.filename) ? { filename: asOptionalString(value.filename) } : {}),
+    ...(asOptionalString(value.url)
+      ? { url: asOptionalString(value.url) }
+      : {}),
+    ...(asOptionalString(value.title)
+      ? { title: asOptionalString(value.title) }
+      : {}),
+    ...(asOptionalString(value.domain)
+      ? { domain: asOptionalString(value.domain) }
+      : {}),
+    ...(asOptionalString(value.fileId)
+      ? { fileId: asOptionalString(value.fileId) }
+      : {}),
+    ...(asOptionalString(value.filename)
+      ? { filename: asOptionalString(value.filename) }
+      : {}),
     ...(asOptionalString(value.containerId)
       ? { containerId: asOptionalString(value.containerId) }
       : {}),
     ...(startIndex !== undefined ? { startIndex } : {}),
     ...(endIndex !== undefined ? { endIndex } : {}),
-    ...(asOptionalString(value.quote) ? { quote: asOptionalString(value.quote) } : {}),
-    ...(asOptionalString(value.text) ? { text: asOptionalString(value.text) } : {}),
+    ...(asOptionalString(value.quote)
+      ? { quote: asOptionalString(value.quote) }
+      : {}),
+    ...(asOptionalString(value.text)
+      ? { text: asOptionalString(value.text) }
+      : {}),
   };
 };
 
@@ -393,7 +447,9 @@ const normalizeActivity = (value: unknown): NativeToolActivity | null => {
   const rawType = asOptionalString(value.rawType) ?? kind;
 
   const queries = Array.isArray(value.queries)
-    ? value.queries.filter((q): q is string => typeof q === "string" && q.length > 0)
+    ? value.queries.filter(
+        (q): q is string => typeof q === "string" && q.length > 0,
+      )
     : undefined;
   const sources = Array.isArray(value.sources)
     ? value.sources
@@ -425,13 +481,23 @@ const normalizeActivity = (value: unknown): NativeToolActivity | null => {
     provider,
     status,
     ...(outputIndex !== undefined ? { outputIndex } : {}),
-    ...(asOptionalString(value.action) ? { action: asOptionalString(value.action) } : {}),
-    ...(asOptionalString(value.query) ? { query: asOptionalString(value.query) } : {}),
+    ...(asOptionalString(value.action)
+      ? { action: asOptionalString(value.action) }
+      : {}),
+    ...(asOptionalString(value.query)
+      ? { query: asOptionalString(value.query) }
+      : {}),
     ...(queries && queries.length > 0 ? { queries } : {}),
-    ...(asOptionalString(value.targetUrl) ? { targetUrl: asOptionalString(value.targetUrl) } : {}),
-    ...(asOptionalString(value.pattern) ? { pattern: asOptionalString(value.pattern) } : {}),
+    ...(asOptionalString(value.targetUrl)
+      ? { targetUrl: asOptionalString(value.targetUrl) }
+      : {}),
+    ...(asOptionalString(value.pattern)
+      ? { pattern: asOptionalString(value.pattern) }
+      : {}),
     ...(sources && sources.length > 0 ? { sources } : {}),
-    ...(asOptionalString(value.code) ? { code: asOptionalString(value.code) } : {}),
+    ...(asOptionalString(value.code)
+      ? { code: asOptionalString(value.code) }
+      : {}),
     ...(asOptionalString(value.containerId)
       ? { containerId: asOptionalString(value.containerId) }
       : {}),
@@ -439,13 +505,19 @@ const normalizeActivity = (value: unknown): NativeToolActivity | null => {
     ...(asOptionalString(value.serverLabel)
       ? { serverLabel: asOptionalString(value.serverLabel) }
       : {}),
-    ...(asOptionalString(value.toolName) ? { toolName: asOptionalString(value.toolName) } : {}),
+    ...(asOptionalString(value.toolName)
+      ? { toolName: asOptionalString(value.toolName) }
+      : {}),
     ...(asOptionalString(value.argumentsJson)
       ? { argumentsJson: asOptionalString(value.argumentsJson) }
       : {}),
     ...(tools && tools.length > 0 ? { tools } : {}),
-    ...(asOptionalString(value.error) ? { error: asOptionalString(value.error) } : {}),
-    ...(asOptionalString(value.prompt) ? { prompt: asOptionalString(value.prompt) } : {}),
+    ...(asOptionalString(value.error)
+      ? { error: asOptionalString(value.error) }
+      : {}),
+    ...(asOptionalString(value.prompt)
+      ? { prompt: asOptionalString(value.prompt) }
+      : {}),
     ...(isRecord(value.rawItem) ? { rawItem: value.rawItem } : {}),
   };
 };
@@ -487,7 +559,9 @@ const mergeNativeToolActivity = (
     if (!incoming.sources || incoming.sources.length === 0) {
       return existing.sources;
     }
-    const base = existing.sources ? existing.sources.map((s) => ({ ...s })) : [];
+    const base = existing.sources
+      ? existing.sources.map((s) => ({ ...s }))
+      : [];
     for (const src of incoming.sources) {
       const prev = base.find((s) => s.url === src.url);
       if (prev) {
@@ -502,8 +576,7 @@ const mergeNativeToolActivity = (
   })();
 
   const kind = incoming.kind;
-  const query =
-    incoming.query ?? existing.query ?? mergedQueries?.[0];
+  const query = incoming.query ?? existing.query ?? mergedQueries?.[0];
 
   return {
     id: existing.id,
@@ -516,22 +589,22 @@ const mergeNativeToolActivity = (
       : existing.outputIndex !== undefined
         ? { outputIndex: existing.outputIndex }
         : {}),
-    ...(incoming.action ?? existing.action
+    ...((incoming.action ?? existing.action)
       ? { action: incoming.action ?? existing.action }
       : {}),
     ...(query ? { query } : {}),
     ...(mergedQueries ? { queries: mergedQueries } : {}),
-    ...(incoming.targetUrl ?? existing.targetUrl
+    ...((incoming.targetUrl ?? existing.targetUrl)
       ? { targetUrl: incoming.targetUrl ?? existing.targetUrl }
       : {}),
-    ...(incoming.pattern ?? existing.pattern
+    ...((incoming.pattern ?? existing.pattern)
       ? { pattern: incoming.pattern ?? existing.pattern }
       : {}),
     ...(mergedSources ? { sources: mergedSources } : {}),
-    ...(incoming.code ?? existing.code
+    ...((incoming.code ?? existing.code)
       ? { code: incoming.code ?? existing.code }
       : {}),
-    ...(incoming.containerId ?? existing.containerId
+    ...((incoming.containerId ?? existing.containerId)
       ? { containerId: incoming.containerId ?? existing.containerId }
       : {}),
     ...(incoming.outputs && incoming.outputs.length > 0
@@ -539,13 +612,13 @@ const mergeNativeToolActivity = (
       : existing.outputs && existing.outputs.length > 0
         ? { outputs: existing.outputs }
         : {}),
-    ...(incoming.serverLabel ?? existing.serverLabel
+    ...((incoming.serverLabel ?? existing.serverLabel)
       ? { serverLabel: incoming.serverLabel ?? existing.serverLabel }
       : {}),
-    ...(incoming.toolName ?? existing.toolName
+    ...((incoming.toolName ?? existing.toolName)
       ? { toolName: incoming.toolName ?? existing.toolName }
       : {}),
-    ...(incoming.argumentsJson ?? existing.argumentsJson
+    ...((incoming.argumentsJson ?? existing.argumentsJson)
       ? { argumentsJson: incoming.argumentsJson ?? existing.argumentsJson }
       : {}),
     ...(incoming.tools && incoming.tools.length > 0
@@ -553,10 +626,10 @@ const mergeNativeToolActivity = (
       : existing.tools && existing.tools.length > 0
         ? { tools: existing.tools }
         : {}),
-    ...(incoming.error ?? existing.error
+    ...((incoming.error ?? existing.error)
       ? { error: incoming.error ?? existing.error }
       : {}),
-    ...(incoming.prompt ?? existing.prompt
+    ...((incoming.prompt ?? existing.prompt)
       ? { prompt: incoming.prompt ?? existing.prompt }
       : {}),
     ...(kind === "unknown" && (incoming.rawItem ?? existing.rawItem)
@@ -682,7 +755,10 @@ export const parseNativeToolSnapshotFromContentBlocksJson = (
     const activityIndexById = new Map<string, number>();
     const citations: NativeToolCitation[] = [];
     for (const block of parsed) {
-      if (!isRecord(block) || block.type !== SNOW_NATIVE_TOOL_SNAPSHOT_BLOCK_TYPE) {
+      if (
+        !isRecord(block) ||
+        block.type !== SNOW_NATIVE_TOOL_SNAPSHOT_BLOCK_TYPE
+      ) {
         continue;
       }
       const snapshot = normalizeSnapshotObject(block, options);
@@ -709,7 +785,8 @@ export const hasNativeToolSnapshotPayload = (input: {
   contentBlocksJson?: string | null;
 }): boolean =>
   parseNativeToolEventsSnapshot(input.nativeToolEventsJson) !== null ||
-  parseNativeToolSnapshotFromContentBlocksJson(input.contentBlocksJson) !== null;
+  parseNativeToolSnapshotFromContentBlocksJson(input.contentBlocksJson) !==
+    null;
 
 const extractExtension = (pathOrName: string): string => {
   const trimmed = pathOrName.trim();
@@ -745,6 +822,12 @@ const MEDIA_MIME_BY_EXT: Record<string, string> = {
   ".m4v": "video/x-m4v",
   ".avi": "video/x-msvideo",
   ".mkv": "video/x-matroska",
+  ".mpg": "video/mpeg",
+  ".mpeg": "video/mpeg",
+  ".flv": "video/x-flv",
+  ".wmv": "video/wmv",
+  ".3gp": "video/3gpp",
+  ".3gpp": "video/3gpp",
   ".mp3": "audio/mpeg",
   ".wav": "audio/wav",
   ".m4a": "audio/mp4",

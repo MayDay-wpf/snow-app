@@ -29,6 +29,7 @@ import {
   scheduleReplyPrediction,
 } from "../../chatInput/replyPredictionStore";
 import {
+  expandVideoKeyframesTags,
   parseContentSegments,
   summarizeContentAsPlainText,
 } from "../../chatInput/fileTagUtils";
@@ -281,7 +282,8 @@ export const useAgentLoop = (params: UseAgentLoopParams) => {
       }
       // 手动编排提交：消息正文已是「折叠标签 + 备注」，编排图在首轮直接落库为
       // workflow-workflow-generate 调用（见 runAgentLoop 的 manualToolArgsJson）。
-      const userMessageContent = trimmed;
+      // 视频关键帧 chip 发送时展开为 caption + 多张图片标签，模型端格式不变。
+      const userMessageContent = expandVideoKeyframesTags(trimmed);
       const messageOrigin = internalSubAgentInput
         ? "internal"
         : (capturedOptions.origin ?? "unknown");
@@ -530,7 +532,8 @@ export const useAgentLoop = (params: UseAgentLoopParams) => {
         const nowIso = new Date().toISOString();
         // chip 标签（如自定义指令 @@command:...@@）折叠为可读纯文本，
         // 占位记录不把编码串显示到侧边栏。
-        const titleSource = summarizeContentAsPlainText(trimmed) || trimmed;
+        const titleSource =
+          summarizeContentAsPlainText(userMessageContent) || userMessageContent;
         const preview =
           titleSource.length > 50
             ? `${titleSource.slice(0, 50)}...`
@@ -2170,7 +2173,7 @@ export const useAgentLoop = (params: UseAgentLoopParams) => {
         };
         try {
           const hookContext = JSON.stringify({
-            message: trimmed,
+            message: userMessageContent,
             cwd: sessionDirPath ?? "",
             sessionId: isPendingSessionKey(sessionKey) ? undefined : sessionKey,
           });

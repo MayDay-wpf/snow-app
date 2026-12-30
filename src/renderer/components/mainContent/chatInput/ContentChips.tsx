@@ -71,6 +71,24 @@ export const ContentChips = ({
           );
         }
 
+        if (segment.type === "video-keyframes") {
+          return (
+            <span
+              key={index}
+              className="user-message-file-chip video-keyframes-chip"
+              title={segment.tag.caption || undefined}
+            >
+              {getFileTypeIcon(segment.tag.name, false, false, {
+                size: 12,
+                className: "user-message-file-chip-icon",
+              })}
+              <span className="user-message-file-chip-name">
+                {getChipDisplayLabel(segment)}
+              </span>
+            </span>
+          );
+        }
+
         if (segment.type === "media") {
           const mediaLabel =
             segment.tag.kind === "audio"

@@ -2835,6 +2835,16 @@ export const zhTW = {
   "settings.apiGoogleSearch": "谷歌搜尋聯網",
   "settings.apiGoogleSearchHint":
     "開啟後 Gemini 請求（文字 / 視覺圖片模型）注入 Google Search 工具（Gemini 原生 grounding），即時獲取聯網資訊。",
+  "settings.apiVideoUploadSection": "影片上傳",
+  "settings.apiSupportsVideo": "支援影片",
+  "settings.apiSupportsVideoHint":
+    "開啟後輸入框貼上、拖曳或選擇的影片會先上傳到指定介面，再在對話中以 video_url 檔案引用傳送（相容 KIMI /files 協議，Chat Completions 生效）。",
+  "settings.apiVideoUploadUrl": "影片上傳位址",
+  "settings.apiVideoUploadUrlHint":
+    "完整的 POST 上傳介面位址（multipart 欄位 file 與 purpose=video，使用目前設定檔 API Key 驗證，回傳 id 後按 ms://<id> 引用）。範例：https://api.moonshot.cn/v1/files",
+  "settings.apiVideoUploadUrlRequired": "開啟影片支援後請填寫影片上傳位址。",
+  "settings.apiVideoUploadUrlInvalid":
+    "影片上傳位址必須是有效的 http:// 或 https:// 位址。",
   "settings.apiAdvancedModel": "進階模型",
   "settings.apiBasicModel": "基礎模型",
   "settings.apiOneMContext": "1M 上下文",

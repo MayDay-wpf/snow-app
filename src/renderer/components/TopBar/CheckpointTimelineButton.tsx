@@ -124,6 +124,7 @@ const CHIP_TAG_MARKERS = [
   "@@skill:",
   "@@plugin:",
   "@@workflow:",
+  "@@video-keyframes:",
 ];
 
 /** 预览里每个 chip 的固定开销（图标、内边距、间距）折算的字符数。 */

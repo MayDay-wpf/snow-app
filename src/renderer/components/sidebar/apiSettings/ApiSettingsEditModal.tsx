@@ -17,6 +17,7 @@ import {
   writeProxyBinding,
 } from "../proxyBrowserSettings/proxyBindings";
 import type { ApiConfigFormData } from "./types";
+import { validateVideoUploadConfig } from "../../../../shared/videoUpload";
 
 /** 后端 profile_name 唯一约束冲突的错误特征（本地列表过期时兜底识别）。 */
 const DUPLICATE_PROFILE_NAME_ERROR =
@@ -130,6 +131,27 @@ export function ApiSettingsEditModal({
           : t("settings.apiParamOverrideInvalidJson", {
               defaultValue: "Advanced overrides must be a valid JSON object.",
             }),
+      );
+      return;
+    }
+
+    const videoUploadIssue = validateVideoUploadConfig({
+      supportsVideo: editForm.supportsVideo,
+      videoUploadUrl: editForm.videoUploadUrl,
+    });
+    if (videoUploadIssue) {
+      setError(
+        t(
+          videoUploadIssue === "required"
+            ? "settings.apiVideoUploadUrlRequired"
+            : "settings.apiVideoUploadUrlInvalid",
+          {
+            defaultValue:
+              videoUploadIssue === "required"
+                ? "请填写视频上传地址。"
+                : "视频上传地址必须是有效的 http:// 或 https:// 地址。",
+          },
+        ),
       );
       return;
     }

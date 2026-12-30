@@ -21,6 +21,7 @@ type ChatInputActionButtonsProps = Pick<
 > & {
   /** 会话视图 key：匹配 ESC 二次确认提示的归属。 */
   sessionKey: string;
+  isVideoUploading?: boolean;
 };
 
 const SEND_KEY_MODES: SendKeyMode[] = ["enter", "ctrlEnter"];
@@ -34,6 +35,7 @@ export const ChatInputActionButtons = ({
   runtimeApiConfig,
   handleAbort,
   handleSend,
+  isVideoUploading = false,
   sendKeyMode,
   setSendKeyMode,
 }: ChatInputActionButtonsProps): React.JSX.Element => {
@@ -42,8 +44,9 @@ export const ChatInputActionButtons = ({
   const { behavior } = useBusySendBehavior();
   const modifier = navigator.userAgent.includes("Mac") ? "Cmd" : "Ctrl";
   const sendLabel = t("common.send", { defaultValue: "Send" });
-  const sendTitle =
-    isStreaming || isAborting
+  const sendTitle = isVideoUploading
+    ? t("chatInput.media.waitVideoUploadBeforeSend")
+    : isStreaming || isAborting
       ? t("chatInput.busySendHint", {
           values: {
             behavior: t(
@@ -96,7 +99,10 @@ export const ChatInputActionButtons = ({
   }, [isSendKeyMenuOpen]);
 
   const sendDisabled =
-    !value.trim() || apiConfigs.length === 0 || !runtimeApiConfig;
+    !value.trim() ||
+    apiConfigs.length === 0 ||
+    !runtimeApiConfig ||
+    isVideoUploading;
 
   const sendKeyModeLabel = (mode: SendKeyMode): string =>
     mode === "enter"

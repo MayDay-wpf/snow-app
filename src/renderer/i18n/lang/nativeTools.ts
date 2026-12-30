@@ -65,9 +65,20 @@ export const nativeToolTranslations: Record<Locale, Record<string, string>> = {
       "Sampling timestamped keyframes for large video...",
     "chatInput.media.keyframesExtracted":
       "Converted video into {{count}} timestamped keyframe(s).",
+    "chatInput.media.keyframesChipLabel": "{{name}} · {{count}} frames",
+    "chatInput.media.keyframesViewerPrev": "Previous frame",
+    "chatInput.media.keyframesViewerNext": "Next frame",
+    "chatInput.media.keyframesViewerClose": "Close",
     "chatInput.media.useKeyframes": "Use keyframes (universal)",
     "chatInput.media.keyframeFailed":
       "Unable to sample keyframes from this video.",
+    "chatInput.media.uploadingVideo": "Uploading video to server...",
+    "chatInput.media.videoUploadFailed": "Video upload failed",
+    "chatInput.media.queuedVideo": "Waiting to upload...",
+    "chatInput.media.cancelVideoUpload": "Cancel upload",
+    "chatInput.media.retryVideoUpload": "Retry upload",
+    "chatInput.media.waitVideoUploadBeforeSend":
+      "Wait for video uploads to finish before sending",
 
     "chat.incomplete.variant.nativeToolOnly":
       "Native tool activity completed before any text response was produced.",
@@ -135,7 +146,8 @@ export const nativeToolTranslations: Record<Locale, Record<string, string>> = {
     "mediaLibrary.loadMediaFailed": "Unable to load media file",
     "mediaLibrary.jumpToConversation": "Open conversation",
     "mediaLibrary.migrateLegacy": "Migrate legacy",
-    "mediaLibrary.migrateLegacyDone": "Migrated {{count}} legacy image(s) to disk",
+    "mediaLibrary.migrateLegacyDone":
+      "Migrated {{count}} legacy image(s) to disk",
     "mediaLibrary.migrateLegacyNone": "No legacy embedded images found",
   },
   "zh-CN": {
@@ -199,8 +211,18 @@ export const nativeToolTranslations: Record<Locale, Record<string, string>> = {
     "chatInput.media.extractingKeyframes": "正在为大视频提取带时间戳关键帧...",
     "chatInput.media.keyframesExtracted":
       "已将视频转为 {{count}} 张带时间戳关键帧。",
+    "chatInput.media.keyframesChipLabel": "{{name}} · {{count}} 帧",
+    "chatInput.media.keyframesViewerPrev": "上一帧",
+    "chatInput.media.keyframesViewerNext": "下一帧",
+    "chatInput.media.keyframesViewerClose": "关闭",
     "chatInput.media.useKeyframes": "转为关键帧（全模型通用）",
     "chatInput.media.keyframeFailed": "无法从该视频提取关键帧。",
+    "chatInput.media.uploadingVideo": "正在上传视频到服务器...",
+    "chatInput.media.videoUploadFailed": "视频上传失败",
+    "chatInput.media.queuedVideo": "等待上传...",
+    "chatInput.media.cancelVideoUpload": "取消上传",
+    "chatInput.media.retryVideoUpload": "重试上传",
+    "chatInput.media.waitVideoUploadBeforeSend": "视频上传完成后才能发送",
 
     "chat.incomplete.variant.nativeToolOnly":
       "原生工具已执行，但在生成正文前响应中断。",
@@ -329,11 +351,22 @@ export const nativeToolTranslations: Record<Locale, Record<string, string>> = {
     "chatInput.media.videoLabel": "影片",
     "chatInput.media.audioLabel": "音訊",
     "chatInput.media.tooLarge": "媒體檔案超過 20 MB 限制。",
-    "chatInput.media.extractingKeyframes": "正在為大影片擷取帶時間戳關鍵影格...",
+    "chatInput.media.extractingKeyframes":
+      "正在為大影片擷取帶時間戳關鍵影格...",
     "chatInput.media.keyframesExtracted":
       "已將影片轉為 {{count}} 張帶時間戳關鍵影格。",
+    "chatInput.media.keyframesChipLabel": "{{name}} · {{count}} 關鍵影格",
+    "chatInput.media.keyframesViewerPrev": "上一格",
+    "chatInput.media.keyframesViewerNext": "下一格",
+    "chatInput.media.keyframesViewerClose": "關閉",
     "chatInput.media.useKeyframes": "轉為關鍵影格（全模型通用）",
     "chatInput.media.keyframeFailed": "無法從此影片擷取關鍵影格。",
+    "chatInput.media.uploadingVideo": "正在上傳影片到伺服器...",
+    "chatInput.media.videoUploadFailed": "影片上傳失敗",
+    "chatInput.media.queuedVideo": "等待上傳...",
+    "chatInput.media.cancelVideoUpload": "取消上傳",
+    "chatInput.media.retryVideoUpload": "重試上傳",
+    "chatInput.media.waitVideoUploadBeforeSend": "影片上傳完成後才能傳送",
 
     "chat.incomplete.variant.nativeToolOnly":
       "原生工具已執行，但在產生正文前回應中斷。",

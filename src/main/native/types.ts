@@ -9,6 +9,10 @@ import type {
 } from "../../shared/backupSchedule";
 import type { MessageOrigin } from "../../preload/types/api";
 import type {
+  ChatVideoUploadInput,
+  ChatVideoUploadResult,
+} from "../../shared/videoUpload";
+import type {
   ProxyProbeInput,
   ProxyProbeResult,
 } from "../../preload/types/settings";
@@ -3128,6 +3132,10 @@ export type NativeBridge = ImageGenerationNativeApi & {
   pluginWsClose: (id: number, code: number, reason: string) => boolean;
   getOAuthQuota: (profileName: string) => Promise<OAuthQuotaSnapshot>;
   listApiConfigs: () => Promise<ApiConfigRecord[]>;
+  uploadChatVideo: (
+    input: ChatVideoUploadInput,
+  ) => Promise<ChatVideoUploadResult>;
+  cancelChatVideoUpload: (uploadId: string) => Promise<boolean>;
   /** 重试错误分类默认关键词（JSON 字符串，单一来源在 Rust api::retry）。 */
   getRetryDefaults: () => Promise<string>;
   upsertApiConfig: (config: ApiConfigInput) => Promise<void>;

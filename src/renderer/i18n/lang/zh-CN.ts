@@ -2834,6 +2834,16 @@ export const zhCN = {
   "settings.apiGoogleSearch": "谷歌搜索联网",
   "settings.apiGoogleSearchHint":
     "开启后 Gemini 请求（文本 / 视觉图片模型）注入 Google Search 工具（Gemini 原生 grounding），实时获取联网信息。",
+  "settings.apiVideoUploadSection": "视频上传",
+  "settings.apiSupportsVideo": "支持视频",
+  "settings.apiSupportsVideoHint":
+    "开启后输入框粘贴、拖拽或选择的视频会先上传到指定接口，再在对话中以 video_url 文件引用发送（兼容 KIMI /files 协议，Chat Completions 生效）。",
+  "settings.apiVideoUploadUrl": "视频上传地址",
+  "settings.apiVideoUploadUrlHint":
+    "完整的 POST 上传接口地址（multipart 字段 file 与 purpose=video，使用当前档案 API Key 鉴权，返回 id 后按 ms://<id> 引用）。示例：https://api.moonshot.cn/v1/files",
+  "settings.apiVideoUploadUrlRequired": "开启视频支持后请填写视频上传地址。",
+  "settings.apiVideoUploadUrlInvalid":
+    "视频上传地址必须是有效的 http:// 或 https:// 地址。",
   "settings.apiAdvancedModel": "高级模型",
   "settings.apiBasicModel": "基础模型",
   "settings.apiOneMContext": "1M 上下文",

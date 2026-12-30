@@ -1,5 +1,6 @@
 //! Chat Completions payload construction and endpoint resolution.
 
+use std::collections::HashMap;
 use std::path::Path;
 
 use napi::bindgen_prelude::*;
@@ -40,6 +41,7 @@ pub(super) fn build_chat_completions_payload(
     tools: Option<Value>,
     user_system_prompts: &[String],
     host_system_prompts: &[String],
+    remote_video_urls: &HashMap<String, String>,
 ) -> Result<Value> {
     let model = resolve_advanced_model(request.model.as_deref(), &api_config.advanced_model)?;
 
@@ -106,6 +108,8 @@ pub(super) fn build_chat_completions_payload(
                             database_path,
                             skip_image_parsing,
                             api_config.supports_vision,
+                            remote_video_urls,
+                            false,
                         )?,
                     }));
                 }
@@ -232,6 +236,8 @@ pub(super) fn build_chat_completions_payload(
             database_path,
             skip_image_parsing,
             api_config.supports_vision,
+            remote_video_urls,
+            role == "user",
         )?;
 
         let mut msg = json!({
@@ -337,14 +343,41 @@ fn build_chat_content(
     database_path: &Path,
     skip_image_parsing: bool,
     supports_vision: bool,
+    remote_video_urls: &HashMap<String, String>,
+    allow_remote_video: bool,
 ) -> Result<Value> {
     if skip_image_parsing {
         return Ok(Value::String(content.to_string()));
     }
+    let (remaining_content, video_urls) = crate::video_upload::strip_remote_video_tags(
+        content,
+        remote_video_urls,
+        allow_remote_video,
+    );
     let ParsedChatMessageContent { text, images, media } =
-        parse_chat_message_content(content, database_path)?;
+        parse_chat_message_content(&remaining_content, database_path)?;
     let (text, images) = guard_inline_images(text, images, supports_vision);
     let text = append_unsupported_media_fallback_text(text, &media, "unsupported provider: chat");
+    if !video_urls.is_empty() {
+        // KIMI 视觉模型要求 content 为数组，video_url 放在 text 前。
+        let mut parts = Vec::with_capacity(video_urls.len() + images.len() + 1);
+        parts.extend(video_urls.iter().map(|url| {
+            json!({
+                "type": "video_url",
+                "video_url": { "url": url },
+            })
+        }));
+        if !text.trim().is_empty() {
+            parts.push(json!({ "type": "text", "text": text }));
+        }
+        parts.extend(images.iter().map(|image| {
+            json!({
+                "type": "image_url",
+                "image_url": { "url": image.data_url },
+            })
+        }));
+        return Ok(Value::Array(parts));
+    }
     let text = if text.is_empty() {
         content.to_string()
     } else {

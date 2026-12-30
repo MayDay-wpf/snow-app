@@ -36,6 +36,7 @@ import {
   toApiConfigPayload,
   validateAdvancedOverrideJson,
 } from "./apiSettings/apiSettingsUtils";
+import { validateVideoUploadConfig } from "../../../shared/videoUpload";
 import { writeProxyBinding } from "./proxyBrowserSettings/proxyBindings";
 import {
   consumeApiSettingsTab,
@@ -186,6 +187,27 @@ export function ApiSettingsTreePanel({
           : t("settings.apiParamOverrideInvalidJson", {
               defaultValue: "Advanced overrides must be a valid JSON object.",
             }),
+      );
+      return;
+    }
+
+    const videoUploadIssue = validateVideoUploadConfig({
+      supportsVideo: addForm.supportsVideo,
+      videoUploadUrl: addForm.videoUploadUrl,
+    });
+    if (videoUploadIssue) {
+      setError(
+        t(
+          videoUploadIssue === "required"
+            ? "settings.apiVideoUploadUrlRequired"
+            : "settings.apiVideoUploadUrlInvalid",
+          {
+            defaultValue:
+              videoUploadIssue === "required"
+                ? "请填写视频上传地址。"
+                : "视频上传地址必须是有效的 http:// 或 https:// 地址。",
+          },
+        ),
       );
       return;
     }

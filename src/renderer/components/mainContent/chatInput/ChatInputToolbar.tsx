@@ -80,6 +80,7 @@ type ChatInputToolbarProps = ComponentProps<typeof ModelSelector> &
     onOpenWorkflowComposer?: () => void;
     sessionKey?: string;
     conversationId?: string | null;
+    isVideoUploading?: boolean;
   };
 
 export const ChatInputToolbar = ({
@@ -97,6 +98,7 @@ export const ChatInputToolbar = ({
   isCompacting,
   handleAbort,
   handleSend,
+  isVideoUploading = false,
   sendKeyMode,
   setSendKeyMode,
   ...modelSelectorProps
@@ -336,6 +338,7 @@ export const ChatInputToolbar = ({
           runtimeApiConfig={runtimeApiConfig}
           handleAbort={handleAbort}
           handleSend={handleSend}
+          isVideoUploading={isVideoUploading}
           sendKeyMode={sendKeyMode}
           setSendKeyMode={setSendKeyMode}
         />

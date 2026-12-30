@@ -1,6 +1,8 @@
 import {
   AlertCircle,
   GripHorizontal,
+  Info,
+  Loader2,
   Minimize2,
   Plug,
   Settings,
@@ -14,6 +16,8 @@ import {
   useRef,
   useState,
 } from "react";
+import { createPortal } from "react-dom";
+import { Tooltip } from "../../common/Tooltip";
 import { useI18n } from "../../../i18n";
 import { resolveModelParams } from "../../../../shared/modelParamOverrides";
 import type {
@@ -77,10 +81,15 @@ import { useChipInteractions } from "./useChipInteractions";
 import { useComposerResize } from "./useComposerResize";
 import { useContentEditableInteractions } from "./useContentEditableInteractions";
 import { useInputFileOperations } from "./useInputFileOperations";
-import { hasMediaContent, hasVideoMediaContent } from "./fileTagUtils";
+import {
+  hasAudioMediaContent,
+  hasMediaContent,
+  hasVideoMediaContent,
+} from "./fileTagUtils";
 import { registerPluginDraftHost } from "../../../plugins/pluginDraft";
 import { registerChatInputDraftSink } from "./chatInputDraftBridge";
 import { runtimeSnapshot } from "../../../plugins/runtimeSnapshot";
+import { isVideoUploadEnabled } from "../../../../shared/videoUpload";
 
 /** 终端监控日志预览保留的最大行数 */
 const MAX_MONITORED_LINES = 1000;
@@ -735,13 +744,26 @@ export const ChatInputView = ({
     [],
   );
 
+  const videoUploadTarget = useMemo(() => {
+    if (
+      requestMethod !== "chat" ||
+      !runtimeApiConfig ||
+      !isVideoUploadEnabled(runtimeApiConfig.configJson)
+    ) {
+      return null;
+    }
+    return { profileName: runtimeApiConfig.profileName };
+  }, [requestMethod, runtimeApiConfig]);
+
   const inputFileOperations = useInputFileOperations({
     textareaRef,
     handleChange,
+    videoUpload: videoUploadTarget,
   });
   const chipInteractions = useChipInteractions({
     textareaRef,
     syncContent: inputFileOperations.syncContent,
+    onChipRemove: inputFileOperations.cancelVideoUploadForChip,
   });
   const contentEditableInteractions = useContentEditableInteractions({
     textareaRef,
@@ -767,14 +789,33 @@ export const ChatInputView = ({
     clearMediaNotice,
     extractingVideoKeyframes,
     convertMediaToKeyframes,
+    isVideoUploading,
+    videoUploadTasks,
+    cancelVideoUploadAndRemove,
+    retryVideoUpload,
   } = inputFileOperations;
+  const primaryUploadTaskId = useMemo(() => {
+    const uploading = videoUploadTasks.find(
+      (task) => task.status === "uploading",
+    );
+    if (uploading) return uploading.uploadId;
+    const failed = videoUploadTasks.find((task) => task.status === "error");
+    return failed?.uploadId ?? videoUploadTasks[0]?.uploadId ?? null;
+  }, [videoUploadTasks]);
+  const guardedHandleSend = useCallback(
+    (deliveryMode?: "queue" | "steer") => {
+      if (isVideoUploading) return;
+      handleSend(deliveryMode);
+    },
+    [handleSend, isVideoUploading],
+  );
   const hasMediaAttachment = useMemo(() => hasMediaContent(value), [value]);
   const hasVideoAttachment = useMemo(
     () => hasVideoMediaContent(value),
     [value],
   );
   const showUnsupportedMediaHint =
-    hasMediaAttachment &&
+    (videoUploadTarget ? hasAudioMediaContent(value) : hasMediaAttachment) &&
     !isLoadingApiConfig &&
     Boolean(runtimeApiConfig) &&
     requestMethod !== "gemini" &&
@@ -846,6 +887,30 @@ export const ChatInputView = ({
         }
         return;
       }
+      if (
+        isVideoUploading &&
+        !isMentionOpen &&
+        !isCommandOpen &&
+        event.key === "Enter" &&
+        !event.nativeEvent.isComposing &&
+        event.nativeEvent.keyCode !== 229
+      ) {
+        const hasMod = event.ctrlKey || event.metaKey;
+        const isSendCombo =
+          !event.altKey &&
+          (sendKeyMode === "ctrlEnter"
+            ? hasMod && !event.shiftKey
+            : !hasMod && !event.shiftKey);
+        const busy = isStreaming || isAborting;
+        const isAlternateCombo =
+          !event.altKey &&
+          hasMod &&
+          (sendKeyMode === "ctrlEnter" ? event.shiftKey : !event.shiftKey);
+        if (isSendCombo || (busy && isAlternateCombo)) {
+          event.preventDefault();
+          return;
+        }
+      }
       handleInputKeyDown(event);
     },
     [
@@ -856,10 +921,17 @@ export const ChatInputView = ({
       isCommandOpen,
       consumePrediction,
       restoreContent,
+      isVideoUploading,
+      sendKeyMode,
+      isStreaming,
+      isAborting,
     ],
   );
   const {
     imagePreview,
+    videoKeyframesPreview,
+    videoKeyframesViewer,
+    setVideoKeyframesViewer,
     imageLightbox,
     setImageLightbox,
     textSnippetOverlay,
@@ -869,6 +941,9 @@ export const ChatInputView = ({
     conversationPreview,
     showImagePreview,
     scheduleHideImagePreview,
+    showVideoKeyframesPreview,
+    scheduleHideVideoKeyframesPreview,
+    handleVideoKeyframesChipClick,
     handleImageChipClick,
     showChipDetails,
     scheduleHideChipDetails,
@@ -935,6 +1010,7 @@ export const ChatInputView = ({
       }
       return;
     }
+    if (isVideoUploading) return;
 
     if (!isStreaming && !isAborting) {
       handleSend();
@@ -946,6 +1022,7 @@ export const ChatInputView = ({
     onSendPendingMessageNow?.(queuedIndex);
   }, [
     value,
+    isVideoUploading,
     isStreaming,
     isAborting,
     pendingMessages.length,
@@ -1085,14 +1162,22 @@ export const ChatInputView = ({
           showUnsupportedMediaHint ||
           showRelayVideoKeyframeHint) && (
           <div
-            className={`chat-input-media-hint${mediaError ? " is-error" : ""}`}
+            className={`chat-input-media-hint${mediaError ? " is-error" : mediaNotice ? " is-info" : ""}`}
             role="status"
           >
-            <AlertCircle
-              size={14}
-              className="chat-input-media-hint-icon"
-              aria-hidden="true"
-            />
+            {mediaNotice && !mediaError ? (
+              <Info
+                size={14}
+                className="chat-input-media-hint-icon"
+                aria-hidden="true"
+              />
+            ) : (
+              <AlertCircle
+                size={14}
+                className="chat-input-media-hint-icon"
+                aria-hidden="true"
+              />
+            )}
             <span className="chat-input-media-hint-text">
               {mediaError ??
                 mediaNotice ??
@@ -1242,22 +1327,30 @@ export const ChatInputView = ({
                 suppressContentEditableWarning
                 data-placeholder={replyPrediction ? "" : placeholder}
                 data-empty="true"
-                onInput={handleInput}
+                onInput={() => {
+                  handleInput();
+                  inputFileOperations.pruneRemovedVideoUploads();
+                }}
                 onKeyDown={handleInputKeyDownWithRollback}
                 onCopy={handleCopy}
-                onCut={handleCut}
+                onCut={(event) => {
+                  handleCut(event);
+                  inputFileOperations.pruneRemovedVideoUploads();
+                }}
                 onPaste={handlePaste}
                 onDrop={handleDrop}
                 onDragOver={handleDragOver}
                 onDragLeave={handleDragLeave}
                 onMouseMove={(event) => {
                   showImagePreview(event);
+                  showVideoKeyframesPreview(event);
                   textSnippetOverlay.showPreview(event);
                   showChipDetails(event);
                   showConversationPreview(event);
                 }}
                 onMouseLeave={() => {
                   scheduleHideImagePreview();
+                  scheduleHideVideoKeyframesPreview();
                   textSnippetOverlay.scheduleHidePreview();
                   scheduleHideChipDetails();
                   scheduleHideConversationPreview();
@@ -1270,6 +1363,7 @@ export const ChatInputView = ({
                 onClick={(event) => {
                   handleChipRemove(event);
                   handleImageChipClick(event);
+                  handleVideoKeyframesChipClick(event);
                   textSnippetOverlay.handleChipClick(event);
                   handleWebChipClick(event);
                 }}
@@ -1287,6 +1381,9 @@ export const ChatInputView = ({
             </div>
             <InputOverlayLayer
               imagePreview={imagePreview}
+              videoKeyframesPreview={videoKeyframesPreview}
+              videoKeyframesViewer={videoKeyframesViewer}
+              setVideoKeyframesViewer={setVideoKeyframesViewer}
               imageLightbox={imageLightbox}
               setImageLightbox={setImageLightbox}
               textSnippetOverlay={textSnippetOverlay}
@@ -1359,7 +1456,8 @@ export const ChatInputView = ({
               onCheckpointChange={onCheckpointChange}
               onRefreshCheckpoint={onRefreshCheckpoint}
               handleAbort={handleAbort}
-              handleSend={handleSend}
+              handleSend={guardedHandleSend}
+              isVideoUploading={isVideoUploading}
               apiConfigs={apiConfigs}
               selectedApiProfile={selectedApiProfile}
               modelMenuView={modelMenuView}
@@ -1414,6 +1512,65 @@ export const ChatInputView = ({
           </InputPopoverHost>
         </div>
       </div>
+      {videoUploadTasks.map((task) => {
+        const slotEl = task.slotEl;
+        if (!slotEl || !slotEl.isConnected) return null;
+        const isPrimary = task.uploadId === primaryUploadTaskId;
+        const isError = task.status === "error";
+        const statusLabel = isError
+          ? t("chatInput.media.videoUploadFailed")
+          : task.status === "queued"
+            ? t("chatInput.media.queuedVideo")
+            : t("chatInput.media.uploadingVideo");
+        return createPortal(
+          <Tooltip
+            placement="top"
+            visible={isPrimary ? true : undefined}
+            content={
+              <div className="media-upload-tooltip">
+                <div className="media-upload-tooltip-title">{statusLabel}</div>
+                <div className="media-upload-tooltip-name">{task.fileName}</div>
+                {isError && task.error ? (
+                  <div className="media-upload-tooltip-error">{task.error}</div>
+                ) : null}
+                {isPrimary ? (
+                  <div className="media-upload-tooltip-actions">
+                    {isError ? (
+                      <button
+                        type="button"
+                        onMouseDown={(event) => event.preventDefault()}
+                        onClick={() => retryVideoUpload(task.uploadId)}
+                      >
+                        {t("chatInput.media.retryVideoUpload")}
+                      </button>
+                    ) : null}
+                    <button
+                      type="button"
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => cancelVideoUploadAndRemove(task.uploadId)}
+                    >
+                      {t("chatInput.media.cancelVideoUpload")}
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+            }
+          >
+            <span
+              className="media-chip-status-trigger"
+              aria-label={statusLabel}
+            >
+              {isError ? (
+                <AlertCircle size={12} />
+              ) : (
+                <Loader2 size={12} className="spin" />
+              )}
+            </span>
+          </Tooltip>,
+          slotEl,
+          task.uploadId,
+        );
+      })}
       <HelpSkillDisabledDialog
         open={isHelpSkillDialogOpen}
         onClose={() => setIsHelpSkillDialogOpen(false)}

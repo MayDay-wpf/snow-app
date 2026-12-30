@@ -36,6 +36,7 @@ import {
   formatLinesStr,
   formatSelectionLabel,
   formatWorkflowTagLabel,
+  formatVideoKeyframesLabel,
   parseContentSegments,
 } from "../../chatInput/fileTagUtils";
 import { getFileTypeIcon } from "../../../../utils/fileIcons";
@@ -725,6 +726,24 @@ export const UserMessage = memo(
                     <QuoteChipBadge />
                     <span className="user-message-file-chip-name">
                       {formatSelectionLabel(segment.tag)}
+                    </span>
+                  </span>
+                );
+              }
+
+              if (segment.type === "video-keyframes") {
+                return (
+                  <span
+                    className="user-message-file-chip video-keyframes-chip"
+                    key={index}
+                    title={segment.tag.caption || undefined}
+                  >
+                    {getFileTypeIcon(segment.tag.name, false, false, {
+                      size: 12,
+                      className: "user-message-file-chip-icon",
+                    })}
+                    <span className="user-message-file-chip-name">
+                      {formatVideoKeyframesLabel(segment.tag)}
                     </span>
                   </span>
                 );

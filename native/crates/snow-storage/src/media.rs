@@ -371,7 +371,7 @@ pub fn persist_inline_images_to_disk(content: &str, database_path: &Path) -> Res
 }
 
 /// 当天的图片落盘目录：`<upload 根目录>/<YYYY-MM-DD>`。
-pub(crate) fn upload_root_for(database_path: &Path) -> PathBuf {
+pub fn upload_root_for(database_path: &Path) -> PathBuf {
     if let Ok(custom_dir) = crate::storage_locations::get_custom_dir(
         database_path,
         &crate::storage_locations::StorageLocationKind::Upload,
@@ -630,6 +630,10 @@ pub fn media_kind_and_mime_for_extension(
         "m4v" => Some((ChatMediaKind::Video, "video/x-m4v", "m4v")),
         "avi" => Some((ChatMediaKind::Video, "video/x-msvideo", "avi")),
         "mkv" => Some((ChatMediaKind::Video, "video/x-matroska", "mkv")),
+        "mpg" | "mpeg" => Some((ChatMediaKind::Video, "video/mpeg", "mpeg")),
+        "flv" => Some((ChatMediaKind::Video, "video/x-flv", "flv")),
+        "wmv" => Some((ChatMediaKind::Video, "video/wmv", "wmv")),
+        "3gp" | "3gpp" => Some((ChatMediaKind::Video, "video/3gpp", "3gp")),
         "mp3" => Some((ChatMediaKind::Audio, "audio/mpeg", "mp3")),
         "wav" => Some((ChatMediaKind::Audio, "audio/wav", "wav")),
         "m4a" => Some((ChatMediaKind::Audio, "audio/mp4", "m4a")),
@@ -656,6 +660,11 @@ pub fn media_kind_and_format_for_mime(
         "video/x-m4v" => Some((ChatMediaKind::Video, "video/x-m4v", "m4v")),
         "video/x-msvideo" | "video/avi" => Some((ChatMediaKind::Video, "video/x-msvideo", "avi")),
         "video/x-matroska" => Some((ChatMediaKind::Video, "video/x-matroska", "mkv")),
+        "video/mpeg" | "video/mpg" => Some((ChatMediaKind::Video, "video/mpeg", "mpeg")),
+        "video/mov" => Some((ChatMediaKind::Video, "video/quicktime", "mov")),
+        "video/x-flv" => Some((ChatMediaKind::Video, "video/x-flv", "flv")),
+        "video/wmv" => Some((ChatMediaKind::Video, "video/wmv", "wmv")),
+        "video/3gpp" => Some((ChatMediaKind::Video, "video/3gpp", "3gp")),
         "audio/mpeg" | "audio/mp3" => Some((ChatMediaKind::Audio, "audio/mpeg", "mp3")),
         "audio/wav" | "audio/x-wav" | "audio/wave" => Some((ChatMediaKind::Audio, "audio/wav", "wav")),
         "audio/mp4" | "audio/x-m4a" => Some((ChatMediaKind::Audio, "audio/mp4", "m4a")),

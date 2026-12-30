@@ -24,6 +24,8 @@ const requiredExports = [
   // 对话请求代理层（用户脚本 onRequest / onResponseEvent 回调注册）
   "setRequestProxyHandler",
   "listCustomHeaderSchemes",
+  "uploadChatVideo",
+  "cancelChatVideoUpload",
   "upsertCustomHeaderScheme",
   "deleteCustomHeaderScheme",
   "reorderWorkspaceDirectories",

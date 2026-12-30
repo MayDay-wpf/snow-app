@@ -22,6 +22,8 @@ export type ApiConfigFormData = {
   basicModel: string;
   isActive: boolean;
   supportsVision: boolean;
+  supportsVideo: boolean;
+  videoUploadUrl: string;
   visionBaseUrl: string;
   visionApiKey: string;
   visionRequestMethod: string;

@@ -9,6 +9,10 @@ export type * from "./ssh";
 export type * from "./git";
 export type * from "./chat";
 export type * from "../../shared/subAgentRuns";
+export type {
+  ChatVideoUploadInput,
+  ChatVideoUploadResult,
+} from "../../shared/videoUpload";
 export type * from "./checkpoint";
 export type * from "./memo";
 export type * from "./diffComment";

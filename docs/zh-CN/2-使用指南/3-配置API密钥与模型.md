@@ -182,7 +182,7 @@ config-manage action=set scope=apiProfiles key=档案名 value={"advancedModel":
 
 可写字段（全部可选，未提供的字段保留现值）：`displayName`、`baseUrl`、
 `baseUrlMode`、`apiKey`、`requestMethod`、`advancedModel`、`basicModel`、
-`supportsVision`、`visionBaseUrl`、`visionApiKey`、`visionRequestMethod`、
+`supportsVision`、`supportsVideo`、`videoUploadUrl`、`visionBaseUrl`、`visionApiKey`、`visionRequestMethod`、
 `visionModel`、`maxContextTokens`、`maxTokens`、`streamIdleTimeoutSec`、
 `enableAutoCompress`、`autoCompressThreshold`、`maxRetries`、`retryBaseDelayMs`、
 `partialRetryMaxChars`、`systemPromptIdsJson`、`customHeaderSchemeId`、
@@ -190,6 +190,12 @@ config-manage action=set scope=apiProfiles key=档案名 value={"advancedModel":
 其中 `paramOverride` 为档案级请求体覆盖（整字段替换，`null` 清空），
 `modelOverrides` 为模型级覆盖（按模型 id 合并，模型值 `null` 删除该模型，整字段 `null` 清空），
 详细语法见下方 ⑦。
+
+**视频上传（KIMI 兼容协议）**：在档案表单「视频上传」区开启「支持视频」并填写「视频上传地址」
+（对应 `snowcfg.supportsVideo` 与 `snowcfg.videoUploadUrl`，例如 `https://api.moonshot.cn/v1/files`）后，
+在输入框粘贴、拖拽或选择视频会立即通过 `POST` multipart（`file` + `purpose=video`，Bearer 使用档案 `apiKey`）上传到该地址；
+消息本地仍保留 `upload/` 副本用于预览，请求 Chat Completions 时以 `{"type":"video_url","video_url":{"url":"ms://<id>"}}` 数组块引用。
+远端文件引用按上传地址 + 密钥指纹 + 文件内容哈希缓存复用，同一视频多轮引用不会重复上传。
 
 #### ④ 切换档案
 

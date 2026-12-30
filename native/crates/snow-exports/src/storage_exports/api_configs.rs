@@ -9,6 +9,47 @@ pub async fn list_api_configs() -> napi::Result<Vec<ApiConfigRecord>> {
         .map_err(map_spawn_error)?
 }
 
+/// 将输入框粘贴/选择的视频上传到当前档案配置的视频上传接口（KIMI /files 协议）。
+#[napi]
+pub async fn upload_chat_video(
+    input: snow_providers::video_upload::ChatVideoUploadInput,
+) -> napi::Result<snow_providers::video_upload::ChatVideoUploadResult> {
+    let profile_name = input.profile_name.trim().to_string();
+    if profile_name.is_empty() {
+        return Err(Error::from_reason("Profile name is required"));
+    }
+    let file_name = input.file_name;
+    let mime_type = input.mime_type;
+    let file_path = input.file_path;
+    let data = input.data.map(|bytes| bytes.to_vec());
+    let upload_id = input.upload_id;
+
+    let context = tokio::task::spawn_blocking(move || {
+        crate::api::config::get_api_request_context_for_profile(Some(&profile_name))
+    })
+    .await
+    .map_err(map_spawn_error)?
+    .map_err(|error| Error::from_reason(error.reason.clone()))?;
+
+    snow_providers::video_upload::upload_video_for_profile(
+        context.database_path,
+        context.api_config,
+        context.custom_headers,
+        file_name,
+        mime_type,
+        file_path,
+        data,
+        upload_id,
+    )
+    .await
+}
+
+/// 取消指定 upload_id 的在途视频上传（中止底层 HTTP 请求）。
+#[napi]
+pub async fn cancel_chat_video_upload(upload_id: String) -> bool {
+    snow_providers::video_upload::cancel_upload_task(upload_id.trim())
+}
+
 /// 重试错误分类的默认关键词（UI 预填用，单一来源在 api::retry）。
 #[napi]
 pub fn get_retry_defaults() -> napi::Result<String> {
