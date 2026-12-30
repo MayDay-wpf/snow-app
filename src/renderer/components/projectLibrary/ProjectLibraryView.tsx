@@ -26,7 +26,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, MouseEvent, ReactNode } from "react";
 
 import type {
@@ -54,6 +54,7 @@ import {
   useWorkspaceCatalog,
 } from "../../workspace/workspaceCatalog";
 import { workspaceCommands } from "../../workspace/workspaceCommands";
+import { explorerRevealStore } from "../common/explorerRevealStore";
 import { ContextMenu, type ContextMenuItem } from "../common/ContextMenu";
 import { CustomSelect } from "../common/CustomSelect";
 import { Modal } from "../common/Modal";
@@ -96,6 +97,9 @@ type ProjectGroupSection = {
 };
 
 const UNGROUPED_GROUP_KEY = "__ungrouped__";
+
+// 单击延迟判定：等待双击窗口结束，避免首次点击就切走视图导致双击丢失。
+const DOUBLE_CLICK_OPEN_DELAY_MS = 300;
 
 const summarizeTags = (tags: string[]): string =>
   tags.length > 3
@@ -143,11 +147,29 @@ export function ProjectLibraryView({
   const [moveCollectionId, setMoveCollectionId] = useState("");
   const [isMutating, setIsMutating] = useState(false);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const pendingOpenTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     const timer = window.setInterval(() => setNowMs(Date.now()), 60_000);
     return () => window.clearInterval(timer);
   }, []);
+
+  useEffect(
+    () => () => {
+      if (pendingOpenTimerRef.current !== null) {
+        window.clearTimeout(pendingOpenTimerRef.current);
+        pendingOpenTimerRef.current = null;
+      }
+    },
+    [],
+  );
+
+  const cancelPendingOpen = (): void => {
+    if (pendingOpenTimerRef.current !== null) {
+      window.clearTimeout(pendingOpenTimerRef.current);
+      pendingOpenTimerRef.current = null;
+    }
+  };
 
   const notificationStats = useMemo(
     () => buildNotificationStats(notifications.allGroups),
@@ -405,6 +427,17 @@ export function ProjectLibraryView({
     });
   };
 
+  // 打开该项目的资源管理器（按显示位置偏好落侧栏或右侧面板）
+  const requestProjectExplorer = (
+    directory: WorkspaceDirectoryRecord,
+  ): void => {
+    explorerRevealStore.request({
+      directoryId: directory.directoryId,
+      rootPath: directory.path,
+      path: directory.path,
+    });
+  };
+
   const toggleSelection = (directoryId: string): void => {
     setSelectedIds((previous) => {
       const next = new Set(previous);
@@ -629,14 +662,33 @@ export function ProjectLibraryView({
     if (event.defaultPrevented) {
       return;
     }
+    // 双击的第二击交给 onDoubleClick，避免首次点击就切走视图
+    if (event.detail > 1) {
+      return;
+    }
     if (batchMode) {
       toggleSelection(item.projectId);
       return;
     }
-    openDirectory(
-      item.directory,
-      event.metaKey || event.ctrlKey ? "new-tab" : "current",
-    );
+    cancelPendingOpen();
+    const mode: "current" | "new-tab" =
+      event.metaKey || event.ctrlKey ? "new-tab" : "current";
+    pendingOpenTimerRef.current = window.setTimeout(() => {
+      pendingOpenTimerRef.current = null;
+      openDirectory(item.directory, mode);
+    }, DOUBLE_CLICK_OPEN_DELAY_MS);
+  };
+
+  const handleCardDoubleClick = (
+    event: MouseEvent<HTMLElement>,
+    item: ProjectLibraryItem,
+  ): void => {
+    if (event.defaultPrevented || batchMode) {
+      return;
+    }
+    cancelPendingOpen();
+    openDirectory(item.directory, "current");
+    requestProjectExplorer(item.directory);
   };
 
   const handleCardKeyDown = (
@@ -942,6 +994,7 @@ export function ProjectLibraryView({
         tabIndex={0}
         aria-label={item.name}
         onClick={(event) => handleCardClick(event, item)}
+        onDoubleClick={(event) => handleCardDoubleClick(event, item)}
         onKeyDown={(event) => handleCardKeyDown(event, item)}
         onContextMenu={(event) => handleCardContextMenu(event, item)}
         onMouseEnter={() => setHoveredItemId(item.projectId)}
@@ -1017,6 +1070,7 @@ export function ProjectLibraryView({
         tabIndex={0}
         aria-label={item.name}
         onClick={(event) => handleCardClick(event, item)}
+        onDoubleClick={(event) => handleCardDoubleClick(event, item)}
         onKeyDown={(event) => handleCardKeyDown(event, item)}
         onContextMenu={(event) => handleCardContextMenu(event, item)}
       >

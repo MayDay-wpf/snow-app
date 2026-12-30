@@ -919,6 +919,11 @@ export function WorkingSetSection({
                     openCurrent(directoryId);
                   }
                 }}
+                onDoubleClick={() => {
+                  if (editValue === null) {
+                    onShowDetails?.(directoryId);
+                  }
+                }}
                 onKeyDown={(event) => {
                   if (
                     editValue !== null ||

@@ -60,6 +60,8 @@ Each card has three rows:
 
 Hovering or focusing a card reveals Pin, New tab, and More actions at the top right. The More/context menu provides Edit tags, Move to collection, Archive/Restore, and Delete record. Delete record removes only the workspace registration, not files on disk. Batch mode supports pin, archive, restore, move to collection, and clear selection.
 
+Double-clicking a project card or list row opens that project's details (the project explorer), embedded in the sidebar or as a right-panel tab depending on the explorer placement preference. Double-clicking a project row in the sidebar working set does the same.
+
 Archive state comes only from a project's own archive action and is never inferred from collection names: a collection named `归档项目` (or `已归档`) behaves like any other collection and keeps its members visible. Earlier builds treated members of such collections as archived; that behavior is gone, and records it wrongly wrote are not restored automatically — switch the status filter to Archived to restore them by hand. The underlying SQLite collection data is unchanged.
 
 ### 2.4 Workspace Shortcuts
