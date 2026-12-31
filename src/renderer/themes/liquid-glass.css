@@ -302,6 +302,114 @@
   background: var(--lg-sheen-soft), var(--lg-popover-tint) !important;
 }
 
+/* ===== 确认气泡（提交 / 关闭终端与浏览器） ===== */
+
+:root[data-liquid-glass="true"][data-theme]
+  :is(.git-confirm-bubble, .right-panel-close-confirm) {
+  border-color: transparent !important;
+  background: var(--lg-sheen-soft), var(--lg-popover-tint) !important;
+  box-shadow: var(--lg-edge-shadow) !important;
+  backdrop-filter: var(--lg-lens-menu, var(--lg-frost-menu)) !important;
+  -webkit-backdrop-filter: var(--lg-lens-menu, var(--lg-frost-menu)) !important;
+  color: var(--text-primary) !important;
+}
+
+:root[data-liquid-glass="true"][data-theme]
+  :is(.git-confirm-bubble-arrow, .right-panel-close-confirm-arrow) {
+  display: none !important;
+}
+
+:root[data-liquid-glass="true"][data-theme]
+  .git-confirm-bubble-select
+  .custom-select-trigger {
+  border-color: color-mix(
+    in srgb,
+    var(--text-primary) 14%,
+    transparent
+  ) !important;
+  background: color-mix(
+    in srgb,
+    var(--text-primary) 6%,
+    transparent
+  ) !important;
+  color: var(--text-primary) !important;
+  box-shadow: none !important;
+}
+
+:root[data-liquid-glass="true"][data-theme] .git-confirm-bubble-branch-input {
+  border-color: color-mix(
+    in srgb,
+    var(--text-primary) 14%,
+    transparent
+  ) !important;
+  background: color-mix(
+    in srgb,
+    var(--text-primary) 6%,
+    transparent
+  ) !important;
+  color: var(--text-primary) !important;
+}
+
+:root[data-liquid-glass="true"][data-theme] .git-confirm-bubble-branch-input:focus {
+  border-color: var(--accent-color) !important;
+}
+
+:root[data-liquid-glass="true"][data-theme]
+  :is(.git-confirm-bubble-btn.primary, .right-panel-close-confirm-btn.danger) {
+  border-color: transparent !important;
+  background: var(--lg-sheen-soft), var(--lg-action-tint) !important;
+  color: var(--lg-action-ink) !important;
+  box-shadow: var(--lg-action-shadow) !important;
+}
+
+:root[data-liquid-glass="true"][data-theme]
+  :is(
+    .git-confirm-bubble-btn.primary,
+    .right-panel-close-confirm-btn.danger
+  ):hover:not(:disabled) {
+  background: var(--lg-sheen-soft), var(--lg-action-tint-hover) !important;
+  color: var(--lg-action-ink) !important;
+}
+
+:root[data-liquid-glass="true"][data-theme] .git-confirm-bubble-btn.danger {
+  border-color: transparent !important;
+  background: var(--lg-sheen-soft), var(--accent-red) !important;
+  color: var(--on-solid) !important;
+  box-shadow: var(--lg-action-shadow) !important;
+}
+
+:root[data-liquid-glass="true"][data-theme]
+  .git-confirm-bubble-btn.danger:hover:not(:disabled) {
+  background: var(--lg-sheen-soft),
+    color-mix(in srgb, var(--accent-red) 86%, var(--text-primary)) !important;
+  color: var(--on-solid) !important;
+}
+
+:root[data-liquid-glass="true"][data-theme]
+  :is(
+    .git-confirm-bubble-btn:not(.primary):not(.danger),
+    .right-panel-close-confirm-btn:not(.danger)
+  ) {
+  border-color: transparent !important;
+  background: var(--lg-sheen-soft), var(--lg-control-tint) !important;
+  box-shadow: var(--lg-control-shadow) !important;
+  backdrop-filter: var(--lg-lens-control, var(--lg-frost-control)) !important;
+  -webkit-backdrop-filter: var(
+      --lg-lens-control,
+      var(--lg-frost-control)
+    )
+    !important;
+}
+
+:root[data-liquid-glass="true"][data-theme]
+  :is(
+    .git-confirm-bubble-btn:not(.primary):not(.danger),
+    .right-panel-close-confirm-btn:not(.danger)
+  ):hover:not(:disabled) {
+  background: var(--lg-sheen-soft), var(--lg-control-hover-tint) !important;
+  color: var(--text-primary) !important;
+}
+
 /* ===== 聊天输入框 ===== */
 
 :root[data-liquid-glass="true"][data-theme] .input-box {
