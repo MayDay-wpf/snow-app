@@ -1010,6 +1010,12 @@ export function McpSettingsPanel({
             defaultValue: "No image generation channel configured",
           }),
         );
+      } else if (server.error === "comfyui:not_configured") {
+        details.push(
+          t("settings.mcpComfyuiNotConfigured", {
+            defaultValue: "No ComfyUI channel configured",
+          }),
+        );
       } else if (PROJECT_OPT_IN_SERVER_IDS.has(server.id)) {
         details.push(
           t("settings.mcpBuiltinProjectOptIn", {

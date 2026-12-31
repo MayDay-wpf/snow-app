@@ -150,6 +150,18 @@ async fn collect_server_statuses(
                 )
             })??;
 
+    // ComfyUI 工具只在配置了启用的 ComfyUI 渠道时才会生成；没有渠道时
+    // 同样按全局停用处理，前端开关随之禁用（与 imagegen 一致）。
+    let comfyui_configured =
+        tokio::task::spawn_blocking(|| super::servers::comfyui::is_comfyui_configured())
+            .await
+            .map_err(|error| {
+                Error::new(
+                    Status::GenericFailure,
+                    format!("Failed to check ComfyUI configuration: {error}"),
+                )
+            })??;
+
     // 精简模式（全局）：启用后 LITE_MODE_DISABLED_SERVER_IDS 中的内置
     // 服务器（browser / app-control / terminal）在所有项目中视为禁用，
     // 前端开关据此显示为关闭。
@@ -190,6 +202,8 @@ async fn collect_server_statuses(
             // the front-end maps to the user's language.
             let (mut global_enabled, error) = if server_id == "imagegen" && !imagegen_configured {
                 (false, Some("imagegen:not_configured".to_string()))
+            } else if server_id == "comfyui" && !comfyui_configured {
+                (false, Some("comfyui:not_configured".to_string()))
             } else if server_id == "toolSearch" && !tool_search_available {
                 enabled = false;
                 (false, Some(super::servers::tool_search::NO_ENABLED_PLUGINS.to_string()))

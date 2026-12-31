@@ -939,7 +939,9 @@ pub fn builtin_server_name(server_id: &str) -> &str {
         "html" => "HTML Renderer",
         "decision" => "Decision Model",
         "toolSearch" => "ToolSearch",
+        "comfyui" => "ComfyUI",
         "context" => "Context Recall",
+        "swarm" => "Swarm",
         _ => server_id,
     }
 }

@@ -3644,6 +3644,7 @@ export const zhTW = {
   "settings.mcpBuiltinRefresh": "重新整理內建 MCP",
   "settings.mcpBuiltinProjectOptIn": "仍需在專案內個別啟用",
   "settings.mcpImagegenNotConfigured": "尚未設定生圖管道",
+  "settings.mcpComfyuiNotConfigured": "未設定 ComfyUI 渠道",
   "settings.mcpToolSearchNoPlugins": "目前範圍未啟用工具外掛或延遲載入伺服器",
   "settings.mcpGlobalListTitle": "全域 MCP 服務",
   "settings.mcpProjectListTitle": "專案 MCP 服務",
@@ -5468,6 +5469,8 @@ export const zhTW = {
     "此服務已停用，工具不會傳送給模型；啟用後可切換工具開關。",
   "projectMcp.serverErrorImagegenNotConfigured":
     "未配置圖像生成渠道，請在「設定 -> 圖像生成」中配置至少一個渠道。",
+  "projectMcp.serverErrorComfyuiNotConfigured":
+    "未設定 ComfyUI 渠道，請在「設定 -> 圖像生成」中新增一個 ComfyUI 渠道。",
   "projectMcp.modeNoteWorkflow":
     "WorkFlow 模式未開啟——目前對話未啟用 WorkFlow 模式時，這些工具不會加入模型請求。",
   "projectMcp.modeNoteCodebase":
@@ -5507,6 +5510,10 @@ export const zhTW = {
     "隨專案內啟用的工具外掛自動提供，按需搜尋工具，無獨立開關",
   "mcpBuiltinServer.desc.context":
     "檢索與讀回分層增量壓縮摺疊掉的訊息（開啟該壓縮模式時可用）",
+  "mcpBuiltinServer.desc.swarm":
+    "蜂群模式下主代理與子代理共享的看板，發布與讀取協作訊息",
+  "mcpBuiltinServer.desc.comfyui":
+    "本地 ComfyUI 的維運與理解（佇列 / 模型 / 節點 / 校驗 / 歷史）",
   "projectCodebase.title": "專案程式碼庫管理",
   "projectCodebase.description": "管理 {{project}} 的程式碼庫索引",
   "projectCodebase.noProject": "請先選擇專案，再開啟專案程式碼庫管理面板。",

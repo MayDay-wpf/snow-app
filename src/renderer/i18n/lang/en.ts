@@ -3852,6 +3852,7 @@ export const en = {
   "settings.mcpBuiltinRefresh": "Refresh built-in MCP",
   "settings.mcpBuiltinProjectOptIn": "Must also be enabled per project",
   "settings.mcpImagegenNotConfigured": "No image generation channel configured",
+  "settings.mcpComfyuiNotConfigured": "No ComfyUI channel configured",
   "settings.mcpToolSearchNoPlugins":
     "No tool plugins or deferred servers enabled in this scope",
   "settings.mcpGlobalListTitle": "Global MCP servers",
@@ -5921,6 +5922,8 @@ export const en = {
     "This service is disabled, so its tools are excluded from requests. Enable it to toggle individual tools.",
   "projectMcp.serverErrorImagegenNotConfigured":
     "No image generation channel configured. Configure at least one channel in Settings -> Image generation.",
+  "projectMcp.serverErrorComfyuiNotConfigured":
+    "No ComfyUI channel configured. Add a ComfyUI channel in Settings -> Image generation.",
   "projectMcp.modeNoteWorkflow":
     "WorkFlow Mode is off — these tools are only added to the model request while WorkFlow Mode is active in the current conversation.",
   "projectMcp.modeNoteCodebase":
@@ -5965,6 +5968,10 @@ export const en = {
     "Automatically follows tool plugins enabled in the project; discover tools on demand without a separate switch",
   "mcpBuiltinServer.desc.context":
     "Search and read back messages folded by incremental compression (available while it is enabled)",
+  "mcpBuiltinServer.desc.swarm":
+    "Shared swarm board for the main agent and sub-agents to publish and read messages",
+  "mcpBuiltinServer.desc.comfyui":
+    "Operate and inspect a local ComfyUI instance (queue, models, nodes, validation, history)",
   "projectCodebase.title": "Project Codebase",
   "projectCodebase.description": "Codebase indexing for {{project}}",
   "projectCodebase.noProject":

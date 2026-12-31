@@ -59,6 +59,12 @@ const formatServerError = (
         "No image generation channel configured. Configure at least one channel in Settings -> Image generation.",
     });
   }
+  if (error === "comfyui:not_configured") {
+    return t("projectMcp.serverErrorComfyuiNotConfigured", {
+      defaultValue:
+        "No ComfyUI channel configured. Add a ComfyUI channel in Settings -> Image generation.",
+    });
+  }
   return error;
 };
 

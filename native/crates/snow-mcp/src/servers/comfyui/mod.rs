@@ -788,6 +788,13 @@ impl Default for ComfyUiService {
     }
 }
 
+/// 是否存在至少一个启用的 ComfyUI 渠道（`imagegen_settings` 中
+/// `provider = "comfyui"`）。没有任何渠道时该内置服务按全局停用处理，
+/// 前端不允许启停（与 imagegen 未配置渠道时一致）。
+pub fn is_comfyui_configured() -> napi::Result<bool> {
+    Ok(!ComfyUiService::new().servers()?.is_empty())
+}
+
 impl McpService for ComfyUiService {
     fn id(&self) -> &str {
         SERVER_ID
