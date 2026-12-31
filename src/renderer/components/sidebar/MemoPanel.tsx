@@ -25,6 +25,10 @@ import { HighlightedText } from "../common/HighlightedText";
 import { useChatConversationContext } from "../mainContent/chatMessages";
 import { encodePluginTag, type PluginTag } from "../../plugins/pluginMentions";
 import {
+  decodeImageProxyUrl,
+  isLocalImageProxyUrl,
+} from "../../utils/imageProxyUrl";
+import {
   createMentionChipHtml,
   encodeFileTag,
   encodeImageTag,
@@ -194,7 +198,9 @@ const memoHtmlToChatContent = (html: string): string => {
     if (tag === "img") {
       const src = el.getAttribute("src") ?? "";
       if (src) {
-        result.push(`@@image:${src}@@`);
+        // 本地图片在备忘录里以 img-proxy 地址展示，还原为 upload/ 相对路径再交给输入框
+        const value = isLocalImageProxyUrl(src) ? decodeImageProxyUrl(src) : src;
+        result.push(`@@image:${value}@@`);
       }
       return;
     }

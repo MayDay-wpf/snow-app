@@ -1,5 +1,25 @@
 # Release Notes
 
+## v0.6.11
+
+### New Features
+
+- **Liquid Glass Mode**: a new theme mode with per-element refraction and glass-styled menus, confirm bubbles and export submenus.
+- **Multi-Device Sync**: conversations sync across devices through a self-hosted relay, with a redesigned sync settings panel that searches projects.
+- **Feishu and Telegram Channels**: built-in Feishu and Telegram channel plugins add tabs in remote control settings so tasks, streaming replies, tool approvals and attachments can be driven from chat.
+- **Persistent Mode and Hot-Switching**: Goal Mode is renamed to Persistent Mode, and sub-agent and Workflow node sessions can hot-switch the API profile, model, thinking strength, fast mode and native tools while running.
+- **GPT Chat Fast Mode**: Chat Completions requests send `service_tier: priority` for GPT models when Fast Mode is enabled.
+- **Video Upload and Memo Shortcut**: API profiles can upload videos to a KIMI-compatible `/files` endpoint and reference them as `video_url`, keyframe chips are unified, and a shortcut saves the chat input as a memo.
+
+### Improvements
+
+- Git diff stats include untracked files and use caching and parallel queries; double-clicking a project in the project library opens its explorer; batch conversation archiving reports progress.
+- The license switches to MITNC-1.0 and privacy notes are shown inline in settings.
+
+### Bug Fixes
+
+- SSH commands preserve stderr and exit code, and wait for reconnection to report remote command failures.
+
 ## v0.6.10
 
 ### New Features
