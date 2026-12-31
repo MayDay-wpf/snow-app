@@ -1,6 +1,7 @@
 import { BrowserWindow, dialog, ipcMain, net } from "electron";
 import { extname } from "node:path";
 import { refreshUserscriptSyncStore } from "../../app/userscriptSyncStore";
+import { ensureBuiltinPlugins } from "../../plugins/ensureBuiltinPlugins";
 import { syncOAuthPlugins } from "../../oauthPlugins/oauthPluginHost";
 import {
   getPluginListenLanOverrides,
@@ -76,6 +77,14 @@ const mimeTypeFor = (relativePath: string): string =>
 export const registerPluginHandlers = (native: NativeBridge): void => {
   ipcMain.handle("plugins:list", (): Promise<PluginRecord[]> =>
     native.listPlugins(),
+  );
+
+  ipcMain.handle(
+    "plugins:ensure-builtin",
+    async (): Promise<PluginRecord[]> => {
+      await ensureBuiltinPlugins(native);
+      return native.listPlugins();
+    },
   );
 
   ipcMain.handle("plugins:listen-status", () => getPluginListenStatus());

@@ -15,6 +15,9 @@ export const pluginsApi = {
   /** 列出全部已安装插件。 */
   listPlugins: (): Promise<PluginRecord[]> =>
     ipcRenderer.invoke("plugins:list"),
+  /** 确保随应用内置的插件（飞书 / Telegram）已安装并返回最新列表。 */
+  ensureBuiltinPlugins: (): Promise<PluginRecord[]> =>
+    ipcRenderer.invoke("plugins:ensure-builtin"),
   /** 读取插件后台模块当前的本地监听状态。 */
   getPluginListenStatus: (): Promise<PluginListenStatus[]> =>
     ipcRenderer.invoke("plugins:listen-status"),

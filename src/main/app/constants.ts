@@ -39,6 +39,9 @@ export const APP_FAVICON_32_PATH = join(RESOURCES_DIR, "web/favicon-32.png");
  */
 export const BUILTIN_PETS_DIR = join(RESOURCES_DIR, "pets");
 
+/** 应用内置插件目录（`resources/plugins`，打包后位于 resourcesPath/plugins）。 */
+export const BUILTIN_PLUGINS_DIR = join(RESOURCES_DIR, "plugins");
+
 /**
  * Windows 应用用户模型 ID (AppUserModelID)。
  *

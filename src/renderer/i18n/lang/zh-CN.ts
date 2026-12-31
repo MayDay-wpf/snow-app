@@ -7266,6 +7266,16 @@ export const zhCN = {
     "用手机浏览器连接这台 Snow：同一局域网直连，或通过自建服务器走公网。",
   "remoteControl.tabLan": "局域网",
   "remoteControl.tabWan": "公网",
+  "remoteControl.tabFeishu": "飞书",
+  "remoteControl.tabTelegram": "Telegram",
+  "remoteControl.feishuEnableTitle": "启用飞书对接",
+  "remoteControl.telegramEnableTitle": "启用 Telegram 对接",
+  "remoteControl.imEnableDescription":
+    "通过机器人长连接收发任务、流式回复与工具审批，独立于上方手机远控网页开关。",
+  "remoteControl.imLoading": "正在加载模块…",
+  "remoteControl.imMissingHint": "{{label}}模块未安装，请点击重试。",
+  "remoteControl.imDisabledHint":
+    "开启上方的{{label}}对接开关后，即可配置应用凭证与消息转发参数。",
   "remoteControl.enableTitle": "启用手机远控",
   "remoteControl.enableDescription":
     "关闭时不会监听端口或连接隧道；开启状态在重启后保持。",

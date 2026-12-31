@@ -6394,6 +6394,37 @@ body.is-panel-resizing * {
   margin: 0 20px 16px;
 }
 
+.remote-im-toggle {
+  margin-bottom: 14px;
+}
+
+.remote-im-plugin-container {
+  margin: 0 20px 18px;
+  width: calc(100% - 40px);
+  box-sizing: border-box;
+}
+
+.remote-im-plugin-container .plugin-panel-root,
+.remote-im-plugin-container .feishu-panel,
+.remote-im-plugin-container .telegram-panel {
+  height: auto;
+  overflow: visible;
+}
+
+.remote-im-plugin-container .feishu-panel,
+.remote-im-plugin-container .telegram-panel {
+  padding: 0;
+}
+
+.remote-im-error-block .remote-pairing-hint {
+  margin-bottom: 8px;
+  color: var(--danger-color, #d64545);
+}
+
+.remote-im-retry {
+  margin: 0 20px 18px;
+}
+
 .remote-pairing-hint {
   margin: 0 20px 18px;
   padding: 12px 14px;

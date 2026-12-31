@@ -7271,6 +7271,16 @@ export const zhTW = {
     "用手機瀏覽器連線這台 Snow：區域網路直連，或透過自架伺服器走公網。",
   "remoteControl.tabLan": "區域網路",
   "remoteControl.tabWan": "公網",
+  "remoteControl.tabFeishu": "飛書",
+  "remoteControl.tabTelegram": "Telegram",
+  "remoteControl.feishuEnableTitle": "啟用飛書對接",
+  "remoteControl.telegramEnableTitle": "啟用 Telegram 對接",
+  "remoteControl.imEnableDescription":
+    "透過機器人長連線收發任務、串流回覆與工具審批，獨立於上方手機遠控網頁開關。",
+  "remoteControl.imLoading": "正在載入模組…",
+  "remoteControl.imMissingHint": "{{label}}模組未安裝，請點擊重試。",
+  "remoteControl.imDisabledHint":
+    "開啟上方的{{label}}對接開關後，即可設定應用憑證與訊息轉發參數。",
   "remoteControl.enableTitle": "啟用手機遠端控制",
   "remoteControl.enableDescription":
     "關閉時不會監聽連接埠或連接通道；開啟狀態在重新啟動後保留。",

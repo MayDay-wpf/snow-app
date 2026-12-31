@@ -55,6 +55,7 @@ import {
 } from "../browser/browserUserAgent";
 import { disposePetWindow, restorePetWindow } from "../pets/petWindow";
 import { ensureBuiltinPets } from "../pets/ensureBuiltinPet";
+import { ensureBuiltinPlugins } from "../plugins/ensureBuiltinPlugins";
 import {
   disposeRequestProxy,
   registerRequestProxy,
@@ -415,6 +416,8 @@ export const bootstrapApplication = (): void => {
           // 内置包内容变化时由 Rust 侧解压安装到 ~/.snowapp/pets，
           // 老用户提前装过的同名宠物会被覆盖去重；安装失败不阻断启动。
           await ensureBuiltinPets(native).catch(() => undefined);
+          // 内置 IM 插件（飞书 / Telegram）随应用安装并同步常驻后台模块。
+          await ensureBuiltinPlugins(native).catch(() => undefined);
           await restorePetWindow(native);
           // 后台体检项目路径：目录在应用外被移动后无需点击即可亮失效徽章。
           void refreshWorkspaceDirectoryHealth(native).catch((error) => {

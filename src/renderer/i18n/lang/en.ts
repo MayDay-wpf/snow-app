@@ -7761,6 +7761,17 @@ export const en = {
     "Connect to this Snow from a phone browser over the same LAN or through your own public server.",
   "remoteControl.tabLan": "LAN",
   "remoteControl.tabWan": "Public network",
+  "remoteControl.tabFeishu": "Feishu",
+  "remoteControl.tabTelegram": "Telegram",
+  "remoteControl.feishuEnableTitle": "Enable Feishu integration",
+  "remoteControl.telegramEnableTitle": "Enable Telegram integration",
+  "remoteControl.imEnableDescription":
+    "Exchange tasks, streaming replies, and tool approvals over a bot long connection. Independent of the web remote control toggle.",
+  "remoteControl.imLoading": "Loading module…",
+  "remoteControl.imMissingHint":
+    "{{label}} module is not installed. Click Retry.",
+  "remoteControl.imDisabledHint":
+    "Turn on the {{label}} toggle above to configure credentials and message forwarding.",
   "remoteControl.enableTitle": "Enable mobile remote control",
   "remoteControl.enableDescription":
     "When off, no port is listened on and no tunnel is connected. The setting persists across restarts.",

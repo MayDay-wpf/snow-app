@@ -163,6 +163,10 @@
       {
         "from": "deploy/remote-control",
         "to": "remote-control/deploy"
+      },
+      {
+        "from": "resources/plugins",
+        "to": "plugins"
       }
     ],
     "directories": {

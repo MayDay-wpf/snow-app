@@ -1,0 +1,45 @@
+{
+  "id": "com.snow.im-telegram",
+  "name": {
+    "default": "Telegram Connect",
+    "zh-CN": "Telegram 连接",
+    "zh-TW": "Telegram 連接",
+    "en": "Telegram Connect"
+  },
+  "description": {
+    "default": "Use Telegram as a lightweight Snow App entry: drive a bound conversation from a private chat, group or forum topic over Bot API long polling, stream replies back with drafts, answer tool approvals and questions, and hand received images and files to the conversation.",
+    "zh-CN": "把 Telegram 当作 Snow App 的轻量入口：用 BotFather 的 Bot Token 长轮询接收消息，在私聊、群组或话题里下任务、看流式回复、批准工具授权与回答选择题，并把收到的图片与文件交给绑定会话处理。",
+    "zh-TW": "把 Telegram 當作 Snow App 的輕量入口：用 BotFather 的 Bot Token 長輪詢接收訊息，在私聊、群組或話題裡下任務、看流式回覆、批准工具授權與回答選擇題，並把收到的圖片與檔案交給綁定工作階段處理。",
+    "en": "Use Telegram as a lightweight Snow App entry: drive a bound conversation from a private chat, group or forum topic over Bot API long polling, stream replies back with drafts, answer tool approvals and questions, and hand received images and files to the conversation."
+  },
+  "version": "0.1.5",
+  "author": "MayMay",
+  "license": "MIT",
+  "kind": "plugin",
+  "icon": "assets/telegram.svg",
+  "renderMode": "esm",
+  "entry": "index.js",
+  "background": { "entry": "background.mjs" },
+  "panels": [
+    {
+      "id": "telegram",
+      "title": {
+        "default": "Telegram Connect",
+        "zh-CN": "Telegram 连接",
+        "zh-TW": "Telegram 連接",
+        "en": "Telegram Connect"
+      },
+      "icon": "assets/telegram.svg",
+      "widthHint": "460px"
+    }
+  ],
+  "locales": {
+    "zh-CN": "locales/zh-CN.json",
+    "en": "locales/en.json"
+  },
+  "styles": ["styles.css"],
+  "privacy": {
+    "scopes": ["network", "conversations", "messages", "toolApproval"],
+    "note": "network 用于 Telegram Bot API 长轮询、发送消息与下载附件；conversations 用于把聊天消息投递到绑定会话、新建会话与中止运行；messages 用于读取会话消息以做流式回推、读取待处理的工具授权与提问；toolApproval 用于把「批准 / 拒绝」回包写回本机待授权队列。Bot Token 只经系统安全存储保存，不上传、不写入日志。"
+  }
+}

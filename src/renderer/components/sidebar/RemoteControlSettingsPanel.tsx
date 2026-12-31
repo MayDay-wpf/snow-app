@@ -28,11 +28,13 @@ import type {
 } from "../../../preload";
 import { useI18n } from "../../i18n";
 import { AutoDismissNotice } from "../AutoDismissNotice";
+import { FeishuLogo, TelegramLogo } from "../common/ImChannelIcons";
 import { ConfirmDialog } from "../common/ConfirmDialog";
 import { CustomSelect, type CustomSelectOption } from "../common/CustomSelect";
 import { ApiSettingsHintIcon } from "./apiSettings/ApiSettingsFieldLabel";
+import { BuiltinImSettingsSection } from "./BuiltinImSettingsSection";
 
-type RemoteControlSettingsTab = "lan" | "wan";
+type RemoteControlSettingsTab = "lan" | "wan" | "feishu" | "telegram";
 
 type RemoteWanMode = "deploy" | "import" | "manual";
 
@@ -853,30 +855,6 @@ export function RemoteControlSettingsPanel(): React.JSX.Element {
       className="api-settings-page remote-control-settings-page"
       role="region"
     >
-      <div className="remote-master-toggle">
-        <div>
-          <strong>
-            {t("remoteControl.enableTitle", { defaultValue: "启用手机远控" })}
-            <ApiSettingsHintIcon
-              hint={t("remoteControl.enableDescription", {
-                defaultValue:
-                  "关闭时不会监听端口或连接隧道；开启状态在重启后保持。",
-              })}
-            />
-          </strong>
-        </div>
-        <label className="toggle-switch">
-          <input
-            type="checkbox"
-            checked={state?.enabled ?? false}
-            disabled={busy || !state}
-            onChange={(event) => void toggleEnabled(event.target.checked)}
-            hidden
-          />
-          <span className="toggle-slider" aria-hidden="true" />
-        </label>
-      </div>
-
       <div className="import-settings-tabs remote-settings-tabs" role="tablist">
         <button
           type="button"
@@ -898,7 +876,52 @@ export function RemoteControlSettingsPanel(): React.JSX.Element {
           <Globe size={13} strokeWidth={1.8} />
           {t("remoteControl.tabWan", { defaultValue: "公网" })}
         </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "feishu"}
+          className={`import-settings-tab ${activeTab === "feishu" ? "active" : ""}`}
+          onClick={() => setActiveTab("feishu")}
+        >
+          <FeishuLogo size={14} />
+          {t("remoteControl.tabFeishu", { defaultValue: "飞书" })}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "telegram"}
+          className={`import-settings-tab ${activeTab === "telegram" ? "active" : ""}`}
+          onClick={() => setActiveTab("telegram")}
+        >
+          <TelegramLogo size={14} />
+          {t("remoteControl.tabTelegram", { defaultValue: "Telegram" })}
+        </button>
       </div>
+      {activeTab === "lan" || activeTab === "wan" ? (
+        <div className="remote-master-toggle">
+          <div>
+            <strong>
+              {t("remoteControl.enableTitle", { defaultValue: "启用手机远控" })}
+              <ApiSettingsHintIcon
+                hint={t("remoteControl.enableDescription", {
+                  defaultValue:
+                    "关闭时不会监听端口或连接隧道；开启状态在重启后保持。",
+                })}
+              />
+            </strong>
+          </div>
+          <label className="toggle-switch">
+            <input
+              type="checkbox"
+              checked={state?.enabled ?? false}
+              disabled={busy || !state}
+              onChange={(event) => void toggleEnabled(event.target.checked)}
+              hidden
+            />
+            <span className="toggle-slider" aria-hidden="true" />
+          </label>
+        </div>
+      ) : null}
 
       {activeTab === "lan" ? (
         <>
@@ -1129,6 +1152,13 @@ export function RemoteControlSettingsPanel(): React.JSX.Element {
             </p>
           )}
         </>
+      ) : null}
+
+      {activeTab === "feishu" ? (
+        <BuiltinImSettingsSection kind="feishu" />
+      ) : null}
+      {activeTab === "telegram" ? (
+        <BuiltinImSettingsSection kind="telegram" />
       ) : null}
 
       {activeTab === "wan" && state?.enabled ? (
