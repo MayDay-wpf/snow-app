@@ -1,4 +1,5 @@
 import type { NativeBridge } from "../native/types";
+import { registerSnowSync } from "../snowSync/main";
 import { registerPtyHandlers } from "../pty/registerPtyHandlers";
 import { registerNativeHandlers } from "./handlers/nativeHandlers";
 import { registerAppLockHandlers } from "./handlers/appLockHandlers";
@@ -33,6 +34,7 @@ import { registerRemoteControlHandlers } from "./handlers/remoteControlHandlers"
 import { registerRepoWikiHandlers } from "./handlers/repoWikiHandlers";
 
 export const registerIpcHandlers = (native: NativeBridge): void => {
+  registerSnowSync(native);
   registerPtyHandlers();
 
   registerNativeHandlers(native);

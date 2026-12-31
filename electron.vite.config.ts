@@ -89,6 +89,7 @@ export default defineConfig({
       rollupOptions: {
         input: {
           index: resolve(__dirname, "src/main/index.ts"),
+          snowSyncWorker: resolve(__dirname, "src/main/snowSync/worker.ts"),
         },
       },
     },

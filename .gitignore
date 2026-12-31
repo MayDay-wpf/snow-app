@@ -66,3 +66,5 @@ design-qa.md
 /claude-code-docs/
 /opencode/
 docs/adr/
+# Private Snow Sync relay state
+snow-sync.sqlite*

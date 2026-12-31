@@ -8,7 +8,7 @@
 | Layer    | Technology                             | Primary responsibilities                                                                                               |
 | -------- | -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | Renderer | React 19, TypeScript, Vite             | UI, conversation state, main agent loop, authorization UX                                                              |
-| Preload  | Electron contextBridge                 | Flattens <!-- docs-fact:preload-api-count -->29<!-- /docs-fact --> API objects into controlled `window.snow.*` methods |
+| Preload  | Electron contextBridge                 | Flattens <!-- docs-fact:preload-api-count -->30<!-- /docs-fact --> API objects into controlled `window.snow.*` methods |
 | Main     | Electron 37, TypeScript                | Lifecycle, IPC orchestration, windows, PTY/SSH, browser, updates                                                       |
 | Native   | Rust, napi-rs, Tokio                   | Provider adapters, MCP, SQLite, checkpoints, codebase indexing                                                         |
 | Storage  | SQLite, file system                    | `~/.snowapp/snowapp.db`, resource files, and multiple config domains                                                   |
@@ -59,7 +59,7 @@ sequenceDiagram
     DB-->>UI: serialized result through the same chain
 ```
 
-`src/preload/index.ts` currently combines **<!-- docs-fact:preload-api-count -->29<!-- /docs-fact --> flat API objects**: `apiConfigApi`, `appLockApi`, `configApi`, `conversationApi`, `workspaceApi`, `sshApi`, `gitApi`, `systemApi`, `ptyApi`, `windowApi`, `memoApi`, `diffCommentApi`, `fileReviewAnnotationApi`, `memoryApi`, `scheduledTaskApi`, `personalizationApi`, `userscriptsApi`, `pluginsApi`, `imageGenerationApi`, `comfyuiApi`, `imageLibraryApi`, `htmlPreviewApi`, `storageApi`, `resourceApi`, `ideApi`, `petApi`, `remoteControlApi`, `promptOptimizationApi`, and `repoWikiApi`. Methods live directly under `window.snow`; types are in `src/preload/types/`. The count is verified against source by `npm run check:docs`.
+`src/preload/index.ts` currently combines **<!-- docs-fact:preload-api-count -->30<!-- /docs-fact --> flat API objects**: `snowSyncApi`, `apiConfigApi`, `appLockApi`, `configApi`, `conversationApi`, `workspaceApi`, `sshApi`, `gitApi`, `systemApi`, `ptyApi`, `windowApi`, `memoApi`, `diffCommentApi`, `fileReviewAnnotationApi`, `memoryApi`, `scheduledTaskApi`, `personalizationApi`, `userscriptsApi`, `pluginsApi`, `imageGenerationApi`, `comfyuiApi`, `imageLibraryApi`, `htmlPreviewApi`, `storageApi`, `resourceApi`, `ideApi`, `petApi`, `remoteControlApi`, `promptOptimizationApi`, and `repoWikiApi`. Methods live directly under `window.snow`; types are in `src/preload/types/`. The count is verified against source by `npm run check:docs`.
 
 ### 3.2 The storageReady gate
 

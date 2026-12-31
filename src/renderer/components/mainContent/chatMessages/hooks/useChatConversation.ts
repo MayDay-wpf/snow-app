@@ -1033,6 +1033,7 @@ export const useChatConversation = (
   // --- 6. Conversation management (select, new, abort, fork, etc.) ---
   const conversationManagementApi = useConversationManagement({
     ctx,
+    isDetachedWindow,
     rejectToolAuthorizations: toolAuthApi.rejectToolAuthorizations,
     rejectPendingUserQuestions: userQuestionApi.rejectPendingUserQuestions,
   });
