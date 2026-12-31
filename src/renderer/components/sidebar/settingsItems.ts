@@ -4,6 +4,7 @@ import {
   Compass,
   Database,
   EyeOff,
+  FileClock,
   FishingHook,
   GitBranch,
   Globe,
@@ -210,7 +211,7 @@ export const SETTINGS_ITEMS: SettingsItem[] = [
   },
   {
     id: "system-logs",
-    icon: ScrollText,
+    icon: FileClock,
     labelKey: "settings.systemLogs",
     defaultLabel: "System logs",
     view: "system-logs",

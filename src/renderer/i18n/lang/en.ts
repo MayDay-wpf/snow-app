@@ -4815,7 +4815,8 @@ export const en = {
   "settings.about": "About",
   "settings.aboutRepository": "GitHub repository",
   "settings.aboutLicense": "Open-source license",
-  "settings.aboutLicenseInfo": "Snow App is released under the MIT License.",
+  "settings.aboutLicenseInfo":
+    "Snow App is released under the MITNC-1.0 (MIT + NO CLAUDE) License.",
   "settings.aboutLicenseCopyright": "Copyright (c) 2026 MayMay",
   "settings.aboutLicenseFull": "View full license text",
   "settings.aboutPrivacy": "Privacy notice",

@@ -4525,7 +4525,8 @@ export const zhCN = {
   "settings.about": "关于",
   "settings.aboutRepository": "GitHub 仓库",
   "settings.aboutLicense": "开源协议",
-  "settings.aboutLicenseInfo": "Snow App 以 MIT 许可发布。",
+  "settings.aboutLicenseInfo":
+    "Snow App 以 MITNC-1.0（MIT + NO CLAUDE）许可发布。",
   "settings.aboutLicenseCopyright": "Copyright (c) 2026 MayMay",
   "settings.aboutLicenseFull": "查看许可协议全文",
   "settings.aboutPrivacy": "隐私说明",

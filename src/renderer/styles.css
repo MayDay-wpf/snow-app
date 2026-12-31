@@ -43279,10 +43279,6 @@ body.is-git-pane-resizing :is(.git-panel-changes, .git-panel-graph) {
   opacity: 0;
   pointer-events: none;
   visibility: hidden;
-  transition:
-    grid-template-columns 0.12s ease,
-    margin-left 0.12s ease,
-    opacity 0.1s;
 }
 
 .git-file-actions-inner {

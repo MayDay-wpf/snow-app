@@ -4528,7 +4528,8 @@ export const zhTW = {
   "settings.about": "關於",
   "settings.aboutRepository": "GitHub 儲存庫",
   "settings.aboutLicense": "開源授權",
-  "settings.aboutLicenseInfo": "Snow App 以 MIT 授權發布。",
+  "settings.aboutLicenseInfo":
+    "Snow App 以 MITNC-1.0（MIT + NO CLAUDE）授權發布。",
   "settings.aboutLicenseCopyright": "Copyright (c) 2026 MayMay",
   "settings.aboutLicenseFull": "檢視授權條款全文",
   "settings.aboutPrivacy": "隱私說明",
