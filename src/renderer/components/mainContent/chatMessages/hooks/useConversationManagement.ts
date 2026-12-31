@@ -4,6 +4,7 @@ import {
   stopSubAgentParentTask,
 } from "./subAgentParentInbox";
 import { useCallback, useRef } from "react";
+import { useSnowSync } from "./useSnowSync";
 import type {
   ConversationContextValue,
   ConversationSessionState,
@@ -58,6 +59,7 @@ export const CONVERSATION_SELECTED_EVENT = "app:conversation-selected";
 const PAGING_STALL_LIMIT = 2;
 
 export type UseConversationManagementParams = {
+  isDetachedWindow: boolean;
   ctx: ConversationContextValue;
   rejectToolAuthorizations: (sessionKey?: string) => void;
   rejectPendingUserQuestions: (sessionKey?: string) => void;
@@ -125,6 +127,7 @@ export const useConversationManagement = (
 
   /** 会话面板发起的按会话加载（不切换主视图）：与选择路径各自的在途表隔离。 */
   const scopeLoadPromisesRef = useRef(new Map<string, Promise<void>>());
+  useSnowSync(ctx, params.isDetachedWindow, scopeLoadPromisesRef.current);
 
   /**
    * 为指定会话加载初始历史，但不切换主视图（右侧面板的会话面板使用）。

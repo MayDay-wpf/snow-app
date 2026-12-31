@@ -37,6 +37,7 @@ import { localeLabels, useI18n, type Locale } from "../../i18n";
 import { AutoDismissNotice } from "../AutoDismissNotice";
 import { AppLockSettingsSection } from "./AppLockSettingsSection";
 import { ApiSettingsHintIcon } from "./apiSettings/ApiSettingsFieldLabel";
+import { SnowSyncSection } from "./SnowSyncSection";
 import { BackupSettingsSection } from "./BackupSettingsSection";
 import { ChangelogSection } from "./ChangelogSection";
 import {
@@ -2923,6 +2924,7 @@ export function GeneralSettingsPanel(): React.JSX.Element {
       )}
 
       {/* 存储与资源：数据备份（本地目录 / R2 / COS / OSS，内容寻址分块去重） */}
+      {activeTab === "storage" && <SnowSyncSection />}
       {activeTab === "storage" && <BackupSettingsSection />}
 
       {/* 存储与资源：优化与缓存（展开后优化磁盘占用 / 清空应用缓存） */}

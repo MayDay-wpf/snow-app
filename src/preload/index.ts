@@ -1,3 +1,4 @@
+import { snowSyncApi } from "./modules/snowSyncApi";
 import { contextBridge } from "electron";
 import { initClientScriptHost } from "./clientScriptHost";
 import { apiConfigApi } from "./modules/apiConfigApi";
@@ -31,6 +32,7 @@ import { repoWikiApi } from "./modules/repoWikiApi";
 export type * from "./types";
 
 const api = {
+  ...snowSyncApi,
   ...apiConfigApi,
   ...appLockApi,
   ...configApi,
