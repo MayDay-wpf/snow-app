@@ -475,7 +475,7 @@ export function ChatItem({
         isActive ? " active" : ""
       }${isMultiSelectMode && !isRunning ? " multi-select" : ""}${
         isSelected ? " selected" : ""
-      }${isDragSource ? " dragging" : ""}${isDeleting ? " deleting" : ""}${
+      }${isDragSource ? " dragging" : ""}${isDeleting || isArchiving ? " deleting" : ""}${
         showQuickActions ? " has-quick-actions" : ""
       }`}
       draggable={canDrag}

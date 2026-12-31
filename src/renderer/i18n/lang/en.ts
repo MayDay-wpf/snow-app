@@ -933,6 +933,7 @@ export const en = {
   "sidebar.chatActionRestore": "Restore",
   "sidebar.chatMultiSelectArchive": "Archive selected",
   "sidebar.chatMultiSelectArchiving": "Archiving...",
+  "sidebar.chatMultiSelectArchivingProgress": "Archiving {{percent}}%",
   "sidebar.chatMultiSelectRestoring": "Restoring...",
   "sidebar.chatActionArchiving": "Archiving...",
   "sidebar.archivedChatMultiSelectRestore": "Restore selected",

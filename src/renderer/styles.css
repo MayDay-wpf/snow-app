@@ -2840,6 +2840,10 @@ body.is-panel-resizing * {
   color: var(--text-secondary);
 }
 
+.chat-item.archived:hover .chat-item-time {
+  display: none;
+}
+
 /* 归档条目 hover 操作按钮（还原 / 删除） */
 .archived-chat-item-actions {
   display: none;

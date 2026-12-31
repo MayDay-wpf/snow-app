@@ -253,8 +253,20 @@ export const conversationApi = {
       )
       .finally(unsubscribe);
   },
-  archiveConversations: (conversationIds: string[]): Promise<void> =>
-    ipcRenderer.invoke("chat-conversations:archive", conversationIds),
+  /** 归档会话；onProgress 接收后端按真实工作单元推送的进度。 */
+  archiveConversations: (
+    conversationIds: string[],
+    onProgress?: (progress: ConversationDeleteProgress) => void,
+  ): Promise<void> => {
+    if (!onProgress) {
+      return ipcRenderer.invoke("chat-conversations:archive", conversationIds);
+    }
+    const streamId = createDeleteProgressStreamId();
+    const unsubscribe = subscribeDeleteProgress(streamId, onProgress);
+    return ipcRenderer
+      .invoke("chat-conversations:archive", conversationIds, streamId)
+      .finally(unsubscribe);
+  },
   /** keyword 非空时按标题/摘要/预览模糊过滤。 */
   listArchivedConversationsPaginated: (
     directoryId: string,

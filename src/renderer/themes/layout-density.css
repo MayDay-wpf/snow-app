@@ -215,7 +215,8 @@
 
 /* 悬停出现的操作按钮与图标同高，避免行高从 26px 被撑到 28px 导致列表抖动 */
 :root[data-density="compact"] .chat-item-actions,
-:root[data-density="compact"] .chat-item-quick-action {
+:root[data-density="compact"] .chat-item-quick-action,
+:root[data-density="compact"] .archived-chat-item-action {
   width: 20px;
   height: 20px;
 }

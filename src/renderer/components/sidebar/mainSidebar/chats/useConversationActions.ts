@@ -53,6 +53,87 @@ const scalePercent = (
   return from + (to - from) * ratio;
 };
 
+/** 批量归档进度：prepare 为准备阶段，copy/cleanup 共享后端同一组 done/total。 */
+export type BatchArchiveProgress = {
+  phase: "prepare" | "copy" | "cleanup";
+  done: number;
+  total: number;
+  percent: number;
+};
+
+const ARCHIVE_PREPARE_STAGE_END = 10;
+
+const resolveBatchArchiveProgress = (
+  progress: ConversationDeleteProgress,
+): BatchArchiveProgress => {
+  if (progress.phase === "copy" || progress.phase === "cleanup") {
+    return {
+      phase: progress.phase,
+      done: progress.done,
+      total: progress.total,
+      percent: scalePercent(
+        progress.done,
+        progress.total,
+        ARCHIVE_PREPARE_STAGE_END,
+        100,
+      ),
+    };
+  }
+  return {
+    phase: "prepare",
+    done: progress.done,
+    total: progress.total,
+    percent: scalePercent(
+      progress.done,
+      progress.total,
+      0,
+      ARCHIVE_PREPARE_STAGE_END,
+    ),
+  };
+};
+
+/** 批量归档进度状态：整数百分比节流，进度单调不回退。 */
+export function useBatchArchiveProgress() {
+  const [progress, setProgress] = useState<BatchArchiveProgress | null>(null);
+  const lastProgressRef = useRef<{ phase: string; percent: number } | null>(
+    null,
+  );
+  const activeRef = useRef(false);
+
+  const applyProgress = useCallback((next: BatchArchiveProgress): void => {
+    if (!activeRef.current) {
+      return;
+    }
+    const last = lastProgressRef.current;
+    if (
+      last &&
+      last.phase === next.phase &&
+      Math.floor(last.percent) === Math.floor(next.percent)
+    ) {
+      return;
+    }
+    lastProgressRef.current = { phase: next.phase, percent: next.percent };
+    setProgress((prev) => ({
+      ...next,
+      percent: prev ? Math.max(prev.percent, next.percent) : next.percent,
+    }));
+  }, []);
+
+  const startProgress = useCallback((): void => {
+    lastProgressRef.current = null;
+    activeRef.current = true;
+    setProgress({ phase: "prepare", done: 0, total: 0, percent: 0 });
+  }, []);
+
+  const stopProgress = useCallback((): void => {
+    activeRef.current = false;
+    lastProgressRef.current = null;
+    setProgress(null);
+  }, []);
+
+  return { progress, applyProgress, startProgress, stopProgress };
+}
+
 /** 把后端阶段进度换算成 0-100 的总进度。 */
 export const resolveBatchDeleteProgress = (
   progress: ConversationDeleteProgress,
@@ -178,6 +259,12 @@ export function useConversationActions({
     startProgress: startBatchDeleteProgress,
     stopProgress: stopBatchDeleteProgress,
   } = useBatchDeleteProgress();
+  const {
+    progress: batchArchiveProgress,
+    applyProgress: applyBatchArchiveProgress,
+    startProgress: startBatchArchiveProgress,
+    stopProgress: stopBatchArchiveProgress,
+  } = useBatchArchiveProgress();
   const [showBatchConfirm, setShowBatchConfirm] = useState(false);
   const [batchImagesCount, setBatchImagesCount] = useState<number | null>(null);
   const [batchDeleteImages, setBatchDeleteImages] = useState(false);
@@ -355,7 +442,7 @@ export function useConversationActions({
   };
 
   const handleBatchDelete = async (): Promise<void> => {
-    if (isBatchDeleting || selectedIds.size === 0) {
+    if (isBatchDeleting || archivingIds.size > 0 || selectedIds.size === 0) {
       return;
     }
 
@@ -414,16 +501,30 @@ export function useConversationActions({
 
   /** 批量归档所选会话（置顶会话由 Rust 侧跳过，不参与归档） */
   const handleBatchArchive = async (): Promise<void> => {
-    if (archivingIds.size > 0 || selectedIds.size === 0) {
+    if (isBatchDeleting || archivingIds.size > 0 || selectedIds.size === 0) {
       return;
     }
 
-    setArchivingIds(new Set(selectedIds));
+    const targetIds = [...selectedIds];
+    setArchivingIds(new Set(targetIds));
+    startBatchArchiveProgress();
     try {
       await removeConversationTrees(
-        [...selectedIds],
-        () => window.snow.archiveConversations([...selectedIds]),
-        { skipPinned: true },
+        targetIds,
+        () =>
+          window.snow.archiveConversations(targetIds, (progress) =>
+            applyBatchArchiveProgress(resolveBatchArchiveProgress(progress)),
+          ),
+        {
+          skipPinned: true,
+          onPrepareProgress: (done, total) =>
+            applyBatchArchiveProgress({
+              phase: "prepare",
+              done,
+              total,
+              percent: scalePercent(done, total, 0, ARCHIVE_PREPARE_STAGE_END),
+            }),
+        },
       );
       refreshConversations();
       resetMultiSelect();
@@ -431,6 +532,7 @@ export function useConversationActions({
       // 失败时保留列表条目与真实状态，由用户重新发起。
       refreshConversations();
     } finally {
+      stopBatchArchiveProgress();
       setArchivingIds(new Set());
     }
   };
@@ -443,6 +545,8 @@ export function useConversationActions({
     isBatchDeleting,
     /** 批量删除的真实进度（null = 未在删除中） */
     batchDeleteProgress,
+    /** 批量归档的真实进度（null = 未在归档中） */
+    batchArchiveProgress,
     showBatchConfirm,
     setShowBatchConfirm,
     batchImagesCount,

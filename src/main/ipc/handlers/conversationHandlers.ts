@@ -765,7 +765,7 @@ export const registerConversationHandlers = (native: NativeBridge): void => {
   );
   ipcMain.handle(
     "chat-conversations:archive",
-    async (_event, conversationIds: unknown) => {
+    async (event, conversationIds: unknown, progressStreamId: unknown) => {
       if (!Array.isArray(conversationIds)) {
         throw new Error("Conversation IDs are required to archive");
       }
@@ -776,6 +776,8 @@ export const registerConversationHandlers = (native: NativeBridge): void => {
       if (safeIds.length === 0) {
         return;
       }
+      const streamId =
+        typeof progressStreamId === "string" ? progressStreamId.trim() : "";
 
       snowLog.info({
         module: "ipc/conversation",
@@ -783,7 +785,17 @@ export const registerConversationHandlers = (native: NativeBridge): void => {
         message: "Conversations archived",
         context: `count=${safeIds.length}`,
       });
-      await native.archiveConversations(safeIds);
+      await native.archiveConversations(
+        safeIds,
+        streamId
+          ? (progress) => {
+              safeSend(event.sender, CONVERSATION_DELETE_PROGRESS_CHANNEL, {
+                streamId,
+                progress,
+              });
+            }
+          : undefined,
+      );
     },
   );
   ipcMain.handle(

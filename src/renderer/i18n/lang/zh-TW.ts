@@ -877,6 +877,7 @@ export const zhTW = {
   "sidebar.chatActionRestore": "還原",
   "sidebar.chatMultiSelectArchive": "歸檔所選",
   "sidebar.chatMultiSelectArchiving": "正在歸檔...",
+  "sidebar.chatMultiSelectArchivingProgress": "正在歸檔 {{percent}}%",
   "sidebar.chatMultiSelectRestoring": "正在還原...",
   "sidebar.chatActionArchiving": "正在歸檔...",
   "sidebar.archivedChatMultiSelectRestore": "還原所選",

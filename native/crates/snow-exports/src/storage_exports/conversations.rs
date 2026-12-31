@@ -248,12 +248,24 @@ pub async fn list_chat_conversations_paginated(
 }
 
 /// 归档会话：从运行库搬移到独立的归档冷数据库（含子代理级联）。
-/// 置顶会话不参与归档。
-#[napi]
-pub async fn archive_conversations(conversation_ids: Vec<String>) -> napi::Result<()> {
-    tokio::task::spawn_blocking(move || crate::storage::archive_conversations(conversation_ids))
-        .await
-        .map_err(map_spawn_error)?
+/// 置顶会话不参与归档。`onProgress` 按真实完成的工作单元推送进度。
+#[napi(
+    ts_args_type = "conversationIds: string[], onProgress: ((progress: ConversationDeleteProgress) => void) | undefined",
+    ts_return_type = "Promise<void>"
+)]
+pub async fn archive_conversations(
+    conversation_ids: Vec<String>,
+    on_progress: Option<ConversationDeleteProgressCallback>,
+) -> napi::Result<()> {
+    tokio::task::spawn_blocking(move || {
+        let sink = on_progress.map(delete_progress_sink);
+        crate::storage::archive_conversations(
+            conversation_ids,
+            sink.as_ref().map(|callback| callback as &dyn Fn(&str, usize, usize)),
+        )
+    })
+    .await
+    .map_err(map_spawn_error)?
 }
 
 /// 分页列出归档会话（按归档时间倒序）；keyword 非空时按标题/摘要/预览模糊过滤。

@@ -389,15 +389,20 @@ export function WorkspaceChatsSection({
       key: "archive",
       label:
         actions.archivingIds.size > 0
-          ? t("sidebar.chatMultiSelectArchiving", {
-              defaultValue: "Archiving...",
+          ? t("sidebar.chatMultiSelectArchivingProgress", {
+              defaultValue: "Archiving {{percent}}%",
+              values: {
+                percent: Math.round(actions.batchArchiveProgress?.percent ?? 0),
+              },
             })
           : t("sidebar.chatMultiSelectArchive", {
               defaultValue: "Archive selected",
             }),
       icon: actions.archivingIds.size > 0 ? "spinner" : "archive",
       disabled:
-        actions.archivingIds.size > 0 || selection.selectedIds.size === 0,
+        actions.archivingIds.size > 0 ||
+        actions.isBatchDeleting ||
+        selection.selectedIds.size === 0,
       onClick: () => void actions.handleBatchArchive(),
     },
     {
@@ -551,6 +556,37 @@ export function WorkspaceChatsSection({
                     width: `${Math.max(
                       2,
                       Math.min(100, actions.batchDeleteProgress.percent),
+                    )}%`,
+                  }}
+                />
+              </div>
+            </div>
+          ) : null}
+          {/* 批量归档的真实进度：与批量删除共用同一套展示。 */}
+          {actions.batchArchiveProgress ? (
+            <div
+              className="chat-import-progress chat-delete-progress-inline"
+              role="status"
+              aria-live="polite"
+            >
+              <div className="chat-import-progress-text">
+                <Loader2 className="spin" size={12} aria-hidden="true" />
+                <span>
+                  {t("sidebar.chatMultiSelectArchivingProgress", {
+                    defaultValue: "Archiving {{percent}}%",
+                    values: {
+                      percent: Math.round(actions.batchArchiveProgress.percent),
+                    },
+                  })}
+                </span>
+              </div>
+              <div className="chat-import-progress-track" aria-hidden="true">
+                <div
+                  className="chat-import-progress-bar chat-delete-progress-bar"
+                  style={{
+                    width: `${Math.max(
+                      2,
+                      Math.min(100, actions.batchArchiveProgress.percent),
                     )}%`,
                   }}
                 />

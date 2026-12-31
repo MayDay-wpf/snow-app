@@ -1887,8 +1887,15 @@ fn deletion(db: &Connection, command: &Value, prepare: bool) -> Result<Value> {
 /// transaction. Moving a settled tree must not create durable deletion gates.
 pub fn guard_sub_agent_archive(db: &Connection, roots: &[String]) -> Result<Vec<String>> {
     let ids = descendants(db, roots)?;
+    // 残留删除门禁不拦截已终态数据的搬移（清理运行库时会随会话级联删除）；
+    // 回滚门禁仍需拦截，避免搬走回滚计划引用的行。
     for conversation in &ids {
-        check_gate(db, conversation)?;
+        if rollback::conversation_gated(db, conversation)? {
+            return Err(fault(
+                "ROLLBACK_PENDING",
+                "conversation has a prepared rollback range",
+            ));
+        }
     }
     for run in deletion_runs(db, &ids)? {
         if !terminal(status(&run)?) {

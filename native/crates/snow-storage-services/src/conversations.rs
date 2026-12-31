@@ -437,10 +437,18 @@ pub fn delete_conversations_with_progress(
     )
 }
 
-pub fn archive_conversations(conversation_ids: Vec<String>) -> Result<()> {
+pub fn archive_conversations(
+    conversation_ids: Vec<String>,
+    on_progress: Option<&dyn Fn(&str, usize, usize)>,
+) -> Result<()> {
     let database_path = ensure_database_file()?;
     let archive_path = ensure_archive_database_file()?;
-    services::archive::archive_conversations(&database_path, &archive_path, &conversation_ids)
+    services::archive::archive_conversations(
+        &database_path,
+        &archive_path,
+        &conversation_ids,
+        on_progress,
+    )
 }
 
 pub fn list_archived_conversations_paginated(

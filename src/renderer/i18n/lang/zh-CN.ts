@@ -876,6 +876,7 @@ export const zhCN = {
   "sidebar.chatActionRestore": "还原",
   "sidebar.chatMultiSelectArchive": "归档所选",
   "sidebar.chatMultiSelectArchiving": "正在归档...",
+  "sidebar.chatMultiSelectArchivingProgress": "正在归档 {{percent}}%",
   "sidebar.chatMultiSelectRestoring": "正在还原...",
   "sidebar.chatActionArchiving": "正在归档...",
   "sidebar.archivedChatMultiSelectRestore": "还原所选",

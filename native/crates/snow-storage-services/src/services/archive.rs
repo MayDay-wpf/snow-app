@@ -803,9 +803,12 @@ pub fn archive_conversations(
     main_database_path: &Path,
     archive_database_path: &Path,
     conversation_ids: &[String],
+    on_progress: Option<ConversationDeleteProgressSink<'_>>,
 ) -> Result<()> {
+    let mut progress = DeleteProgress::new(on_progress);
     let unique_ids = unique_conversation_ids(conversation_ids);
     if unique_ids.is_empty() {
+        progress.finish();
         return Ok(());
     }
 
@@ -879,6 +882,8 @@ pub fn archive_conversations(
             .map_err(|error| {
                 database::database_error(main_database_path, "archive conversations", error)
             })?;
+        progress.begin("copy", 0);
+        progress.finish();
         return Ok(());
     }
 
@@ -886,6 +891,9 @@ pub fn archive_conversations(
     // lifecycle. Recheck every generation under this transaction's write lock.
     let all_target_ids =
         super::chat_conversations::guard_sub_agent_archive(&transaction, &archivable_ids)?;
+
+    // 每个级联目标的工作单元：写入归档库 11 份 + 运行库清理 9 份，全程单调累加。
+    progress.begin("copy", all_target_ids.len() * 20);
 
     // ---- 拷贝到归档库 ----
     // 会话先写入（外键依赖），再写子代理会话、消息、todo
@@ -904,6 +912,7 @@ pub fn archive_conversations(
             .map_err(|error| {
                 database::database_error(main_database_path, "archive conversations", error)
             })?;
+        progress.advance(chunk.len());
     }
     for chunk in all_target_ids.chunks(MAX_VARIABLES) {
         let placeholders = in_clause_placeholders(chunk.len());
@@ -919,6 +928,7 @@ pub fn archive_conversations(
             .map_err(|error| {
                 database::database_error(main_database_path, "archive conversations", error)
             })?;
+        progress.advance(chunk.len());
     }
 
     // WorkFlow 节点 bookkeeping 行随父会话一并归档：保留父子层级，
@@ -937,6 +947,7 @@ pub fn archive_conversations(
             .map_err(|error| {
                 database::database_error(main_database_path, "archive conversations", error)
             })?;
+        progress.advance(chunk.len());
     }
     // WorkFlow run 级状态随父会话归档：断点续跑进度（已完成节点、
     // 累积 handoff/token）在还原后保留。按 parent_conversation_id 归属。
@@ -955,6 +966,7 @@ pub fn archive_conversations(
             .map_err(|error| {
                 database::database_error(main_database_path, "archive conversations", error)
             })?;
+        progress.advance(chunk.len());
     }
     // WorkFlow 画布随父会话归档：用户对节点/连线的定制在还原后保留。
     for chunk in all_target_ids.chunks(MAX_VARIABLES) {
@@ -972,6 +984,7 @@ pub fn archive_conversations(
             .map_err(|error| {
                 database::database_error(main_database_path, "archive conversations", error)
             })?;
+        progress.advance(chunk.len());
     }
     for chunk in all_target_ids.chunks(MAX_VARIABLES) {
         let placeholders = in_clause_placeholders(chunk.len());
@@ -1001,12 +1014,14 @@ pub fn archive_conversations(
             .map_err(|error| {
                 database::database_error(main_database_path, "archive conversations", error)
             })?;
+        progress.advance(chunk.len() * 2);
     }
 
     let archived_run_ids =
         copy_sub_agent_run_data(&transaction, "main", "archive_db", &all_target_ids).map_err(
             |error| database::database_error(main_database_path, "archive conversations", error),
         )?;
+    progress.advance(all_target_ids.len() * 2);
 
     // All run facts are now copied, and admission cannot race this write lock.
     // Remove those exact terminal runs before session/conversation cleanup so
@@ -1022,6 +1037,8 @@ pub fn archive_conversations(
     .map_err(|error| {
         database::database_error(main_database_path, "archive conversations", error)
     })?;
+    progress.advance(all_target_ids.len() * 2);
+    progress.switch("cleanup");
 
     // ---- 清理运行库（与 delete_conversations 语义一致）----
     for chunk in all_target_ids.chunks(MAX_VARIABLES) {
@@ -1042,6 +1059,7 @@ pub fn archive_conversations(
             .map_err(|error| {
                 database::database_error(main_database_path, "archive conversations", error)
             })?;
+        progress.advance(chunk.len() * 2);
     }
     for chunk in all_target_ids.chunks(MAX_VARIABLES) {
         let placeholders = in_clause_placeholders(chunk.len());
@@ -1064,6 +1082,7 @@ pub fn archive_conversations(
             .map_err(|error| {
                 database::database_error(main_database_path, "archive conversations", error)
             })?;
+        progress.advance(chunk.len());
     }
     for chunk in all_target_ids.chunks(MAX_VARIABLES) {
         let placeholders = in_clause_placeholders(chunk.len());
@@ -1086,6 +1105,7 @@ pub fn archive_conversations(
             .map_err(|error| {
                 database::database_error(main_database_path, "archive conversations", error)
             })?;
+        progress.advance(chunk.len());
     }
     // 已归档父会话的 run 级状态与画布一并从运行库清理（run/canvas 行
     // 按 parent_conversation_id 归属，不随节点会话级联删除）。
@@ -1111,6 +1131,7 @@ pub fn archive_conversations(
             .map_err(|error| {
                 database::database_error(main_database_path, "archive conversations", error)
             })?;
+        progress.advance(chunk.len() * 2);
     }
     for chunk in all_target_ids.chunks(MAX_VARIABLES) {
         let placeholders = in_clause_placeholders(chunk.len());
@@ -1130,6 +1151,7 @@ pub fn archive_conversations(
             .map_err(|error| {
                 database::database_error(main_database_path, "archive conversations", error)
             })?;
+        progress.advance(chunk.len() * 2);
     }
 
     // 登记墓碑：归档后仍在收尾的回合（含子代理 / WorkFlow 节点）迟到的
@@ -1137,6 +1159,7 @@ pub fn archive_conversations(
     record_conversation_tombstones(&transaction, &all_target_ids).map_err(|error| {
         database::database_error(main_database_path, "archive conversations", error)
     })?;
+    progress.advance(all_target_ids.len());
 
     transaction.commit().map_err(|error| {
         database::database_error(main_database_path, "archive conversations", error)
@@ -1146,6 +1169,7 @@ pub fn archive_conversations(
         .map_err(|error| {
             database::database_error(main_database_path, "archive conversations", error)
         })?;
+    progress.finish();
 
     Ok(())
 }
