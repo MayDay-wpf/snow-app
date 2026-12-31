@@ -44,6 +44,26 @@ const LENS_SPECS: readonly LensSpec[] = [
     blur: 4,
     scale: 14,
   },
+  {
+    id: "snow-lg-control",
+    varName: "--lg-lens-control",
+    width: 256,
+    height: 48,
+    radius: 14,
+    bevel: 9,
+    blur: 3,
+    scale: 14,
+  },
+  {
+    id: "snow-lg-card",
+    varName: "--lg-lens-card",
+    width: 480,
+    height: 320,
+    radius: 24,
+    bevel: 22,
+    blur: 5,
+    scale: 22,
+  },
 ];
 
 let preparePromise: Promise<boolean> | null = null;
@@ -204,10 +224,18 @@ function canUseSvgBackdropFilter(): boolean {
   if (typeof navigator === "undefined" || typeof CSS === "undefined") {
     return false;
   }
+  const brands = (
+    navigator as Navigator & {
+      userAgentData?: { brands?: Array<{ brand: string }> };
+    }
+  ).userAgentData?.brands;
   const isChromium =
-    /Chrome|Chromium/.test(navigator.userAgent) || "userAgentData" in navigator;
+    brands && brands.length > 0
+      ? brands.some((entry) => /Chromium/i.test(entry.brand))
+      : /Chrome\/|Chromium\//.test(navigator.userAgent);
   return (
-    isChromium && CSS.supports("backdrop-filter", `url(#${LENS_SPECS[0].id})`)
+    isChromium &&
+    CSS.supports("backdrop-filter", `url(#${LENS_SPECS[0].id})`)
   );
 }
 

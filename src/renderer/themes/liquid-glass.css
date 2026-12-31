@@ -1,62 +1,199 @@
-/* Liquid Glass：只作用于浮在内容上的小表面，页面、侧栏、弹窗与工作面板保持纯色。
-   折射变量 --lg-lens-* 由 liquidGlassRefraction.ts 在贴图就绪后写入根元素。 */
+/* Liquid Glass：折射贴图由 liquidGlassRefraction.ts 注入 --lg-lens-*。
+   着色与高光绘制在折射之上，透镜只用于浮动控件与卡片；大面积面板保持纯色。 */
 
 :root[data-liquid-glass="true"] {
-  --lg-menu-tint: rgba(255, 255, 255, 0.34);
-  --lg-popover-tint: rgba(255, 255, 255, 0.4);
+  --lg-sheen: radial-gradient(
+    120% 100% at 22% 0%,
+    rgba(255, 255, 255, 0.62),
+    rgba(255, 255, 255, 0.18) 36%,
+    rgba(255, 255, 255, 0) 64%
+  );
+  --lg-sheen-soft: radial-gradient(
+    120% 100% at 22% 0%,
+    rgba(255, 255, 255, 0.42),
+    rgba(255, 255, 255, 0) 60%
+  );
+  --lg-menu-tint: rgba(255, 255, 255, 0.46);
+  --lg-popover-tint: rgba(255, 255, 255, 0.56);
+  --lg-card-tint: rgba(255, 255, 255, 0.68);
   --lg-nested-tint: color-mix(in srgb, var(--bg-secondary) 92%, transparent);
-  --lg-bar-tint: rgba(255, 255, 255, 0.32);
-  --lg-bar-focus-tint: rgba(255, 255, 255, 0.5);
-  --lg-quiet-tint: rgba(255, 255, 255, 0.56);
-  --lg-quiet-hover-tint: rgba(255, 255, 255, 0.64);
-  --lg-row-hover-bg: rgba(255, 255, 255, 0.4);
-  --lg-row-active-bg: rgba(255, 255, 255, 0.62);
+  --lg-bar-tint: rgba(255, 255, 255, 0.42);
+  --lg-bar-focus-tint: rgba(255, 255, 255, 0.58);
+  --lg-quiet-tint: rgba(255, 255, 255, 0.62);
+  --lg-quiet-hover-tint: rgba(255, 255, 255, 0.74);
+  --lg-control-tint: rgba(255, 255, 255, 0.54);
+  --lg-control-hover-tint: rgba(255, 255, 255, 0.72);
+  --lg-card-hover-tint: rgba(255, 255, 255, 0.78);
+  --lg-row-hover-bg: rgba(255, 255, 255, 0.42);
+  --lg-row-active-bg: rgba(255, 255, 255, 0.68);
   --lg-item-active: color-mix(in srgb, var(--text-primary) 12%, transparent);
   --lg-item-hover: color-mix(in srgb, var(--text-primary) 8%, transparent);
-  --lg-toggle-off-bg: color-mix(in srgb, var(--text-primary) 14%, transparent);
-  --lg-toggle-on-bg: color-mix(in srgb, var(--text-primary) 78%, transparent);
-  --lg-toggle-off-thumb: #ffffff;
-  --lg-toggle-on-thumb: var(--on-solid);
-  --lg-action-tint: rgba(0, 0, 0, 0.88);
-  --lg-action-ink: #ffffff;
-  --lg-action-wash: rgba(255, 255, 255, 0.12);
+  --lg-well-bg: color-mix(in srgb, var(--text-primary) 5%, transparent);
+  --lg-well-shadow:
+    inset 0 1px 2px rgba(0, 0, 0, 0.08),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.28);
+  --lg-toggle-off-bg: color-mix(in srgb, var(--text-primary) 12%, transparent);
+  --lg-toggle-on-bg: color-mix(in srgb, var(--text-primary) 82%, transparent);
+  --lg-toggle-off-shadow:
+    inset 0 1px 2px rgba(0, 0, 0, 0.14),
+    inset 0 0 0 0.5px color-mix(in srgb, var(--text-primary) 20%, transparent),
+    0 0.5px 0 rgba(255, 255, 255, 0.55);
+  --lg-toggle-on-shadow:
+    inset 0 1px 2px rgba(0, 0, 0, 0.18),
+    inset 0 0 0 0.5px color-mix(in srgb, var(--text-primary) 34%, transparent),
+    0 0.5px 0 rgba(255, 255, 255, 0.35);
+  --lg-knob-off: radial-gradient(
+    circle at 34% 28%,
+    #ffffff 0%,
+    #ffffff 48%,
+    #eef1f5 100%
+  );
+  --lg-knob-on: radial-gradient(
+    circle at 34% 28%,
+    color-mix(in srgb, var(--on-solid) 80%, #ffffff) 0%,
+    var(--on-solid) 60%,
+    color-mix(in srgb, var(--on-solid) 88%, #ffffff) 100%
+  );
+  --lg-knob-shadow:
+    0 1px 3px rgba(0, 0, 0, 0.32), 0 0 0 0.5px rgba(0, 0, 0, 0.12),
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.95),
+    inset 0 -1px 1px rgba(0, 0, 0, 0.08);
+  --lg-knob-shadow-on:
+    0 1px 3px rgba(0, 0, 0, 0.3), 0 0 0 0.5px rgba(0, 0, 0, 0.18),
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.55),
+    inset 0 -1px 1px rgba(0, 0, 0, 0.12);
+  --lg-action-tint: color-mix(in srgb, var(--text-primary) 90%, transparent);
+  --lg-action-tint-hover: color-mix(
+    in srgb,
+    var(--text-primary) 80%,
+    transparent
+  );
+  --lg-action-ink: var(--on-solid);
+  --lg-action-wash: rgba(255, 255, 255, 0.16);
   --lg-edge-shadow:
-    0 0 0 0.5px rgba(0, 0, 0, 0.16), 0 6px 20px rgba(0, 0, 0, 0.1),
-    inset 0 1px 0 rgba(255, 255, 255, 0.48);
+    0 0 0 0.5px rgba(0, 0, 0, 0.16), 0 8px 24px rgba(0, 0, 0, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 0.8),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.22),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.36);
   --lg-control-shadow:
-    0 0 0 0.5px rgba(0, 0, 0, 0.14), 0 2px 8px rgba(0, 0, 0, 0.08),
-    inset 0 1px 0 rgba(255, 255, 255, 0.5);
+    0 0 0 0.5px rgba(0, 0, 0, 0.13), 0 2px 8px rgba(0, 0, 0, 0.09),
+    inset 0 1px 0 rgba(255, 255, 255, 0.82),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.18);
+  --lg-card-shadow:
+    0 0 0 0.5px rgba(0, 0, 0, 0.13), 0 10px 28px rgba(0, 0, 0, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 0.82),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.2);
+  --lg-card-shadow-soft:
+    0 0 0 0.5px rgba(0, 0, 0, 0.1), 0 4px 14px rgba(0, 0, 0, 0.07),
+    inset 0 1px 0 rgba(255, 255, 255, 0.75),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.16);
+  --lg-action-shadow:
+    0 0 0 0.5px rgba(0, 0, 0, 0.24), 0 4px 12px rgba(0, 0, 0, 0.2),
+    inset 0 1px 0 rgba(255, 255, 255, 0.3),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.28);
+  --lg-row-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.62),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.26);
 }
 
 :root[data-liquid-glass="true"][data-theme="dark"] {
-  --lg-menu-tint: rgba(20, 21, 24, 0.44);
-  --lg-popover-tint: rgba(20, 21, 24, 0.56);
-  --lg-bar-tint: rgba(20, 21, 24, 0.58);
-  --lg-bar-focus-tint: rgba(20, 21, 24, 0.64);
-  --lg-quiet-tint: rgba(20, 21, 24, 0.42);
-  --lg-quiet-hover-tint: rgba(20, 21, 24, 0.54);
-  --lg-row-hover-bg: rgba(255, 255, 255, 0.1);
-  --lg-row-active-bg: rgba(255, 255, 255, 0.17);
-  --lg-item-active: color-mix(in srgb, var(--text-primary) 14%, transparent);
-  --lg-action-tint: rgba(255, 255, 255, 0.88);
-  --lg-action-ink: #141518;
+  --lg-sheen: radial-gradient(
+    120% 100% at 22% 0%,
+    rgba(255, 255, 255, 0.16),
+    rgba(255, 255, 255, 0.05) 36%,
+    rgba(255, 255, 255, 0) 64%
+  );
+  --lg-sheen-soft: radial-gradient(
+    120% 100% at 22% 0%,
+    rgba(255, 255, 255, 0.12),
+    rgba(255, 255, 255, 0) 60%
+  );
+  --lg-menu-tint: rgba(20, 21, 24, 0.56);
+  --lg-popover-tint: rgba(20, 21, 24, 0.66);
+  --lg-card-tint: rgba(23, 24, 28, 0.72);
+  --lg-bar-tint: rgba(20, 21, 24, 0.56);
+  --lg-bar-focus-tint: rgba(20, 21, 24, 0.66);
+  --lg-quiet-tint: rgba(255, 255, 255, 0.13);
+  --lg-quiet-hover-tint: rgba(255, 255, 255, 0.19);
+  --lg-control-tint: rgba(255, 255, 255, 0.1);
+  --lg-control-hover-tint: rgba(255, 255, 255, 0.16);
+  --lg-card-hover-tint: rgba(36, 38, 44, 0.7);
+  --lg-row-hover-bg: rgba(255, 255, 255, 0.09);
+  --lg-row-active-bg: rgba(255, 255, 255, 0.16);
+  --lg-item-active: color-mix(in srgb, var(--text-primary) 15%, transparent);
+  --lg-item-hover: color-mix(in srgb, var(--text-primary) 9%, transparent);
+  --lg-well-bg: rgba(0, 0, 0, 0.22);
+  --lg-well-shadow:
+    inset 0 1px 2px rgba(0, 0, 0, 0.35),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.08);
+  --lg-toggle-off-bg: rgba(255, 255, 255, 0.14);
+  --lg-toggle-on-bg: rgba(255, 255, 255, 0.88);
+  --lg-toggle-off-shadow:
+    inset 0 1px 2px rgba(0, 0, 0, 0.4),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.16),
+    0 0.5px 0 rgba(255, 255, 255, 0.08);
+  --lg-toggle-on-shadow:
+    inset 0 1px 2px rgba(0, 0, 0, 0.16),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.3),
+    0 0.5px 0 rgba(0, 0, 0, 0.35);
+  --lg-knob-off: radial-gradient(
+    circle at 34% 28%,
+    #ffffff 0%,
+    #f2f4f7 50%,
+    #d9dde3 100%
+  );
+  --lg-knob-on: radial-gradient(
+    circle at 34% 28%,
+    #4a4d54 0%,
+    #17181b 60%,
+    #0b0c0e 100%
+  );
+  --lg-knob-shadow:
+    0 1px 3px rgba(0, 0, 0, 0.42), 0 0 0 0.5px rgba(0, 0, 0, 0.2),
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.95),
+    inset 0 -1px 1px rgba(0, 0, 0, 0.1);
+  --lg-knob-shadow-on:
+    0 1px 3px rgba(0, 0, 0, 0.4), 0 0 0 0.5px rgba(0, 0, 0, 0.3),
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.28),
+    inset 0 -1px 1px rgba(0, 0, 0, 0.2);
   --lg-action-wash: rgba(0, 0, 0, 0.08);
   /* 深色亮线只放 inset，避免外沿被折射成亮斑。 */
   --lg-edge-shadow:
-    0 0 0 0.5px rgba(0, 0, 0, 0.48), 0 6px 20px rgba(0, 0, 0, 0.42),
-    inset 0 0 0 0.5px rgba(255, 255, 255, 0.14),
-    inset 0 1px 0 rgba(255, 255, 255, 0.08);
-  --lg-control-shadow:
-    0 0 0 0.5px rgba(0, 0, 0, 0.42), 0 2px 8px rgba(0, 0, 0, 0.26),
+    0 0 0 0.5px rgba(0, 0, 0, 0.5), 0 10px 28px rgba(0, 0, 0, 0.46),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.05),
     inset 0 0 0 0.5px rgba(255, 255, 255, 0.14);
+  --lg-control-shadow:
+    0 0 0 0.5px rgba(0, 0, 0, 0.45), 0 2px 8px rgba(0, 0, 0, 0.3),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.05);
+  --lg-card-shadow:
+    0 0 0 0.5px rgba(0, 0, 0, 0.5), 0 14px 36px rgba(0, 0, 0, 0.5),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.12);
+  --lg-card-shadow-soft:
+    0 0 0 0.5px rgba(0, 0, 0, 0.42), 0 4px 14px rgba(0, 0, 0, 0.32),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.1);
+  --lg-action-shadow:
+    0 0 0 0.5px rgba(0, 0, 0, 0.55), 0 4px 12px rgba(0, 0, 0, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.5),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.12);
+  --lg-row-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.1);
 }
 
 :root[data-liquid-glass="true"][data-theme] {
-  --lg-frost-menu: blur(18px) saturate(1.6);
-  --lg-frost-bar: blur(18px) saturate(1.6);
-  --lg-frost-pill: blur(10px) saturate(1.4);
+  --lg-frost-menu: blur(14px) saturate(1.7);
+  --lg-frost-bar: blur(12px) saturate(1.6);
+  --lg-frost-pill: blur(8px) saturate(1.5);
   --lg-frost-nested: blur(14px) saturate(1.5);
+  --lg-frost-control: blur(8px) saturate(1.5);
+  --lg-frost-card: blur(16px) saturate(1.6);
 }
+
+/* ===== 浮层菜单与提示 ===== */
 
 :root[data-liquid-glass="true"][data-theme]
   :is(
@@ -77,6 +214,7 @@
     .file-mention-popup,
     .chat-command-panel,
     .tooltip,
+    .git-graph-tooltip,
     .top-bar-todo-dropdown,
     .top-bar-timeline-dropdown,
     .sidebar-help-menu,
@@ -84,7 +222,7 @@
     .token-usage-tooltip
   ) {
   border-color: transparent !important;
-  background: var(--lg-menu-tint) !important;
+  background: var(--lg-sheen-soft), var(--lg-menu-tint) !important;
   box-shadow: var(--lg-edge-shadow) !important;
   backdrop-filter: var(--lg-lens-menu, var(--lg-frost-menu)) !important;
   -webkit-backdrop-filter: var(--lg-lens-menu, var(--lg-frost-menu)) !important;
@@ -158,10 +296,17 @@
   -webkit-backdrop-filter: none !important;
 }
 
-/* 聊天输入框（composer）：静息与聚焦使用不同的低透明着色。 */
+/* 顶栏面板等较大浮层使用更实的着色，避免正文透出过多。 */
+:root[data-liquid-glass="true"][data-theme]
+  :is(.top-bar-todo-dropdown, .top-bar-timeline-dropdown) {
+  background: var(--lg-sheen-soft), var(--lg-popover-tint) !important;
+}
+
+/* ===== 聊天输入框 ===== */
+
 :root[data-liquid-glass="true"][data-theme] .input-box {
   border-color: transparent !important;
-  background: var(--lg-bar-tint) !important;
+  background: var(--lg-sheen), var(--lg-bar-tint) !important;
   box-shadow: var(--lg-edge-shadow) !important;
   backdrop-filter: var(--lg-lens-bar, var(--lg-frost-bar)) !important;
   -webkit-backdrop-filter: var(--lg-lens-bar, var(--lg-frost-bar)) !important;
@@ -176,7 +321,7 @@
 
 :root[data-liquid-glass="true"][data-theme] .input-box:focus-within {
   border-color: transparent !important;
-  background: var(--lg-bar-focus-tint) !important;
+  background: var(--lg-sheen), var(--lg-bar-focus-tint) !important;
   box-shadow: var(--lg-edge-shadow) !important;
   backdrop-filter: var(--lg-lens-bar, var(--lg-frost-bar)) !important;
   -webkit-backdrop-filter: var(--lg-lens-bar, var(--lg-frost-bar)) !important;
@@ -193,13 +338,11 @@
   -webkit-backdrop-filter: none !important;
 }
 
-/* 玻璃上的唯一主操作：0.88 强着色、0.88 对比图标，不叠第二层 backdrop-filter。 */
+/* 玻璃上的主操作：强着色、高对比图标，不叠第二层 backdrop-filter。 */
 :root[data-liquid-glass="true"][data-theme] .input-box .send-key-group {
   border-radius: var(--radius-pill) !important;
-  background: var(--lg-action-tint) !important;
-  box-shadow:
-    0 0 0 0.5px rgba(0, 0, 0, 0.12),
-    0 2px 8px rgba(0, 0, 0, 0.1) !important;
+  background: var(--lg-sheen-soft), var(--lg-action-tint) !important;
+  box-shadow: var(--lg-action-shadow) !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }
@@ -246,41 +389,17 @@
   opacity: 1 !important;
 }
 
-/* 选中标签与分段控件激活项使用轻量交互玻璃（父级轨道不是玻璃）。 */
-:root[data-liquid-glass="true"][data-theme]
-  .segmented-tab.active:not(:disabled),
-:root[data-liquid-glass="true"][data-theme]
-  .right-panel-tab-item.active:not(.is-dragging) {
-  border-color: transparent !important;
-  background: var(--lg-quiet-tint) !important;
-  color: var(--text-primary) !important;
-  box-shadow: var(--lg-control-shadow) !important;
-  backdrop-filter: var(--lg-lens-pill, var(--lg-frost-pill)) !important;
-  -webkit-backdrop-filter: var(--lg-lens-pill, var(--lg-frost-pill)) !important;
-  transition:
-    background-color 0.12s ease,
-    color 0.12s ease;
-}
-
-:root[data-liquid-glass="true"][data-theme]
-  .segmented-tab.active:hover:not(:disabled),
-:root[data-liquid-glass="true"][data-theme]
-  .right-panel-tab-item.active:hover:not(.is-dragging) {
-  background: var(--lg-quiet-hover-tint) !important;
-}
-
-:root[data-liquid-glass="true"][data-theme] .segmented-tab.active:disabled {
-  background: var(--bg-active) !important;
-  box-shadow: none !important;
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
-}
-
+/* 输入框内触发器保持原样，不单独铺底或加边框阴影。 */
 :root[data-liquid-glass="true"][data-theme]
   .input-box
-  :is(.segmented-tab.active, .right-panel-tab-item.active) {
-  background: var(--bg-active) !important;
+  :is(
+    .plus-trigger,
+    .model-selector .toolbar-btn.model,
+    .token-usage-ring-wrapper
+  ) {
+  background: transparent !important;
   box-shadow: none !important;
+  border-color: transparent !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }
@@ -340,27 +459,13 @@
   background: var(--lg-item-hover) !important;
 }
 
-/* 输入框内触发器保持原样，不单独铺底或加边框阴影。 */
-:root[data-liquid-glass="true"][data-theme]
-  .input-box
-  :is(
-    .plus-trigger,
-    .model-selector .toolbar-btn.model,
-    .token-usage-ring-wrapper
-  ) {
-  background: transparent !important;
-  box-shadow: none !important;
-  border-color: transparent !important;
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
-}
-
 :root[data-liquid-glass="true"][data-theme] .token-usage-tooltip::before,
 :root[data-liquid-glass="true"][data-theme] .token-usage-tooltip::after {
   content: none !important;
 }
 
-/* BranchSelector：入口按钮保持原样，下拉面板完整玻璃，内部页签与行用低透明 wash。 */
+/* ===== 分支选择器 ===== */
+
 :root[data-liquid-glass="true"][data-theme]
   .branch-dropdown
   :is(.branch-dropdown-header-bar, .branch-dropdown-tabs) {
@@ -406,30 +511,247 @@
   ) !important;
 }
 
-/* 会话与项目 item：窄行悬停与选中统一用模糊玻璃，避免透镜大位移产生黑带。 */
+/* ===== 按钮 ===== */
+
+/* 主操作按钮：强着色玻璃，色彩与图标保持高对比。 */
 :root[data-liquid-glass="true"][data-theme]
-  .chat-item:hover:not(.active):not(.selected):not(.dragging):not(.deleting),
+  :is(
+    .api-settings-form-btn.primary,
+    .api-settings-action-btn.primary,
+    .form-dialog-button.confirm,
+    .confirm-dialog-btn.primary
+  ) {
+  border-color: transparent !important;
+  background: var(--lg-sheen-soft), var(--lg-action-tint) !important;
+  color: var(--lg-action-ink) !important;
+  box-shadow: var(--lg-action-shadow) !important;
+}
+
 :root[data-liquid-glass="true"][data-theme]
-  .chat-item.menu-open:not(.dragging):not(.deleting),
+  :is(
+    .api-settings-form-btn.primary,
+    .api-settings-action-btn.primary,
+    .form-dialog-button.confirm,
+    .confirm-dialog-btn.primary
+  ):hover:not(:disabled):not([aria-disabled="true"]) {
+  border-color: transparent !important;
+  background: var(--lg-sheen-soft), var(--lg-action-tint-hover) !important;
+  color: var(--lg-action-ink) !important;
+}
+
 :root[data-liquid-glass="true"][data-theme]
-  .ws-project-row:hover:not(.is-active):not(.editing),
+  :is(
+    .api-settings-form-btn.primary,
+    .api-settings-action-btn.primary,
+    .form-dialog-button.confirm,
+    .confirm-dialog-btn.primary
+  ):disabled {
+  border-color: transparent !important;
+  background: var(--bg-tertiary) !important;
+  color: var(--text-muted) !important;
+  box-shadow: none !important;
+}
+
+/* 次级按钮：轻量交互玻璃，使用控制级透镜。 */
 :root[data-liquid-glass="true"][data-theme]
-  .ws-project-row.menu-open:not(.editing),
+  :is(
+    .api-settings-form-btn.secondary,
+    .api-settings-action-btn.secondary,
+    .form-dialog-button.cancel,
+    .confirm-dialog-btn.cancel,
+    .project-library-btn:not(.project-library-btn-danger),
+    .top-bar-settings-action:not(.danger)
+  ) {
+  border-color: transparent !important;
+  background: var(--lg-sheen-soft), var(--lg-control-tint) !important;
+  box-shadow: var(--lg-control-shadow) !important;
+  backdrop-filter: var(--lg-lens-control, var(--lg-frost-control)) !important;
+  -webkit-backdrop-filter: var(
+      --lg-lens-control,
+      var(--lg-frost-control)
+    )
+    !important;
+  transition:
+    background-color 0.14s ease,
+    box-shadow 0.14s ease,
+    color 0.14s ease,
+    opacity 0.14s ease;
+}
+
 :root[data-liquid-glass="true"][data-theme]
-  .project-collection-row:hover:not(.dragging):not(.drag-over),
+  :is(
+    .api-settings-form-btn.secondary,
+    .api-settings-action-btn.secondary,
+    .form-dialog-button.cancel,
+    .confirm-dialog-btn.cancel,
+    .project-library-btn:not(.project-library-btn-danger),
+    .top-bar-settings-action:not(.danger)
+  ):hover:not(:disabled):not([aria-disabled="true"]) {
+  border-color: transparent !important;
+  background: var(--lg-sheen-soft), var(--lg-control-hover-tint) !important;
+  color: var(--text-primary) !important;
+  box-shadow: var(--lg-control-shadow) !important;
+}
+
+/* 静音图标按钮：悬停时浮现一层轻玻璃。 */
 :root[data-liquid-glass="true"][data-theme]
-  .project-collection-row.menu-open:not(.dragging),
+  :is(
+    .icon-btn:not(.primary):not(.danger):not(.active),
+    .toolbar-btn,
+    .panel-tab-btn,
+    .chat-float-action-btn,
+    .sidebar-toggle-btn,
+    .new-chat-btn,
+    .right-panel-toggle-btn,
+    .right-panel-fullscreen-btn,
+    .feature-page-close-btn,
+    .section-toggle-btn,
+    .always-on-top-btn:not(.active)
+  ):hover:not(:disabled):not([aria-disabled="true"]) {
+  background: var(--lg-sheen-soft), var(--lg-row-hover-bg) !important;
+  box-shadow: var(--lg-control-shadow) !important;
+  backdrop-filter: var(--lg-frost-pill) !important;
+  -webkit-backdrop-filter: var(--lg-frost-pill) !important;
+}
+
 :root[data-liquid-glass="true"][data-theme]
-  .workspace-directory-list
-  .list-item:hover:not(.active),
+  .input-box
+  :is(
+    .toolbar-btn,
+    .icon-btn,
+    .plus-trigger,
+    .model-selector .toolbar-btn.model
+  ):hover:not(:disabled):not([aria-disabled="true"]) {
+  background: var(--lg-item-hover) !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
 :root[data-liquid-glass="true"][data-theme]
-  .workspace-directory-list
-  .workspace-directory-row:hover
-  .list-item:not(.active),
+  :is(
+    .top-bar-plus-btn.active,
+    .top-bar-todo-btn.active,
+    .top-bar-timeline-btn.active,
+    .always-on-top-btn.active
+  ) {
+  border-color: transparent !important;
+  background: var(--lg-sheen-soft), var(--lg-quiet-tint) !important;
+  box-shadow: var(--lg-control-shadow) !important;
+  backdrop-filter: var(--lg-lens-pill, var(--lg-frost-pill)) !important;
+  -webkit-backdrop-filter: var(--lg-lens-pill, var(--lg-frost-pill)) !important;
+  color: var(--text-primary) !important;
+}
+
 :root[data-liquid-glass="true"][data-theme]
-  .workspace-directory-row.menu-open
-  .list-item:not(.active) {
-  background: var(--lg-row-hover-bg) !important;
+  :is(
+    .top-bar-plus-btn.active,
+    .top-bar-todo-btn.active,
+    .top-bar-timeline-btn.active,
+    .always-on-top-btn.active
+  ):hover:not(:disabled) {
+  background: var(--lg-sheen-soft), var(--lg-quiet-hover-tint) !important;
+}
+
+/* ===== Tab 与分段控件 ===== */
+
+:root[data-liquid-glass="true"][data-theme] .segmented-tabs {
+  border-color: transparent !important;
+  background: var(--lg-well-bg) !important;
+  box-shadow: var(--lg-well-shadow) !important;
+}
+
+:root[data-liquid-glass="true"][data-theme]
+  :is(
+    .segmented-tab.active:not(:disabled),
+    .right-panel-tab-item.active:not(.is-dragging),
+    .panel-tab.active,
+    .task-manager-tab-btn.is-active:not(:disabled),
+    .project-tabs-tab.project-tabs-tab-active:not(
+        .project-tabs-tab-dragging
+      )
+  ) {
+  border-color: transparent !important;
+  background: var(--lg-sheen-soft), var(--lg-quiet-tint) !important;
+  color: var(--text-primary) !important;
+  box-shadow: var(--lg-control-shadow) !important;
+  backdrop-filter: var(--lg-lens-control, var(--lg-frost-control)) !important;
+  -webkit-backdrop-filter: var(
+      --lg-lens-control,
+      var(--lg-frost-control)
+    )
+    !important;
+  transition:
+    background-color 0.14s ease,
+    color 0.14s ease,
+    box-shadow 0.14s ease;
+}
+
+:root[data-liquid-glass="true"][data-theme]
+  :is(
+    .segmented-tab.active:not(:disabled),
+    .right-panel-tab-item.active:not(.is-dragging),
+    .panel-tab.active,
+    .task-manager-tab-btn.is-active:not(:disabled),
+    .project-tabs-tab.project-tabs-tab-active:not(
+        .project-tabs-tab-dragging
+      )
+  ):hover {
+  background: var(--lg-sheen-soft), var(--lg-quiet-hover-tint) !important;
+}
+
+:root[data-liquid-glass="true"][data-theme]
+  :is(
+    .segmented-tab:hover:not(:disabled),
+    .right-panel-tab-item:hover:not(.is-dragging),
+    .panel-tab:hover,
+    .task-manager-tab-btn:hover:not(.is-active),
+    .project-tabs-tab:hover:not(.project-tabs-tab-active)
+  ) {
+  background: var(--lg-item-hover) !important;
+}
+
+:root[data-liquid-glass="true"][data-theme] .segmented-tab.active:disabled {
+  background: var(--bg-active) !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+:root[data-liquid-glass="true"][data-theme]
+  .input-box
+  :is(
+    .segmented-tab.active:not(:disabled),
+    .right-panel-tab-item.active,
+    .panel-tab.active
+  ) {
+  background: var(--bg-active) !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+/* ===== 列表项（Item） ===== */
+
+:root[data-liquid-glass="true"][data-theme]
+  :is(
+    .chat-item:hover:not(.active):not(.selected):not(.dragging):not(.deleting),
+    .chat-item.menu-open:not(.dragging):not(.deleting),
+    .ws-project-row:hover:not(.is-active):not(.editing),
+    .ws-project-row.menu-open:not(.editing),
+    .project-collection-row:hover:not(.dragging):not(.drag-over),
+    .project-collection-row.menu-open:not(.dragging),
+    .workspace-directory-list .list-item:hover:not(.active),
+    .workspace-directory-list
+      .workspace-directory-row:hover
+      .list-item:not(.active),
+    .workspace-directory-row.menu-open .list-item:not(.active),
+    .settings-item:hover:not(.active),
+    .settings-search-result:hover:not(.active),
+    .quick-switch-row:hover:not(.quick-switch-row-selected),
+    .project-action-card:hover
+  ) {
+  background: var(--lg-sheen-soft), var(--lg-row-hover-bg) !important;
   box-shadow: none !important;
   backdrop-filter: var(--lg-frost-pill) !important;
   -webkit-backdrop-filter: var(--lg-frost-pill) !important;
@@ -439,23 +761,25 @@
 }
 
 :root[data-liquid-glass="true"][data-theme]
-  .chat-item:is(.active, .selected):not(.dragging):not(.deleting),
-:root[data-liquid-glass="true"][data-theme]
-  .chat-item:is(.active, .selected):hover:not(.dragging):not(.deleting),
-:root[data-liquid-glass="true"][data-theme]
-  .workspace-directory-list
-  .list-item.active:not(:disabled),
-:root[data-liquid-glass="true"][data-theme]
-  .ws-project-row.is-active:not(.editing) {
+  :is(
+    .chat-item:is(.active, .selected):not(.dragging):not(.deleting),
+    .chat-item:is(.active, .selected):hover:not(.dragging):not(.deleting),
+    .workspace-directory-list .list-item.active:not(:disabled),
+    .ws-project-row.is-active:not(.editing),
+    .settings-item.active,
+    .settings-search-result.active,
+    .quick-switch-row-selected
+  ) {
   border-color: transparent !important;
-  background: var(--lg-row-active-bg) !important;
+  background: var(--lg-sheen), var(--lg-row-active-bg) !important;
   color: var(--text-primary) !important;
-  box-shadow: none !important;
+  box-shadow: var(--lg-row-shadow) !important;
   backdrop-filter: var(--lg-frost-pill) !important;
   -webkit-backdrop-filter: var(--lg-frost-pill) !important;
   transition:
     background-color 0.12s ease,
-    color 0.12s ease;
+    color 0.12s ease,
+    box-shadow 0.12s ease;
 }
 
 :root[data-liquid-glass="true"][data-theme] .chat-item.active::before,
@@ -487,7 +811,7 @@
 :root[data-liquid-glass="true"][data-theme] .tree-project-row-wrap:hover::after,
 :root[data-liquid-glass="true"][data-theme]
   .tree-project-row-wrap.menu-open::after {
-  background: var(--lg-row-hover-bg) !important;
+  background: var(--lg-sheen-soft), var(--lg-row-hover-bg) !important;
   box-shadow: none !important;
   backdrop-filter: var(--lg-frost-pill) !important;
   -webkit-backdrop-filter: var(--lg-frost-pill) !important;
@@ -497,27 +821,31 @@
   .tree-project-row-wrap.active::after,
 :root[data-liquid-glass="true"][data-theme]
   .tree-project-row-wrap.active:hover::after {
-  background: var(--lg-row-active-bg) !important;
-  box-shadow: none !important;
+  background: var(--lg-sheen), var(--lg-row-active-bg) !important;
+  box-shadow: var(--lg-row-shadow) !important;
   backdrop-filter: var(--lg-frost-pill) !important;
   -webkit-backdrop-filter: var(--lg-frost-pill) !important;
 }
+
 :root[data-liquid-glass="true"][data-theme]
   .tree-project-row-wrap.active
   .tree-project-row {
   color: var(--text-primary) !important;
 }
 
-/* 所有开关：透明轨道 + 镜面滑块，不用 backdrop-filter 以免设置页几十个轨道逐帧重绘。 */
+/* ===== 开关 ===== */
+
+/* 透明轨道 + 镜面滑块；不加 backdrop-filter，避免设置页几十个开关逐帧重绘。 */
 :root[data-liquid-glass="true"][data-theme] .toggle-slider,
 :root[data-liquid-glass="true"][data-theme] .plugins-toggle-track {
   border-color: transparent !important;
-  background: var(--lg-toggle-off-bg) !important;
-  box-shadow:
-    0 0 0 0.5px color-mix(in srgb, var(--text-primary) 18%, transparent),
-    inset 0 1px 2px rgba(0, 0, 0, 0.06) !important;
+  background: var(--lg-sheen-soft), var(--lg-toggle-off-bg) !important;
+  box-shadow: var(--lg-toggle-off-shadow) !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
+  transition:
+    background-color 0.18s ease,
+    box-shadow 0.18s ease !important;
 }
 
 :root[data-liquid-glass="true"][data-theme]
@@ -528,18 +856,18 @@
   .lsp-accessible-switch[aria-checked="true"]
   .toggle-slider,
 :root[data-liquid-glass="true"][data-theme] .plugins-toggle-track.on {
-  background: var(--lg-toggle-on-bg) !important;
   border-color: transparent !important;
-  box-shadow:
-    0 0 0 0.5px color-mix(in srgb, var(--text-primary) 28%, transparent),
-    inset 0 1px 1px rgba(0, 0, 0, 0.08) !important;
+  background: var(--lg-sheen-soft), var(--lg-toggle-on-bg) !important;
+  box-shadow: var(--lg-toggle-on-shadow) !important;
 }
 
 :root[data-liquid-glass="true"][data-theme] .toggle-slider::after {
-  background: var(--lg-toggle-off-thumb) !important;
-  box-shadow:
-    0 1px 4px rgba(0, 0, 0, 0.24),
-    inset 0 1px 0 rgba(255, 255, 255, 0.7) !important;
+  background: var(--lg-knob-off) !important;
+  box-shadow: var(--lg-knob-shadow) !important;
+  transition:
+    transform 0.2s cubic-bezier(0.3, 1.4, 0.5, 1),
+    background 0.18s ease,
+    box-shadow 0.18s ease !important;
 }
 
 :root[data-liquid-glass="true"][data-theme]
@@ -549,35 +877,236 @@
 :root[data-liquid-glass="true"][data-theme]
   .lsp-accessible-switch[aria-checked="true"]
   .toggle-slider::after {
-  background: var(--lg-toggle-on-thumb) !important;
-  box-shadow:
-    0 1px 4px rgba(0, 0, 0, 0.26),
-    inset 0 1px 0 rgba(255, 255, 255, 0.45) !important;
+  background: var(--lg-knob-on) !important;
+  box-shadow: var(--lg-knob-shadow-on) !important;
 }
 
 :root[data-liquid-glass="true"][data-theme] .plugins-toggle-thumb {
-  background: var(--lg-toggle-off-thumb) !important;
-  box-shadow:
-    0 1px 4px rgba(0, 0, 0, 0.24),
-    inset 0 1px 0 rgba(255, 255, 255, 0.7) !important;
+  background: var(--lg-knob-off) !important;
+  box-shadow: var(--lg-knob-shadow) !important;
+  transition:
+    transform 0.2s cubic-bezier(0.3, 1.4, 0.5, 1),
+    background 0.18s ease,
+    box-shadow 0.18s ease !important;
 }
 
 :root[data-liquid-glass="true"][data-theme]
   .plugins-toggle-track.on
   .plugins-toggle-thumb {
-  background: var(--lg-toggle-on-thumb) !important;
-  box-shadow:
-    0 1px 4px rgba(0, 0, 0, 0.26),
-    inset 0 1px 0 rgba(255, 255, 255, 0.45) !important;
+  background: var(--lg-knob-on) !important;
+  box-shadow: var(--lg-knob-shadow-on) !important;
 }
 
-/* Tooltip、Todo 与 Checkpoint 时间线：body 浮层或顶栏浮层，使用完整折射玻璃。 */
 :root[data-liquid-glass="true"][data-theme]
-  :is(.top-bar-todo-dropdown, .top-bar-timeline-dropdown) {
-  background: var(--lg-popover-tint) !important;
-  backdrop-filter: var(--lg-lens-menu, var(--lg-frost-menu)) !important;
-  -webkit-backdrop-filter: var(--lg-lens-menu, var(--lg-frost-menu)) !important;
+  .toggle-switch:active
+  .toggle-slider::after {
+  transform: scale(0.9);
 }
+
+:root[data-liquid-glass="true"][data-theme]
+  .toggle-switch:active
+  input:checked
+  + .toggle-slider::after {
+  transform: translateX(14px) scale(0.9);
+}
+
+:root[data-liquid-glass="true"][data-theme]
+  .lsp-accessible-switch:active
+  .toggle-slider::after {
+  transform: scale(0.9);
+}
+
+:root[data-liquid-glass="true"][data-theme]
+  .lsp-accessible-switch[aria-checked="true"]:active
+  .toggle-slider::after {
+  transform: translateX(14px) scale(0.9);
+}
+
+:root[data-liquid-glass="true"][data-theme]
+  .plugins-toggle:active
+  .plugins-toggle-thumb {
+  transform: scale(0.9);
+}
+
+:root[data-liquid-glass="true"][data-theme]
+  .plugins-toggle:active
+  .plugins-toggle-track.on
+  .plugins-toggle-thumb {
+  transform: translateX(13px) scale(0.9);
+}
+
+/* ===== 卡片 ===== */
+
+/* 浮层对话框卡片：完整卡片透镜与更强的着色，保证正文对比度。 */
+:root[data-liquid-glass="true"][data-theme]
+  :is(
+    .form-dialog-card:not(.project-grid-dialog-card),
+    .confirm-dialog,
+    .quick-switch-panel,
+    .ssh-wizard-dialog,
+    .hunk-stage-dialog
+  ) {
+  border-color: transparent !important;
+  background: var(--lg-sheen), var(--lg-card-tint) !important;
+  box-shadow: var(--lg-card-shadow) !important;
+  backdrop-filter: var(--lg-lens-card, var(--lg-frost-card)) !important;
+  -webkit-backdrop-filter: var(--lg-lens-card, var(--lg-frost-card)) !important;
+}
+
+/* 紧凑信息卡片：控制级透镜，数量有限，保持清晰轻盈。 */
+:root[data-liquid-glass="true"][data-theme]
+  :is(
+    .api-settings-summary-card,
+    .usage-summary-card,
+    .proxy-profile-card,
+    .storage-card,
+    .remote-config-card,
+    .remote-tunnel-card,
+    .task-manager-stat-card,
+    .git-worktree-card
+  ) {
+  border-color: transparent !important;
+  background: var(--lg-sheen-soft), var(--lg-control-tint) !important;
+  box-shadow: var(--lg-card-shadow-soft) !important;
+  backdrop-filter: var(--lg-lens-control, var(--lg-frost-card)) !important;
+  -webkit-backdrop-filter: var(
+      --lg-lens-control,
+      var(--lg-frost-card)
+    )
+    !important;
+  transition:
+    background-color 0.16s ease,
+    box-shadow 0.16s ease,
+    border-color 0.16s ease;
+}
+
+/* 大内容卡片：只用模糊与着色，避免把卡片透镜拉伸到大画布。 */
+:root[data-liquid-glass="true"][data-theme]
+  :is(
+    .usage-chart-card,
+    .oauth-provider-card,
+    .settings-changelog-card,
+    .task-manager-top-card,
+    .diff-comment-card
+  ) {
+  border-color: transparent !important;
+  background: var(--lg-sheen-soft), var(--lg-control-tint) !important;
+  box-shadow: var(--lg-card-shadow-soft) !important;
+  backdrop-filter: var(--lg-frost-card) !important;
+  -webkit-backdrop-filter: var(--lg-frost-card) !important;
+}
+
+/* 可交互卡片：静息只铺着色与高光，悬停时才启用透镜，避免列表大量滤镜。 */
+:root[data-liquid-glass="true"][data-theme]
+  :is(
+    .project-library-card,
+    .project-grid-card,
+    .theme-preset-card,
+    .chat-empty-quick-card,
+    .chat-empty-worktree-card
+  ) {
+  border-color: transparent !important;
+  background: var(--lg-sheen-soft), var(--lg-control-tint) !important;
+  box-shadow: var(--lg-card-shadow-soft) !important;
+}
+
+:root[data-liquid-glass="true"][data-theme]
+  :is(
+    .project-library-card:hover:not(:disabled),
+    .project-library-card.is-menu-open,
+    .project-grid-card:hover:not(:disabled),
+    .chat-empty-quick-card:hover:not(:disabled),
+    .chat-empty-worktree-card:hover
+  ),
+:root[data-liquid-glass="true"][data-theme]
+  .theme-preset-card:hover:not(:disabled):not(.active) {
+  border-color: transparent !important;
+  background: var(--lg-sheen), var(--lg-card-hover-tint) !important;
+  box-shadow: var(--lg-card-shadow) !important;
+  backdrop-filter: var(--lg-lens-control, var(--lg-frost-card)) !important;
+  -webkit-backdrop-filter: var(
+      --lg-lens-control,
+      var(--lg-frost-card)
+    )
+    !important;
+}
+
+:root[data-liquid-glass="true"][data-theme] .project-library-card.is-current {
+  box-shadow:
+    inset 0 0 0 1px var(--text-tertiary),
+    var(--lg-card-shadow-soft) !important;
+}
+
+:root[data-liquid-glass="true"][data-theme] .project-library-card.is-selected {
+  background: var(--lg-sheen), var(--lg-row-active-bg) !important;
+  box-shadow:
+    inset 0 0 0 1px var(--text-tertiary),
+    var(--lg-card-shadow-soft) !important;
+}
+
+:root[data-liquid-glass="true"][data-theme] .project-grid-card.active {
+  background: var(--lg-sheen), var(--lg-row-active-bg) !important;
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--accent-color) 55%, transparent),
+    var(--lg-card-shadow-soft) !important;
+}
+
+:root[data-liquid-glass="true"][data-theme] .chat-empty-worktree-card.is-selected {
+  background: var(--lg-sheen), var(--lg-row-active-bg) !important;
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--accent-color) 55%, transparent),
+    var(--lg-card-shadow-soft) !important;
+}
+
+:root[data-liquid-glass="true"][data-theme] .theme-preset-card.active {
+  background: var(--lg-sheen), var(--lg-row-active-bg) !important;
+  box-shadow:
+    inset 0 0 0 1px var(--text-primary),
+    var(--lg-card-shadow-soft) !important;
+  backdrop-filter: var(--lg-lens-control, var(--lg-frost-card)) !important;
+  -webkit-backdrop-filter: var(
+      --lg-lens-control,
+      var(--lg-frost-card)
+    )
+    !important;
+}
+
+/* 选中态悬停时保留选中描边与更实的着色。 */
+:root[data-liquid-glass="true"][data-theme]
+  :is(
+    .project-library-card.is-selected:hover,
+    .project-grid-card.active:hover,
+    .chat-empty-worktree-card.is-selected:hover
+  ),
+:root[data-liquid-glass="true"][data-theme]
+  .theme-preset-card.active:hover:not(:disabled) {
+  background: var(--lg-sheen), var(--lg-row-active-bg) !important;
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--accent-color) 55%, transparent),
+    var(--lg-card-shadow) !important;
+}
+
+:root[data-liquid-glass="true"][data-theme]
+  .theme-preset-card.active:hover:not(:disabled) {
+  box-shadow:
+    inset 0 0 0 1px var(--text-primary),
+    var(--lg-card-shadow) !important;
+}
+
+:root[data-liquid-glass="true"][data-theme]
+  :is(.project-library-card.is-current:hover, .project-library-card.is-selected:hover) {
+  background: var(--lg-sheen), var(--lg-row-active-bg) !important;
+  box-shadow:
+    inset 0 0 0 1px var(--text-tertiary),
+    var(--lg-card-shadow) !important;
+}
+
+:root[data-liquid-glass="true"][data-theme]
+  .project-library-card.is-current:not(.is-selected):hover {
+  background: var(--lg-sheen), var(--lg-card-hover-tint) !important;
+}
+
+/* ===== Tooltip、Todo 与时间线 ===== */
 
 :root[data-liquid-glass="true"][data-theme] .tooltip {
   color: var(--text-primary) !important;
@@ -588,14 +1117,9 @@
   content: none !important;
 }
 
-:root[data-liquid-glass="true"][data-theme]
-  :is(.top-bar-todo-btn.active, .top-bar-timeline-btn.active) {
-  border-color: transparent !important;
-  background: var(--lg-quiet-tint) !important;
-  box-shadow: var(--lg-control-shadow) !important;
-  backdrop-filter: var(--lg-lens-pill, var(--lg-frost-pill)) !important;
-  -webkit-backdrop-filter: var(--lg-lens-pill, var(--lg-frost-pill)) !important;
-  color: var(--text-primary) !important;
+/* Git 提交悬停详情：箭头是独立元素且带实色底，玻璃下隐藏避免露出色块。 */
+:root[data-liquid-glass="true"][data-theme] .git-graph-tooltip-arrow {
+  display: none !important;
 }
 
 :root[data-liquid-glass="true"][data-theme]
@@ -643,25 +1167,49 @@
   border-color: var(--accent-color) !important;
 }
 
+/* ===== 无障碍回退 ===== */
+
 /* 系统降低透明度或增强对比时回落纯色与清晰细边。 */
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   :root[data-liquid-glass="true"][data-theme] {
+    --lg-sheen: none;
+    --lg-sheen-soft: none;
     --lg-menu-tint: var(--bg-primary);
     --lg-popover-tint: var(--bg-secondary);
+    --lg-card-tint: var(--bg-primary);
     --lg-nested-tint: var(--bg-secondary);
     --lg-bar-tint: var(--bg-primary);
     --lg-bar-focus-tint: var(--bg-primary);
     --lg-quiet-tint: var(--bg-active);
     --lg-quiet-hover-tint: var(--bg-hover);
+    --lg-control-tint: var(--bg-secondary);
+    --lg-control-hover-tint: var(--bg-hover);
+    --lg-card-hover-tint: var(--bg-hover);
     --lg-row-hover-bg: var(--bg-hover);
     --lg-row-active-bg: var(--bg-active);
+    --lg-item-active: var(--bg-active);
+    --lg-item-hover: var(--bg-hover);
+    --lg-well-bg: var(--bg-secondary);
+    --lg-well-shadow: inset 0 0 0 1px var(--border-light);
+    --lg-toggle-off-bg: var(--bg-tertiary);
+    --lg-toggle-on-bg: var(--text-primary);
+    --lg-toggle-off-shadow: inset 0 0 0 1px var(--border-color);
+    --lg-toggle-on-shadow: none;
     --lg-action-tint: var(--text-primary);
+    --lg-action-tint-hover: var(--text-primary);
     --lg-action-ink: var(--on-solid);
+    --lg-action-wash: var(--bg-hover);
     --lg-edge-shadow: var(--shadow-md);
     --lg-control-shadow: none;
+    --lg-card-shadow: var(--shadow-md);
+    --lg-card-shadow-soft: none;
+    --lg-action-shadow: none;
+    --lg-row-shadow: none;
     --lg-frost-menu: none;
     --lg-frost-bar: none;
     --lg-frost-pill: none;
     --lg-frost-nested: none;
+    --lg-frost-control: none;
+    --lg-frost-card: none;
   }
 }

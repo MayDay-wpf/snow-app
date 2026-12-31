@@ -117,6 +117,39 @@ export function ChatItemMenu({
   const updateExportPositionRef = useRef(updateExportPosition);
   updateExportPositionRef.current = updateExportPosition;
 
+  // 导出二级菜单悬停展开：离开触发器或面板后延迟收起，留出跨过间隙移入面板的时间
+  const exportCloseTimerRef = useRef<number | null>(null);
+
+  const clearExportCloseTimer = (): void => {
+    if (exportCloseTimerRef.current !== null) {
+      window.clearTimeout(exportCloseTimerRef.current);
+      exportCloseTimerRef.current = null;
+    }
+  };
+
+  const handleExportEnter = (): void => {
+    clearExportCloseTimer();
+    setShowConfirm(false);
+    setShowExport(true);
+  };
+
+  const handleExportLeave = (): void => {
+    clearExportCloseTimer();
+    exportCloseTimerRef.current = window.setTimeout(() => {
+      exportCloseTimerRef.current = null;
+      setShowExport(false);
+    }, 150);
+  };
+
+  useEffect(
+    () => () => {
+      if (exportCloseTimerRef.current !== null) {
+        window.clearTimeout(exportCloseTimerRef.current);
+      }
+    },
+    [],
+  );
+
   useEffect(() => {
     onOpenChangeRef.current?.(isOpen);
   }, [isOpen]);
@@ -128,6 +161,7 @@ export function ChatItemMenu({
 
     // 关闭菜单：清空按钮态与右键锚点态
     const closeMenu = (): void => {
+      clearExportCloseTimer();
       setIsButtonOpen(false);
       onContextMenuCloseRef.current?.();
       setShowConfirm(false);
@@ -294,11 +328,6 @@ export function ChatItemMenu({
     onContextMenuCloseRef.current?.();
   };
 
-  const handleExportClick = (): void => {
-    setShowExport((prev) => !prev);
-    setShowConfirm(false);
-  };
-
   const handleExportSelect = (format: ExportFormat): void => {
     onExport(format);
     setIsButtonOpen(false);
@@ -414,7 +443,15 @@ export function ChatItemMenu({
                     className={`chat-item-menu-item${
                       showExport ? " active" : ""
                     }`}
-                    onClick={handleExportClick}
+                    onMouseEnter={handleExportEnter}
+                    onMouseLeave={handleExportLeave}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
+                        setShowConfirm(false);
+                        setShowExport((prev) => !prev);
+                      }
+                    }}
                     role="menuitem"
                     aria-expanded={showExport}
                     aria-haspopup="menu"
@@ -483,6 +520,8 @@ export function ChatItemMenu({
               <div
                 ref={exportPanelRef}
                 className="chat-item-menu chat-item-export-panel"
+                onMouseEnter={handleExportEnter}
+                onMouseLeave={handleExportLeave}
                 style={
                   exportPosition
                     ? { top: exportPosition.top, left: exportPosition.left }
