@@ -563,9 +563,14 @@ export const useChatInputController = ({
       const isInModal =
         event.target instanceof Element &&
         event.target.closest(".app-modal-overlay") != null;
+      // 下拉面板 portal 到 body，不再位于 dropdownRef 容器内
+      const isInModelDropdown =
+        event.target instanceof Element &&
+        event.target.closest(".model-dropdown") != null;
       if (
         dropdownRef.current &&
         !dropdownRef.current.contains(event.target as Node) &&
+        !isInModelDropdown &&
         !isInModal
       ) {
         setIsModelMenuOpen(false);
@@ -1264,11 +1269,7 @@ export const useChatInputController = ({
             prev: ResponsesNativeToolsOverride | null,
           ) => ResponsesNativeToolsOverride | null),
     ): void => {
-      if (
-        !runtimeApiConfig ||
-        requestMethod !== "responses" ||
-        isStreaming
-      ) {
+      if (!runtimeApiConfig || requestMethod !== "responses" || isStreaming) {
         return;
       }
       setResponsesNativeToolsOverride((prev) => {

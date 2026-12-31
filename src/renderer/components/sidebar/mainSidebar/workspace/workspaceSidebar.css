@@ -164,7 +164,8 @@
     color 0.12s;
 }
 
-.ws-project-row:hover {
+.ws-project-row:hover,
+.ws-project-row.menu-open {
   background: var(--bg-hover);
   color: var(--text-primary);
 }
@@ -253,6 +254,7 @@
 }
 
 .ws-project-row:hover .ws-project-open-tab,
+.ws-project-row.menu-open .ws-project-open-tab,
 .ws-project-row:focus-within .ws-project-open-tab {
   opacity: 1;
 }

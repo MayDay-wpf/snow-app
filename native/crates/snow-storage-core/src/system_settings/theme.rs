@@ -451,6 +451,8 @@ pub struct ThemeSettings {
     pub layout_style: String,
     /// 布局密度："default"（默认）| "compact"（紧凑）。
     pub density: String,
+    /// Liquid Glass 液态玻璃开关。
+    pub liquid_glass: bool,
     pub custom: CustomTheme,
     pub background: ThemeBackground,
     pub font_family: String,

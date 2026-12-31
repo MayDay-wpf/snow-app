@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { useAnchoredPortalPosition } from "./useAnchoredPortalPosition";
 import { useI18n } from "../../../i18n";
 import { formatTokens } from "../../../utils/formatTokens";
 import type { TokenUsage } from "../../../../preload";
@@ -88,6 +90,16 @@ export const TokenUsageRing = ({
   // API 配置加载期间 maxContextTokens 尚未就绪，此时用 total 作为分母
   // 会算出 ratio=1 的虚假满状态。渲染空环占位保持布局稳定，等配置
   // 加载完成后再计算并显示真实比例。
+  const wrapperRef = useRef<HTMLDivElement>(null);
+  const tooltipRef = useRef<HTMLDivElement>(null);
+  const tooltipPosition = useAnchoredPortalPosition(wrapperRef, tooltipRef, {
+    open: showTooltip,
+    align: "right",
+    placement: "up",
+    gap: 8,
+    offsetX: 4,
+  });
+
   if (isLoading) {
     return (
       <div className="token-usage-ring-wrapper">
@@ -125,7 +137,7 @@ export const TokenUsageRing = ({
   };
   const percent = Math.round(segments.ratio * 100);
   const tooltipContent = (
-    <div className="token-usage-tooltip">
+    <>
       <div className="token-usage-tooltip-row">
         <span className="token-usage-dot token-usage-dot-input" />
         <span className="token-usage-label">
@@ -195,11 +207,12 @@ export const TokenUsageRing = ({
           </span>
         </div>
       )}
-    </div>
+    </>
   );
 
   return (
     <div
+      ref={wrapperRef}
       className="token-usage-ring-wrapper"
       onMouseEnter={() => setShowTooltip(true)}
       onMouseLeave={() => setShowTooltip(false)}
@@ -284,7 +297,25 @@ export const TokenUsageRing = ({
       >
         {percent}%
       </span>
-      {showTooltip && tooltipContent}
+      {showTooltip &&
+        createPortal(
+          <div
+            ref={tooltipRef}
+            className="token-usage-tooltip"
+            style={{
+              position: "fixed",
+              left: tooltipPosition?.left ?? 0,
+              top: tooltipPosition?.top ?? 0,
+              right: "auto",
+              bottom: "auto",
+              zIndex: 110,
+              visibility: tooltipPosition ? "visible" : "hidden",
+            }}
+          >
+            {tooltipContent}
+          </div>,
+          document.body,
+        )}
     </div>
   );
 };

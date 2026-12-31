@@ -977,11 +977,13 @@ export function ProjectLibraryView({
 
   const renderCard = (item: ProjectLibraryItem): React.JSX.Element => {
     const selected = selectedIds.has(item.projectId);
+    const isMenuOpen = actionMenu?.projectId === item.projectId;
     const className = [
       "project-library-card",
       selected ? "is-selected" : "",
       item.archived ? "is-archived" : "",
       item.directory.isActive ? "is-current" : "",
+      isMenuOpen ? "is-menu-open" : "",
     ]
       .filter(Boolean)
       .join(" ");
@@ -1028,7 +1030,7 @@ export function ProjectLibraryView({
             {renderQuickActions(item)}
           </div>
         </div>
-        {batchMode ? null : hoveredItemId === item.projectId ? (
+        {batchMode ? null : hoveredItemId === item.projectId || isMenuOpen ? (
           <div className="project-library-checkbox-overlay">
             {renderCheckbox(item)}
           </div>
@@ -1058,6 +1060,7 @@ export function ProjectLibraryView({
       selected ? "is-selected" : "",
       item.archived ? "is-archived" : "",
       item.directory.isActive ? "is-current" : "",
+      actionMenu?.projectId === item.projectId ? "is-menu-open" : "",
     ]
       .filter(Boolean)
       .join(" ");

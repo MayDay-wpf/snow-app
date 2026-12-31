@@ -5,6 +5,7 @@ import {
   applyDensityToDocument,
   applyFontFamilyToDocument,
   applyLayoutStyleToDocument,
+  applyLiquidGlassToDocument,
   applyPaletteToDocument,
   applyRadiusToDocument,
   applyThemePresetToDocument,
@@ -48,6 +49,7 @@ export const useTheme = (): {
       applyThemePresetToDocument(settings.presetId);
       applyLayoutStyleToDocument(settings.layoutStyle);
       applyDensityToDocument(settings.density);
+      applyLiquidGlassToDocument(settings.liquidGlass);
       const palette = resolveActivePalette(settings, isDark);
       applyPaletteToDocument(palette);
 

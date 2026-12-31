@@ -495,6 +495,11 @@ export function WorkspaceDirectoryList({
                       draggedCollectionId === collection.collectionId
                         ? " dragging"
                         : ""
+                    }${
+                      collectionMenuAnchor?.collectionId ===
+                      collection.collectionId
+                        ? " menu-open"
+                        : ""
                     }`}
                     draggable={!isActionLocked}
                     onContextMenu={(event) => {

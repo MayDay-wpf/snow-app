@@ -154,7 +154,7 @@ The parser only recognizes lines starting with `// @`, with keys matched case-in
 
 This section describes the `GM_*` implementation used by scripts injected into built-in browser pages; the subset available to client scripts, plus the `snow` extension API, is listed in the API subsection of "Client scripts (desktop window)".
 
-Before a script's main-world code runs, that script's `GM_*` APIs are attached to `window` (each script gets its own closure context, so `GM_getValue`/`GM_setValue` etc. only affect that script's own persistent namespace).
+Browser scripts run in the main world with a per-script `window` view and `GM_*` / `GM` bindings. Scripts get `matchMedia`, `getComputedStyle`, `alert` and `confirm` bound to the real window and the `prompt` fallback below. The page's methods are left untouched. `unsafeWindow` refers to the real page window; ordinary page properties and the DOM remain shared.
 
 | API                                                                | Notes                                                                                                                                                                                                                                                             |
 | ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -177,7 +177,7 @@ Before a script's main-world code runs, that script's `GM_*` APIs are attached t
 **Known differences vs. a full Tampermonkey implementation**:
 
 - `window.prompt()` is not supported in Electron; scripts calling it get a synchronous fallback that returns the default value (with a console warning), so code paths that rely on interactive user input will just proceed with the default.
-- When multiple scripts match the same page, they share a single `window.GM_*` singleton (bound to the **last** prepared script's context), which differs slightly from Tampermonkey's per-script isolation — though each script's `GM_*` persistent values are still stored independently per `scriptId`.
+- Within a script, `window`, `self` and `globalThis` refer to the same view, not `unsafeWindow`. Top-level `var` still writes to the page. Script scope is not a security sandbox.
 - `@require` content is warmed up asynchronously: on the very first navigation, if a dependency hasn't finished downloading yet, a placeholder comment is used instead; the real content is inlined starting with the **next** navigation.
 
 ## Client scripts (desktop window)

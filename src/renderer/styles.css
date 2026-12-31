@@ -3904,7 +3904,8 @@ body.is-panel-resizing * {
   transition: background 0.12s ease;
 }
 
-.project-collection-row:hover {
+.project-collection-row:hover,
+.project-collection-row.menu-open {
   background: var(--bg-hover);
 }
 
@@ -3998,12 +3999,14 @@ body.is-panel-resizing * {
 }
 
 .project-collection-row:hover .project-collection-actions,
+.project-collection-row.menu-open .project-collection-actions,
 .project-collection-row:focus-within .project-collection-actions {
   visibility: visible;
 }
 
 /* 操作区无底色：键盘聚焦时由行自身铺底 */
-.project-collection-row:focus-within {
+.project-collection-row:focus-within,
+.project-collection-row.menu-open {
   background: var(--bg-hover);
 }
 
@@ -69778,7 +69781,8 @@ img.plugin-icon {
   transition: background 0.12s ease;
 }
 
-.tree-project-row-wrap:hover::after {
+.tree-project-row-wrap:hover::after,
+.tree-project-row-wrap.menu-open::after {
   background: var(--bg-hover);
 }
 

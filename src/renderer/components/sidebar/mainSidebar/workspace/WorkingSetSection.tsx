@@ -913,7 +913,7 @@ export function WorkingSetSection({
                 onDragStart={(event) => handleRowDragStart(event, directoryId)}
                 className={`ws-project-row${isActive ? " is-active" : ""}${
                   editValue !== null ? " editing" : ""
-                }`}
+                }${menu?.directoryId === directoryId ? " menu-open" : ""}`}
                 onClick={() => {
                   if (editValue === null) {
                     openCurrent(directoryId);

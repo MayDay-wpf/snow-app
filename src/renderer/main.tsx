@@ -37,6 +37,7 @@ import "./themes/layout-flush.css";
 import "./themes/tool-card-chips.css";
 import "./themes/tool-card-minimal.css";
 import "./themes/layout-density.css";
+import "./themes/liquid-glass.css";
 import { initToolCardStyle } from "./utils/toolCardStyle";
 import { initAppTogglePreferences } from "./hooks/useAppTogglePreferences";
 import { installImeKeyboardGuard } from "../shared/imeKeyboard";

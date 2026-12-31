@@ -33,12 +33,14 @@ import { ModelBrandIcon } from "../../common/ModelBrandIcon";
 import { DoubleZapIcon } from "../../common/DoubleZapIcon";
 import { Tooltip } from "../../common/Tooltip";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import type { RefObject } from "react";
 import { useI18n } from "../../../i18n";
 import { OAuthQuotaPanel, useQuotaRefresh } from "../../common/OAuthQuotaPanel";
 import { ThinkingStrengthMenu } from "./ThinkingStrengthMenu";
 import { getThinkingGradient, getThinkingTint } from "./thinkingIcons";
 import { useDropdownDirection } from "./useDropdownDirection";
+import { useAnchoredPortalPosition } from "./useAnchoredPortalPosition";
 import type { MainContentView } from "../types";
 import type { ChatInputActions, ChatInputState } from "./types";
 import { ApiSettingsEditModal } from "../../sidebar/apiSettings/ApiSettingsEditModal";
@@ -196,8 +198,18 @@ export const ModelSelector = ({
 
   const showFastMode = supportsFastMode(requestMethod, selectedModel);
   const currentView = isModelMenuOpen ? modelMenuView : lastMenuView;
-  const displayView = currentView === "fastMode" && !showFastMode ? "root" : currentView;
+  const displayView =
+    currentView === "fastMode" && !showFastMode ? "root" : currentView;
+  const panelRef = useRef<HTMLDivElement>(null);
+  const dropdownPosition = useAnchoredPortalPosition(dropdownRef, panelRef, {
+    open: isModelMenuOpen || isMenuClosing,
+    align: "right",
+    placement: modelDropdownDir,
+    gap: 6,
+    recomputeKey: `${displayView}-${isMenuClosing}`,
+  });
   const menuHidden = !isModelMenuOpen && !isMenuClosing;
+
   // 在渠道菜单内直接编辑配置后，用最新列表覆盖 props（props 仅在会话切换时刷新）
   const [apiConfigsOverride, setApiConfigsOverride] = useState<
     ApiConfigRecord[] | null
@@ -517,9 +529,7 @@ export const ModelSelector = ({
         aria-label={labels.selectModel}
         aria-expanded={isModelMenuOpen}
         onClick={handleToggleModelMenu}
-        disabled={
-          effectiveApiConfigs.length === 0 || !runtimeApiConfig
-        }
+        disabled={effectiveApiConfigs.length === 0 || !runtimeApiConfig}
         title={
           effectiveApiConfigs.length === 0 || !runtimeApiConfig
             ? labels.noApiConfig
@@ -643,750 +653,775 @@ export const ModelSelector = ({
         )}
         <ChevronDown size={12} />
       </button>
-      {(isModelMenuOpen || isMenuClosing) && (
-        <div
-          className={`model-dropdown drop-${modelDropdownDir}${
-            displayView === "apiProfile" ? " is-api-profile-view" : ""
-          }${isMenuClosing ? " is-closing" : ""}`}
-          onKeyDown={handleDropdownKeyDown}
-        >
-          {displayView === "root" && (
-            <div className="model-dropdown-list">
-              <button
-                className="model-dropdown-item"
-                onClick={() => setModelMenuView("model")}
-                type="button"
-              >
-                <span className="model-dropdown-item-name">
-                  {t("chat.model")}
-                </span>
-                <span className="model-menu-value">
-                  <ModelBrandIcon model={displayModel} size={14} />
-                  <span className="model-menu-value-text" title={displayModel}>
-                    {displayModel}
-                  </span>
-                  <ChevronRight size={12} />
-                </span>
-              </button>
-              <button
-                className="model-dropdown-item"
-                disabled={!runtimeApiConfig || isLoadingApiConfig}
-                onClick={() => setModelMenuView("thinking")}
-                type="button"
-              >
-                <span className="model-dropdown-item-name">
-                  {t("chat.thinkingStrength")}
-                </span>
-                <span className="model-menu-value">
-                  {isLoadingApiConfig ? (
-                    <Loader2 size={14} className="spin" />
-                  ) : thinkingError ? (
-                    <AlertCircle size={14} />
-                  ) : (
-                    <ActiveThinkingIcon size={14} style={thinkingTintStyle} />
-                  )}
-                  <span
-                    className={`model-menu-value-text${
-                      thinkingLabelStyle ? " thinking-grad-text" : ""
-                    }`}
-                    style={thinkingLabelStyle}
-                  >
-                    {thinkingLabel}
-                  </span>
-                  <ChevronRight size={12} />
-                </span>
-              </button>
-              {showFastMode && (
+      {(isModelMenuOpen || isMenuClosing) &&
+        createPortal(
+          <div
+            ref={panelRef}
+            className={`model-dropdown drop-${modelDropdownDir}${
+              displayView === "apiProfile" ? " is-api-profile-view" : ""
+            }${isMenuClosing ? " is-closing" : ""}`}
+            style={{
+              position: "fixed",
+              left: dropdownPosition?.left ?? 0,
+              top: dropdownPosition?.top ?? 0,
+              right: "auto",
+              bottom: "auto",
+              zIndex: 110,
+              visibility: dropdownPosition ? "visible" : "hidden",
+            }}
+            onKeyDown={handleDropdownKeyDown}
+          >
+            {displayView === "root" && (
+              <div className="model-dropdown-list">
                 <button
                   className="model-dropdown-item"
-                  disabled={
-                    !runtimeApiConfig || isLoadingApiConfig || isStreaming
-                  }
-                  onClick={() => setModelMenuView("fastMode")}
-                  type="button"
-                  title={fastModeError ?? fastModeHint}
-                >
-                  <span className="model-dropdown-item-name with-icon">
-                    <Zap size={14} className="thinking-option-icon" />
-                    <span>{t("chat.fastMode")}</span>
-                  </span>
-                  <span className="model-menu-value">
-                    <span className="model-menu-value-text">
-                      {activeFastModeLabel}
-                    </span>
-                    <ChevronRight size={12} />
-                  </span>
-                </button>
-              )}
-              {requestMethod === "responses" && (
-                <button
-                  className="model-dropdown-item"
-                  disabled={
-                    !runtimeApiConfig || isLoadingApiConfig || isStreaming
-                  }
-                  onClick={() => setModelMenuView("nativeTools")}
-                  type="button"
-                >
-                  <span className="model-dropdown-item-name with-icon">
-                    <SlidersHorizontal
-                      size={14}
-                      className="thinking-option-icon"
-                    />
-                    <span>{t("chatInput.nativeTools.title")}</span>
-                    {hasNativeToolsOverride && (
-                      <span className="native-tools-override-badge">
-                        {t("chatInput.nativeTools.overrideActive")}
-                      </span>
-                    )}
-                  </span>
-                  <span className="model-menu-value">
-                    <span className="model-menu-value-text">
-                      {activeNativeToolsCount > 0
-                        ? `${activeNativeToolsCount}`
-                        : t("chatInput.nativeTools.off")}
-                    </span>
-                    <ChevronRight size={12} />
-                  </span>
-                </button>
-              )}
-              {supportsWebSearch && requestMethod !== "responses" && (
-                <button
-                  className={`model-dropdown-item ${
-                    effectiveWebSearchEnabled ? "active" : ""
-                  }`}
-                  disabled={
-                    !runtimeApiConfig || isLoadingApiConfig || isStreaming
-                  }
-                  onClick={() => handleToggleNativeWebSearch?.()}
-                  type="button"
-                >
-                  <span className="model-dropdown-item-name with-icon">
-                    <Globe size={14} className="thinking-option-icon" />
-                    <span>{t("chatInput.nativeTools.webSearch")}</span>
-                  </span>
-                  {effectiveWebSearchEnabled && (
-                    <Check size={14} className="model-dropdown-check" />
-                  )}
-                </button>
-              )}
-              {effectiveApiConfigs.length > 0 && (
-                <button
-                  className="model-dropdown-item"
-                  onClick={() => setModelMenuView("apiProfile")}
+                  onClick={() => setModelMenuView("model")}
                   type="button"
                 >
                   <span className="model-dropdown-item-name">
-                    {labels.selectApiProfile}
+                    {t("chat.model")}
                   </span>
                   <span className="model-menu-value">
+                    <ModelBrandIcon model={displayModel} size={14} />
                     <span
                       className="model-menu-value-text"
-                      title={runtimeApiConfig?.displayName}
+                      title={displayModel}
                     >
-                      {runtimeApiConfig?.displayName || labels.selectApiProfile}
+                      {displayModel}
                     </span>
                     <ChevronRight size={12} />
                   </span>
                 </button>
-              )}
-            </div>
-          )}
-          {displayView === "root" && (
-            <OAuthQuotaPanel
-              config={selectedApiConfig}
-              refresh={quotaRefresh}
-            />
-          )}
-          {displayView === "apiProfile" && (
-            <>
-              <div className="model-menu-header">
                 <button
-                  aria-label={t("common.back")}
-                  className="model-menu-back"
-                  onClick={() => setModelMenuView("root")}
+                  className="model-dropdown-item"
+                  disabled={!runtimeApiConfig || isLoadingApiConfig}
+                  onClick={() => setModelMenuView("thinking")}
                   type="button"
                 >
-                  <ChevronLeft size={14} />
+                  <span className="model-dropdown-item-name">
+                    {t("chat.thinkingStrength")}
+                  </span>
+                  <span className="model-menu-value">
+                    {isLoadingApiConfig ? (
+                      <Loader2 size={14} className="spin" />
+                    ) : thinkingError ? (
+                      <AlertCircle size={14} />
+                    ) : (
+                      <ActiveThinkingIcon size={14} style={thinkingTintStyle} />
+                    )}
+                    <span
+                      className={`model-menu-value-text${
+                        thinkingLabelStyle ? " thinking-grad-text" : ""
+                      }`}
+                      style={thinkingLabelStyle}
+                    >
+                      {thinkingLabel}
+                    </span>
+                    <ChevronRight size={12} />
+                  </span>
                 </button>
-                <span>{labels.selectApiProfile}</span>
-              </div>
-              <div className="model-dropdown-search">
-                <Search size={13} className="model-dropdown-search-icon" />
-                <input
-                  autoFocus
-                  className="model-dropdown-search-input"
-                  type="text"
-                  value={apiProfileSearchQuery}
-                  onChange={(event) =>
-                    setApiProfileSearchQuery(event.target.value)
-                  }
-                  onKeyDown={(event) => {
-                    if (event.key === "Escape") {
-                      setApiProfileSearchQuery("");
-                    }
-                  }}
-                  placeholder={labels.searchApiProfiles}
-                />
-                {apiProfileSearchQuery && (
+                {showFastMode && (
                   <button
-                    className="model-dropdown-search-clear"
+                    className="model-dropdown-item"
+                    disabled={
+                      !runtimeApiConfig || isLoadingApiConfig || isStreaming
+                    }
+                    onClick={() => setModelMenuView("fastMode")}
                     type="button"
-                    aria-label={labels.searchApiProfiles}
-                    onClick={() => setApiProfileSearchQuery("")}
+                    title={fastModeError ?? fastModeHint}
                   >
-                    <X size={12} />
+                    <span className="model-dropdown-item-name with-icon">
+                      <Zap size={14} className="thinking-option-icon" />
+                      <span>{t("chat.fastMode")}</span>
+                    </span>
+                    <span className="model-menu-value">
+                      <span className="model-menu-value-text">
+                        {activeFastModeLabel}
+                      </span>
+                      <ChevronRight size={12} />
+                    </span>
                   </button>
                 )}
-              </div>
-              <div className="model-dropdown-list" ref={apiProfileListRef}>
-                {effectiveApiConfigs.length > 0 &&
-                  filteredApiConfigs.length === 0 && (
-                    <div className="model-dropdown-empty">
-                      {labels.noMatchingApiProfiles}
-                    </div>
-                  )}
-                {filteredApiConfigs.map((config, index) => (
-                  <div
-                    key={config.profileName}
-                    {...apiConfigReorder.getDropTargetProps(config.profileName)}
-                    className={`model-dropdown-item ${
-                      config.profileName === selectedApiProfile ? "active" : ""
-                    } ${apiProfileActiveIndex === index ? "highlighted" : ""}${
-                      apiConfigReorder.draggingName === config.profileName
-                        ? " is-dragging"
-                        : ""
-                    }${
-                      apiConfigReorder.dropTargetName === config.profileName
-                        ? apiConfigReorder.dropPlacement === "before"
-                          ? " is-drop-before"
-                          : " is-drop-after"
-                        : ""
-                    }`}
-                    onClick={() => {
-                      void handleSelectApiProfile(config.profileName);
-                    }}
-                    onMouseEnter={() => setApiProfileActiveIndex(index)}
-                    onKeyDown={(event) => {
-                      // 焦点在行内的按钮（图钉/编辑）上时，把按键交给按钮自身处理。
-                      if (event.target !== event.currentTarget) {
-                        return;
-                      }
-                      if (event.key === " ") {
-                        event.preventDefault();
-                        void handleSelectApiProfile(config.profileName);
-                      }
-                    }}
-                    role="button"
-                    tabIndex={-1}
+                {requestMethod === "responses" && (
+                  <button
+                    className="model-dropdown-item"
+                    disabled={
+                      !runtimeApiConfig || isLoadingApiConfig || isStreaming
+                    }
+                    onClick={() => setModelMenuView("nativeTools")}
+                    type="button"
                   >
-                    <span
-                      className="model-dropdown-drag-handle"
-                      {...apiConfigReorder.getDragHandleProps(
-                        config.profileName,
+                    <span className="model-dropdown-item-name with-icon">
+                      <SlidersHorizontal
+                        size={14}
+                        className="thinking-option-icon"
+                      />
+                      <span>{t("chatInput.nativeTools.title")}</span>
+                      {hasNativeToolsOverride && (
+                        <span className="native-tools-override-badge">
+                          {t("chatInput.nativeTools.overrideActive")}
+                        </span>
                       )}
-                      title={t("settings.apiDragToReorder", {
-                        defaultValue: "Drag to reorder",
-                      })}
-                    >
-                      <GripVertical size={12} />
                     </span>
-                    <span
-                      className="model-dropdown-item-name"
-                      title={config.displayName}
-                    >
-                      {config.displayName}
-                    </span>
-                    <span
-                      className="model-dropdown-item-model"
-                      title={
-                        config.advancedModel || config.basicModel || undefined
-                      }
-                    >
-                      {(config.advancedModel || config.basicModel) && (
-                        <ModelBrandIcon
-                          model={
-                            config.advancedModel || config.basicModel || ""
-                          }
-                          size={12}
-                        />
-                      )}
-                      <span className="model-dropdown-item-model-text">
-                        {config.advancedModel || config.basicModel || "-"}
+                    <span className="model-menu-value">
+                      <span className="model-menu-value-text">
+                        {activeNativeToolsCount > 0
+                          ? `${activeNativeToolsCount}`
+                          : t("chatInput.nativeTools.off")}
                       </span>
+                      <ChevronRight size={12} />
                     </span>
-                    {config.profileName === selectedApiProfile && (
+                  </button>
+                )}
+                {supportsWebSearch && requestMethod !== "responses" && (
+                  <button
+                    className={`model-dropdown-item ${
+                      effectiveWebSearchEnabled ? "active" : ""
+                    }`}
+                    disabled={
+                      !runtimeApiConfig || isLoadingApiConfig || isStreaming
+                    }
+                    onClick={() => handleToggleNativeWebSearch?.()}
+                    type="button"
+                  >
+                    <span className="model-dropdown-item-name with-icon">
+                      <Globe size={14} className="thinking-option-icon" />
+                      <span>{t("chatInput.nativeTools.webSearch")}</span>
+                    </span>
+                    {effectiveWebSearchEnabled && (
                       <Check size={14} className="model-dropdown-check" />
                     )}
-                    {config.isActive ? (
-                      <span
-                        className="model-dropdown-default-mark"
-                        title={t("settings.activeProfile", {
-                          defaultValue: "Enabled profile",
-                        })}
-                      >
-                        <Pin size={11} fill="currentColor" />
-                      </span>
-                    ) : (
-                      <Tooltip
-                        content={t("settings.clickToActivate", {
-                          defaultValue: "Set as default profile",
-                        })}
-                      >
-                        <button
-                          className="model-dropdown-pin-btn"
-                          aria-label={t("settings.clickToActivate", {
-                            defaultValue: "Set as default profile",
-                          })}
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            void handleSetDefaultApiProfile(config);
-                          }}
-                          disabled={pendingDefaultProfile !== null}
-                          type="button"
-                        >
-                          {pendingDefaultProfile === config.profileName ? (
-                            <Loader2 size={12} className="spin" />
-                          ) : (
-                            <Pin size={12} />
-                          )}
-                        </button>
-                      </Tooltip>
-                    )}
-                    <Tooltip
-                      content={t("settings.apiEditTitle", {
-                        defaultValue: "Edit profile",
-                      })}
-                    >
-                      <button
-                        className="model-dropdown-edit-btn"
-                        aria-label={t("settings.apiEditTitle", {
-                          defaultValue: "Edit profile",
-                        })}
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          setEditingApiConfig(config);
-                        }}
-                        type="button"
-                      >
-                        <Pencil size={12} />
-                      </button>
-                    </Tooltip>
-                  </div>
-                ))}
-              </div>
-              <div className="model-dropdown-footer">
-                <button
-                  className="model-dropdown-action"
-                  disabled={!onNavigateToView}
-                  onClick={() => {
-                    onNavigateToView?.("api-settings");
-                    handleToggleModelMenu();
-                  }}
-                  type="button"
-                >
-                  <Settings size={14} />
-                  <span>{t("settings.apiSettings")}</span>
-                </button>
-              </div>
-            </>
-          )}
-          {displayView === "model" &&
-            (isManualMode ? (
-              <>
-                <div className="model-menu-header">
-                  <button
-                    aria-label={t("common.back")}
-                    className="model-menu-back"
-                    onClick={() => setModelMenuView("root")}
-                    type="button"
-                  >
-                    <ChevronLeft size={14} />
                   </button>
-                  <span>{labels.manualModel}</span>
-                </div>
-                <div className="model-manual-input">
-                  <input
-                    autoFocus
-                    value={manualValue}
-                    onChange={(event) => setManualValue(event.target.value)}
-                    onKeyDown={handleManualKeyDown}
-                    placeholder={labels.manualModelPlaceholder}
-                    className="model-manual-field"
-                  />
-                  <div className="model-manual-actions">
-                    <button
-                      className="model-manual-btn secondary"
-                      onClick={() => setIsManualMode(false)}
-                      type="button"
-                    >
-                      {labels.cancel}
-                    </button>
-                    <button
-                      className="model-manual-btn primary"
-                      onClick={() => void handleConfirmManualModel()}
-                      disabled={!manualValue.trim()}
-                      type="button"
-                    >
-                      {labels.confirm}
-                    </button>
-                  </div>
-                </div>
-              </>
-            ) : (
-              <>
-                <div className="model-menu-header">
-                  <button
-                    aria-label={t("common.back")}
-                    className="model-menu-back"
-                    onClick={() => setModelMenuView("root")}
-                    type="button"
-                  >
-                    <ChevronLeft size={14} />
-                  </button>
-                  <span>{labels.selectModel}</span>
-                </div>
-                {modelError && (
-                  <div className="model-dropdown-error">
-                    <AlertCircle size={14} />
-                    <span>{modelError}</span>
-                    <button
-                      className="model-dropdown-retry"
-                      onClick={() => void handleRetryFetchModels()}
-                      disabled={isLoadingModels}
-                      type="button"
-                    >
-                      {labels.retry}
-                    </button>
-                  </div>
                 )}
+                {effectiveApiConfigs.length > 0 && (
+                  <button
+                    className="model-dropdown-item"
+                    onClick={() => setModelMenuView("apiProfile")}
+                    type="button"
+                  >
+                    <span className="model-dropdown-item-name">
+                      {labels.selectApiProfile}
+                    </span>
+                    <span className="model-menu-value">
+                      <span
+                        className="model-menu-value-text"
+                        title={runtimeApiConfig?.displayName}
+                      >
+                        {runtimeApiConfig?.displayName ||
+                          labels.selectApiProfile}
+                      </span>
+                      <ChevronRight size={12} />
+                    </span>
+                  </button>
+                )}
+              </div>
+            )}
+            {displayView === "root" && (
+              <OAuthQuotaPanel
+                config={selectedApiConfig}
+                refresh={quotaRefresh}
+              />
+            )}
+            {displayView === "apiProfile" && (
+              <>
+                <div className="model-menu-header">
+                  <button
+                    aria-label={t("common.back")}
+                    className="model-menu-back"
+                    onClick={() => setModelMenuView("root")}
+                    type="button"
+                  >
+                    <ChevronLeft size={14} />
+                  </button>
+                  <span>{labels.selectApiProfile}</span>
+                </div>
                 <div className="model-dropdown-search">
                   <Search size={13} className="model-dropdown-search-icon" />
                   <input
                     autoFocus
                     className="model-dropdown-search-input"
                     type="text"
-                    value={modelSearchQuery}
+                    value={apiProfileSearchQuery}
                     onChange={(event) =>
-                      setModelSearchQuery(event.target.value)
+                      setApiProfileSearchQuery(event.target.value)
                     }
                     onKeyDown={(event) => {
                       if (event.key === "Escape") {
-                        setModelSearchQuery("");
+                        setApiProfileSearchQuery("");
                       }
                     }}
-                    placeholder={labels.searchModels}
+                    placeholder={labels.searchApiProfiles}
                   />
-                  {modelSearchQuery && (
+                  {apiProfileSearchQuery && (
                     <button
                       className="model-dropdown-search-clear"
                       type="button"
-                      aria-label={labels.searchModels}
-                      onClick={() => setModelSearchQuery("")}
+                      aria-label={labels.searchApiProfiles}
+                      onClick={() => setApiProfileSearchQuery("")}
                     >
                       <X size={12} />
                     </button>
                   )}
                 </div>
-                <div className="model-dropdown-list" ref={modelListRef}>
-                  {isLoadingModels ? (
-                    <div className="model-dropdown-status" aria-live="polite">
-                      <Loader2 size={14} className="spin" />
-                      <span>{labels.loadingModels}</span>
-                    </div>
-                  ) : (
-                    <>
-                      {models.length === 0 && !modelError && (
-                        <div className="model-dropdown-empty">
-                          {labels.noModelsFound}
-                        </div>
+                <div className="model-dropdown-list" ref={apiProfileListRef}>
+                  {effectiveApiConfigs.length > 0 &&
+                    filteredApiConfigs.length === 0 && (
+                      <div className="model-dropdown-empty">
+                        {labels.noMatchingApiProfiles}
+                      </div>
+                    )}
+                  {filteredApiConfigs.map((config, index) => (
+                    <div
+                      key={config.profileName}
+                      {...apiConfigReorder.getDropTargetProps(
+                        config.profileName,
                       )}
-                      {models.length > 0 && filteredModels.length === 0 && (
-                        <div className="model-dropdown-empty">
-                          {labels.noMatchingModels}
-                        </div>
-                      )}
-                      {filteredModels.map((model, index) => (
-                        <button
-                          key={model.id}
-                          className={`model-dropdown-item ${
-                            selectedModel === model.id ? "active" : ""
-                          } ${modelActiveIndex === index ? "highlighted" : ""}`}
-                          onClick={() => void handleSelectModel(model.id)}
-                          onMouseEnter={() => setModelActiveIndex(index)}
-                          type="button"
-                          title={model.id}
-                        >
-                          <span className="model-dropdown-item-name with-icon">
-                            <ModelBrandIcon model={model.id} size={16} />
-                            <span className="model-dropdown-item-name-text">
-                              {model.id}
-                            </span>
-                            {model.contextLength != null &&
-                              model.contextLength > 0 && (
-                                <span
-                                  className="model-dropdown-context-badge"
-                                  title={t("chat.modelContextWindow", {
-                                    values: {
-                                      value:
-                                        model.contextLength.toLocaleString(),
-                                    },
-                                  })}
-                                >
-                                  {formatContextWindow(model.contextLength)}
-                                </span>
-                              )}
-                          </span>
-                          {selectedModel === model.id && (
-                            <Check size={14} className="model-dropdown-check" />
-                          )}
-                        </button>
-                      ))}
-                    </>
-                  )}
-                </div>
-                <div className="model-dropdown-footer model-dropdown-footer-actions">
-                  <button
-                    className="model-dropdown-action"
-                    onClick={() => void handleRetryFetchModels()}
-                    disabled={isLoadingModels}
-                    title={labels.refreshModels}
-                    type="button"
-                  >
-                    <RefreshCw size={14} />
-                    <span>{labels.refreshModels}</span>
-                  </button>
-                  <button
-                    className="model-dropdown-action"
-                    onClick={handleOpenManualMode}
-                    type="button"
-                  >
-                    <Keyboard size={14} />
-                    <span>{labels.manualModel}</span>
-                  </button>
-                </div>
-              </>
-            ))}
-          {displayView === "thinking" && (
-            <ThinkingStrengthMenu
-              open={isModelMenuOpen}
-              value={thinkingValue}
-              options={thinkingOptions}
-              subtitle={requestMethod}
-              showBack
-              onBack={() => setModelMenuView("root")}
-              onSelect={(value) => void handleSelectThinking(value)}
-            />
-          )}
-          {displayView === "fastMode" && (
-            <>
-              <div className="model-menu-header">
-                <button
-                  aria-label={t("common.back")}
-                  className="model-menu-back"
-                  onClick={() => setModelMenuView("root")}
-                  type="button"
-                >
-                  <ChevronLeft size={14} />
-                </button>
-                <span>{t("chat.fastMode")}</span>
-              </div>
-              <div className="model-dropdown-list">
-                {fastModeOptions.map((option) => {
-                  const FastModeOptionIcon = option.icon;
-
-                  return (
-                    <button
-                      key={option.value}
                       className={`model-dropdown-item ${
-                        responsesFastMode === option.value ? "active" : ""
+                        config.profileName === selectedApiProfile
+                          ? "active"
+                          : ""
+                      } ${apiProfileActiveIndex === index ? "highlighted" : ""}${
+                        apiConfigReorder.draggingName === config.profileName
+                          ? " is-dragging"
+                          : ""
+                      }${
+                        apiConfigReorder.dropTargetName === config.profileName
+                          ? apiConfigReorder.dropPlacement === "before"
+                            ? " is-drop-before"
+                            : " is-drop-after"
+                          : ""
                       }`}
-                      onClick={() =>
-                        void handleSelectResponsesFastMode(option.value)
-                      }
-                      type="button"
+                      onClick={() => {
+                        void handleSelectApiProfile(config.profileName);
+                      }}
+                      onMouseEnter={() => setApiProfileActiveIndex(index)}
+                      onKeyDown={(event) => {
+                        // 焦点在行内的按钮（图钉/编辑）上时，把按键交给按钮自身处理。
+                        if (event.target !== event.currentTarget) {
+                          return;
+                        }
+                        if (event.key === " ") {
+                          event.preventDefault();
+                          void handleSelectApiProfile(config.profileName);
+                        }
+                      }}
+                      role="button"
+                      tabIndex={-1}
                     >
-                      <span className="model-dropdown-item-name with-icon">
-                        <FastModeOptionIcon
-                          size={14}
-                          className="thinking-option-icon"
-                        />
-                        <span>{option.label}</span>
+                      <span
+                        className="model-dropdown-drag-handle"
+                        {...apiConfigReorder.getDragHandleProps(
+                          config.profileName,
+                        )}
+                        title={t("settings.apiDragToReorder", {
+                          defaultValue: "Drag to reorder",
+                        })}
+                      >
+                        <GripVertical size={12} />
                       </span>
-                      {responsesFastMode === option.value && (
+                      <span
+                        className="model-dropdown-item-name"
+                        title={config.displayName}
+                      >
+                        {config.displayName}
+                      </span>
+                      <span
+                        className="model-dropdown-item-model"
+                        title={
+                          config.advancedModel || config.basicModel || undefined
+                        }
+                      >
+                        {(config.advancedModel || config.basicModel) && (
+                          <ModelBrandIcon
+                            model={
+                              config.advancedModel || config.basicModel || ""
+                            }
+                            size={12}
+                          />
+                        )}
+                        <span className="model-dropdown-item-model-text">
+                          {config.advancedModel || config.basicModel || "-"}
+                        </span>
+                      </span>
+                      {config.profileName === selectedApiProfile && (
                         <Check size={14} className="model-dropdown-check" />
                       )}
-                    </button>
-                  );
-                })}
-              </div>
-            </>
-          )}
-          {displayView === "nativeTools" && (
-            <>
-              <div className="model-menu-header">
-                <button
-                  aria-label={t("common.back")}
-                  className="model-menu-back"
-                  onClick={() => setModelMenuView("root")}
-                  type="button"
-                >
-                  <ChevronLeft size={14} />
-                </button>
-                <span>{t("chatInput.nativeTools.title")}</span>
-                <small>
-                  {hasNativeToolsOverride
-                    ? t("chatInput.nativeTools.overrideActive")
-                    : t("chatInput.nativeTools.followDefault")}
-                </small>
-              </div>
-              <div className="model-dropdown-list native-tools-menu">
-                <div className="native-tools-row">
-                  <div className="native-tools-row-main">
-                    <span className="model-dropdown-item-name with-icon">
-                      <Globe size={14} className="thinking-option-icon" />
-                      <span>{t("chatInput.nativeTools.webSearch")}</span>
-                    </span>
-                    <div
-                      className="native-tools-segmented"
-                      role="group"
-                      aria-label={t("chatInput.nativeTools.webSearch")}
-                    >
-                      {(["off", "cached", "live"] as WebSearchMode[]).map(
-                        (mode) => (
+                      {config.isActive ? (
+                        <span
+                          className="model-dropdown-default-mark"
+                          title={t("settings.activeProfile", {
+                            defaultValue: "Enabled profile",
+                          })}
+                        >
+                          <Pin size={11} fill="currentColor" />
+                        </span>
+                      ) : (
+                        <Tooltip
+                          content={t("settings.clickToActivate", {
+                            defaultValue: "Set as default profile",
+                          })}
+                        >
                           <button
-                            key={mode}
+                            className="model-dropdown-pin-btn"
+                            aria-label={t("settings.clickToActivate", {
+                              defaultValue: "Set as default profile",
+                            })}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              void handleSetDefaultApiProfile(config);
+                            }}
+                            disabled={pendingDefaultProfile !== null}
                             type="button"
-                            className={`native-tools-segment-btn is-${mode}${
-                              effectiveNativeTools.webSearch === mode
-                                ? " is-active"
-                                : ""
-                            }`}
-                            onClick={() =>
-                              handleUpdateResponsesNativeToolsOverride?.(
-                                (prev) => ({
-                                  ...(prev ?? {}),
-                                  webSearch: mode,
-                                }),
-                              )
-                            }
                           >
-                            {mode === "cached" ? (
-                              <GlobeLock size={11} aria-hidden="true" />
-                            ) : mode === "live" ? (
-                              <Globe size={11} aria-hidden="true" />
-                            ) : null}
-                            <span>
-                              {t(
-                                mode === "off"
-                                  ? "chatInput.nativeTools.off"
-                                  : mode === "cached"
-                                    ? "chatInput.nativeTools.cached"
-                                    : "chatInput.nativeTools.live",
-                              )}
-                            </span>
+                            {pendingDefaultProfile === config.profileName ? (
+                              <Loader2 size={12} className="spin" />
+                            ) : (
+                              <Pin size={12} />
+                            )}
                           </button>
-                        ),
+                        </Tooltip>
                       )}
+                      <Tooltip
+                        content={t("settings.apiEditTitle", {
+                          defaultValue: "Edit profile",
+                        })}
+                      >
+                        <button
+                          className="model-dropdown-edit-btn"
+                          aria-label={t("settings.apiEditTitle", {
+                            defaultValue: "Edit profile",
+                          })}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            setEditingApiConfig(config);
+                          }}
+                          type="button"
+                        >
+                          <Pencil size={12} />
+                        </button>
+                      </Tooltip>
                     </div>
-                  </div>
+                  ))}
                 </div>
-                <button
-                  className={`model-dropdown-item ${
-                    effectiveNativeTools.imageGeneration ? "active" : ""
-                  }`}
-                  onClick={() =>
-                    handleUpdateResponsesNativeToolsOverride?.((prev) => ({
-                      ...(prev ?? {}),
-                      imageGeneration: !effectiveNativeTools.imageGeneration,
-                    }))
-                  }
-                  type="button"
-                >
-                  <span className="model-dropdown-item-name with-icon">
-                    <ImageIcon size={14} className="thinking-option-icon" />
-                    <span>{t("chatInput.nativeTools.imageGeneration")}</span>
-                  </span>
-                  {effectiveNativeTools.imageGeneration && (
-                    <Check size={14} className="model-dropdown-check" />
-                  )}
-                </button>
-                <button
-                  className={`model-dropdown-item ${
-                    effectiveNativeTools.videoRead ? "active" : ""
-                  }`}
-                  onClick={() =>
-                    handleUpdateResponsesNativeToolsOverride?.((prev) => ({
-                      ...(prev ?? {}),
-                      videoRead: !effectiveNativeTools.videoRead,
-                    }))
-                  }
-                  type="button"
-                >
-                  <span className="model-dropdown-item-name with-icon">
-                    <Video size={14} className="thinking-option-icon" />
-                    <span>{t("chatInput.nativeTools.videoRead")}</span>
-                  </span>
-                  {effectiveNativeTools.videoRead && (
-                    <Check size={14} className="model-dropdown-check" />
-                  )}
-                </button>
-                <button
-                  className={`model-dropdown-item ${
-                    effectiveNativeTools.toolSearch ? "active" : ""
-                  }`}
-                  onClick={() =>
-                    handleUpdateResponsesNativeToolsOverride?.((prev) => ({
-                      ...(prev ?? {}),
-                      toolSearch: !effectiveNativeTools.toolSearch,
-                    }))
-                  }
-                  type="button"
-                >
-                  <span className="model-dropdown-item-name with-icon">
-                    <Search size={14} className="thinking-option-icon" />
-                    <span>{t("chatInput.nativeTools.toolSearch")}</span>
-                  </span>
-                  {effectiveNativeTools.toolSearch && (
-                    <Check size={14} className="model-dropdown-check" />
-                  )}
-                </button>
-                <button
-                  className={`model-dropdown-item ${
-                    effectiveNativeTools.applyPatch ? "active" : ""
-                  }`}
-                  onClick={() =>
-                    handleUpdateResponsesNativeToolsOverride?.((prev) => ({
-                      ...(prev ?? {}),
-                      applyPatch: !effectiveNativeTools.applyPatch,
-                    }))
-                  }
-                  type="button"
-                >
-                  <span className="model-dropdown-item-name with-icon">
-                    <FileDiff size={14} className="thinking-option-icon" />
-                    <span>{t("chatInput.nativeTools.applyPatch")}</span>
-                  </span>
-                  {effectiveNativeTools.applyPatch && (
-                    <Check size={14} className="model-dropdown-check" />
-                  )}
-                </button>
-              </div>
-              {hasNativeToolsOverride && (
                 <div className="model-dropdown-footer">
                   <button
                     className="model-dropdown-action"
-                    onClick={() => handleResetResponsesNativeToolsOverride?.()}
+                    disabled={!onNavigateToView}
+                    onClick={() => {
+                      onNavigateToView?.("api-settings");
+                      handleToggleModelMenu();
+                    }}
                     type="button"
                   >
-                    <RotateCcw size={14} />
-                    <span>{t("chatInput.nativeTools.resetToDefault")}</span>
+                    <Settings size={14} />
+                    <span>{t("settings.apiSettings")}</span>
                   </button>
                 </div>
-              )}
-            </>
-          )}
-        </div>
-      )}
+              </>
+            )}
+            {displayView === "model" &&
+              (isManualMode ? (
+                <>
+                  <div className="model-menu-header">
+                    <button
+                      aria-label={t("common.back")}
+                      className="model-menu-back"
+                      onClick={() => setModelMenuView("root")}
+                      type="button"
+                    >
+                      <ChevronLeft size={14} />
+                    </button>
+                    <span>{labels.manualModel}</span>
+                  </div>
+                  <div className="model-manual-input">
+                    <input
+                      autoFocus
+                      value={manualValue}
+                      onChange={(event) => setManualValue(event.target.value)}
+                      onKeyDown={handleManualKeyDown}
+                      placeholder={labels.manualModelPlaceholder}
+                      className="model-manual-field"
+                    />
+                    <div className="model-manual-actions">
+                      <button
+                        className="model-manual-btn secondary"
+                        onClick={() => setIsManualMode(false)}
+                        type="button"
+                      >
+                        {labels.cancel}
+                      </button>
+                      <button
+                        className="model-manual-btn primary"
+                        onClick={() => void handleConfirmManualModel()}
+                        disabled={!manualValue.trim()}
+                        type="button"
+                      >
+                        {labels.confirm}
+                      </button>
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="model-menu-header">
+                    <button
+                      aria-label={t("common.back")}
+                      className="model-menu-back"
+                      onClick={() => setModelMenuView("root")}
+                      type="button"
+                    >
+                      <ChevronLeft size={14} />
+                    </button>
+                    <span>{labels.selectModel}</span>
+                  </div>
+                  {modelError && (
+                    <div className="model-dropdown-error">
+                      <AlertCircle size={14} />
+                      <span>{modelError}</span>
+                      <button
+                        className="model-dropdown-retry"
+                        onClick={() => void handleRetryFetchModels()}
+                        disabled={isLoadingModels}
+                        type="button"
+                      >
+                        {labels.retry}
+                      </button>
+                    </div>
+                  )}
+                  <div className="model-dropdown-search">
+                    <Search size={13} className="model-dropdown-search-icon" />
+                    <input
+                      autoFocus
+                      className="model-dropdown-search-input"
+                      type="text"
+                      value={modelSearchQuery}
+                      onChange={(event) =>
+                        setModelSearchQuery(event.target.value)
+                      }
+                      onKeyDown={(event) => {
+                        if (event.key === "Escape") {
+                          setModelSearchQuery("");
+                        }
+                      }}
+                      placeholder={labels.searchModels}
+                    />
+                    {modelSearchQuery && (
+                      <button
+                        className="model-dropdown-search-clear"
+                        type="button"
+                        aria-label={labels.searchModels}
+                        onClick={() => setModelSearchQuery("")}
+                      >
+                        <X size={12} />
+                      </button>
+                    )}
+                  </div>
+                  <div className="model-dropdown-list" ref={modelListRef}>
+                    {isLoadingModels ? (
+                      <div className="model-dropdown-status" aria-live="polite">
+                        <Loader2 size={14} className="spin" />
+                        <span>{labels.loadingModels}</span>
+                      </div>
+                    ) : (
+                      <>
+                        {models.length === 0 && !modelError && (
+                          <div className="model-dropdown-empty">
+                            {labels.noModelsFound}
+                          </div>
+                        )}
+                        {models.length > 0 && filteredModels.length === 0 && (
+                          <div className="model-dropdown-empty">
+                            {labels.noMatchingModels}
+                          </div>
+                        )}
+                        {filteredModels.map((model, index) => (
+                          <button
+                            key={model.id}
+                            className={`model-dropdown-item ${
+                              selectedModel === model.id ? "active" : ""
+                            } ${modelActiveIndex === index ? "highlighted" : ""}`}
+                            onClick={() => void handleSelectModel(model.id)}
+                            onMouseEnter={() => setModelActiveIndex(index)}
+                            type="button"
+                            title={model.id}
+                          >
+                            <span className="model-dropdown-item-name with-icon">
+                              <ModelBrandIcon model={model.id} size={16} />
+                              <span className="model-dropdown-item-name-text">
+                                {model.id}
+                              </span>
+                              {model.contextLength != null &&
+                                model.contextLength > 0 && (
+                                  <span
+                                    className="model-dropdown-context-badge"
+                                    title={t("chat.modelContextWindow", {
+                                      values: {
+                                        value:
+                                          model.contextLength.toLocaleString(),
+                                      },
+                                    })}
+                                  >
+                                    {formatContextWindow(model.contextLength)}
+                                  </span>
+                                )}
+                            </span>
+                            {selectedModel === model.id && (
+                              <Check
+                                size={14}
+                                className="model-dropdown-check"
+                              />
+                            )}
+                          </button>
+                        ))}
+                      </>
+                    )}
+                  </div>
+                  <div className="model-dropdown-footer model-dropdown-footer-actions">
+                    <button
+                      className="model-dropdown-action"
+                      onClick={() => void handleRetryFetchModels()}
+                      disabled={isLoadingModels}
+                      title={labels.refreshModels}
+                      type="button"
+                    >
+                      <RefreshCw size={14} />
+                      <span>{labels.refreshModels}</span>
+                    </button>
+                    <button
+                      className="model-dropdown-action"
+                      onClick={handleOpenManualMode}
+                      type="button"
+                    >
+                      <Keyboard size={14} />
+                      <span>{labels.manualModel}</span>
+                    </button>
+                  </div>
+                </>
+              ))}
+            {displayView === "thinking" && (
+              <ThinkingStrengthMenu
+                open={isModelMenuOpen}
+                value={thinkingValue}
+                options={thinkingOptions}
+                subtitle={requestMethod}
+                showBack
+                onBack={() => setModelMenuView("root")}
+                onSelect={(value) => void handleSelectThinking(value)}
+              />
+            )}
+            {displayView === "fastMode" && (
+              <>
+                <div className="model-menu-header">
+                  <button
+                    aria-label={t("common.back")}
+                    className="model-menu-back"
+                    onClick={() => setModelMenuView("root")}
+                    type="button"
+                  >
+                    <ChevronLeft size={14} />
+                  </button>
+                  <span>{t("chat.fastMode")}</span>
+                </div>
+                <div className="model-dropdown-list">
+                  {fastModeOptions.map((option) => {
+                    const FastModeOptionIcon = option.icon;
+
+                    return (
+                      <button
+                        key={option.value}
+                        className={`model-dropdown-item ${
+                          responsesFastMode === option.value ? "active" : ""
+                        }`}
+                        onClick={() =>
+                          void handleSelectResponsesFastMode(option.value)
+                        }
+                        type="button"
+                      >
+                        <span className="model-dropdown-item-name with-icon">
+                          <FastModeOptionIcon
+                            size={14}
+                            className="thinking-option-icon"
+                          />
+                          <span>{option.label}</span>
+                        </span>
+                        {responsesFastMode === option.value && (
+                          <Check size={14} className="model-dropdown-check" />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </>
+            )}
+            {displayView === "nativeTools" && (
+              <>
+                <div className="model-menu-header">
+                  <button
+                    aria-label={t("common.back")}
+                    className="model-menu-back"
+                    onClick={() => setModelMenuView("root")}
+                    type="button"
+                  >
+                    <ChevronLeft size={14} />
+                  </button>
+                  <span>{t("chatInput.nativeTools.title")}</span>
+                  <small>
+                    {hasNativeToolsOverride
+                      ? t("chatInput.nativeTools.overrideActive")
+                      : t("chatInput.nativeTools.followDefault")}
+                  </small>
+                </div>
+                <div className="model-dropdown-list native-tools-menu">
+                  <div className="native-tools-row">
+                    <div className="native-tools-row-main">
+                      <span className="model-dropdown-item-name with-icon">
+                        <Globe size={14} className="thinking-option-icon" />
+                        <span>{t("chatInput.nativeTools.webSearch")}</span>
+                      </span>
+                      <div
+                        className="native-tools-segmented"
+                        role="group"
+                        aria-label={t("chatInput.nativeTools.webSearch")}
+                      >
+                        {(["off", "cached", "live"] as WebSearchMode[]).map(
+                          (mode) => (
+                            <button
+                              key={mode}
+                              type="button"
+                              className={`native-tools-segment-btn is-${mode}${
+                                effectiveNativeTools.webSearch === mode
+                                  ? " is-active"
+                                  : ""
+                              }`}
+                              onClick={() =>
+                                handleUpdateResponsesNativeToolsOverride?.(
+                                  (prev) => ({
+                                    ...(prev ?? {}),
+                                    webSearch: mode,
+                                  }),
+                                )
+                              }
+                            >
+                              {mode === "cached" ? (
+                                <GlobeLock size={11} aria-hidden="true" />
+                              ) : mode === "live" ? (
+                                <Globe size={11} aria-hidden="true" />
+                              ) : null}
+                              <span>
+                                {t(
+                                  mode === "off"
+                                    ? "chatInput.nativeTools.off"
+                                    : mode === "cached"
+                                      ? "chatInput.nativeTools.cached"
+                                      : "chatInput.nativeTools.live",
+                                )}
+                              </span>
+                            </button>
+                          ),
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    className={`model-dropdown-item ${
+                      effectiveNativeTools.imageGeneration ? "active" : ""
+                    }`}
+                    onClick={() =>
+                      handleUpdateResponsesNativeToolsOverride?.((prev) => ({
+                        ...(prev ?? {}),
+                        imageGeneration: !effectiveNativeTools.imageGeneration,
+                      }))
+                    }
+                    type="button"
+                  >
+                    <span className="model-dropdown-item-name with-icon">
+                      <ImageIcon size={14} className="thinking-option-icon" />
+                      <span>{t("chatInput.nativeTools.imageGeneration")}</span>
+                    </span>
+                    {effectiveNativeTools.imageGeneration && (
+                      <Check size={14} className="model-dropdown-check" />
+                    )}
+                  </button>
+                  <button
+                    className={`model-dropdown-item ${
+                      effectiveNativeTools.videoRead ? "active" : ""
+                    }`}
+                    onClick={() =>
+                      handleUpdateResponsesNativeToolsOverride?.((prev) => ({
+                        ...(prev ?? {}),
+                        videoRead: !effectiveNativeTools.videoRead,
+                      }))
+                    }
+                    type="button"
+                  >
+                    <span className="model-dropdown-item-name with-icon">
+                      <Video size={14} className="thinking-option-icon" />
+                      <span>{t("chatInput.nativeTools.videoRead")}</span>
+                    </span>
+                    {effectiveNativeTools.videoRead && (
+                      <Check size={14} className="model-dropdown-check" />
+                    )}
+                  </button>
+                  <button
+                    className={`model-dropdown-item ${
+                      effectiveNativeTools.toolSearch ? "active" : ""
+                    }`}
+                    onClick={() =>
+                      handleUpdateResponsesNativeToolsOverride?.((prev) => ({
+                        ...(prev ?? {}),
+                        toolSearch: !effectiveNativeTools.toolSearch,
+                      }))
+                    }
+                    type="button"
+                  >
+                    <span className="model-dropdown-item-name with-icon">
+                      <Search size={14} className="thinking-option-icon" />
+                      <span>{t("chatInput.nativeTools.toolSearch")}</span>
+                    </span>
+                    {effectiveNativeTools.toolSearch && (
+                      <Check size={14} className="model-dropdown-check" />
+                    )}
+                  </button>
+                  <button
+                    className={`model-dropdown-item ${
+                      effectiveNativeTools.applyPatch ? "active" : ""
+                    }`}
+                    onClick={() =>
+                      handleUpdateResponsesNativeToolsOverride?.((prev) => ({
+                        ...(prev ?? {}),
+                        applyPatch: !effectiveNativeTools.applyPatch,
+                      }))
+                    }
+                    type="button"
+                  >
+                    <span className="model-dropdown-item-name with-icon">
+                      <FileDiff size={14} className="thinking-option-icon" />
+                      <span>{t("chatInput.nativeTools.applyPatch")}</span>
+                    </span>
+                    {effectiveNativeTools.applyPatch && (
+                      <Check size={14} className="model-dropdown-check" />
+                    )}
+                  </button>
+                </div>
+                {hasNativeToolsOverride && (
+                  <div className="model-dropdown-footer">
+                    <button
+                      className="model-dropdown-action"
+                      onClick={() =>
+                        handleResetResponsesNativeToolsOverride?.()
+                      }
+                      type="button"
+                    >
+                      <RotateCcw size={14} />
+                      <span>{t("chatInput.nativeTools.resetToDefault")}</span>
+                    </button>
+                  </div>
+                )}
+              </>
+            )}
+          </div>,
+          document.body,
+        )}
       <ApiSettingsEditModal
         config={editingApiConfig}
         onClose={() => setEditingApiConfig(null)}

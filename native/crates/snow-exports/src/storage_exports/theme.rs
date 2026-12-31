@@ -352,6 +352,8 @@ pub struct ThemeSettingsNapi {
     pub layout_style: String,
     // 可选：旧调用方未携带时保持默认值
     pub density: Option<String>,
+    // 可选：旧调用方未携带时关闭液态玻璃
+    pub liquid_glass: Option<bool>,
     pub custom: CustomThemeNapi,
     pub background: ThemeBackgroundNapi,
     pub font_family: String,
@@ -370,6 +372,7 @@ impl From<ThemeSettings> for ThemeSettingsNapi {
             preset_id: s.preset_id,
             layout_style: s.layout_style,
             density: Some(s.density),
+            liquid_glass: Some(s.liquid_glass),
             custom: s.custom.into(),
             background: s.background.into(),
             font_family: s.font_family,
@@ -388,6 +391,7 @@ impl From<ThemeSettingsNapi> for ThemeSettings {
             preset_id: s.preset_id,
             layout_style: s.layout_style,
             density: s.density.unwrap_or_else(|| "default".to_string()),
+            liquid_glass: s.liquid_glass.unwrap_or(false),
             custom: s.custom.into(),
             background: s.background.into(),
             font_family: s.font_family,

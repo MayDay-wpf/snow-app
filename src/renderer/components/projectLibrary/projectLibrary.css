@@ -342,7 +342,8 @@
     box-shadow 0.15s ease;
 }
 
-.project-library-card:hover {
+.project-library-card:hover,
+.project-library-card.is-menu-open {
   border-color: var(--border-color);
   background: var(--surface-island);
   box-shadow: var(--shadow-md);
@@ -389,8 +390,10 @@
 
 .project-library-page.is-batch .project-library-checkbox,
 .project-library-card:hover .project-library-checkbox,
+.project-library-card.is-menu-open .project-library-checkbox,
 .project-library-card:focus-within .project-library-checkbox,
 .project-library-row:hover .project-library-checkbox,
+.project-library-row.is-menu-open .project-library-checkbox,
 .project-library-row:focus-within .project-library-checkbox {
   opacity: 1;
   pointer-events: auto;
@@ -511,6 +514,9 @@
 .project-library-card:hover
   .project-library-card-slot
   .project-library-quick-actions,
+.project-library-card.is-menu-open
+  .project-library-card-slot
+  .project-library-quick-actions,
 .project-library-card:focus-within
   .project-library-card-slot
   .project-library-quick-actions {
@@ -519,6 +525,9 @@
 }
 
 .project-library-card:hover .project-library-card-slot .project-library-kind,
+.project-library-card.is-menu-open
+  .project-library-card-slot
+  .project-library-kind,
 .project-library-card:focus-within
   .project-library-card-slot
   .project-library-kind {
@@ -774,7 +783,8 @@
   cursor: pointer;
 }
 
-.project-library-row:hover {
+.project-library-row:hover,
+.project-library-row.is-menu-open {
   background: var(--bg-hover);
 }
 
@@ -852,6 +862,9 @@
 }
 
 .project-library-row:hover
+  .project-library-row-actions
+  .project-library-quick-actions,
+.project-library-row.is-menu-open
   .project-library-row-actions
   .project-library-quick-actions,
 .project-library-row:focus-within

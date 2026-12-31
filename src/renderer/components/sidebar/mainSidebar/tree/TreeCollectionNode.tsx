@@ -202,7 +202,9 @@ export function TreeCollectionNode({
       <div
         className={`project-collection-row${
           isDragOver && !isCollectionDragHover ? " drag-over" : ""
-        }${isDragging ? " dragging" : ""}`}
+        }${isDragging ? " dragging" : ""}${
+          collectionMenuAnchor ? " menu-open" : ""
+        }`}
         draggable={!isActionLocked}
         onContextMenu={(event) => {
           event.preventDefault();

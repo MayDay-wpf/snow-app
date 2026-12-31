@@ -1,15 +1,9 @@
 /**
  * 用户脚本注入引擎（运行在 webview preload 隔离世界）。
  *
- * 执行模型：脚本统一注入主世界执行（customElements / unsafeWindow 可用），
- * 代码经 webFrame.executeJavaScript 在全局作用域执行——对齐 Tampermonkey
- * 沙盒语义：顶层 var / 函数声明挂 window，脚本可用 window.xxx 读回自己的
- * 全局变量。禁止用 new Function 包装执行（顶层声明变函数局部变量，
- * window.xxx 读不到，h5player 等脚本会崩）。
- *
- * GM API：执行脚本前先把该脚本的 GM_* API 挂到 window（每脚本重新绑定），
- * 裸标识符 / window.GM_* / GM.xxx 三种写法都指向当前脚本上下文。
- * 多脚本共享 window.GM_* 单例（绑定最后 prepare 的脚本）。
+ * 主世界用词法块提供脚本专属的 window、原生方法和 GM API。
+ * 不用函数包裹：h5player 等脚本依赖顶层 var 挂到页面 window。
+ * unsafeWindow 仍是真实页面窗口；这不是安全沙箱。
  *
  * 通信：主世界经 window.postMessage 向 preload 发请求（token 防伪造），
  * preload 经 ipcRenderer 调主进程后回传；主进程主动事件（菜单点击、
@@ -39,68 +33,20 @@ function generateToken(): string {
 
 // ===== 构建注入主世界的 GM shim 源代码 =====
 
-function buildGmShimSource(): string {
-  return `(() => {
-  if (window.__SNOW_US_LOADED__) return;
-  window.__SNOW_US_LOADED__ = true;
+const scopeName = `__snowScopes_${generateToken()}`;
 
-  // 锁定常用原生方法为 bind(window) 版本（从 Window.prototype 捕获，
-  // 免疫页面覆写与注入时序）。alert/confirm/prompt 裸调用或以任意对象
-  // 为 receiver 调用时 Chromium 抛 Illegal invocation（Tampermonkey 沙盒
-  // 中这些方法为包装函数不受影响），脚本常在顶层保存引用后以
-  // original.confirm(...) 形式调用，必须绑定 receiver。
-  const NATIVE_PROTECTED_KEYS = ['matchMedia', 'getComputedStyle', 'alert', 'confirm'];
-  for (let i = 0; i < NATIVE_PROTECTED_KEYS.length; i++) {
-    const key = NATIVE_PROTECTED_KEYS[i];
-    try {
-      let fn = null;
-      try {
-        const pd = Object.getOwnPropertyDescriptor(Window.prototype, key);
-        if (pd && typeof pd.value === 'function') fn = pd.value;
-      } catch (e) { /* 无 Window 构造器的环境降级 */ }
-      if (!fn) {
-        const candidate = window[key];
-        if (typeof candidate === 'function' && /\\[native code\\]/.test(String(candidate))) fn = candidate;
-      }
-      if (!fn) continue;
-      const bound = fn.bind(window);
-      Object.defineProperty(window, key, {
-        configurable: false,
-        enumerable: true,
-        get: function () { return bound; },
-        set: function () {},
-      });
-    } catch (e) { /* 锁定失败不影响注入 */ }
+function buildGmShimSource(scripts: UserscriptInjectionItem[]): string {
+  return `const ${scopeName} = (() => {
+  // 在 document-start 捕获，延迟执行的脚本也使用同一份原生引用。
+  const native = Object.create(null);
+  for (const key of ['matchMedia', 'getComputedStyle', 'alert', 'confirm']) {
+    const fn = window[key];
+    if (typeof fn === 'function') native[key] = fn.bind(window);
   }
-
-  // Electron 移除了原生 window.prompt（调用即抛 "prompt() is not
-  // supported."），同步阻塞等用户输入在引擎层无法实现。对齐
-  // Tampermonkey 沙盒中"用户直接点确定"的行为：同步返回默认值，
-  // 脚本流程继续（如 h5player 下载使用默认文件名）。
-  try {
-    // Electron 的 window.prompt 是不可写的 accessor，先删除再锁定。
-    try { delete window.prompt; } catch (e) { /* 部分环境不可 delete */ }
-    const promptFallback = function (message, defaultText) {
-      window.console.warn('[Snow Userscript] prompt() is not supported in Electron, returning default value:', message);
-      return defaultText === undefined || defaultText === null ? null : String(defaultText);
-    };
-    Object.defineProperty(window, 'prompt', {
-      configurable: false,
-      enumerable: true,
-      get: function () { return promptFallback; },
-      set: function () {},
-    });
-  } catch (e) { /* 锁定失败不影响注入 */ }
-
-  // 主世界执行时页面 window 即 unsafeWindow。
-  try {
-    Object.defineProperty(window, 'unsafeWindow', {
-      configurable: false,
-      enumerable: true,
-      get: function () { return window; },
-      set: function () {},
-    });
-  } catch (e) { /* 锁定失败不影响注入 */ }
+  native.prompt = function (message, defaultText) {
+    window.console.warn('[Snow Userscript] prompt() is not supported in Electron, returning default value:', message);
+    return defaultText == null ? null : String(defaultText);
+  };
 
   const TOKEN = ${JSON.stringify(TOKEN)};
   let _reqId = 0;
@@ -164,8 +110,6 @@ function buildGmShimSource(): string {
       }
     }
   });
-
-  let _activeCtx = null;
 
   // 每个脚本独立闭包上下文：同步 GM 存储 + 异步持久化。
   function makeCtx(item) {
@@ -396,27 +340,56 @@ function buildGmShimSource(): string {
       addElement: api.GM_addElement,
       cookie: api.GM_cookie,
     };
-    return { ctx, api };
+    return api;
   }
 
-  // 挂载指定脚本的 GM API 到 window（脚本代码执行前调用）。
-  function prepare(item) {
-    const { ctx, api } = makeCtx(item);
-    _activeCtx = ctx;
-    for (const key of Object.keys(api)) {
-      try {
-        Object.defineProperty(window, key, {
-          configurable: true,
-          writable: true,
-          enumerable: true,
-          value: api[key],
-        });
-      } catch (e) {
-        window[key] = api[key];
-      }
+  function makeScope(item) {
+    const local = Object.assign(Object.create(null), makeCtx(item), { unsafeWindow: window });
+    for (const key of Object.keys(native)) {
+      Object.defineProperty(local, key, {
+        enumerable: true, get: () => native[key], set: () => {},
+      });
     }
+
+    // Window 的 Web IDL 方法要求真实 receiver；构造器及页面函数保持原样。
+    const methods = new WeakMap();
+    const own = new Set([...Object.keys(local), 'window', 'self', 'globalThis']);
+    const owner = key => own.has(key) ? local : window;
+    const view = new Proxy(local, {
+      get(target, key) {
+        if (own.has(key)) return target[key];
+        const value = window[key];
+        if (value === window && (key === 'top' || key === 'parent' || key === 'frames')) return view;
+        if (typeof value !== 'function' || 'prototype' in value) return value;
+        if (methods.has(value)) return methods.get(value);
+        if (!Function.prototype.toString.call(value).endsWith('{ [native code] }')) return value;
+        const bound = value.bind(window);
+        methods.set(value, bound);
+        return bound;
+      },
+      has: (_, key) => key in owner(key),
+      set: (_, key, value) => Reflect.set(owner(key), key, value),
+      deleteProperty: (_, key) => Reflect.deleteProperty(owner(key), key),
+      defineProperty(target, key, descriptor) {
+        if (!Reflect.defineProperty(owner(key), key, descriptor)) return false;
+        if (own.has(key)) return true;
+        // 代理目标必须同步不可配置的描述符，读写仍转发给页面。
+        const desc = Reflect.getOwnPropertyDescriptor(window, key);
+        return desc.configurable || Reflect.defineProperty(target, key, desc);
+      },
+      getPrototypeOf: () => Object.getPrototypeOf(window),
+      ownKeys: target => [...new Set([...Reflect.ownKeys(window), ...Reflect.ownKeys(target)])],
+      getOwnPropertyDescriptor(target, key) {
+        const desc = Reflect.getOwnPropertyDescriptor(owner(key), key);
+        if (desc && !desc.configurable && !own.has(key)) Reflect.defineProperty(target, key, desc);
+        return desc;
+      },
+      preventExtensions: () => false,
+    });
+    local.window = local.self = local.globalThis = view;
+    return local;
   }
-  window.__SNOW_US_PREPARE__ = prepare;
+  return ${JSON.stringify(scripts.map(({ code: _code, ...item }) => item))}.map(makeScope);
 })();`;
 }
 
@@ -660,12 +633,25 @@ export type UserscriptInjectionItem = {
   resources?: Record<string, string>;
 };
 
-function buildScriptPrepareCode(script: UserscriptInjectionItem): string {
-  return `(() => {
-    const prepare = window.__SNOW_US_PREPARE__;
-    if (typeof prepare !== "function") return;
-    prepare(${JSON.stringify(script)});
-  })();`;
+function buildScopedScript(code: string, index: number): string {
+  // 保留指令序言；内层块允许脚本声明自己的同名 let / const。
+  const prologue =
+    /^(?:(?:\s+|\/\/[^\r\n]*|\/\*[\s\S]*?\*\/)|(?:"[^"\\\r\n]*"|'[^'\\\r\n]*')[ \t]*(?:;|(?=\r?\n|$)))*/.exec(
+      code,
+    )?.[0] ?? "";
+  return `${prologue}\n{
+    const {
+      window, self, globalThis, unsafeWindow, matchMedia, getComputedStyle, alert, confirm, prompt,
+      GM, GM_info, GM_getValue, GM_setValue, GM_deleteValue, GM_listValues, GM_addStyle, GM_log,
+      GM_setClipboard, GM_notification, GM_xmlhttpRequest, GM_registerMenuCommand,
+      GM_unregisterMenuCommand, GM_openInTab, GM_download, GM_addValueChangeListener,
+      GM_removeValueChangeListener, GM_getTab, GM_saveTab, GM_getTabs, GM_getResourceText,
+      GM_getResourceURL, GM_addElement, GM_cookie
+    } = ${scopeName}[${index}];
+    {
+${code.slice(prologue.length)}
+    }
+  }`;
 }
 
 /** 按 @run-at 语义在正确时机执行回调。 */
@@ -699,46 +685,31 @@ const runAtReady = (runAt: string, exec: () => void): void => {
  * 脚本前劫持 MediaSource，异步 IPC 往返会永远慢一步。
  */
 export function injectUserscripts(): void {
-  const shimCode = buildGmShimSource();
-  webFrame.executeJavaScript(shimCode).catch(() => {
-    // shim 注入失败不影响页面正常浏览
-  });
-
-  let scripts: UserscriptInjectionItem[] = [];
+  let scripts: UserscriptInjectionItem[];
   try {
     const matched = ipcRenderer.sendSync(
       "userscripts:match-sync",
       window.location.href,
     );
-    if (Array.isArray(matched)) {
-      scripts = matched as UserscriptInjectionItem[];
-    }
+    if (!Array.isArray(matched)) return;
+    scripts = matched.filter(
+      (script) => !script.noframes || window.self === window.top,
+    );
+    if (!scripts.length) return;
+    // 同步排队，保持 document-start 顺序。
+    webFrame.executeJavaScript(buildGmShimSource(scripts)).catch(() => {});
   } catch {
     return;
   }
 
-  if (scripts.length === 0) {
-    return;
-  }
-
-  for (const script of scripts) {
-    if (script.noframes && window.self !== window.top) {
-      continue;
-    }
-    try {
-      // executeJavaScript 按调用顺序 FIFO 执行：shim → prepare → code，
-      // 均排在页面首个脚本之前。不 await（await 会让出任务队列，竞速失败）。
-      webFrame.executeJavaScript(buildScriptPrepareCode(script)).catch(() => {
-        // prepare 执行期失败不影响其他脚本
-      });
-      const code = script.code;
-      runAtReady(script.runAt, () => {
-        webFrame.executeJavaScript(code).catch(() => {
-          // 单个脚本执行失败不影响其他脚本
-        });
-      });
-    } catch {
-      // 同步异常（frame 未就绪等）跳过该脚本
-    }
+  for (const [index, script] of scripts.entries()) {
+    runAtReady(script.runAt, () => {
+      try {
+        const code = buildScopedScript(script.code, index);
+        webFrame.executeJavaScript(code).catch(() => {});
+      } catch {
+        // 单个脚本失败不影响其他脚本。
+      }
+    });
   }
 }

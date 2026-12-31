@@ -4640,6 +4640,9 @@ export const zhCN = {
     "默认保持现有留白与行高；紧凑压缩面板宽度、内边距与列表行高，在同样窗口里显示更多内容（不改变字体大小）。",
   "settings.themeDensityDefault": "默认",
   "settings.themeDensityCompact": "紧凑",
+  "settings.themeLiquidGlass": "液态玻璃",
+  "settings.themeLiquidGlassInfo":
+    "为聊天输入框及其菜单、下拉、右键菜单、开关、提示气泡、通知、顶栏待办/时间线面板和选中标签启用液态玻璃材质；同时覆盖会话与项目行的悬停、选中态，以及 Plus、Token 用量、模型和分支选择器。系统开启降低透明度或增强对比时自动回落纯色。",
   "settings.themeTranscriptStyle": "会话记录",
   "settings.themeTranscriptStyleInfo":
     "控制工具调用在会话中的呈现方式：经典保留完整工具卡，简洁压成紧凑的胶囊工具行，极简隐藏思考并把工具合并为一个集合。快捷键 {{shortcut}} 可循环切换。",
