@@ -5,7 +5,7 @@
   flex: 1 1 auto;
   min-width: 0;
   height: 32px;
-  overflow: hidden;
+  overflow: visible;
   box-sizing: border-box;
   /* 标签右侧留白是窗口拖拽区域；标签与滚动容器各自 no-drag。 */
   -webkit-app-region: drag;
@@ -23,8 +23,11 @@
   align-items: center;
   gap: 4px;
   min-width: 0;
-  height: 100%;
-  padding: 1px 0;
+  /* 负外边距配合内边距外扩裁剪区，留出标签外阴影空间且不移动标签位置。 */
+  height: calc(100% + 12px);
+  margin: -6px 0;
+  align-self: flex-start;
+  padding: 7px 6px;
   /* 作为标签的 offsetParent，拖拽排序按布局坐标定位落点。 */
   position: relative;
   overflow-x: auto;
@@ -50,6 +53,7 @@
   max-width: 260px;
   height: 28px;
   padding: 0 4px 0 8px;
+  scroll-margin-inline: 6px;
   overflow: hidden;
   box-sizing: border-box;
   border: 1px solid transparent;

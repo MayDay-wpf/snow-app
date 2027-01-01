@@ -86,7 +86,7 @@
 
 :root[data-density="compact"] .project-tabs-scroll {
   gap: 2px;
-  padding: 0;
+  padding: 6px;
 }
 
 :root[data-density="compact"] .project-tabs-tab {
