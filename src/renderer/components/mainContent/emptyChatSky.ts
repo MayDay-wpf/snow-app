@@ -101,10 +101,7 @@ type SkySample = {
   birdsOpacity: number;
 };
 
-const sampleSky = (now: Date): SkySample => {
-  const minuteOfDay =
-    now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60;
-
+const sampleSkyAtMinute = (minuteOfDay: number): SkySample => {
   let nextIndex = SKY_STOPS.findIndex((stop) => stop[0] > minuteOfDay);
   if (nextIndex === -1) {
     nextIndex = 0;
@@ -129,8 +126,17 @@ const sampleSky = (now: Date): SkySample => {
   };
 };
 
-const computeEmptyChatSky = (now: Date): Record<SkyVarName, string> => {
-  const sample = sampleSky(now);
+const sampleSky = (now: Date): SkySample =>
+  sampleSkyAtMinute(now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60);
+
+// 深色模式固定用深夜锚点：不随钟点出现太阳与飞鸟，月亮、星点、银河常驻。
+const NIGHT_SAMPLE: SkySample = sampleSkyAtMinute(0);
+
+const computeEmptyChatSky = (
+  now: Date,
+  isDark: boolean,
+): Record<SkyVarName, string> => {
+  const sample = isDark ? NIGHT_SAMPLE : sampleSky(now);
 
   return {
     "--empty-sky-tint": rgbString(sample.tint),
@@ -159,7 +165,7 @@ const computeEmptyChatSkyFrame = (
   now: Date,
   isDark: boolean,
 ): EmptyChatSkyFrame => {
-  const sample = sampleSky(now);
+  const sample = isDark ? NIGHT_SAMPLE : sampleSky(now);
   const hour = sample.hour;
 
   let sun: EmptyChatSkyFrame["sun"] = null;
@@ -171,18 +177,11 @@ const computeEmptyChatSkyFrame = (
       1 - ramp(hour, SUNSET_HOUR - 0.75, SUNSET_HOUR),
     );
     const warmth = 1 - smoothStep(clamp01(elevation / 0.55));
-    const cool = isDark ? "#fff3d0" : "#ffca6b";
-    let warm: string;
-    if (isDark) {
-      warm = hour < 12 ? "#ffa878" : "#ff8f5a";
-    } else {
-      warm = hour < 12 ? "#f59b4c" : "#ef7f42";
-    }
     sun = {
       x: lerp(16, 84, progress),
       y: lerp(66, 10, elevation),
       opacity,
-      color: mixHex(cool, warm, warmth),
+      color: mixHex("#ffca6b", hour < 12 ? "#f59b4c" : "#ef7f42", warmth),
     };
   }
 
@@ -213,8 +212,7 @@ const computeEmptyChatSkyFrame = (
     birdsOpacity: sample.birdsOpacity,
     nightness,
     starColor: rgbString(sample.star),
-    horizonOpacity:
-      Math.max(morningGlow, eveningGlow) * (isDark ? 0.34 : 0.24),
+    horizonOpacity: Math.max(morningGlow, eveningGlow) * 0.24,
     horizonColor: rgbString(sample.tint),
   };
 };
@@ -223,7 +221,7 @@ export const useEmptyChatSky = (
   hostRef: RefObject<HTMLElement | null>,
   active: boolean,
 ): void => {
-  const { presetId } = useThemeAppearance();
+  const { presetId, isDark } = useThemeAppearance();
   const enabled = active && presetId === "snow";
 
   useLayoutEffect(() => {
@@ -232,7 +230,7 @@ export const useEmptyChatSky = (
       return;
     }
     const update = (): void => {
-      const vars = computeEmptyChatSky(new Date());
+      const vars = computeEmptyChatSky(new Date(), isDark);
       for (const name of SKY_VAR_NAMES) {
         host.style.setProperty(name, vars[name]);
       }
@@ -252,7 +250,7 @@ export const useEmptyChatSky = (
         host.style.removeProperty(name);
       }
     };
-  }, [enabled, hostRef]);
+  }, [enabled, isDark, hostRef]);
 };
 
 export const useEmptyChatSkyFrame = (
