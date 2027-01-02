@@ -5,6 +5,20 @@ export const imageGenerationTranslations: Record<
   Record<string, string>
 > = {
   en: {
+    "toolCall.imagegen.comfy.preparing": "Preparing workflow",
+    "toolCall.imagegen.comfy.waiting": "Waiting for a Snow slot",
+    "toolCall.imagegen.comfy.submitting": "Submitting to ComfyUI",
+    "toolCall.imagegen.comfy.pending": "Submitted · awaiting status",
+    "toolCall.imagegen.comfy.queued": "Queued in ComfyUI",
+    "toolCall.imagegen.comfy.running": "Running workflow",
+    "toolCall.imagegen.comfy.sampling": "Sampling (current node)",
+    "toolCall.imagegen.comfy.downloading": "Downloading output",
+    "toolCall.imagegen.comfy.saving": "Saving output",
+    "toolCall.imagegen.comfy.request": "Request {{index}}/{{total}}",
+    "toolCall.imagegen.comfy.engineQueued": "Engine queued: {{count}}",
+    "toolCall.imagegen.comfy.engineRunning": "Engine running: {{count}}",
+    "toolCall.imagegen.comfy.timeout": "Timeout: {{seconds}} s",
+    "toolCall.imagegen.comfy.noUpdate": "Awaiting progress",
     "toolCall.imagegen.untracked":
       "This historical task cannot be tracked. Check the image library before retrying; retrying may incur another charge.",
     "toolCall.imagegen.taskFailed": "Image generation failed",
@@ -62,6 +76,20 @@ export const imageGenerationTranslations: Record<
     "rightPanel.imageViewer.sendEdit": "Send edit",
   },
   "zh-CN": {
+    "toolCall.imagegen.comfy.preparing": "准备工作流",
+    "toolCall.imagegen.comfy.waiting": "等待 Snow 生成名额",
+    "toolCall.imagegen.comfy.submitting": "正在提交到 ComfyUI",
+    "toolCall.imagegen.comfy.pending": "已提交，等待确认状态",
+    "toolCall.imagegen.comfy.queued": "ComfyUI 排队中",
+    "toolCall.imagegen.comfy.running": "工作流运行中",
+    "toolCall.imagegen.comfy.sampling": "当前节点采样",
+    "toolCall.imagegen.comfy.downloading": "正在下载结果",
+    "toolCall.imagegen.comfy.saving": "正在保存结果",
+    "toolCall.imagegen.comfy.request": "请求 {{index}}/{{total}}",
+    "toolCall.imagegen.comfy.engineQueued": "引擎排队 {{count}}",
+    "toolCall.imagegen.comfy.engineRunning": "引擎运行 {{count}}",
+    "toolCall.imagegen.comfy.timeout": "超时设置 {{seconds}} 秒",
+    "toolCall.imagegen.comfy.noUpdate": "等待进度更新",
     "toolCall.imagegen.untracked":
       "此历史任务无法跟踪。重试前请先检查图库，重新生成可能再次计费。",
     "toolCall.imagegen.taskFailed": "图片生成失败",
@@ -83,7 +111,8 @@ export const imageGenerationTranslations: Record<
     "rightPanel.imageViewer.editAction": "编辑",
     "rightPanel.imageViewer.previewAction": "在面板中查看",
     "rightPanel.imageViewer.chatPlaceholder": "描述修改内容",
-    "rightPanel.imageViewer.previewOnlyBadge": "仅预览 · 当前模型不支持图像编辑",
+    "rightPanel.imageViewer.previewOnlyBadge":
+      "仅预览 · 当前模型不支持图像编辑",
     "rightPanel.imageViewer.noEditCapabilityHint":
       "当前模型不支持图像编辑，请在模型设置中开启「图像生成」或配置支持参考图的绘图模型",
     "rightPanel.imageViewer.noRemoveBgHint": "当前模型不支持移除背景",
@@ -112,6 +141,20 @@ export const imageGenerationTranslations: Record<
     "rightPanel.imageViewer.sendEdit": "发送修改",
   },
   "zh-TW": {
+    "toolCall.imagegen.comfy.preparing": "準備工作流",
+    "toolCall.imagegen.comfy.waiting": "等待 Snow 生成名額",
+    "toolCall.imagegen.comfy.submitting": "正在提交至 ComfyUI",
+    "toolCall.imagegen.comfy.pending": "已提交，等待確認狀態",
+    "toolCall.imagegen.comfy.queued": "ComfyUI 排隊中",
+    "toolCall.imagegen.comfy.running": "工作流執行中",
+    "toolCall.imagegen.comfy.sampling": "目前節點取樣",
+    "toolCall.imagegen.comfy.downloading": "正在下載結果",
+    "toolCall.imagegen.comfy.saving": "正在儲存結果",
+    "toolCall.imagegen.comfy.request": "請求 {{index}}/{{total}}",
+    "toolCall.imagegen.comfy.engineQueued": "引擎排隊 {{count}}",
+    "toolCall.imagegen.comfy.engineRunning": "引擎執行 {{count}}",
+    "toolCall.imagegen.comfy.timeout": "逾時設定 {{seconds}} 秒",
+    "toolCall.imagegen.comfy.noUpdate": "等待進度更新",
     "toolCall.imagegen.untracked":
       "此歷史任務無法追蹤。重試前請先檢查圖庫，重新生成可能再次計費。",
     "toolCall.imagegen.taskFailed": "圖片生成失敗",
@@ -133,7 +176,8 @@ export const imageGenerationTranslations: Record<
     "rightPanel.imageViewer.editAction": "編輯",
     "rightPanel.imageViewer.previewAction": "在面板中檢視",
     "rightPanel.imageViewer.chatPlaceholder": "描述修改內容",
-    "rightPanel.imageViewer.previewOnlyBadge": "僅預覽 · 目前模型不支援圖像編輯",
+    "rightPanel.imageViewer.previewOnlyBadge":
+      "僅預覽 · 目前模型不支援圖像編輯",
     "rightPanel.imageViewer.noEditCapabilityHint":
       "目前模型不支援圖像編輯，請在模型設定中開啟「圖像生成」或設定支援參考圖的繪圖模型",
     "rightPanel.imageViewer.noRemoveBgHint": "目前模型不支援移除背景",

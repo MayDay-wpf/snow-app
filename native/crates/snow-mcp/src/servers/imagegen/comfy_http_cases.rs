@@ -427,6 +427,7 @@ fn stale_execution_hash_stops_before_runtime_or_prompt_http() {
                     None,
                     Some(10),
                     false,
+                    None,
                 )
                 .await
                 .unwrap_err();

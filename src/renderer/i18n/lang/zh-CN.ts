@@ -1624,6 +1624,12 @@ export const zhCN = {
     "输入新的提示词（留空则用原提示词）",
   "toolCall.imagegen.regenerate": "生成",
   "toolCall.imagegen.queued": "排队中，前面还有 {{count}} 个任务",
+  "toolCall.imagegen.error.comfyConnection": "无法连接到 ComfyUI",
+  "toolCall.imagegen.error.comfyRequestTimeout": "ComfyUI HTTP 请求超时",
+  "toolCall.imagegen.error.comfyLost": "ComfyUI 找不到任务",
+  "toolCall.imagegen.error.comfyHistory": "无法读取 ComfyUI 任务历史",
+  "toolCall.imagegen.error.comfyTimeout": "等待 ComfyUI 生成结果超时",
+  "toolCall.imagegen.error.comfyDownload": "ComfyUI 图片下载失败",
   "toolCall.imagegen.error.timeout": "生成超时",
   "toolCall.imagegen.error.auth": "API 密钥无效或无访问权限",
   "toolCall.imagegen.error.rateLimit": "请求频率过高或额度已用尽",
@@ -6624,6 +6630,18 @@ export const zhCN = {
   "rightPanel.aiDrawing.generatingDetail": "正在生成图片，请稍候…",
   "rightPanel.aiDrawing.resultCount": "本次生成 {{count}} 张",
   "rightPanel.aiDrawing.lightboxCounter": "{{index}} / {{total}}",
+  "rightPanel.aiDrawing.errorHint.comfyConnection":
+    "请确认 ComfyUI 已启动，并核对图像生成设置中的服务地址和端口。",
+  "rightPanel.aiDrawing.errorHint.comfyRequestTimeout":
+    "未及时收到 HTTP 响应。请先查看 ComfyUI 队列和历史，避免重复提交。",
+  "rightPanel.aiDrawing.errorHint.comfyLost":
+    "队列和历史中都找不到任务。请检查服务是否重启、队列是否被清空，并查看输出目录。",
+  "rightPanel.aiDrawing.errorHint.comfyHistory":
+    "暂时无法确认任务状态。请检查 ComfyUI 历史接口和队列，先不要重复提交。",
+  "rightPanel.aiDrawing.errorHint.comfyTimeout":
+    "等待结果已超过时限。请先查看 ComfyUI 队列和历史，必要时调长生成超时时间。",
+  "rightPanel.aiDrawing.errorHint.comfyDownload":
+    "请在 ComfyUI 历史中查看输出，检查图片文件和下载接口，无需重新运行工作流。",
   "rightPanel.aiDrawing.errorHint.timeout":
     "生成耗时过长，可稍后重试，或关闭流式预览后重试。",
   "rightPanel.aiDrawing.errorHint.auth":

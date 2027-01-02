@@ -21,6 +21,8 @@ use tokio_util::sync::CancellationToken;
 
 #[path = "comfy_outputs.rs"]
 mod outputs;
+#[path = "comfy_progress.rs"]
+mod progress;
 #[path = "comfy_receipt.rs"]
 mod receipt;
 #[path = "comfy_write_guard.rs"]
@@ -141,6 +143,7 @@ impl ImageGenService {
         seed: Option<u64>,
         timeout_secs: Option<u64>,
         workbench: bool,
+        on_chunk: Option<&BashStreamCallback>,
     ) -> napi::Result<Value> {
         // --- 0. 选模型项：未知 model 必须报错，不能静默回退到别的工作流 ---
         let model_item = match channel_config.find_model_config_strict(model) {
@@ -191,6 +194,15 @@ impl ImageGenService {
             ));
         }
 
+        let requests = n.max(1);
+        let mut progress = progress::Progress {
+            callback: on_chunk,
+            task_id: args["__snowImageGeneration"]["taskId"].as_str().unwrap_or_default(),
+            index: 0,
+            total: requests,
+            timeout_secs: timeout_secs.unwrap_or(REQUEST_TIMEOUT_SECS).max(MIN_WAIT_SECS),
+        };
+        progress.phase("preparing");
         let client = ComfyUiClient::new(base_url, timeout_secs).await?;
         // 与 describe 共用同一套解析：画布名先匹配完整文件名，避免
         // get_workflow 因缺少 `.json` 请求错文件。
@@ -208,7 +220,6 @@ impl ImageGenService {
             _ => "ComfyUI workflow library",
         };
 
-        let requests = n.max(1);
         if args
             .get("seed")
             .is_some_and(|raw| raw.as_u64().is_none() || raw.as_u64() != seed)
@@ -662,6 +673,7 @@ impl ImageGenService {
 
         for index in 0..requests {
             receipt.request_index = index;
+            progress.index = index;
             // 不覆盖上一条取消清理的真实结果，也不再提交剩余请求。
             if user_cancelled(cancel_token.as_ref(), runtime_cancel_token.as_ref()) {
                 cancelled = true;
@@ -703,7 +715,7 @@ impl ImageGenService {
                 &mut receipt,
                 explicit_image_slots,
                 &locked_paths,
-                Some(args),
+                Some((args, progress)),
                 index == 0,
                 // 摘要读取用原始映射：被锁语义的重映射目标必须保留。
                 &param_map,
@@ -713,6 +725,7 @@ impl ImageGenService {
             {
                 Ok((mut blocks, mut request_notes, request_summary)) => {
                     // 同一请求只入库一次，缺项不能改变后续图片的原始 outputIndex。
+                    progress.phase("saving");
                     let before = content.len();
                     let _ = crate::storage::persist_generated_images(
                         prompt,
@@ -765,10 +778,8 @@ impl ImageGenService {
                     } else if error.status == Status::InvalidArg {
                         validation_error.get_or_insert(error);
                         "request validation failed"
-                    } else if receipt.cleanup == CleanupOutcome::NotSubmitted {
-                        "request failed before submission"
                     } else {
-                        "ComfyUI request failed"
+                        receipt::request_failure(&error, receipt.cleanup == CleanupOutcome::NotSubmitted)
                     };
                     receipt.request_failed(reason);
                 }
@@ -1209,7 +1220,7 @@ async fn run_comfyui_request(
     // effective map 上重算，否则会丢失重映射目标）。
     locked_paths: &std::collections::HashSet<String>,
     // 运行期任务上下文：只有在取得并发名额后才标记 running。
-    runtime_args: Option<&Value>,
+    runtime_args: Option<(&Value, progress::Progress<'_>)>,
     // 是否由本次请求负责标记 running（只有首个请求）。
     mark_started: bool,
     // 摘要**读取**映射：保留被锁定语义的显式重映射目标。不能用上面已被
@@ -1222,6 +1233,8 @@ async fn run_comfyui_request(
     // 取一次克隆后反复查询：取消会先把 token 标记为已取消，持有克隆比
     // 每轮查注册表更可靠（也避免 500ms 一次的锁竞争）。
     let cancel_token = cancel_id.and_then(crate::api::cancel::get_tool_execution_token);
+    let progress = runtime_args.map(|(_, progress)| progress).unwrap_or_default();
+    progress.phase("waiting");
     // 与其它 provider 共用真实请求限流：maxConcurrentImages 对 ComfyUI 同样生效。
     // 等名额期间必须能取消，否则名额释放后仍会提交工作流。
     let _permit = tokio::select! {
@@ -1241,10 +1254,11 @@ async fn run_comfyui_request(
     // 拿到并发名额后才标记 running：排队等名额期间任务仍是 pending，
     // 不能提前显示「引擎执行中」。
     if mark_started {
-        if let Some(args) = runtime_args {
-            runtime::request_started(args, None).await?;
+        if let Some((args, _)) = runtime_args {
+            runtime::request_started(args, progress.callback).await?;
         }
     }
+    progress.phase("preparing");
 
     // 与 Agent 侧共用同一份契约：未知键 / 类型不符 / 结构化输入不是合法 JSON
     // 时，提交前直接失败，而不是让模型以为参数已经生效。
@@ -1663,6 +1677,15 @@ async fn run_comfyui_request(
     }
 
     // --- c. 提交任务 ---
+    let socket = if progress.callback.is_some() {
+        tokio::select! {
+            biased;
+            _ = wait_cancel(cancel_token.as_ref(), runtime_cancel) => None,
+            socket = progress::connect(client.base_url(), client_id) => socket,
+        }
+    } else {
+        None
+    };
     // 预检/上传可能耗时；提交前再确认一次，避免取消后仍把工作流塞进引擎。
     if user_cancelled(cancel_token.as_ref(), runtime_cancel) {
         return Err(generic_error(
@@ -1672,6 +1695,7 @@ async fn run_comfyui_request(
     // 提交前武装：即使 ComfyUI 已受理但响应丢失，守卫也能按 client_id 找回。
     let mut cleanup_guard = ComfyCleanupGuard::new(client, client_id);
     receipt.cleanup = CleanupOutcome::Unknown;
+    progress.phase("submitting");
     let prompt_id = client.submit_prompt(&graph, client_id).await?;
     cleanup_guard.set_prompt_id(&prompt_id);
     receipt.submitted(&prompt_id, &summary);
@@ -1683,6 +1707,7 @@ async fn run_comfyui_request(
         timeout_secs,
         cancel_token.as_ref(),
         runtime_cancel,
+        progress::Monitor::new(progress, &prompt_id, socket),
     )
     .await
     {
@@ -1694,7 +1719,7 @@ async fn run_comfyui_request(
             cleanup_guard.disarm();
             let Some(outputs) = completed else {
                 if !user_cancelled(cancel_token.as_ref(), runtime_cancel) {
-                    receipt.request_failed("engine history unavailable or timed out");
+                    receipt.request_failed(receipt::history_failure(&error));
                 }
                 return Err(error);
             };
@@ -1737,6 +1762,9 @@ async fn run_comfyui_request(
         } else {
             "workflow returned no image"
         });
+    }
+    if !media.images.is_empty() && !user_cancelled(cancel_token.as_ref(), runtime_cancel) {
+        progress.phase("downloading");
     }
     let (blocks, outputs) = outputs::download(
         client,
@@ -2321,23 +2349,16 @@ fn queue_client_id(entry: &Value) -> Option<&str> {
         .and_then(Value::as_str)
 }
 
-/// 队列（running + pending）里是否还能找到这个任务。
-///
-/// 与清理逻辑同源：优先按 prompt_id，其次按 client_id（提交响应丢失时只有它）。
-fn queue_tracks_prompt(queue: &Value, prompt_id: &str, client_id: &str) -> bool {
-    for key in ["queue_running", "queue_pending"] {
-        let Some(items) = queue.get(key).and_then(Value::as_array) else {
-            continue;
-        };
-        for entry in items {
-            if queue_prompt_id(entry) == Some(prompt_id)
-                || queue_client_id(entry) == Some(client_id)
-            {
-                return true;
-            }
-        }
-    }
-    false
+/// 只有两组队列均有效且没有匹配任务时，才能把这一次轮询计入丢失次数。
+fn queue_confirms_absence(queue: &Value, prompt_id: &str, client_id: &str) -> bool {
+    ["queue_running", "queue_pending"].iter().all(|key| {
+        queue.get(*key).and_then(Value::as_array).is_some_and(|items| {
+            items.iter().all(|entry| {
+                queue_prompt_id(entry).is_some_and(|id| !id.is_empty() && id != prompt_id)
+                    && queue_client_id(entry) != Some(client_id)
+            })
+        })
+    })
 }
 
 /// 仅核对 Snow 像素稿的模型字段。执行图已剔除停用框并同步角色序号，不再保存第二份文案。
@@ -2499,46 +2520,52 @@ async fn wait_comfyui_history(
     timeout_secs: Option<u64>,
     cancel_token: Option<&CancellationToken>,
     runtime_token: Option<&CancellationToken>,
+    mut monitor: progress::Monitor<'_>,
 ) -> napi::Result<(Value, bool)> {
     let total = Duration::from_secs(
         timeout_secs
             .unwrap_or(REQUEST_TIMEOUT_SECS)
             .max(MIN_WAIT_SECS),
     );
-    let deadline = Instant::now() + total;
+    // 统一覆盖 history、queue 和间隔等待，进度事件不能延长超时或阻塞取消。
+    tokio::select! {
+        biased;
+        _ = wait_cancel(cancel_token, runtime_token) => Err(generic_error(format!(
+            "ComfyUI generation cancelled by user (prompt_id={prompt_id})"
+        ))),
+        _ = tokio::time::sleep(total) => Err(generic_error(format!(
+            "ComfyUI generation timed out after {}s (prompt_id={prompt_id}). Check the ComfyUI queue or increase the image generation timeout.", total.as_secs()
+        ))),
+        result = poll_history(client, prompt_id, client_id, &mut monitor) => result,
+    }
+}
+
+async fn poll_history(
+    client: &ComfyUiClient,
+    prompt_id: &str,
+    client_id: &str,
+    monitor: &mut progress::Monitor<'_>,
+) -> napi::Result<(Value, bool)> {
     // ComfyUI 重启/重载期间 /history 会短暂不可用，但任务可能还在队列里。
     let mut history_failures = 0usize;
     // 连续多次「history 没有 + 队列也没有」才判定任务丢失，避免提交瞬间的竞态。
     let mut absent_streak = 0usize;
 
     loop {
-        if user_cancelled(cancel_token, runtime_token) {
-            return Err(generic_error(format!(
-                "ComfyUI generation cancelled by user (prompt_id={prompt_id})"
-            )));
-        }
-        // HTTP 等待期间也要能被取消：请求卡住时不能等它超时才响应停止。
-        let mut body = tokio::select! {
-            biased;
-            _ = wait_cancel(cancel_token, runtime_token) => {
-                return Err(generic_error(format!(
-                    "ComfyUI generation cancelled by user (prompt_id={prompt_id})"
-                )));
+        let mut body = match monitor.observe(client.history(prompt_id)).await {
+            Ok(body) => {
+                history_failures = 0;
+                body
             }
-            result = client.history(prompt_id) => match result {
-                Ok(body) => {
-                    history_failures = 0;
-                    body
+            Err(error) => {
+                absent_streak = 0;
+                history_failures += 1;
+                if history_failures >= 3 {
+                    return Err(error);
                 }
-                Err(error) => {
-                    history_failures += 1;
-                    if history_failures >= 3 {
-                        return Err(error);
-                    }
-                    tokio::time::sleep(POLL_INTERVAL).await;
-                    continue;
-                }
-            },
+                monitor.observe(tokio::time::sleep(POLL_INTERVAL)).await;
+                continue;
+            }
         };
         // 完成后的 entry 形如 {outputs: {...}, status: {status_str: "success", completed: true}}；
         // 未完成时 /history 里根本看不到该 prompt_id。
@@ -2551,31 +2578,24 @@ async fn wait_comfyui_history(
 
         // 既不在 history、又不在队列：引擎重启或队列被清空后任务已经不存在。
         // 继续等只会等到超时（几分钟），不如立刻给出可操作的结论。
-        match client.queue().await {
-            Ok(queue) => {
-                if queue_tracks_prompt(&queue, prompt_id, client_id) {
-                    absent_streak = 0;
-                } else {
-                    absent_streak += 1;
-                    if absent_streak >= 3 {
-                        return Err(generic_error(format!(
-                            "ComfyUI lost the task (prompt_id={prompt_id}): it is neither queued nor finished. \
-                             The engine was probably restarted or its queue was cleared; resubmit the request."
-                        )));
-                    }
-                }
+        let snapshot = monitor.observe(client.queue()).await;
+        monitor.queue(snapshot.as_ref().ok());
+        if body.is_object()
+            && body.get(prompt_id).is_none()
+            && snapshot.is_ok_and(|queue| queue_confirms_absence(&queue, prompt_id, client_id))
+        {
+            absent_streak += 1;
+            if absent_streak >= 3 {
+                return Err(generic_error(format!(
+                    "ComfyUI lost the task (prompt_id={prompt_id}): it is neither queued nor finished. \
+                     The engine was probably restarted or its queue was cleared; resubmit the request."
+                )));
             }
-            // 队列查询失败不等于任务丢失，保持等待。
-            Err(_) => absent_streak = 0,
+        } else {
+            absent_streak = 0;
         }
 
-        if Instant::now() >= deadline {
-            return Err(generic_error(format!(
-                "ComfyUI generation timed out after {}s (prompt_id={prompt_id}). The workflow is still queued/running — raise the imagegen timeout, check the ComfyUI queue, or verify the workflow's models are installed.",
-                total.as_secs()
-            )));
-        }
-        tokio::time::sleep(POLL_INTERVAL).await;
+        monitor.observe(tokio::time::sleep(POLL_INTERVAL)).await;
     }
 }
 
@@ -2682,9 +2702,20 @@ mod tests {
             "queue_running": [[1, "p-1", {}, { "client_id": "c-1" }, []]],
             "queue_pending": [[2, "p-2", {}, { "client_id": "c-2" }, []]]
         });
-        assert!(queue_tracks_prompt(&queue, "p-1", "other"));
-        assert!(queue_tracks_prompt(&queue, "unknown", "c-2"));
-        assert!(!queue_tracks_prompt(&queue, "p-9", "c-9"));
+        assert!(!queue_confirms_absence(&queue, "p-1", "other"));
+        assert!(!queue_confirms_absence(&queue, "unknown", "c-2"));
+        assert!(queue_confirms_absence(&queue, "p-9", "c-9"));
+    }
+
+    #[test]
+    fn invalid_queue_cannot_confirm_task_loss() {
+        for queue in [
+            json!({"queue_pending": []}),
+            json!({"queue_pending": null, "queue_running": []}),
+            json!({"queue_pending": [], "queue_running": [[]]}),
+        ] {
+            assert!(!queue_confirms_absence(&queue, "p-1", "c-1"));
+        }
     }
 
     /// 提交图里读不到的值不能标成「生效」：params 里请求了也不行。

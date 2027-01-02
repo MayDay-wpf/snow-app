@@ -5,6 +5,10 @@ import {
   type ImageGenerationTaskSnapshot,
 } from "../../../../../shared/imageGeneration";
 import { isRecord, parseImageGenResult } from "../toolCalls/imagegenUtils";
+import {
+  advanceComfyProgress,
+  type ComfyProgress,
+} from "../../../../utils/comfyProgress";
 import type {
   ChatConversationMessage,
   ToolCallInfo,
@@ -37,6 +41,37 @@ export const imageGenerationTaskId = (
     (typeof taskId === "string" ? taskId : undefined)
   );
 };
+
+// Symbol survives renderer object spreads, but not JSON or structured clone.
+const progressKey = Symbol("comfyProgress");
+type LiveCall = ToolCallInfo & { [progressKey]?: ComfyProgress };
+
+const activeImageCall = (call: ToolCallInfo) =>
+  call.name === "imagegen-generate" &&
+  (call.status === "pending" || call.status === "running") &&
+  !(
+    call.imageGenerationTaskStatus &&
+    isImageGenerationTerminal(call.imageGenerationTaskStatus)
+  );
+
+export function liveComfyProgress(call: LiveCall): ComfyProgress | undefined {
+  const progress = call[progressKey];
+  if (!progress || !activeImageCall(call)) return;
+  const id = imageGenerationTaskId(call);
+  return !id || id === progress.taskId ? progress : undefined;
+}
+
+export function projectComfyProgress(
+  call: LiveCall,
+  progress: ComfyProgress,
+): LiveCall {
+  if (!activeImageCall(call)) return call;
+  const id = imageGenerationTaskId(call);
+  if (id && id !== progress.taskId) return call;
+  const previous = liveComfyProgress(call);
+  const next = advanceComfyProgress(previous, progress);
+  return previous === next ? call : { ...call, [progressKey]: next };
+}
 
 /** Never use arguments/prompt to associate paid requests with gallery slots. */
 export const matchesImageGenerationTask = (
@@ -86,6 +121,7 @@ export const settleImageGenerationReceipt = (
   const task = parseImageGenerationTask(record?.task);
   return {
     ...call,
+    ...(parsed.type !== "pending" ? { [progressKey]: undefined } : {}),
     result,
     status:
       parsed.type === "pending"
@@ -178,7 +214,9 @@ export const projectImageGenerationTask = (
     imageGenerationTaskId: task.taskId,
     imageGenerationBatchId: task.batchId,
     imageGenerationTaskStatus: task.status,
-    ...(terminal ? { streamingImages: undefined } : {}),
+    ...(terminal
+      ? { streamingImages: undefined, [progressKey]: undefined }
+      : {}),
   };
 };
 
@@ -195,7 +233,7 @@ export const reconcileImageGenerationMessages = (
     const toolCalls = message.toolCalls?.map((call) => {
       if (call.name !== "imagegen-generate") return call;
       const task = tasks.find((item) => matchesImageGenerationTask(call, item));
-      let projected = task
+      let projected: LiveCall = task
         ? projectImageGenerationTask(call, task, labels)
         : call;
       const parsed = parseImageGenResult(call.result);
@@ -209,6 +247,7 @@ export const reconcileImageGenerationMessages = (
           ...call,
           status: "error",
           imageGenerationTaskStatus: "failed",
+          [progressKey]: undefined,
           streamingImages: undefined,
           result: JSON.stringify({
             status: "failed",

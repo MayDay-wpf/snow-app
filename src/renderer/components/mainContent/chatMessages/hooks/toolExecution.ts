@@ -52,7 +52,11 @@ import {
   imageGenerationRuntime,
   logImageGeneration,
 } from "./imageGenerationRuntime";
-import { settleImageGenerationReceipt } from "../utils/imageGenerationState";
+import { parseComfyProgress } from "../../../../utils/comfyProgress";
+import {
+  projectComfyProgress,
+  settleImageGenerationReceipt,
+} from "../utils/imageGenerationState";
 import {
   appendToolCorrectionNote,
   detectToolFailure,
@@ -454,8 +458,16 @@ export function createToolExecutor(
         (toolCall: ToolCallInfo) =>
         (chunk: BashStreamChunk): void => {
           if (!chunk.data) return;
-          if (chunk.stream === "imagegen")
-            runtime.consumeTerminal(effectiveKey, toolCall, chunk.data);
+          let imageEvent: Record<string, unknown> | undefined;
+          if (chunk.stream === "imagegen") {
+            try {
+              imageEvent = JSON.parse(chunk.data);
+            } catch {
+              return;
+            }
+            if (imageEvent?.type !== "comfy_progress")
+              runtime.consumeTerminal(effectiveKey, toolCall, chunk.data);
+          }
           ctx.updateSessionMessages(effectiveKey, (messages) =>
             messages.map((message) => {
               if (message.id !== currentAssistantMessageId) return message;
@@ -494,36 +506,32 @@ export function createToolExecutor(
                           chunk.data,
                         ),
                       };
-                    if (chunk.stream === "imagegen") {
-                      try {
-                        const preview = JSON.parse(chunk.data) as Record<
-                          string,
-                          unknown
-                        >;
-                        if (
-                          preview.type === "partial_image" &&
-                          typeof preview.index === "number" &&
-                          typeof preview.data === "string" &&
-                          typeof preview.mimeType === "string"
-                        ) {
-                          const incoming = {
-                            index: preview.index,
-                            data: preview.data,
-                            mimeType: preview.mimeType,
-                          };
-                          return {
-                            ...call,
-                            streamingImages: [
-                              ...(call.streamingImages ?? []).filter(
-                                (image) => image.index !== incoming.index,
-                              ),
-                              incoming,
-                            ].sort((a, b) => a.index - b.index),
-                          };
-                        }
-                      } catch {
-                        /* Ignore malformed previews. */
-                      }
+                    if (imageEvent?.type === "comfy_progress") {
+                      const progress = parseComfyProgress(imageEvent);
+                      return progress
+                        ? projectComfyProgress(call, progress)
+                        : call;
+                    }
+                    if (
+                      imageEvent?.type === "partial_image" &&
+                      typeof imageEvent.index === "number" &&
+                      typeof imageEvent.data === "string" &&
+                      typeof imageEvent.mimeType === "string"
+                    ) {
+                      const incoming = {
+                        index: imageEvent.index,
+                        data: imageEvent.data,
+                        mimeType: imageEvent.mimeType,
+                      };
+                      return {
+                        ...call,
+                        streamingImages: [
+                          ...(call.streamingImages ?? []).filter(
+                            (image) => image.index !== incoming.index,
+                          ),
+                          incoming,
+                        ].sort((a, b) => a.index - b.index),
+                      };
                     }
                     return call;
                   },

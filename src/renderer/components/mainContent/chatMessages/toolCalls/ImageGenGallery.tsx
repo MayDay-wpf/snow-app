@@ -14,7 +14,8 @@
  * useImageGenActions / runImageGenCall：图集此前完全没有操作入口，「生成变体」
  * 在这里解释为「仅对允许变体的成功调用并行重跑」，结果只落在本地状态，不写回会话。
  */
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ComfyProgressCaption } from "./ComfyProgressCaption";
 import { createPortal } from "react-dom";
 import {
   AlertCircle,
@@ -33,7 +34,14 @@ import { downloadImageSrc } from "../../../../utils/imageDownload";
 import { imageProxyUrl } from "../../../../utils/imageProxyUrl";
 import type { ToolCallInfo } from "../utils/conversationTypes";
 import { getErrorMessage } from "../utils/conversationHelpers";
-import { imageGenerationStatusKey } from "../utils/imageGenerationState";
+import {
+  comfyProgressText,
+  type ComfyProgress,
+} from "../../../../utils/comfyProgress";
+import {
+  imageGenerationStatusKey,
+  liveComfyProgress,
+} from "../utils/imageGenerationState";
 import { ImageGenPromptParams } from "./ImageGenPromptParams";
 import { ImageGenToolbar } from "./ImageGenToolbar";
 import {
@@ -56,6 +64,7 @@ import {
   gallerySlotParams,
   galleryVaryingParams,
   generatedImageSrc,
+  imageGenFailureText,
   parseImageGenArgs,
   parseImageGenResult,
   randomVariantSeed,
@@ -77,7 +86,11 @@ type ImageGenGalleryProps = {
 
 /** 单格本地重跑状态：只影响这一格，不写回会话。 */
 type SlotRun = { output?: ImageGenOutput } & (
-  | { status: "running"; streaming: { mimeType: string; data: string } | null }
+  | {
+      status: "running";
+      streaming: { mimeType: string; data: string } | null;
+      progress?: ComfyProgress;
+    }
   | { status: "done" }
   | {
       status: "failed";
@@ -105,6 +118,7 @@ type GallerySlot =
       callKey: string;
       callIndex: number;
       statusKey: string;
+      progress?: ComfyProgress;
       streaming: { mimeType: string; data: string } | null;
       promptLabel: string;
     }
@@ -137,7 +151,11 @@ type GalleryCall = {
 };
 
 const callKeyOf = (toolCall: ToolCallInfo, index: number): string =>
-  toolCall.interactionId || toolCall.callId || `imagegen-call-${index}`;
+  JSON.stringify([
+    toolCall.interactionId || toolCall.callId || index,
+    toolCall.callId,
+    toolCall.imageGenerationTaskId,
+  ]);
 
 const effectiveOf = (call: GalleryCall): EffectiveImageParams | undefined =>
   call.parsed.type === "success" ? call.parsed.effectiveParams : undefined;
@@ -151,6 +169,7 @@ export const ImageGenGallery = ({
   const [lightboxIndex, setLightboxIndex] = useState(-1);
 
   /** 逐调用重跑状态（局部覆盖，不写回会话） */
+  const runningKeys = useRef(new Set<string>());
   const [runs, setRuns] = useState<Record<string, SlotRun>>({});
 
   // 图片真实宽高比探测：slotKey → ratio，加载完成后驱动卡片比例
@@ -216,6 +235,7 @@ export const ImageGenGallery = ({
           kind: "loading",
           key: `${call.key}-rerun`,
           statusKey: "toolCall.imagegen.generating",
+          progress: call.run.progress,
           streaming: call.run.streaming,
         });
         continue;
@@ -255,7 +275,7 @@ export const ImageGenGallery = ({
           ...base,
           kind: "error",
           key: `${call.key}-error`,
-          message: parsedResult.message,
+          message: imageGenFailureText(parsedResult.message, t),
         });
       } else if (
         call.toolCall.status === "pending" ||
@@ -270,6 +290,7 @@ export const ImageGenGallery = ({
           kind: "loading",
           key: `${call.key}-loading`,
           statusKey: imageGenerationStatusKey(call.toolCall),
+          progress: liveComfyProgress(call.toolCall),
           streaming:
             streaming.length > 0 ? streaming[streaming.length - 1] : null,
         });
@@ -279,7 +300,7 @@ export const ImageGenGallery = ({
       }
     }
     return result;
-  }, [calls]);
+  }, [calls, t]);
 
   // 失败、空白和未完成的调用没有生效值，不拿它们的请求值证明全组一致。
   const entries = useMemo(
@@ -418,6 +439,8 @@ export const ImageGenGallery = ({
     )
       return;
     const { key, run, parsed, toolCall } = call;
+    if (runningKeys.current.has(key)) return;
+    runningKeys.current.add(key);
     const output = run?.output;
     let argsJson = call.argsJson;
     try {
@@ -433,17 +456,21 @@ export const ImageGenGallery = ({
         argsJson,
         parsed.history,
         mode === "latest" ? "latest" : "checked",
-        (images) => {
-          const latest = images.at(-1) ?? null;
+        (images) =>
           setRuns((prev) =>
             prev[key]?.status === "running"
               ? {
                   ...prev,
-                  [key]: { status: "running", streaming: latest, output },
+                  [key]: { ...prev[key], streaming: images.at(-1) ?? null },
                 }
               : prev,
-          );
-        },
+          ),
+        (progress) =>
+          setRuns((prev) =>
+            prev[key]?.status === "running"
+              ? { ...prev, [key]: { ...prev[key], progress } }
+              : prev,
+          ),
       );
       setRuns((prev) => ({ ...prev, [key]: { status: "done", output: next } }));
     } catch (error) {
@@ -457,6 +484,8 @@ export const ImageGenGallery = ({
           error: getErrorMessage(error),
         },
       }));
+    } finally {
+      runningKeys.current.delete(key);
     }
   };
 
@@ -688,6 +717,7 @@ export const ImageGenGallery = ({
   // 生成中占位内容：有流式预览显示预览图，否则 loading 图标 + 状态文案
   const renderLoadingContent = (
     slot: Extract<GallerySlot, { kind: "loading" }>,
+    phase?: string,
   ) =>
     slot.streaming ? (
       <img
@@ -702,7 +732,7 @@ export const ImageGenGallery = ({
           size={22}
           aria-hidden="true"
         />
-        <span>{t(slot.statusKey)}</span>
+        <span>{phase ?? t(slot.statusKey)}</span>
       </div>
     );
 
@@ -762,6 +792,10 @@ export const ImageGenGallery = ({
         }}
       >
         {slots.map((slot, index) => {
+          const text =
+            slot.kind === "loading" && slot.progress
+              ? comfyProgressText(slot.progress, t)
+              : undefined;
           const isImage = slot.kind === "image";
           const failed =
             isImage && slot.remoteUrl ? failedRemotes.has(slot.key) : false;
@@ -828,7 +862,7 @@ export const ImageGenGallery = ({
                     />
                   )
                 ) : slot.kind === "loading" ? (
-                  renderLoadingContent(slot)
+                  renderLoadingContent(slot, text?.phase)
                 ) : slot.kind === "error" ? (
                   <div className="tool-call-imagegen-placeholder">
                     <AlertCircle size={20} aria-hidden="true" />
@@ -888,24 +922,28 @@ export const ImageGenGallery = ({
                   </button>
                 </div>
               ) : null}
-              <figcaption className="tool-call-imagegen-figure-caption">
-                <span className="tool-call-imagegen-figure-index">
-                  {index + 1}
-                </span>
-                <span
-                  className="tool-call-imagegen-figure-label"
-                  title={
-                    slot.kind === "image"
-                      ? slot.promptLabel
-                      : slot.kind === "error"
-                        ? slot.message
-                        : undefined
-                  }
-                >
-                  {slotLabel(slot)}
-                </span>
-                <span aria-hidden="true" />
-              </figcaption>
+              {text ? (
+                <ComfyProgressCaption text={text} index={index + 1} />
+              ) : (
+                <figcaption className="tool-call-imagegen-figure-caption">
+                  <span className="tool-call-imagegen-figure-index">
+                    {index + 1}
+                  </span>
+                  <span
+                    className="tool-call-imagegen-figure-label"
+                    title={
+                      slot.kind === "image"
+                        ? slot.promptLabel
+                        : slot.kind === "error"
+                          ? slot.message
+                          : undefined
+                    }
+                  >
+                    {slotLabel(slot)}
+                  </span>
+                  <span aria-hidden="true" />
+                </figcaption>
+              )}
             </figure>
           );
         })}

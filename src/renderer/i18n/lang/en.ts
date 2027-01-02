@@ -1743,6 +1743,14 @@ export const en = {
     "Enter a new prompt (leave empty to reuse the original)",
   "toolCall.imagegen.regenerate": "Generate",
   "toolCall.imagegen.queued": "Queued: {{count}} generation(s) in progress",
+  "toolCall.imagegen.error.comfyConnection": "Cannot connect to ComfyUI",
+  "toolCall.imagegen.error.comfyRequestTimeout":
+    "ComfyUI HTTP request timed out",
+  "toolCall.imagegen.error.comfyLost": "ComfyUI task not found",
+  "toolCall.imagegen.error.comfyHistory": "ComfyUI task history unavailable",
+  "toolCall.imagegen.error.comfyTimeout":
+    "Timed out waiting for ComfyUI results",
+  "toolCall.imagegen.error.comfyDownload": "ComfyUI image download failed",
   "toolCall.imagegen.error.timeout": "Generation timed out",
   "toolCall.imagegen.error.auth": "Invalid API key or no permission",
   "toolCall.imagegen.error.rateLimit": "Rate limited or quota exhausted",
@@ -7079,6 +7087,18 @@ export const en = {
   "rightPanel.aiDrawing.generatingDetail": "Generating image, please wait…",
   "rightPanel.aiDrawing.resultCount": "Generated {{count}} image(s)",
   "rightPanel.aiDrawing.lightboxCounter": "{{index}} / {{total}}",
+  "rightPanel.aiDrawing.errorHint.comfyConnection":
+    "Make sure ComfyUI is running and check the server address and port in Image generation settings.",
+  "rightPanel.aiDrawing.errorHint.comfyRequestTimeout":
+    "The HTTP response took too long. Check the ComfyUI queue and history before submitting again to avoid duplicates.",
+  "rightPanel.aiDrawing.errorHint.comfyLost":
+    "The task is in neither the queue nor the history. Check whether ComfyUI restarted or the queue was cleared, then look in the output folder.",
+  "rightPanel.aiDrawing.errorHint.comfyHistory":
+    "Task status is unknown. Check the ComfyUI history endpoint and queue before submitting again.",
+  "rightPanel.aiDrawing.errorHint.comfyTimeout":
+    "The wait for results exceeded the time limit. Check the ComfyUI queue and history first, then increase the generation timeout if needed.",
+  "rightPanel.aiDrawing.errorHint.comfyDownload":
+    "Check the outputs in ComfyUI history, the image files and the download endpoint instead of rerunning the workflow.",
   "rightPanel.aiDrawing.errorHint.timeout":
     "Generation took too long; retry later, or turn off stream preview and retry.",
   "rightPanel.aiDrawing.errorHint.auth":
