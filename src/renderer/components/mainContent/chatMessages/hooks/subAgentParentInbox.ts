@@ -51,6 +51,7 @@ type ParentGroup = {
   scope?: SubAgentRunScope;
   ready: Promise<void>;
   waking: boolean;
+  asyncRuns: Set<string>;
   wakeAgain?: boolean;
   options?: ChatInputSendOptions;
 };
@@ -108,6 +109,7 @@ export const beginSubAgentParentTask = (
     taskId,
     state: "open",
     waking: false,
+    asyncRuns: new Set(),
     options,
     ready: Promise.resolve(),
   };
@@ -222,6 +224,7 @@ export const createSubAgentRunPersistence = (
       if (result.kind === "accepted" && result.created) {
         // Track only committed local admissions, not failed dispatch attempts.
         ownerScopes.set(result.runId, request.scope);
+        if (result.executionMode === "async") group.asyncRuns.add(result.runId);
         durableChildren.set(result.conversationId, result.runId);
       }
       return result;
@@ -229,7 +232,13 @@ export const createSubAgentRunPersistence = (
     return command(request);
   },
   onCommitted(run) {
-    if (isSubAgentTerminal(run.status)) ownerScopes.delete(run.runId);
+    const group = groups.get(run.parentConversationId);
+    if (isSubAgentTerminal(run.status)) {
+      ownerScopes.delete(run.runId);
+      group?.asyncRuns.delete(run.runId);
+    } else if (group?.taskId === run.parentTaskId && run.executionMode === "async") {
+      group.asyncRuns.add(run.runId);
+    }
     notifySubAgentRunChanges();
     scheduleSubAgentParent(run.parentConversationId, ctx);
   },
@@ -248,6 +257,40 @@ const listRuns = async (
     if (!response.runs.length)
       throw new Error("PERSISTENCE_ERROR: incomplete run page");
   }
+};
+export const canAwaitSubAgentDelivery = (
+  parentId: string,
+  parentTaskId: string,
+  calls: readonly { name: string; arguments: string }[],
+  results: readonly { name: string; result: string }[],
+): boolean => {
+  const group = groups.get(parentId);
+  if (
+    !group?.scope ||
+    group.state !== "open" ||
+    group.taskId !== parentTaskId ||
+    !calls.length ||
+    calls.length !== results.length
+  )
+    return false;
+  return calls.every((call, index) => {
+    const result = results[index];
+    if (call.name !== "sub-agents-getResult" || result?.name !== call.name)
+      return false;
+    try {
+      const receipt = JSON.parse(result.result);
+      if (receipt?.success !== false || receipt.code !== "RESULT_NOT_READY")
+        return false;
+      const runId: unknown = JSON.parse(call.arguments)?.runId;
+      return (
+        typeof runId === "string" &&
+        group.asyncRuns.has(runId.trim()) &&
+        ownerScopes.has(runId.trim())
+      );
+    } catch {
+      return false;
+    }
+  });
 };
 const pendingEvents = async (group: ParentGroup): Promise<SubAgentEvent[]> => {
   if (!group.scope) return [];
@@ -833,6 +876,13 @@ const drainOwnedCancellations = async (
       if (!ownerScopes.has(run.runId) || !hasOwnedSubAgentRun(run.runId))
         continue;
       // Reconcile even if the switch IPC reply was lost.
+      const group = groups.get(run.parentConversationId);
+      if (
+        group?.taskId === run.parentTaskId &&
+        run.executionMode === "async" &&
+        !isSubAgentTerminal(run.status)
+      )
+        group.asyncRuns.add(run.runId);
       releaseSubAgentSyncWait(run);
       if (
         (run.status !== "cancelling" && run.status !== "cancelled") ||

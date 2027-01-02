@@ -47,6 +47,7 @@ import { subscribeChatScrollToBottom } from "./chatMessages/utils/scrollToBottom
 import {
   buildTextSnippetSummary,
   INSERT_QUOTE_TAG_EVENT,
+  placeCaretAtEditableEnd,
   type QuoteTag,
 } from "./chatInput/fileTagUtils";
 import { useTextSelectionQuote } from "./chatMessages/hooks/useTextSelectionQuote";
@@ -589,9 +590,14 @@ const ChatContentBody = ({
     }
     lastNewChatGenerationRef.current = newChatGeneration;
     requestAnimationFrame(() => {
-      contentRootRef.current
-        ?.querySelector<HTMLElement>(".chat-input-textarea")
-        ?.focus();
+      const input = contentRootRef.current?.querySelector<HTMLElement>(
+        ".chat-input-region .input-field-editable",
+      );
+      if (!input) {
+        return;
+      }
+      input.focus();
+      placeCaretAtEditableEnd(input);
     });
   }, [newChatGeneration]);
 

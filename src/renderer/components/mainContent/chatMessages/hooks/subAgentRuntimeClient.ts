@@ -69,13 +69,14 @@ const getSubAgentRunResult = async (
 /** Exact, read-only result lookup; never scans runs or consumes delivery events. */
 export const useSubAgentRunResult = (
   parentConversationId?: string,
-  request?: { runId: string; offset: number } | null,
+  request: { runId: string; offset: number } | null = null,
+  autoLoad = true,
 ) => {
   const runId = request?.runId;
   const offset = request?.offset ?? 0;
   const key =
     parentConversationId && runId
-      ? JSON.stringify([parentConversationId, runId, offset])
+      ? JSON.stringify([parentConversationId, runId, offset, autoLoad])
       : undefined;
   const generation = useRef(0);
   const [snapshot, setSnapshot] = useState<{
@@ -115,18 +116,17 @@ export const useSubAgentRunResult = (
   }, [key, parentConversationId, runId, offset]);
   useEffect(() => {
     if (!key) return;
-    const unsubscribe = window.snow.onSubAgentRunsChanged(() => void refresh());
-    void refresh();
+    // 终态页不可变，其他运行的变更不应触发重查或重试失败的查询。
+    if (autoLoad) void refresh();
     return () => {
       generation.current += 1;
-      unsubscribe();
     };
-  }, [key, refresh]);
+  }, [key, refresh, autoLoad]);
   const result = key && snapshot.key === key ? snapshot.result : undefined;
   return {
     result,
     runs: result ? [result.run] : [],
-    loading: Boolean(key) && (snapshot.key !== key || snapshot.loading),
+    loading: Boolean(key) && (snapshot.key !== key ? autoLoad : snapshot.loading),
     error: key && snapshot.key === key ? snapshot.error : null,
     refresh,
   };

@@ -316,7 +316,7 @@ export const registerSubAgentRunHost = (native: NativeBridge): void => {
           }
         }
         const code =
-          /^(RUN_BUSY|RUN_NOT_FOUND|OWNER_MISMATCH|PERMISSION_DENIED|INVALID_TRANSITION|PERSISTENCE_ERROR|VALIDATION_ERROR|CONVERSATION_DELETING|DELETE_PENDING):/.exec(
+          /^(RUN_BUSY|RUN_NOT_FOUND|RESULT_NOT_READY|OWNER_MISMATCH|PERMISSION_DENIED|INVALID_TRANSITION|PERSISTENCE_ERROR|VALIDATION_ERROR|CONVERSATION_DELETING|DELETE_PENDING):/.exec(
             message,
           )?.[1] ?? "COMMAND_FAILED";
         const diagnosticId = (input: unknown): string | undefined =>
@@ -377,12 +377,17 @@ export const registerSubAgentRunHost = (native: NativeBridge): void => {
               run.status === "waiting_input");
         }
       }
-      // Capacity checks and lost CAS transitions are read-only receipts. Do not
-      // invalidate their own subscription: that would turn host waiting into an
-      // unbounded transition -> broadcast -> retry loop across windows.
+      // 没有实际写入的回执不能唤醒订阅者，否则等待中的蜂群会反复触发查询。
       if (
         mutations.has(command.op) &&
-        !(raw.kind === "transition" && raw.changed === false)
+        !(raw.kind === "transition" && raw.changed === false) &&
+        !(raw.kind === "received" && raw.changed === false) &&
+        !(
+          raw.kind === "messages" &&
+          Array.isArray(raw.messages) &&
+          raw.messages.length === 0
+        ) &&
+        !(raw.kind === "parent_idle" && raw.closed === false)
       ) {
         const cancellation = raw.cancellation;
         broadcast();

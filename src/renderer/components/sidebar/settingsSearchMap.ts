@@ -1972,14 +1972,6 @@ const RAW_GROUPS: RawGroup[] = [
         ],
       ],
       [
-        "theme.liquidGlass",
-        "field",
-        "settings.themeLiquidGlass",
-        "Liquid Glass",
-        [],
-        ["liquid glass", "glass", "refraction", "液态玻璃", "玻璃", "折射"],
-      ],
-      [
         "theme.preset.snow",
         "field",
         "settings.themePresetSnow",

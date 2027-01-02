@@ -213,9 +213,12 @@ const ResultRunToolCall = (props: RunToolCallProps): React.JSX.Element => {
   );
   const pending =
     props.toolCall.status === "pending" || props.toolCall.status === "running";
+  // 自动投递只有 outcome，补查一次运行标题；显式查询直接使用原回执。
   const live = useSubAgentRunResult(
     pending ? undefined : (props.conversationId ?? activeConversationId),
     request,
+    !props.toolCall.result?.trim() ||
+      props.toolCall.callId?.startsWith(SUB_AGENT_EVENT_CALL_PREFIX) === true,
   );
   return (
     <SubAgentRunToolCallView {...props} live={live} resultRequest={request} />
@@ -267,7 +270,9 @@ const SubAgentRunToolCallView = ({
     [live?.result],
   );
   const parsed =
-    source.kind === "empty" && !awaitingToolResult && recovered?.kind === "runs"
+    (source.kind === "empty" || source.kind === "error") &&
+    !awaitingToolResult &&
+    recovered?.kind === "runs"
       ? recovered
       : source;
   const resultValue = useMemo(
@@ -364,8 +369,8 @@ const SubAgentRunToolCallView = ({
       if (!parentId) return "subAgentTools.scopeDenied";
       if (live.error) return resultQueryErrorKey(live.error);
       if (live.loading && runs.length === 0) return "subAgentRun.loading";
-      if (runs.length === 0 && parsed.kind !== "error")
-        return "subAgentTools.queryFailed";
+      if (parsed.kind === "error") return resultQueryErrorKey(parsed.message);
+      if (runs.length === 0) return "subAgentTools.queryFailed";
       return null;
     }
     if (snapshots.length === 0 && parsed.kind !== "empty") return null;
@@ -419,14 +424,10 @@ const SubAgentRunToolCallView = ({
             ) : null}
           </div>
         ) : null}
-        {parsed.kind === "error" && (!resultLookup || !queryStatus) ? (
+        {parsed.kind === "error" && !resultLookup ? (
           <div className="tool-call-error">
             <AlertCircle size={12} aria-hidden="true" />
-            <span>
-              {resultLookup
-                ? t(resultQueryErrorKey(parsed.message))
-                : localizeToolError(t, parsed.message)}
-            </span>
+            <span>{localizeToolError(t, parsed.message)}</span>
           </div>
         ) : null}
         {runs.map((run) => (

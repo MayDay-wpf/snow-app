@@ -89,7 +89,7 @@ const runError = (
 ): SubAgentRunError => {
   const message = getErrorMessage(error);
   const prefix = message.match(
-    /(?:^|\s)(VALIDATION_ERROR|CONFIGURATION_ERROR|PERMISSION_DENIED|RUN_NOT_FOUND|REQUEST_CONFLICT|RUN_BUSY|OWNER_MISMATCH|INVALID_TRANSITION|PERSISTENCE_ERROR|CONVERSATION_DELETING|DELETE_PENDING|UNSUPPORTED_EXECUTION_MODE)(?=:)/,
+    /(?:^|\s)(VALIDATION_ERROR|CONFIGURATION_ERROR|PERMISSION_DENIED|RUN_NOT_FOUND|RESULT_NOT_READY|REQUEST_CONFLICT|RUN_BUSY|OWNER_MISMATCH|INVALID_TRANSITION|PERSISTENCE_ERROR|CONVERSATION_DELETING|DELETE_PENDING|UNSUPPORTED_EXECUTION_MODE)(?=:)/,
   )?.[1];
   if (prefix === "PERSISTENCE_ERROR") category = "persistence";
   else if (prefix === "CONFIGURATION_ERROR") category = "configuration";
@@ -104,5 +104,11 @@ const toolFailure = (error: unknown): string => {
     error: failure.message,
     code: failure.code,
     category: failure.category,
+    ...(failure.code === "RESULT_NOT_READY"
+      ? {
+          notice:
+            "Do not retry getResult. Eligible async results are delivered automatically. Report pending work and end this response if nothing else is actionable.",
+        }
+      : {}),
   });
 };

@@ -438,6 +438,7 @@ export type SubAgentRunCommandResult =
   | {
       success: true;
       kind: "received";
+      changed: boolean;
       eventIds: string[];
       messageIds: string[];
     }

@@ -754,7 +754,7 @@ export const useChatInputController = ({
   useEffect(() => {
     if (conversationId == null) {
       requestAnimationFrame(() => {
-        textareaRef.current?.focus();
+        focusEditableAtEnd(textareaRef.current);
       });
     }
     // 仅挂载时执行一次；conversationId 在同一实例生命周期内稳定（key 含其值）。

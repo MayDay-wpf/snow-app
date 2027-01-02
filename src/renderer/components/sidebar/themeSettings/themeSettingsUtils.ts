@@ -24,7 +24,6 @@ import { themeBgUrl } from "../../../utils/themeBgUrl";
 import { setActiveBackground } from "./backgroundLayerStore";
 import { DEFAULT_CHAT_STYLE, setActiveChatStyle } from "./chatStyleStore";
 import { THEME_CACHE_KEY } from "./themeFontCache";
-import { applyLiquidGlassRefraction } from "./liquidGlassRefraction";
 
 export { THEME_CACHE_KEY };
 
@@ -295,7 +294,6 @@ export const DEFAULT_THEME_SETTINGS: ThemeSettings = {
   presetId: DEFAULT_THEME_PRESET_ID,
   layoutStyle: "island",
   density: "default",
-  liquidGlass: false,
   custom: {
     light: getPresetById(DEFAULT_THEME_PRESET_ID)?.light ?? emptyPalette(),
     dark: getPresetById(DEFAULT_THEME_PRESET_ID)?.dark ?? emptyPalette(),
@@ -681,7 +679,6 @@ export function normalizeThemeSettings(value: unknown): ThemeSettings {
     presetId,
     layoutStyle,
     density: normalizeThemeDensity(source.density),
-    liquidGlass: source.liquidGlass === true,
     custom: normalizeCustomTheme(source.custom),
     background: normalizeThemeBackground(source.background),
     fontFamily: toText(source.fontFamily),
@@ -753,11 +750,6 @@ export function applyLayoutStyleToDocument(style: ThemeLayoutStyle): void {
 /** 将布局密度写入根元素，紧凑方案由 layout-density.css 消费。 */
 export function applyDensityToDocument(density: ThemeDensity): void {
   document.documentElement.setAttribute("data-density", density);
-}
-
-/** 将液态玻璃开关写入根元素，并异步准备 SVG 折射滤镜。 */
-export function applyLiquidGlassToDocument(enabled: boolean): void {
-  applyLiquidGlassRefraction(enabled);
 }
 
 /**
@@ -974,7 +966,6 @@ export const applyThemeCacheToDocument = (): "light" | "dark" | null => {
   applyThemePresetToDocument(settings.presetId);
   applyLayoutStyleToDocument(settings.layoutStyle);
   applyDensityToDocument(settings.density);
-  applyLiquidGlassToDocument(settings.liquidGlass);
   const palette = resolveActivePalette(settings, isDark);
   applyPaletteToDocument(palette);
 

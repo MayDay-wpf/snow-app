@@ -298,7 +298,6 @@ export type ThemeSettings = {
   presetId: string;
   layoutStyle: "island" | "layered" | "flush";
   density: "default" | "compact";
-  liquidGlass: boolean;
   custom: CustomTheme;
   background: ThemeBackground;
   fontFamily: string;

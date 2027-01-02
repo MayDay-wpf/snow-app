@@ -2,6 +2,7 @@ import {
   beginSubAgentParentTask,
   acknowledgeSubAgentParentWake,
   createSubAgentRunPersistence,
+  canAwaitSubAgentDelivery,
   flushSubAgentToolBoundary,
   getSubAgentParentTaskId,
   migrateSubAgentParentTask,
@@ -917,6 +918,7 @@ export const useAgentLoop = (params: UseAgentLoopParams) => {
 
       // beforeComplete 在同一用户回合里最多触发一次续写；新的发送重新计数。
       let beforeCompleteContinuationUsed = false;
+      let previousResultPoll = false;
 
       const runAgentLoop = async (
         currentAssistantMessageId: string,
@@ -2000,12 +2002,7 @@ export const useAgentLoop = (params: UseAgentLoopParams) => {
             return;
           }
 
-          const nextMessages: {
-            role: "user" | "assistant" | "system" | "developer" | "tool";
-            content: string;
-            origin?: "user" | "internal" | "unknown";
-            toolResultsJson?: string;
-          }[] = (await flushSubAgentToolBoundary(
+          const delivered = await flushSubAgentToolBoundary(
             ctx,
             effectiveKey,
             toolResultContent,
@@ -2014,7 +2011,13 @@ export const useAgentLoop = (params: UseAgentLoopParams) => {
               runId: currentRunId,
               owns: () => !isRunCancelled(effectiveKey),
             },
-          ))
+          );
+          const nextMessages: {
+            role: "user" | "assistant" | "system" | "developer" | "tool";
+            content: string;
+            origin?: "user" | "internal" | "unknown";
+            toolResultsJson?: string;
+          }[] = delivered
             ? // developer 文本是请求级尾部指令：后端不写入系统提示词、不入库，
               // 保证异步子代理通知不会重写可缓存的 prompt 前缀。
               [{ role: "developer", content: SUB_AGENT_RESULT_CONTINUATION }]
@@ -2035,6 +2038,29 @@ export const useAgentLoop = (params: UseAgentLoopParams) => {
             response.conversationId,
           );
           if (isRunCancelled(effectiveKey)) return;
+          // 连续两批只查到未完成的异步任务时，让出本轮，由宿主完成事件唤醒。
+          const resultPoll =
+            !delivered &&
+            !isManualExchange &&
+            !steering.messages.length &&
+            !effectiveWorkflowMode &&
+            (iterRef?.swarmMode ?? ctx.swarmModeRef.current) &&
+            canAwaitSubAgentDelivery(
+              effectiveKey,
+              parentTaskId,
+              toolCalls,
+              structuredToolResults,
+            );
+          if (resultPoll && previousResultPoll && response.conversationId) {
+            previousResultPoll = false;
+            await window.snow.appendToolMessage(
+              response.conversationId,
+              toolResultContent,
+            );
+            if (!isRunCancelled(effectiveKey)) markRunCompleted();
+            return;
+          }
+          previousResultPoll = resultPoll;
           nextMessages.push(...steering.messages);
           const pendingFlushCheckpointId = steering.checkpointId;
 

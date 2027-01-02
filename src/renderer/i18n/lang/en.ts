@@ -4935,9 +4935,6 @@ export const en = {
     "Default keeps the current spacing and row heights. Compact narrows panels and reduces paddings and list rows so more fits on screen; font sizes are unchanged.",
   "settings.themeDensityDefault": "Default",
   "settings.themeDensityCompact": "Compact",
-  "settings.themeLiquidGlass": "Liquid Glass",
-  "settings.themeLiquidGlassInfo":
-    "Adds Liquid Glass to the composer and its menus, dropdowns, context menus, switches, tooltips, toasts, top-bar todo/timeline panels and selected tabs, plus sidebar chat/project row states and Plus, token usage, model and branch selectors. Falls back to solid fills with Reduce Transparency or Increase Contrast.",
   "settings.themeTranscriptStyle": "Transcript display",
   "settings.themeTranscriptStyleInfo":
     "How tool calls appear in the transcript: Classic keeps full tool cards, Chips compacts them into pill rows, Minimal hides thinking and merges tools into one group. Press {{shortcut}} to cycle.",

@@ -1584,6 +1584,7 @@ fn receive(db: &Connection, command: &Value) -> Result<Value> {
     });
     let mut received = Vec::new();
     let mut message_ids = Vec::new();
+    let mut receipt_changed = false;
     for event in ordered {
         let event_id = id(&event, "eventId")?;
         let existing: Option<(Option<String>,String)> = db.query_row(
@@ -1591,11 +1592,12 @@ fn receive(db: &Connection, command: &Value) -> Result<Value> {
             |r| Ok((r.get(0)?,r.get(1)?))).optional().map_err(persistence)?;
         if let Some((assistant, tool)) = existing {
             if tool_message.is_some() {
-                db.execute(
-                    "UPDATE sub_agent_event_receipts SET wake_pending=0 WHERE event_id=?1",
-                    [event_id],
-                )
-                .map_err(persistence)?;
+                receipt_changed |= db
+                    .execute(
+                        "UPDATE sub_agent_event_receipts SET wake_pending=0 WHERE event_id=?1 AND wake_pending=1",
+                        [event_id],
+                    )
+                    .map_err(persistence)? > 0;
             }
             if let Some(assistant) = assistant {
                 message_ids.push(assistant);
@@ -1649,6 +1651,7 @@ fn receive(db: &Connection, command: &Value) -> Result<Value> {
         if changed != 1 {
             return Err(fault("INVALID_TRANSITION", "event receive CAS was lost"));
         }
+        receipt_changed = true;
         if let Some(assistant) = assistant_message {
             message_ids.push(assistant);
         }
@@ -1675,7 +1678,8 @@ fn receive(db: &Connection, command: &Value) -> Result<Value> {
         .collect::<Result<Vec<_>>>()?;
     let mut seen_messages = HashSet::new();
     message_ids.retain(|id| seen_messages.insert(id.clone()));
-    Ok(json!({"success":true,"kind":"received","eventIds":received,"messageIds":message_ids}))
+    Ok(json!({"success":true,"kind":"received","changed":receipt_changed,
+        "eventIds":received,"messageIds":message_ids}))
 }
 fn acknowledge_wake(db: &Connection, command: &Value) -> Result<Value> {
     let (project, parent) = scope(command)?;

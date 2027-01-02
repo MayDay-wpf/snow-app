@@ -127,7 +127,6 @@ export type ThemeSettings = {
   presetId: string;
   layoutStyle: ThemeLayoutStyle;
   density: ThemeDensity;
-  liquidGlass: boolean;
   custom: CustomTheme;
   background: ThemeBackground;
   fontFamily: string;

@@ -4,7 +4,6 @@
 
 ### New Features
 
-- **Liquid Glass Mode**: a new theme mode with per-element refraction and glass-styled menus, confirm bubbles and export submenus.
 - **Multi-Device Sync**: conversations sync across devices through a self-hosted relay, with a redesigned sync settings panel that searches projects.
 - **Feishu and Telegram Channels**: built-in Feishu and Telegram channel plugins add tabs in remote control settings so tasks, streaming replies, tool approvals and attachments can be driven from chat.
 - **Persistent Mode and Hot-Switching**: Goal Mode is renamed to Persistent Mode, and sub-agent and Workflow node sessions can hot-switch the API profile, model, thinking strength, fast mode and native tools while running.

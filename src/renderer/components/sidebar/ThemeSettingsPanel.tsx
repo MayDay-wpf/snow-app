@@ -18,7 +18,6 @@ import {
   applyDensityToDocument,
   applyFontFamilyToDocument,
   applyLayoutStyleToDocument,
-  applyLiquidGlassToDocument,
   applyPaletteToDocument,
   applyRadiusToDocument,
   applyThemePresetToDocument,
@@ -259,7 +258,6 @@ export function ThemeSettingsPanel(): React.JSX.Element {
     applyThemePresetToDocument(form.presetId);
     applyLayoutStyleToDocument(form.layoutStyle);
     applyDensityToDocument(form.density);
-    applyLiquidGlassToDocument(form.liquidGlass);
     const palette = resolveActivePalette(form, effectiveDark);
     applyPaletteToDocument(palette);
 
@@ -307,10 +305,6 @@ export function ThemeSettingsPanel(): React.JSX.Element {
 
   const handleDensityChange = (density: ThemeDensity): void => {
     setForm((previous: ThemeSettings) => ({ ...previous, density }));
-  };
-
-  const handleLiquidGlassChange = (liquidGlass: boolean): void => {
-    setForm((previous: ThemeSettings) => ({ ...previous, liquidGlass }));
   };
 
   const handlePresetSelect = (presetId: string): void => {
@@ -1012,39 +1006,6 @@ export function ThemeSettingsPanel(): React.JSX.Element {
               disabled={busy}
               onChange={handleDensityChange}
             />
-          </div>
-
-          <div className="api-settings-form-section">
-            <div className="api-settings-form-section-header">
-              <strong className="api-settings-form-section-title">
-                {t("settings.themeLiquidGlass", {
-                  defaultValue: "Liquid Glass",
-                })}
-                <ApiSettingsHintIcon
-                  hint={t("settings.themeLiquidGlassInfo", {
-                    defaultValue:
-                      "Adds lens glass to the composer and its menus, dropdowns, context menus, switches, tooltips, toasts, top-bar todo/timeline panels and selected tabs, including sidebar chat/project row states and Plus, token usage, model and branch selectors. Falls back to solid fills with Reduce Transparency or Increase Contrast.",
-                  })}
-                />
-              </strong>
-              <label className="toggle-switch">
-                <input
-                  type="checkbox"
-                  checked={form.liquidGlass}
-                  onChange={(event) =>
-                    handleLiquidGlassChange(event.target.checked)
-                  }
-                  disabled={busy}
-                  hidden
-                />
-                <span className="toggle-slider" />
-                <span>
-                  {form.liquidGlass
-                    ? t("settings.enabled", { defaultValue: "Enabled" })
-                    : t("settings.disabled", { defaultValue: "Disabled" })}
-                </span>
-              </label>
-            </div>
           </div>
 
           <div className="api-settings-form-section">

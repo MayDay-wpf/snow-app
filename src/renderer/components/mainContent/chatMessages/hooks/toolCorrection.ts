@@ -101,7 +101,8 @@ export const detectToolFailure = (
 };
 
 export const isNonCorrectableToolFailure = (failure: string): boolean =>
-  NON_CORRECTABLE_ERROR_CODES.has(failure.trim());
+  NON_CORRECTABLE_ERROR_CODES.has(failure.trim()) ||
+  /\bRESULT_NOT_READY:/.test(failure);
 
 export type ToolCorrectionToolDefinition = {
   description: string;
