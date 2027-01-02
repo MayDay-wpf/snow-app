@@ -525,7 +525,7 @@
 
 :root[data-liquid-glass="true"][data-theme] .input-popover-layer:not(:empty) {
   background: var(--lg-nested-tint) !important;
-  border-bottom-color: var(--border-light) !important;
+  border-color: var(--border-light) !important;
   box-shadow: none !important;
   backdrop-filter: var(--lg-frost-nested) !important;
   -webkit-backdrop-filter: var(--lg-frost-nested) !important;

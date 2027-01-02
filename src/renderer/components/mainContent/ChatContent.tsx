@@ -9,7 +9,7 @@ import {
   X,
   XCircle,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { WorkspaceDirectoryRecord } from "../../../preload";
 import { useI18n } from "../../i18n";
@@ -27,8 +27,9 @@ import { shortcutEvents } from "../shortcutEvents";
 import { ChatFloatIsland } from "./ChatFloatIsland";
 import { ChatFloatHeaderStatus } from "./ChatFloatHeaderStatus";
 import { ChatInput } from "./ChatInput";
-import type { ChatInputProps } from "./chatInput/types";
+import type { ChatInputProps, ChatInputSendOptions } from "./chatInput/types";
 import { EmptyChatGreeting } from "./EmptyChatGreeting";
+import { useEmptyChatSky } from "./emptyChatSky";
 import { ChatMessageList, useChatConversationContext } from "./chatMessages";
 import { ConfirmDialog } from "../common/ConfirmDialog";
 import { RollbackConfirmDialog } from "./chatMessages/dialogs/RollbackConfirmDialog";
@@ -70,6 +71,8 @@ type ChatContentProps = {
    * 消息窗口裁剪门控）。
    */
   surface?: "main" | "panel";
+  /** 视口注册键（缺省用 surface）：多个会话面板并存时按 tab 区分滚动容器句柄。 */
+  viewportKey?: string;
 };
 
 const ChatContentBody = ({
@@ -77,6 +80,7 @@ const ChatContentBody = ({
   isFloating = false,
   onNavigateToView,
   surface = "main",
+  viewportKey,
 }: ChatContentProps): React.JSX.Element => {
   const isMainSurface = surface === "main";
   const scrollToBottomShortcut = useShortcutLabel("scrollToBottom");
@@ -260,6 +264,10 @@ const ChatContentBody = ({
   }, [saveInputDraft]);
 
   const hasHistoryContent = hasMessages;
+  const isLiftedEmpty = !hasHistoryContent && !isFloating && isMainSurface;
+  const [emptyBelowSlot, setEmptyBelowSlot] = useState<HTMLDivElement | null>(
+    null,
+  );
 
   // 悬浮模式下活动会话变化（侧边栏切换/新建/彻底回滚）必须重开面板，
   // 否则灵动岛态下切换毫无可见反馈，表现为「切换会话无效」
@@ -529,6 +537,51 @@ const ChatContentBody = ({
 
   // 新建会话不再重建输入区：同视图内再次点击时按老行为把焦点还给输入框。
   const contentRootRef = useRef<HTMLDivElement | null>(null);
+  // 空屏天色：按当前时刻写入光晕与星点的色温变量，随钟点推进。
+  useEmptyChatSky(contentRootRef, isLiftedEmpty);
+  const inputRegionRef = useRef<HTMLDivElement | null>(null);
+  const belowSlotRef = useRef<HTMLDivElement | null>(null);
+  // 空屏输入框的视口顶部位置快照，用于离开空屏时的沉底位移动画。
+  const liftedInputTopRef = useRef<{
+    top: number;
+    viewKey: string;
+    loadingSkeleton: boolean;
+  } | null>(null);
+  const composerFlipAnimationsRef = useRef<Animation[]>([]);
+  const composerStateRef = useRef<"lifted" | "docked" | "other">("other");
+
+  const attachEmptyBelowSlot = useCallback(
+    (node: HTMLDivElement | null): void => {
+      belowSlotRef.current = node;
+      setEmptyBelowSlot(node);
+    },
+    [],
+  );
+  const cancelComposerFlip = useCallback((): void => {
+    for (const animation of composerFlipAnimationsRef.current) {
+      animation.cancel();
+    }
+    composerFlipAnimationsRef.current = [];
+  }, []);
+  // 同一批动画共用时间轴，输入框与下方空屏内容作为一个整体平移。
+  const animateComposerFlip = useCallback(
+    (targets: ReadonlyArray<HTMLElement | null>, offsetY: number): void => {
+      cancelComposerFlip();
+      const keyframes = [
+        { transform: `translate3d(0, ${offsetY}px, 0)` },
+        { transform: "translate3d(0, 0, 0)" },
+      ];
+      composerFlipAnimationsRef.current = targets
+        .filter((target): target is HTMLElement => target !== null)
+        .map((target) =>
+          target.animate(keyframes, {
+            duration: 420,
+            easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+          }),
+        );
+    },
+    [cancelComposerFlip],
+  );
   const lastNewChatGenerationRef = useRef(newChatGeneration);
   useEffect(() => {
     if (lastNewChatGenerationRef.current === newChatGeneration) {
@@ -541,6 +594,85 @@ const ChatContentBody = ({
         ?.focus();
     });
   }, [newChatGeneration]);
+
+  // 输入框沉底 / 回升过渡（FLIP）：布局已到终态后再把输入框从上一状态的
+  // 位置平移回原位。空屏 → 会话按快照沉底，会话 → 空屏按容器底边回升并带
+  // 上历史会话等内容整体上移，两者偏移互为镜像，时长与缓动一致。
+  useLayoutEffect(() => {
+    const region = inputRegionRef.current;
+    const root = contentRootRef.current;
+    const nextState =
+      !region || !root
+        ? "other"
+        : isLiftedEmpty
+          ? "lifted"
+          : isMainSurface && !isFloating && hasHistoryContent
+            ? "docked"
+            : "other";
+    const prevState = composerStateRef.current;
+    composerStateRef.current = nextState;
+    if (prevState !== nextState) {
+      cancelComposerFlip();
+    }
+    if (!region || !root) {
+      liftedInputTopRef.current = null;
+      return;
+    }
+    if (nextState === "lifted") {
+      const prevSnapshot = liftedInputTopRef.current;
+      if (prevSnapshot?.viewKey !== sessionViewKey) {
+        cancelComposerFlip();
+      }
+      // 回升动画进行中 rect 带 transform，跳过采样避免把动画中间位置当布局位置。
+      const flipRunning = composerFlipAnimationsRef.current.some(
+        (animation) => animation.playState === "running",
+      );
+      if (!flipRunning) {
+        liftedInputTopRef.current = {
+          top: region.getBoundingClientRect().top,
+          viewKey: sessionViewKey,
+          // 会话切换的加载骨架不是空屏：沿用进入空屏时的来源，加载结束后复位。
+          loadingSkeleton: isLoadingInitialHistory
+            ? (prevSnapshot?.loadingSkeleton ?? true)
+            : false,
+        };
+      }
+      if (
+        prevState === "docked" &&
+        !isLoadingInitialHistory &&
+        !window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      ) {
+        // 会话态输入框贴容器底边：回升从底边对齐起步。
+        const offsetY =
+          root.getBoundingClientRect().bottom -
+          region.getBoundingClientRect().bottom;
+        if (offsetY > 16) {
+          animateComposerFlip([region, belowSlotRef.current], offsetY);
+        }
+      }
+      return;
+    }
+    if (nextState !== "docked") {
+      liftedInputTopRef.current = null;
+      return;
+    }
+    const lifted = liftedInputTopRef.current;
+    liftedInputTopRef.current = null;
+    if (
+      prevState !== "lifted" ||
+      !lifted ||
+      lifted.loadingSkeleton ||
+      lifted.viewKey !== sessionViewKey ||
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    ) {
+      return;
+    }
+    const deltaY = lifted.top - region.getBoundingClientRect().top;
+    if (deltaY > -16) {
+      return;
+    }
+    animateComposerFlip([region], deltaY);
+  });
 
   // 滚动跟随控制器（钉底资格推导、即时钉底、翻页恢复、滚动事件 handlers）。
   const {
@@ -568,6 +700,22 @@ const ChatContentBody = ({
     // 消息窗口裁剪门控是模块级单例：只由主聊天表面注册。
     registerViewGate: isMainSurface,
   });
+
+  // 发送前按当前实际位置刷新快照（输入框随多行输入撑高后位置会变）。
+  const handleComposerSend = useCallback(
+    (message: string, options: ChatInputSendOptions): void => {
+      const region = inputRegionRef.current;
+      if (region && isLiftedEmpty) {
+        liftedInputTopRef.current = {
+          top: region.getBoundingClientRect().top,
+          viewKey: sessionViewKey,
+          loadingSkeleton: liftedInputTopRef.current?.loadingSkeleton ?? false,
+        };
+      }
+      handleSendWithScroll(message, options);
+    },
+    [handleSendWithScroll, isLiftedEmpty, sessionViewKey],
+  );
 
   // 工作台 Tab 切换：导航完成后请求聊天区直接沉底。事件可能早于本组件的
   // 下一次渲染提交，读取 ref 里的最新会话与滚动句柄，并补一帧重试。
@@ -605,8 +753,9 @@ const ChatContentBody = ({
   // 读取，避免回调引用变化导致每次渲染都重注册（流式期间每帧都会触发）。
   const loadOlderWithScrollRef = useRef(handleLoadOlderWithScroll);
   loadOlderWithScrollRef.current = handleLoadOlderWithScroll;
+  const resolvedViewportKey = viewportKey ?? surface;
   useEffect(() => {
-    return registerChatViewport(surface, {
+    return registerChatViewport(resolvedViewportKey, {
       scrollContainerRef: scrollRef,
       containerKey: `${chatRenderKey}:${isChatAreaRendered ? "mounted" : "idle"}`,
       loadOlderMessages: (pageSize?: number) =>
@@ -618,7 +767,7 @@ const ChatContentBody = ({
       isUserScrollIntentRef,
     });
   }, [
-    surface,
+    resolvedViewportKey,
     scrollRef,
     chatRenderKey,
     isChatAreaRendered,
@@ -711,6 +860,7 @@ const ChatContentBody = ({
   const chatContentClasses = [
     "chat-content",
     hasHistoryContent ? "has-messages" : "is-empty",
+    isLiftedEmpty ? "is-empty-lifted" : "",
     isFloating ? "is-floating" : "",
     isFloating && !isFloatDismissed ? "is-float-expanded" : "",
     isFloating && isFloatDismissed ? "is-float-dismissed" : "",
@@ -724,6 +874,12 @@ const ChatContentBody = ({
         <ChatFloatIsland onReopen={() => setIsFloatDismissed(false)} />
       ) : (
         <>
+          {isLiftedEmpty ? (
+            <div
+              className="chat-empty-lift-spacer chat-empty-lift-spacer-top"
+              aria-hidden="true"
+            />
+          ) : null}
           {isFloating ? (
             <div className="chat-float-header">
               <span
@@ -812,11 +968,16 @@ const ChatContentBody = ({
               <EmptyChatGreeting
                 activeDirectory={activeDirectory}
                 onNavigateToView={onNavigateToView}
+                belowComposerSlot={isLiftedEmpty ? emptyBelowSlot : null}
               />
             )}
           </div>
 
-          <div className="chat-input-region" data-snow-anchor="chat.input">
+          <div
+            className="chat-input-region"
+            data-snow-anchor="chat.input"
+            ref={inputRegionRef}
+          >
             {showScrollToBottom && hasMessages ? (
               <button
                 className={`chat-scroll-to-bottom${
@@ -854,7 +1015,7 @@ const ChatContentBody = ({
                 projectName={activeDirectory?.name}
                 surface={surface}
                 conversationId={activeConversationId}
-                onSend={handleSendWithScroll}
+                onSend={handleComposerSend}
                 onNavigateToView={onNavigateToView}
                 isStreaming={isStreaming}
                 isAborting={isAborting}
@@ -922,6 +1083,15 @@ const ChatContentBody = ({
               />
             )}
           </div>
+          {isLiftedEmpty ? (
+            <>
+              <div className="chat-empty-below-slot" ref={attachEmptyBelowSlot} />
+              <div
+                className="chat-empty-lift-spacer chat-empty-lift-spacer-bottom"
+                aria-hidden="true"
+              />
+            </>
+          ) : null}
         </>
       )}
 
@@ -1141,6 +1311,7 @@ export const ChatContent = ({
   isFloating,
   onNavigateToView,
   surface,
+  viewportKey,
 }: ChatContentProps): React.JSX.Element => {
   return (
     <ChatContentBody
@@ -1148,6 +1319,7 @@ export const ChatContent = ({
       isFloating={isFloating}
       onNavigateToView={onNavigateToView}
       surface={surface}
+      viewportKey={viewportKey}
     />
   );
 };

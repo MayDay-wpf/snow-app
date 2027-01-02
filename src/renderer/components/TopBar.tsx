@@ -42,11 +42,14 @@ import { getSettingsPageMeta } from "./settingsPages";
 import type { MainContentView } from "./mainContent/types";
 import { hasCustomWindowFrame } from "../utils/platform";
 import { useWorkspaceLayoutMode } from "../workspace/workspaceLayoutStore";
+import type { usePanelHoverPreview } from "../hooks/usePanelHoverPreview";
 
 type TopBarProps = {
   activeView: MainContentView;
   isSidebarCollapsed: boolean;
   isRightPanelCollapsed: boolean;
+  sidebarPreview: ReturnType<typeof usePanelHoverPreview>;
+  rightPanelPreview: ReturnType<typeof usePanelHoverPreview>;
   isRightPanelFullscreen: boolean;
   activeDirectory?: WorkspaceDirectoryRecord | null;
   onToggleSidebar: () => void;
@@ -66,6 +69,8 @@ export const TopBar = ({
   activeView,
   isSidebarCollapsed,
   isRightPanelCollapsed,
+  sidebarPreview,
+  rightPanelPreview,
   isRightPanelFullscreen,
   activeDirectory,
   onToggleSidebar,
@@ -809,7 +814,9 @@ export const TopBar = ({
         className="icon-btn sidebar-toggle-btn"
         type="button"
         aria-label={sidebarToggleLabel}
-        title={sidebarToggleLabel}
+        aria-expanded={!isSidebarCollapsed || !!sidebarPreview.panel}
+        title={sidebarPreview.panel ? undefined : sidebarToggleLabel}
+        {...sidebarPreview.trigger}
         onClick={onToggleSidebar}
       >
         <SidebarToggleIcon size={16} strokeWidth={1.8} />
@@ -862,7 +869,9 @@ export const TopBar = ({
           className="icon-btn ghost right-panel-toggle-btn"
           type="button"
           aria-label={rightPanelToggleLabel}
-          title={rightPanelToggleLabel}
+          aria-expanded={!isRightPanelCollapsed || !!rightPanelPreview.panel}
+          title={rightPanelPreview.panel ? undefined : rightPanelToggleLabel}
+          {...rightPanelPreview.trigger}
           onClick={onToggleRightPanel}
         >
           <RightPanelToggleIcon size={16} strokeWidth={1.8} />

@@ -480,8 +480,8 @@
 }
 
 :root[data-density="compact"] .chat-empty-quick-actions {
-  --quick-gap: 8px;
-  margin-top: 64px;
+  gap: 8px;
+  margin-top: 16px;
 }
 
 :root[data-density="compact"] .chat-empty-quick-card {

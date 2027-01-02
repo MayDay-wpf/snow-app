@@ -1,7 +1,7 @@
 .chat-empty-recent-section {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 8px;
   width: 100%;
   max-width: 420px;
   margin-top: 36px;
@@ -12,7 +12,7 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 0 10px;
+  padding: 0 12px;
   color: var(--text-tertiary);
   font-size: 12px;
   line-height: 1.5;
@@ -25,7 +25,7 @@
 .chat-empty-recent-list {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 4px;
 }
 
 .chat-empty-recent-item {
@@ -34,7 +34,7 @@
   justify-content: space-between;
   gap: 12px;
   width: 100%;
-  padding: 7px 10px;
+  padding: 9px 12px;
   border: 0;
   border-radius: var(--radius-md);
   background: none;
@@ -55,8 +55,24 @@
 }
 
 .chat-empty-recent-item:focus-visible {
-  outline: 2px solid var(--text-tertiary);
-  outline-offset: -2px;
+  outline: 1px solid var(--accent-color);
+  outline-offset: -1px;
+}
+
+.chat-empty-recent-item-main {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.chat-empty-recent-item-icon {
+  flex-shrink: 0;
+  color: var(--text-tertiary);
+}
+
+.chat-empty-recent-item:hover .chat-empty-recent-item-icon {
+  color: var(--text-secondary);
 }
 
 .chat-empty-recent-item-title {
@@ -71,4 +87,511 @@
   color: var(--text-tertiary);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
+}
+
+/* Snow 主题空屏天象：光晕、星点与天象元素随小时变化，只作用于空屏主视图。 */
+:root[data-theme-preset="snow"] .chat-content.is-empty-lifted .chat-empty-greeting {
+  position: relative;
+  isolation: isolate;
+}
+
+.chat-empty-sky-decor {
+  display: none;
+}
+
+:root[data-theme-preset="snow"]
+  .chat-content.is-empty-lifted
+  .chat-empty-sky-decor {
+  position: absolute;
+  top: -152px;
+  left: 50%;
+  z-index: -1;
+  display: block;
+  width: min(1080px, 100%);
+  height: 250px;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.chat-empty-sky-decor > * {
+  position: absolute;
+}
+
+.chat-empty-sky-milkyway {
+  top: -12%;
+  left: 6%;
+  width: 88%;
+  height: 84%;
+  background: linear-gradient(
+    108deg,
+    transparent 24%,
+    rgba(186, 208, 255, 0.018) 38%,
+    rgba(228, 236, 255, 0.03) 48%,
+    rgba(186, 208, 255, 0.018) 57%,
+    transparent 74%
+  );
+  filter: blur(22px);
+  -webkit-mask-image: radial-gradient(
+    closest-side,
+    #000 32%,
+    transparent 100%
+  );
+  mask-image: radial-gradient(
+    closest-side,
+    #000 32%,
+    transparent 100%
+  );
+  transition: opacity 16s linear;
+}
+
+.chat-empty-sky-horizon {
+  bottom: -16%;
+  left: 50%;
+  width: 104%;
+  height: 48%;
+  background: radial-gradient(
+    ellipse closest-side at center,
+    color-mix(
+      in srgb,
+      var(--empty-sky-horizon-color, #f4a878) 38%,
+      transparent
+    ) 0%,
+    color-mix(
+      in srgb,
+      var(--empty-sky-horizon-color, #f4a878) 16%,
+      transparent
+    ) 34%,
+    color-mix(
+      in srgb,
+      var(--empty-sky-horizon-color, #f4a878) 5%,
+      transparent
+    ) 64%,
+    transparent 92%
+  );
+  transform: translateX(-50%);
+  transition: opacity 16s linear;
+}
+
+.chat-empty-sky-stars {
+  inset: 0;
+  color: color-mix(
+    in srgb,
+    var(--empty-sky-star-color, #e6efff) 45%,
+    var(--text-primary)
+  );
+  transition:
+    opacity 12s linear,
+    color 12s linear;
+}
+
+.chat-empty-sky-twinkle {
+  position: absolute;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 5px currentColor;
+  animation-name: empty-sky-twinkle;
+  animation-duration: 3.6s;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+}
+
+@keyframes empty-sky-twinkle {
+  0%,
+  100% {
+    opacity: 0.15;
+    transform: scale(0.8);
+  }
+  50% {
+    opacity: 0.9;
+    transform: scale(1.15);
+  }
+}
+
+.chat-empty-sky-clouds {
+  inset: 0;
+  color: color-mix(
+    in srgb,
+    var(--empty-sky-cloud-color, #ffffff) 60%,
+    var(--text-primary)
+  );
+  transition:
+    opacity 16s linear,
+    color 16s linear;
+}
+
+.chat-empty-sky-cloud {
+  position: absolute;
+  -webkit-mask-image: linear-gradient(
+    90deg,
+    transparent 0%,
+    #000 28%,
+    #000 72%,
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    90deg,
+    transparent 0%,
+    #000 28%,
+    #000 72%,
+    transparent 100%
+  );
+  will-change: transform;
+  animation: empty-sky-cloud-drift 96s ease-in-out infinite alternate;
+}
+
+.chat-empty-sky-cloud-puffs {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  background:
+    radial-gradient(ellipse 19% 76% at 20% 64%, currentColor 0%, transparent 74%),
+    radial-gradient(ellipse 18% 100% at 38% 44%, currentColor 0%, transparent 74%),
+    radial-gradient(ellipse 21% 86% at 58% 54%, currentColor 0%, transparent 74%),
+    radial-gradient(ellipse 19% 68% at 78% 64%, currentColor 0%, transparent 76%);
+  filter: blur(8px);
+  -webkit-mask-image: linear-gradient(
+    180deg,
+    transparent 0%,
+    #000 30%,
+    #000 70%,
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    180deg,
+    transparent 0%,
+    #000 30%,
+    #000 70%,
+    transparent 100%
+  );
+  animation: empty-sky-cloud-bob 15s ease-in-out infinite alternate;
+}
+
+.chat-empty-sky-cloud.is-one {
+  top: 20%;
+  left: 4%;
+  width: 310px;
+  height: 34px;
+  animation-duration: 112s;
+  animation-delay: -20s;
+}
+
+.chat-empty-sky-cloud.is-two {
+  top: 36%;
+  right: 3%;
+  width: 270px;
+  height: 28px;
+  opacity: 0.8;
+  animation-duration: 132s;
+  animation-delay: -60s;
+  animation-direction: alternate-reverse;
+}
+
+.chat-empty-sky-cloud.is-three {
+  top: 64%;
+  left: 30%;
+  width: 350px;
+  height: 24px;
+  opacity: 0.7;
+  animation-duration: 96s;
+  animation-delay: -40s;
+}
+
+.chat-empty-sky-cloud.is-four {
+  top: 6%;
+  left: 54%;
+  width: 250px;
+  height: 22px;
+  opacity: 0.6;
+  animation-duration: 146s;
+  animation-delay: -85s;
+  animation-direction: alternate-reverse;
+}
+
+.chat-empty-sky-cloud.is-two .chat-empty-sky-cloud-puffs,
+.chat-empty-sky-cloud.is-four .chat-empty-sky-cloud-puffs {
+  animation-duration: 19s;
+  animation-delay: -6s;
+}
+
+.chat-empty-sky-cloud.is-three .chat-empty-sky-cloud-puffs {
+  animation-duration: 13s;
+  animation-delay: -4s;
+}
+
+@keyframes empty-sky-cloud-drift {
+  from {
+    transform: translate3d(-46px, 0, 0);
+  }
+  to {
+    transform: translate3d(46px, 0, 0);
+  }
+}
+
+@keyframes empty-sky-cloud-bob {
+  from {
+    transform: translate3d(0, -2px, 0) scaleX(1);
+  }
+  to {
+    transform: translate3d(0, 3px, 0) scaleX(1.04);
+  }
+}
+
+.chat-empty-sky-sun {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle closest-side,
+    color-mix(in srgb, currentColor 60%, #ffffff) 0%,
+    color-mix(in srgb, currentColor 86%, #ffffff) 36%,
+    currentColor 64%,
+    color-mix(in srgb, currentColor 50%, transparent) 84%,
+    transparent 100%
+  );
+  transform: translate(-50%, -50%);
+  transition:
+    left 50s linear,
+    top 50s linear,
+    opacity 12s linear,
+    color 50s linear;
+  animation: empty-sky-breathe 11s ease-in-out infinite alternate;
+}
+
+.chat-empty-sky-sun::before {
+  content: "";
+  position: absolute;
+  inset: -80px;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle closest-side,
+    color-mix(in srgb, currentColor 20%, transparent) 0%,
+    color-mix(in srgb, currentColor 10%, transparent) 30%,
+    color-mix(in srgb, currentColor 3%, transparent) 56%,
+    transparent 78%
+  );
+}
+
+@keyframes empty-sky-breathe {
+  from {
+    scale: 0.95;
+  }
+  to {
+    scale: 1.05;
+  }
+}
+
+.chat-empty-sky-moon {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  box-shadow: inset -7px -3px 0 0
+    color-mix(in srgb, #eef2ff 55%, var(--text-primary));
+  transform: translate(-50%, -50%);
+  transition:
+    left 50s linear,
+    top 50s linear,
+    opacity 12s linear;
+  animation: empty-sky-moon-drift 13s ease-in-out infinite alternate;
+}
+
+.chat-empty-sky-moon::before {
+  content: "";
+  position: absolute;
+  inset: -60px;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle closest-side,
+    rgba(205, 222, 255, 0.05) 0%,
+    rgba(205, 222, 255, 0.028) 30%,
+    rgba(205, 222, 255, 0.01) 56%,
+    transparent 78%
+  );
+}
+
+@keyframes empty-sky-moon-drift {
+  from {
+    translate: 0 -2px;
+  }
+  to {
+    translate: 0 3px;
+  }
+}
+
+.chat-empty-sky-birds {
+  position: absolute;
+  top: 18%;
+  left: 12%;
+  width: 132px;
+  height: 40px;
+  overflow: visible;
+  color: var(--text-tertiary);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  transition: opacity 8s ease;
+  animation: empty-sky-birds-fly 42s ease-in-out -8s infinite alternate;
+}
+
+.chat-empty-sky-birds path {
+  transform-box: fill-box;
+  transform-origin: 50% 50%;
+  animation: empty-sky-wing 1.05s ease-in-out infinite;
+}
+
+.chat-empty-sky-birds path:nth-child(2) {
+  animation-delay: -0.35s;
+}
+
+.chat-empty-sky-birds path:nth-child(3) {
+  animation-delay: -0.7s;
+}
+
+@keyframes empty-sky-birds-fly {
+  from {
+    transform: translate3d(-36px, 4px, 0);
+  }
+  50% {
+    transform: translate3d(96px, -7px, 0);
+  }
+  to {
+    transform: translate3d(232px, 5px, 0);
+  }
+}
+
+@keyframes empty-sky-wing {
+  0%,
+  100% {
+    transform: scaleY(1);
+  }
+  50% {
+    transform: scaleY(0.45);
+  }
+}
+
+.chat-empty-sky-meteors {
+  inset: 0;
+  transition: opacity 12s linear;
+}
+
+.chat-empty-sky-meteor {
+  position: absolute;
+  width: 0;
+  height: 0;
+  transform: rotate(var(--meteor-angle, 32deg));
+  animation: empty-sky-meteor-fly var(--meteor-duration, 20s) linear
+    var(--meteor-delay, 0s) infinite;
+  will-change: transform;
+}
+
+.chat-empty-sky-meteor-streak {
+  position: absolute;
+  top: -1px;
+  right: 0;
+  width: var(--meteor-len, 120px);
+  height: 2px;
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(212, 230, 255, 0.12) 34%,
+    rgba(236, 244, 255, 0.68) 80%,
+    #ffffff 100%
+  );
+  opacity: 0;
+  transform: scaleX(0);
+  transform-origin: 100% 50%;
+  animation: empty-sky-meteor-streak var(--meteor-duration, 20s) linear
+    var(--meteor-delay, 0s) infinite;
+  will-change: transform, opacity;
+}
+
+.chat-empty-sky-meteor-head {
+  position: absolute;
+  top: -1.5px;
+  left: -1.5px;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow:
+    0 0 8px 2px rgba(212, 232, 255, 0.7),
+    0 0 22px 6px rgba(150, 190, 255, 0.26);
+  opacity: 0;
+  animation: empty-sky-meteor-head var(--meteor-duration, 20s) linear
+    var(--meteor-delay, 0s) infinite;
+}
+
+@keyframes empty-sky-meteor-fly {
+  0% {
+    transform: rotate(var(--meteor-angle, 32deg)) translate3d(0, 0, 0);
+  }
+  6.8% {
+    transform: rotate(var(--meteor-angle, 32deg))
+      translate3d(var(--meteor-distance, 300px), 0, 0);
+  }
+  100% {
+    transform: rotate(var(--meteor-angle, 32deg))
+      translate3d(var(--meteor-distance, 300px), 0, 0);
+  }
+}
+
+@keyframes empty-sky-meteor-streak {
+  0% {
+    opacity: 0;
+    transform: scaleX(0.12);
+    animation-timing-function: ease-out;
+  }
+  1.4% {
+    opacity: 0.95;
+    transform: scaleX(1);
+  }
+  4.6% {
+    opacity: 0.9;
+    transform: scaleX(0.9);
+  }
+  6.8% {
+    opacity: 0;
+    transform: scaleX(0.04);
+  }
+  100% {
+    opacity: 0;
+    transform: scaleX(0);
+  }
+}
+
+@keyframes empty-sky-meteor-head {
+  0% {
+    opacity: 0;
+  }
+  0.6% {
+    opacity: 1;
+  }
+  4.6% {
+    opacity: 0.95;
+  }
+  6.8%,
+  100% {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-empty-sky-cloud,
+  .chat-empty-sky-cloud-puffs,
+  .chat-empty-sky-sun,
+  .chat-empty-sky-moon,
+  .chat-empty-sky-birds,
+  .chat-empty-sky-birds path,
+  .chat-empty-sky-twinkle,
+  .chat-empty-sky-meteor,
+  .chat-empty-sky-meteor-streak,
+  .chat-empty-sky-meteor-head {
+    animation: none;
+  }
+
+  .chat-empty-sky-meteors {
+    display: none;
+  }
 }

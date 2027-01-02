@@ -36,10 +36,18 @@ type ComposerMetrics = {
   minPanelHeight: number;
   /** 内联布局下（编辑器到上限时）输入区高度 */
   inlineMaxPanelHeight: number;
+  /** 撑满前输入区高度：撑满后保留的文档流占位 */
+  inlinePanelHeight: number;
   /** 撑满时输入区高度 */
   fullPanelHeight: number;
-  /** 当前用来抵消撑满布局占位的输入区高度 */
-  reservedPanelHeight: number;
+  /** 内联阶段面板底边锚点（相对输入区所在容器的顶边） */
+  startAnchorHeight: number;
+  /** 撑满阶段面板底边锚点：空屏布局下对齐内容区底边 */
+  fullAnchorHeight: number;
+  /** 当前面板底边锚点，随高度动画更新 */
+  anchorHeight: number;
+  /** 空屏布局：输入区不在内容区底边，撑满时盖住整块内容区 */
+  overlayFull: boolean;
 };
 
 type ResizeDragState = {
@@ -68,6 +76,19 @@ export type ComposerResizeApi = {
 
 const clamp = (value: number, min: number, max: number): number =>
   Math.min(max, Math.max(min, value));
+
+/** 撑满过程中面板底边锚点随高度由内联锚点过渡到撑满锚点 */
+const anchorForHeight = (metrics: ComposerMetrics, height: number): number => {
+  const span = metrics.fullPanelHeight - metrics.inlineMaxPanelHeight;
+  if (span <= 0.5) {
+    return metrics.fullAnchorHeight;
+  }
+  const ratio = clamp((height - metrics.inlineMaxPanelHeight) / span, 0, 1);
+  return (
+    metrics.startAnchorHeight +
+    (metrics.fullAnchorHeight - metrics.startAnchorHeight) * ratio
+  );
+};
 
 /**
  * 输入区高度：拖拽顶部把手调整编辑器高度，越过上限后继续上拖（带阻尼与
@@ -191,20 +212,20 @@ export const useComposerResize = ({
   }, [textareaRef]);
 
   const applyPanelHeight = useCallback(
-    (height: number, reservedHeight?: number): void => {
+    (height: number, anchorHeight?: number): void => {
       const area = inputAreaRef.current;
       const metrics = metricsRef.current;
       if (!area || !metrics) return;
-      const reserved = reservedHeight ?? metrics.reservedPanelHeight;
+      const anchor = anchorHeight ?? metrics.anchorHeight;
       const next = clamp(
         height,
         metrics.minPanelHeight,
         metrics.fullPanelHeight,
       );
       panelHeightRef.current = next;
-      metrics.reservedPanelHeight = reserved;
+      metrics.anchorHeight = anchor;
       area.style.height = `${next}px`;
-      area.style.marginTop = `${reserved - next}px`;
+      area.style.marginTop = `${anchor - next}px`;
     },
     [],
   );
@@ -223,28 +244,24 @@ export const useComposerResize = ({
       to: number,
       durationMs: number,
       onDone?: () => void,
-      fromReserved?: number,
-      toReserved?: number,
+      fromAnchor?: number,
+      toAnchor?: number,
     ): void => {
       cancelTween();
-      const reservedFrom =
-        fromReserved ?? metricsRef.current?.reservedPanelHeight ?? 0;
-      const reservedTo = toReserved ?? reservedFrom;
+      const anchorFrom = fromAnchor ?? metricsRef.current?.anchorHeight ?? 0;
+      const anchorTo = toAnchor ?? anchorFrom;
       if (durationMs <= 0 || Math.abs(to - from) < 0.5) {
-        applyPanelHeight(to, reservedTo);
+        applyPanelHeight(to, anchorTo);
         onDone?.();
         return;
       }
       const startTime = performance.now();
       const diff = to - from;
-      const reservedDiff = reservedTo - reservedFrom;
+      const anchorDiff = anchorTo - anchorFrom;
       const step = (now: number): void => {
         const progress = Math.min(1, (now - startTime) / durationMs);
         const eased = 1 - Math.pow(1 - progress, 3);
-        applyPanelHeight(
-          from + diff * eased,
-          reservedFrom + reservedDiff * eased,
-        );
+        applyPanelHeight(from + diff * eased, anchorFrom + anchorDiff * eased);
         if (progress < 1) {
           tweenRef.current = requestAnimationFrame(step);
           return;
@@ -257,10 +274,23 @@ export const useComposerResize = ({
     [applyPanelHeight, cancelTween],
   );
 
+  /** 撑满动画：高度长到内容区高度，空屏布局下底边锚点同步滑到内容区底边 */
+  const expandToFull = useCallback((): void => {
+    const metrics = metricsRef.current;
+    if (!metrics) return;
+    animatePanelHeight(
+      panelHeightRef.current,
+      metrics.fullPanelHeight,
+      TRANSITION_MS,
+      undefined,
+      metrics.startAnchorHeight,
+      metrics.fullAnchorHeight,
+    );
+  }, [animatePanelHeight]);
+
   const finishCollapse = useCallback((): void => {
-    // 先摘样式类，显式高度交给 layout effect 同帧清理：
-    // 先清高度会让撑满布局瞬间塌陷，表现为会话页闪一下
-    inputAreaRef.current?.removeAttribute("data-composer-collapsing");
+    // 收起态标记与显式高度留到同一次提交里一起清理（见 layout effect）：
+    // 提前同步摘 data-composer-collapsing 会在样式类仍在时露出一帧撑满布局，表现为闪一下
     pendingStyleResetRef.current = true;
     setComposerExpanded(false);
     markAtMax(false);
@@ -290,7 +320,23 @@ export const useComposerResize = ({
         chromeHeight + measureAutoEditorHeight(),
       ),
     );
-    inputAreaRef.current?.setAttribute("data-composer-collapsing", "true");
+    const area = inputAreaRef.current;
+    area?.setAttribute("data-composer-collapsing", "true");
+    // 空屏布局：占位内容先回到文档流（输入区被挤回原位），锚点按当下内容区底边重算，
+    // 让收起动画起点与撑满时的面板位置对齐
+    let fromAnchor = metrics.anchorHeight;
+    if (metrics.overlayFull) {
+      const content = getChatContent();
+      const region = area?.parentElement;
+      if (content && region instanceof HTMLElement) {
+        fromAnchor = clamp(
+          content.getBoundingClientRect().bottom -
+            region.getBoundingClientRect().top,
+          targetPanelHeight,
+          metrics.fullPanelHeight,
+        );
+      }
+    }
     animatePanelHeight(
       panelHeightRef.current,
       targetPanelHeight,
@@ -299,7 +345,7 @@ export const useComposerResize = ({
         if (composerExpandedRef.current) return;
         finishCollapse();
       },
-      metrics.reservedPanelHeight,
+      fromAnchor,
       targetPanelHeight,
     );
   }, [
@@ -307,6 +353,7 @@ export const useComposerResize = ({
     applyManualHeight,
     cancelMoveFrame,
     finishCollapse,
+    getChatContent,
     measureAutoEditorHeight,
   ]);
 
@@ -317,24 +364,42 @@ export const useComposerResize = ({
       const content = getChatContent();
       if (!area || !content || composerExpandedRef.current) return false;
       const reservedPanelHeight = area.getBoundingClientRect().height;
-      const fullPanelHeight = content.getBoundingClientRect().height;
+      const contentRect = content.getBoundingClientRect();
+      const fullPanelHeight = contentRect.height;
       if (fullPanelHeight <= reservedPanelHeight + 32) return false;
       const chromeHeight = Math.max(
         0,
         reservedPanelHeight - measureEditorHeight(),
       );
+      // 空屏布局里输入区不在内容区底边：撑满时其余占位被样式隐藏（输入区顶到内容区上沿），
+      // 面板底边锚点因此从输入区当前底边一路滑到内容区底边
+      const overlayFull = content.classList.contains("is-empty-lifted");
+      const region = area.parentElement;
+      const regionTop =
+        region instanceof HTMLElement
+          ? region.getBoundingClientRect().top -
+            contentRect.top +
+            content.scrollTop
+          : 0;
+      const startAnchorHeight = overlayFull
+        ? regionTop + reservedPanelHeight
+        : reservedPanelHeight;
       metricsRef.current = {
         maxEditorHeight,
         minPanelHeight: Math.max(48, chromeHeight + MIN_EDITOR_HEIGHT),
         inlineMaxPanelHeight: chromeHeight + maxEditorHeight,
+        inlinePanelHeight: reservedPanelHeight,
         fullPanelHeight,
-        reservedPanelHeight,
+        startAnchorHeight,
+        fullAnchorHeight: overlayFull ? fullPanelHeight : reservedPanelHeight,
+        anchorHeight: startAnchorHeight,
+        overlayFull,
       };
       area.removeAttribute("data-composer-collapsing");
       composerExpandedRef.current = true;
       setComposerExpanded(true);
       applyManualHeight(maxEditorHeight);
-      applyPanelHeight(reservedPanelHeight);
+      applyPanelHeight(reservedPanelHeight, startAnchorHeight);
       return true;
     },
     [applyManualHeight, applyPanelHeight, getChatContent, measureEditorHeight],
@@ -363,7 +428,10 @@ export const useComposerResize = ({
           // 先保持显式高度并摘样式类，清理交给 layout effect，避免闪一下
           composerExpandedRef.current = false;
           applyManualHeight(metrics.maxEditorHeight);
-          applyPanelHeight(metrics.inlineMaxPanelHeight);
+          applyPanelHeight(
+            metrics.inlineMaxPanelHeight,
+            metrics.startAnchorHeight,
+          );
           pendingStyleResetRef.current = true;
           setComposerExpanded(false);
           drag.phase = "inline";
@@ -371,7 +439,7 @@ export const useComposerResize = ({
           drag.startEditorHeight = metrics.maxEditorHeight;
           return;
         }
-        applyPanelHeight(desired);
+        applyPanelHeight(desired, anchorForHeight(metrics, desired));
         return;
       }
 
@@ -387,14 +455,7 @@ export const useComposerResize = ({
           drag.phase = "expanded";
           drag.lastY = clientY;
           markAtMax(false);
-          const fullPanelHeight = metricsRef.current?.fullPanelHeight;
-          if (fullPanelHeight) {
-            animatePanelHeight(
-              panelHeightRef.current,
-              fullPanelHeight,
-              TRANSITION_MS,
-            );
-          }
+          expandToFull();
           return;
         }
         applyManualHeight(drag.maxEditorHeight);
@@ -409,11 +470,11 @@ export const useComposerResize = ({
       );
     },
     [
-      animatePanelHeight,
       applyManualHeight,
       applyPanelHeight,
       beginExpanded,
       cancelTween,
+      expandToFull,
       markAtMax,
     ],
   );
@@ -530,14 +591,7 @@ export const useComposerResize = ({
       if (event.key === "ArrowUp") {
         if (current >= maxHeight - 1) {
           if (beginExpanded(maxHeight)) {
-            const fullPanelHeight = metricsRef.current?.fullPanelHeight;
-            if (fullPanelHeight) {
-              animatePanelHeight(
-                panelHeightRef.current,
-                fullPanelHeight,
-                TRANSITION_MS,
-              );
-            }
+            expandToFull();
           }
           return;
         }
@@ -547,20 +601,21 @@ export const useComposerResize = ({
       applyManualHeight(Math.max(MIN_EDITOR_HEIGHT, current - KEYBOARD_STEP));
     },
     [
-      animatePanelHeight,
       applyManualHeight,
       beginExpanded,
       collapseComposer,
+      expandToFull,
       measureEditorHeight,
       measureMaxEditorHeight,
     ],
   );
 
-  // 撑满样式类移除后，在同一帧内清掉显式高度：此时内容高度与之一致，
-  // 不会出现“布局塌陷 → 再撑开”的闪烁
+  // 撑满样式类移除后，在同一次提交里摘掉收起标记并清掉显式高度：
+  // 此时内容高度与之一致，不会出现“布局塌陷 → 再撑开”的闪烁
   useLayoutEffect(() => {
     if (composerExpanded || !pendingStyleResetRef.current) return;
     pendingStyleResetRef.current = false;
+    inputAreaRef.current?.removeAttribute("data-composer-collapsing");
     resetExpandedStyles();
   }, [composerExpanded, resetExpandedStyles]);
 
@@ -592,17 +647,19 @@ export const useComposerResize = ({
       const metrics = metricsRef.current;
       if (!content || !metrics) return;
       const fullPanelHeight = content.getBoundingClientRect().height;
-      if (fullPanelHeight <= metrics.reservedPanelHeight + 32) {
+      if (fullPanelHeight <= metrics.inlinePanelHeight + 32) {
         collapseComposer();
         return;
       }
       const wasFull = panelHeightRef.current >= metrics.fullPanelHeight - 1;
       metrics.fullPanelHeight = fullPanelHeight;
-      applyPanelHeight(
-        wasFull
-          ? fullPanelHeight
-          : Math.min(panelHeightRef.current, fullPanelHeight),
-      );
+      if (metrics.overlayFull) {
+        metrics.fullAnchorHeight = fullPanelHeight;
+      }
+      const next = wasFull
+        ? fullPanelHeight
+        : Math.min(panelHeightRef.current, fullPanelHeight);
+      applyPanelHeight(next, anchorForHeight(metrics, next));
     };
     window.addEventListener("resize", handleWindowResize);
     return () => window.removeEventListener("resize", handleWindowResize);

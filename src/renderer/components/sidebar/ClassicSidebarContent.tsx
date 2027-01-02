@@ -426,6 +426,12 @@ export function ClassicSidebarContent({
     onSwitchContent("settings");
   }, [onSelectMainView, onSwitchContent]);
 
+  /** 页脚「设置」入口：切到设置侧栏并默认展示「通用设置」页。 */
+  const handleOpenSettings = useCallback((): void => {
+    onSelectMainView("general-settings");
+    onSwitchContent("settings");
+  }, [onSelectMainView, onSwitchContent]);
+
   // 订阅快捷键事件：Ctrl/Cmd+F 切换搜索面板，Ctrl/Cmd+B 切换备忘录页面。
   // 快捷键引擎通过 shortcutEvents 总线触发，页面切换状态由父级持有。
   useEffect(() => {
@@ -809,7 +815,7 @@ export function ClassicSidebarContent({
         <div className="sidebar-footer-row">
           <button
             className="nav-item"
-            onClick={() => onSwitchContent("settings")}
+            onClick={handleOpenSettings}
             type="button"
           >
             <Settings size={18} strokeWidth={1.8} />

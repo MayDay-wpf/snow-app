@@ -1,10 +1,11 @@
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import type { WorkspaceDirectoryRecord } from "../../../preload";
 import { ChatContent } from "../mainContent/ChatContent";
 import { ChatSessionScope } from "../mainContent/chatMessages/components/ChatSessionScope";
 import { useChatConversationContext } from "../mainContent/chatMessages";
 import type { UseChatConversationResult } from "../mainContent/chatMessages/utils/conversationTypes";
+import { CheckpointTimelineButton } from "../TopBar/CheckpointTimelineButton";
 import { TodoPanelButton } from "../TopBar/TodoPanelButton";
 import { loadTabTreeConversation } from "./useConversationTabTree";
 
@@ -41,6 +42,7 @@ const ConversationPanelBody = ({
     activeConversationId,
     conversationDirectoryId,
     isStreaming,
+    subAgentSessionEvents,
   } = useChatConversationContext();
 
   // 标题优先取刚落库的会话记录（AI 摘要生成后即时刷新），否则用内存中的摘要。
@@ -49,6 +51,34 @@ const ConversationPanelBody = ({
     (upsertedRecord && upsertedRecord.conversationId === conversationId
       ? upsertedRecord.summary || upsertedRecord.title
       : "") || summary;
+  const [conversationType, setConversationType] = useState("");
+  useEffect(() => {
+    setConversationType("");
+    if (!activeConversationId) {
+      return;
+    }
+    let cancelled = false;
+    void window.snow
+      .getChatConversation(activeConversationId)
+      .then((record) => {
+        if (!cancelled && record) {
+          setConversationType(record.conversationType);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [activeConversationId, conversationDirectoryId]);
+
+  const resolvedConversationType =
+    upsertedRecord && upsertedRecord.conversationId === activeConversationId
+      ? upsertedRecord.conversationType
+      : conversationType;
+  const isSubAgentConversation =
+    resolvedConversationType === "sub_agent" ||
+    Boolean(activeConversationId && subAgentSessionEvents[activeConversationId]);
+  const viewportKey = `panel:${tabId}`;
 
   useEffect(() => {
     if (displayTitle && onTitleChange) {
@@ -58,9 +88,14 @@ const ConversationPanelBody = ({
 
   return (
     <div className="right-panel-conversation">
-      {/* 面板内的会话待办条：顶栏的 TODO 入口在面板里不可见，这里补齐，
-          列表内联展开以适配窄面板宽度。 */}
+      {/* 面板内的会话操作条：顶栏的时间轴与 TODO 入口在面板里不可见，这里补齐。
+          时间轴绑定本面板独立的视口键，定位与回滚都作用在面板内会话上。 */}
       <div className="right-panel-conversation-todo">
+        <CheckpointTimelineButton
+          allowRollback={!isSubAgentConversation}
+          viewportKey={viewportKey}
+          variant="inline"
+        />
         <TodoPanelButton
           messages={messages}
           conversationId={activeConversationId}
@@ -69,7 +104,11 @@ const ConversationPanelBody = ({
           variant="inline"
         />
       </div>
-      <ChatContent activeDirectory={activeDirectory} surface="panel" />
+      <ChatContent
+        activeDirectory={activeDirectory}
+        surface="panel"
+        viewportKey={viewportKey}
+      />
     </div>
   );
 };

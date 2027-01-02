@@ -31,6 +31,7 @@ import {
 
 import { useI18n } from "../i18n";
 import { useShortcutLabel } from "../hooks/useShortcutLabel";
+import type { PanelHoverHandlers } from "../hooks/usePanelHoverPreview";
 import { useTabReorderDrag } from "./common/useTabReorderDrag";
 import { setWebTagDragData } from "./rightPanel/browserDrag";
 import { GitPanelContent } from "./rightPanel/GitPanelContent";
@@ -435,6 +436,7 @@ export type RightPanelRef = {
 
 type RightPanelProps = RightPanelContentProps & {
   isCollapsed: boolean;
+  hoverPreview?: PanelHoverHandlers;
   isFullscreen: boolean;
   /** 切换主内容视图（绘图工作台错误卡片跳转设置用）。 */
   onSelectMainView?: (view: MainContentView) => void;
@@ -455,6 +457,7 @@ export const RightPanel = forwardRef<RightPanelRef, RightPanelProps>(
   (
     {
       isCollapsed,
+      hoverPreview,
       isFullscreen,
       activeDirectory,
       onSelectMainView,
@@ -2382,9 +2385,12 @@ export const RightPanel = forwardRef<RightPanelRef, RightPanelProps>(
           defaultValue: "Right panel fullscreen",
         });
 
+    const isPanelHidden =
+      isCollapsed && !hoverPreview && !isFullscreen && !isDetachedWindow;
     const panelClasses = [
       "right-panel",
-      isCollapsed ? "collapsed" : "",
+      isPanelHidden ? "collapsed" : "",
+      hoverPreview ? "panel-hover-preview" : "",
       isFullscreen ? "fullscreen" : "",
       isDetachedWindow ? "right-panel-detached" : "",
     ]
@@ -2400,7 +2406,7 @@ export const RightPanel = forwardRef<RightPanelRef, RightPanelProps>(
         return (
           <GitPanelContent
             activeDirectory={activeDirectory}
-            isActive={isTabActive && (!isCollapsed || isDetachedWindow)}
+            isActive={isTabActive && !isPanelHidden}
             onOpenInTab={handleOpenDiffTab}
             onOpenFile={handleOpenFileFromGit}
             onOpenTerminal={(cwd) => openTerminalForUser(cwd)}
@@ -2450,7 +2456,7 @@ export const RightPanel = forwardRef<RightPanelRef, RightPanelProps>(
               instanceId={(tab.data as BrowserTabData).instanceId}
               initialUrl={(tab.data as BrowserTabData).url}
               isActive={isTabActive}
-              isPanelCollapsed={isCollapsed && !isDetachedWindow}
+              isPanelCollapsed={isPanelHidden}
               projectId={activeDirectory?.directoryId}
               displayDeviceId={(tab.data as BrowserTabData).displayDeviceId}
               onDisplayDeviceChange={(id) =>
@@ -2486,7 +2492,7 @@ export const RightPanel = forwardRef<RightPanelRef, RightPanelProps>(
             />
           ) : tab.type === "drawing" ? (
             <DrawingPanelContent
-              isActive={isTabActive && (!isCollapsed || isDetachedWindow)}
+              isActive={isTabActive && !isPanelHidden}
               onOpenImageGenSettings={
                 onSelectMainView
                   ? () => onSelectMainView("imagegen-settings")
@@ -2498,7 +2504,7 @@ export const RightPanel = forwardRef<RightPanelRef, RightPanelProps>(
               <ImageViewerPanelContent
                 tabId={tab.id}
                 data={tab.data as ImageViewerTabData}
-                isActive={isTabActive && (!isCollapsed || isDetachedWindow)}
+                isActive={isTabActive && !isPanelHidden}
                 isFullscreen={isFullscreen}
                 onToggleFullscreen={onToggleRightPanelFullscreen}
                 onClose={() => handleCloseTab(tab.id)}
@@ -3088,6 +3094,8 @@ export const RightPanel = forwardRef<RightPanelRef, RightPanelProps>(
       <aside
         ref={panelRef}
         className={panelClasses}
+        inert={isPanelHidden}
+        {...hoverPreview}
         data-snow-anchor="rightPanel"
       >
         <div

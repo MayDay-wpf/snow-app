@@ -956,8 +956,9 @@ export const en = {
     "Toggle sub-agents and workflow nodes ({{count}} sub-agents)",
   "sidebar.workflowNode": "Workflow node",
   "sidebar.workflowMode": "Workflow mode",
-  "chat.greetingWithProject": "What would you like to work on in {{name}}?",
-  "chat.greetingNoProject": "Select a workspace project to get started.",
+  "chat.greetingWithProject":
+    "{{prefix}} — what would you like to work on in {{name}}?",
+  "chat.greetingGeneral": "{{prefix}} — what can I help you with?",
   "chat.quote.addToInput": "Add to input",
   "chat.scrollToBottom": "Scroll to bottom",
   "chat.float.untitled": "New chat",

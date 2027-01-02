@@ -16,6 +16,7 @@ import { rightPanelEvents } from "./rightPanel/rightPanelEvents";
 import { shortcutEvents } from "./shortcutEvents";
 import { APP_CONTROL_OPEN_SETTINGS_EVENT } from "../hooks/useAppControl";
 import type { MainContentView } from "./mainContent/types";
+import type { PanelHoverHandlers } from "../hooks/usePanelHoverPreview";
 import type { WorkspaceDirectoryRecord } from "../../preload";
 import type {
   SidebarContentKey,
@@ -34,6 +35,7 @@ type SidebarProps = {
   activeMainView: SidebarContentProps["activeMainView"];
   activeDirectory?: SidebarContentProps["activeDirectory"];
   isCollapsed: boolean;
+  hoverPreview?: PanelHoverHandlers;
   onActiveDirectoryChange?: SidebarContentProps["onActiveDirectoryChange"];
   onSelectMainView: SidebarContentProps["onSelectMainView"];
   /** 打开 SSH 连接向导；onCanceled 在向导取消/失败时回调，onCompleted 在添加成功后回调。 */
@@ -56,6 +58,7 @@ export const Sidebar = ({
   activeMainView,
   activeDirectory,
   isCollapsed,
+  hoverPreview,
   onActiveDirectoryChange,
   onSelectMainView,
   onOpenSshWizard,
@@ -207,9 +210,10 @@ export const Sidebar = ({
     // 独立浏览器窗口点击「浏览器设置」时，请求经主进程转发到主窗口，
     // 与本地事件走同一打开设置逻辑。
     const unsubscribe = window.snow.onOpenSettingsRequest(openSettings);
-    // 快捷键打开设置：切到设置内容页。
+    // 快捷键打开设置：切到设置内容页并默认进入「通用设置」。
     const unsubOpenSettings = shortcutEvents.on("open-settings", () => {
       setActiveContent("settings");
+      onSelectMainView("general-settings");
     });
     return () => {
       window.removeEventListener(APP_CONTROL_OPEN_SETTINGS_EVENT, handler);
@@ -232,9 +236,19 @@ export const Sidebar = ({
     onOpenFile,
   };
 
+  const isPanelHidden = isCollapsed && !hoverPreview;
+  const sidebarClasses = [
+    "sidebar",
+    isPanelHidden ? "collapsed" : "",
+    hoverPreview ? "panel-hover-preview" : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
   return (
     <aside
-      className={`sidebar ${isCollapsed ? "collapsed" : ""}`}
+      className={sidebarClasses}
+      inert={isPanelHidden}
+      {...hoverPreview}
       data-snow-anchor="sidebar"
     >
       <div

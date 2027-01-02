@@ -515,23 +515,7 @@ body.is-ws-running-resizing * {
   width: 7px;
   height: 7px;
   border-radius: var(--radius-pill);
-  background: var(--text-muted);
-}
-
-.ws-running-dot.is-attention {
-  background: var(--accent-amber-text);
-}
-
-.ws-running-dot.is-streaming {
-  background: var(--accent-blue);
-}
-
-.ws-running-dot.is-completed {
   background: var(--accent-green);
-}
-
-.ws-running-dot.is-idle {
-  background: var(--text-muted);
 }
 
 .ws-running-title {

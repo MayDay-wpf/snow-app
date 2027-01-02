@@ -82,6 +82,8 @@ const readTimelineOrder = (): TimelineOrder => {
 
 /** 列表预览保留的最大字符数（与回滚目标选择器一致）。 */
 const PREVIEW_MAX_LENGTH = 120;
+/** 下拉面板的最大宽度（与 .top-bar-timeline-dropdown 的 width/max-width 一致）。 */
+const DROPDOWN_MAX_WIDTH = 480;
 /** 展开的文件清单最多展示的条数，超出部分折叠为计数。 */
 const EXPANDED_FILE_LIMIT = 50;
 /** 跨页加载历史消息的预算（与回滚目标选择器一致）。 */
@@ -649,12 +651,22 @@ HistoryRow.displayName = "HistoryRow";
 type CheckpointTimelineButtonProps = {
   /** 子代理会话只读，不提供回滚入口。 */
   allowRollback?: boolean;
+  /** 联动的聊天视口键：主聊天区用 MAIN_CHAT_VIEWPORT，会话面板传各自注册的键。 */
+  viewportKey?: string;
+  /**
+   * popover：顶栏入口（订阅全局快捷键，缺省）；
+   * inline：会话面板内嵌入口（不订阅全局快捷键，避免多面板同时响应）。
+   */
+  variant?: "popover" | "inline";
 };
 
 export const CheckpointTimelineButton = ({
   allowRollback = true,
+  viewportKey = MAIN_CHAT_VIEWPORT,
+  variant = "popover",
 }: CheckpointTimelineButtonProps): React.JSX.Element | null => {
   const { t } = useI18n();
+  const isInline = variant === "inline";
   const shortcutLabel = useShortcutLabel("openUserMessageRail");
   const {
     messages,
@@ -668,7 +680,7 @@ export const CheckpointTimelineButton = ({
     isStreaming,
     isAborting,
   } = useChatConversationContext();
-  const viewport = useChatViewport(MAIN_CHAT_VIEWPORT);
+  const viewport = useChatViewport(viewportKey);
   const viewportRef = useRef(viewport);
   viewportRef.current = viewport;
 
@@ -716,7 +728,9 @@ export const CheckpointTimelineButton = ({
   /** 下拉面板的视口坐标：portal 到 body 后按触发按钮的矩形定位。 */
   const [panelAnchor, setPanelAnchor] = useState<{
     top: number;
-    right: number;
+    left?: number;
+    right?: number;
+    transformOrigin: string;
   } | null>(null);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -921,9 +935,24 @@ export const CheckpointTimelineButton = ({
         return;
       }
       const rect = anchor.getBoundingClientRect();
+      const top = rect.bottom + 6;
+      // 优先左对齐按钮向右展开；右侧剩余宽度放不下时再右对齐按钮向左展开。
+      const dropdownWidth = Math.min(
+        DROPDOWN_MAX_WIDTH,
+        window.innerWidth - 32,
+      );
+      if (rect.left + dropdownWidth <= window.innerWidth - 12) {
+        setPanelAnchor({
+          top,
+          left: Math.max(12, rect.left),
+          transformOrigin: "top left",
+        });
+        return;
+      }
       setPanelAnchor({
-        top: rect.bottom + 6,
+        top,
         right: Math.max(12, window.innerWidth - rect.right),
+        transformOrigin: "top right",
       });
     };
     syncAnchor();
@@ -1465,8 +1494,11 @@ export const CheckpointTimelineButton = ({
     };
   }, [isOpen, isPinned]);
 
-  // 快捷键打开/关闭：打开后焦点落到搜索框。
+  // 快捷键打开/关闭：打开后焦点落到搜索框。内嵌实例不订阅，快捷键统一由顶栏入口处理。
   useEffect(() => {
+    if (isInline) {
+      return undefined;
+    }
     return shortcutEvents.on("toggle-user-message-rail", () => {
       setIsOpen((prev) => {
         if (prev) {
@@ -1477,7 +1509,7 @@ export const CheckpointTimelineButton = ({
         return true;
       });
     });
-  }, []);
+  }, [isInline]);
 
   // 面板挂载（portal 定位就绪）后再把焦点交给搜索框。
   useEffect(() => {
@@ -1698,14 +1730,19 @@ export const CheckpointTimelineButton = ({
       : null;
 
   return (
-    <div className="top-bar-timeline-menu" ref={containerRef}>
+    <div
+      className={`top-bar-timeline-menu${isInline ? " is-inline" : ""}`}
+      ref={containerRef}
+    >
       <button
         ref={triggerRef}
         className={`icon-btn ghost top-bar-timeline-btn${isOpen ? " active" : ""}`}
         type="button"
         aria-label={triggerTitle}
         title={
-          shortcutLabel ? `${triggerTitle} (${shortcutLabel})` : triggerTitle
+          !isInline && shortcutLabel
+            ? `${triggerTitle} (${shortcutLabel})`
+            : triggerTitle
         }
         aria-haspopup="dialog"
         aria-expanded={isOpen}
@@ -1732,7 +1769,12 @@ export const CheckpointTimelineButton = ({
             <div
               ref={dropdownRef}
               className={`top-bar-timeline-dropdown${isClosing ? " is-closing" : ""}`}
-              style={{ top: panelAnchor.top, right: panelAnchor.right }}
+              style={{
+                top: panelAnchor.top,
+                left: panelAnchor.left,
+                right: panelAnchor.right,
+                transformOrigin: panelAnchor.transformOrigin,
+              }}
               role="dialog"
               aria-label={triggerTitle}
             >

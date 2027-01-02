@@ -102,19 +102,6 @@ const priorityOf = (notification: CrossProjectNotification): number => {
   return 3;
 };
 
-const statusClassOf = (notification: CrossProjectNotification): string => {
-  if (notification.isAttentionRequired) {
-    return "is-attention";
-  }
-  if (notification.isStreaming) {
-    return "is-streaming";
-  }
-  if (notification.isCompleted) {
-    return "is-completed";
-  }
-  return "is-idle";
-};
-
 /** 行渲染 key：新会话迁移为真实 id 后继续沿用 pending 槽位 key，条目原地
  *  更新内容而不是重挂（重挂会重置标题流光，看起来像刷了一次）。 */
 const stableRowKeyOf = (
@@ -499,10 +486,9 @@ export function GlobalRunningSection({
                     />
                   </span>
                 ) : null}
-                <span
-                  aria-hidden="true"
-                  className={`ws-running-dot ${statusClassOf(notification)}`}
-                />
+                {notification.isCompleted && !notification.isStreaming ? (
+                  <span aria-hidden="true" className="ws-running-dot" />
+                ) : null}
                 {/* 运行中标题走流光：复用经典会话行的合成器实现（纯 transform，
                     切换会话时不会像 background-position 那样停转） */}
                 <span

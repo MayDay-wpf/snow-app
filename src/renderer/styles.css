@@ -165,6 +165,7 @@ input {
 }
 
 .app-layout {
+  position: relative;
   display: flex;
   flex: 1;
   gap: 0;
@@ -173,6 +174,56 @@ input {
   padding: 0 10px 10px;
   overflow: hidden;
   background: var(--app-bg);
+}
+
+:root .app-shell.sidebar-collapsed .app-layout > aside.sidebar.panel-hover-preview,
+:root .app-shell.right-panel-collapsed .app-layout > aside.right-panel.panel-hover-preview {
+  position: absolute !important;
+  inset: 10px;
+  z-index: 45;
+  /* 由 inset 和 max-width 定宽，回收时 auto 到 0 不插值，避免挤开主区。 */
+  width: auto;
+  min-width: 0;
+  border: 1px solid var(--border-color) !important;
+  border-radius: var(--radius-xl) !important;
+  background: var(--surface-island-strong) !important;
+  box-shadow: var(--shadow-md) !important;
+  translate: 0;
+  transition:
+    translate 200ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    opacity 140ms ease-out;
+
+  &[data-preview-phase="entering"],
+  &[data-preview-phase="leaving"] {
+    translate: var(--preview-offset);
+    opacity: 0;
+  }
+
+  &[data-preview-phase="leaving"] {
+    transition:
+      translate 160ms cubic-bezier(0.4, 0, 0.8, 0.4),
+      opacity 160ms ease-in;
+  }
+
+  &[data-preview-phase="entering"] {
+    transition: none;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    transition: none !important;
+  }
+}
+
+.app-layout > .sidebar.panel-hover-preview {
+  --preview-offset: calc(-100% - 10px);
+  max-width: var(--sidebar-width);
+  margin-right: auto;
+}
+
+.app-layout > .right-panel.panel-hover-preview {
+  --preview-offset: calc(100% + 10px);
+  max-width: var(--right-panel-width);
+  margin-left: auto;
 }
 
 body.is-panel-resizing,
@@ -1858,7 +1909,9 @@ body.is-panel-resizing * {
     color 0.12s;
 }
 
-.icon-btn:hover {
+.icon-btn:hover,
+.app-shell.sidebar-collapsed .sidebar-toggle-btn[aria-expanded="true"],
+.app-shell.right-panel-collapsed .right-panel-toggle-btn[aria-expanded="true"] {
   background: var(--bg-hover);
   color: var(--text-primary);
 }
@@ -12082,13 +12135,13 @@ body.is-panel-resizing * {
   }
 }
 
-/* Empty state keeps the composer at the bottom and centers the greeting above it. */
+/* Empty state: compact panels keep composer at bottom; main window lifts it. */
 .chat-content.is-empty {
   justify-content: flex-start;
   padding: 0;
 }
 
-.chat-content.is-empty .chat-area {
+.chat-content.is-empty:not(.is-empty-lifted) .chat-area {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
@@ -12096,22 +12149,204 @@ body.is-panel-resizing * {
   padding-bottom: 24px;
 }
 
-.chat-content.is-empty .chat-empty-greeting {
+.chat-content.is-empty:not(.is-empty-lifted) .chat-empty-greeting {
   margin-top: 0;
 }
 
-.chat-content.is-empty .chat-input-region {
+.chat-content.is-empty-lifted {
+  justify-content: flex-start;
+  padding: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+  --empty-star-strong: color-mix(in srgb, var(--text-primary) 22%, transparent);
+  --empty-star-soft: color-mix(in srgb, var(--text-primary) 12%, transparent);
+  --empty-sky-glow: radial-gradient(
+    ellipse 50% 30% at 50% 34%,
+    color-mix(in srgb, var(--text-primary) 5%, transparent),
+    transparent 75%
+  );
+  background-image:
+    var(--empty-sky-glow),
+    radial-gradient(circle 1.3px at 8% 14%, var(--empty-star-strong), transparent 100%),
+    radial-gradient(circle 1px at 19% 9%, var(--empty-star-soft), transparent 100%),
+    radial-gradient(circle 1.2px at 31% 18%, var(--empty-star-soft), transparent 100%),
+    radial-gradient(circle 1px at 46% 7%, var(--empty-star-soft), transparent 100%),
+    radial-gradient(circle 1.4px at 62% 14%, var(--empty-star-strong), transparent 100%),
+    radial-gradient(circle 1px at 76% 8%, var(--empty-star-soft), transparent 100%),
+    radial-gradient(circle 1.3px at 91% 20%, var(--empty-star-strong), transparent 100%),
+    radial-gradient(circle 1px at 13% 38%, var(--empty-star-soft), transparent 100%),
+    radial-gradient(circle 1.2px at 26% 30%, var(--empty-star-soft), transparent 100%),
+    radial-gradient(circle 1.1px at 74% 27%, var(--empty-star-soft), transparent 100%),
+    radial-gradient(circle 1.3px at 87% 39%, var(--empty-star-strong), transparent 100%),
+    radial-gradient(circle 1px at 95% 57%, var(--empty-star-soft), transparent 100%),
+    radial-gradient(circle 1.2px at 5% 61%, var(--empty-star-soft), transparent 100%),
+    radial-gradient(circle 1px at 18% 76%, var(--empty-star-soft), transparent 100%),
+    radial-gradient(circle 1.2px at 84% 78%, var(--empty-star-soft), transparent 100%),
+    radial-gradient(circle 1px at 69% 89%, var(--empty-star-soft), transparent 100%),
+    radial-gradient(circle 1.2px at 32% 88%, var(--empty-star-soft), transparent 100%),
+    radial-gradient(circle 1px at 53% 93%, var(--empty-star-soft), transparent 100%);
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+}
+
+/* Snow 主题空屏天色：双层宽扁光晕在四边之外就已归零，无痕融入底色；其他主题保持中性星空。 */
+:root[data-theme-preset="snow"] .chat-content.is-empty-lifted {
+  --empty-sky-glow-c1: color-mix(
+    in srgb,
+    var(--empty-sky-tint, #94add8) 70%,
+    var(--text-primary)
+  );
+  --empty-sky-glow-c2: color-mix(
+    in srgb,
+    var(--empty-sky-tint-2, #62789f) 72%,
+    var(--text-primary)
+  );
+  --empty-star-strong: color-mix(
+    in srgb,
+    color-mix(in srgb, var(--empty-sky-star-tint, #e6efff) 55%, var(--text-primary))
+      var(--empty-star-strong-pct, 22%),
+    transparent
+  );
+  --empty-star-soft: color-mix(
+    in srgb,
+    color-mix(in srgb, var(--empty-sky-star-tint, #e6efff) 55%, var(--text-primary))
+      var(--empty-star-soft-pct, 12%),
+    transparent
+  );
+  --empty-sky-glow: radial-gradient(
+      ellipse 49% 37% at 50% 41%,
+      color-mix(in srgb, var(--empty-sky-glow-c1) var(--empty-sky-glow-pct, 4.6%), transparent) 0%,
+      color-mix(in srgb, var(--empty-sky-glow-c1) calc(var(--empty-sky-glow-pct, 4.6%) * 0.86), transparent) 26%,
+      color-mix(in srgb, var(--empty-sky-glow-c1) calc(var(--empty-sky-glow-pct, 4.6%) * 0.58), transparent) 52%,
+      color-mix(in srgb, var(--empty-sky-glow-c1) calc(var(--empty-sky-glow-pct, 4.6%) * 0.26), transparent) 76%,
+      transparent 96%
+    ),
+    radial-gradient(
+      ellipse 48% 25% at 50% 72%,
+      color-mix(in srgb, var(--empty-sky-glow-c2) var(--empty-sky-glow-2-pct, 2%), transparent) 0%,
+      color-mix(in srgb, var(--empty-sky-glow-c2) calc(var(--empty-sky-glow-2-pct, 2%) * 0.78), transparent) 32%,
+      color-mix(in srgb, var(--empty-sky-glow-c2) calc(var(--empty-sky-glow-2-pct, 2%) * 0.42), transparent) 62%,
+      transparent 94%
+    );
+}
+
+.chat-content.is-empty-lifted .chat-empty-lift-spacer {
+  width: 100%;
+  flex-shrink: 1;
+}
+
+.chat-content.is-empty-lifted .chat-empty-lift-spacer-top {
+  flex-grow: 1.15;
+  flex-basis: 40px;
+  min-height: 40px;
+}
+
+.chat-content.is-empty-lifted .chat-empty-lift-spacer-bottom {
+  flex-grow: 1;
+  flex-basis: 32px;
+  min-height: 44px;
+}
+
+.chat-content.is-empty-lifted .chat-area {
+  flex: 0 0 auto;
+  width: 100%;
+  overflow: visible;
+  padding: 0 24px 12px;
+  scrollbar-gutter: auto;
+}
+
+.chat-content.is-empty-lifted .chat-empty-greeting {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+}
+
+.chat-content.is-empty-lifted .chat-empty-greeting-logo {
+  height: 34px;
+}
+
+.chat-content.is-empty-lifted .chat-input-region {
+  flex: 0 0 auto;
+  width: 100%;
   margin-top: 0;
 }
 
-@media (max-height: 800px) {
-  .chat-content.is-empty {
-    overflow: hidden;
+/* 空屏布局：大屏输入撑满时隐藏输入区以外的占位内容，面板盖满整块内容区，
+   下方最近会话不再被挤出可视范围；收起动画（data-composer-collapsing）期间恢复。 */
+.chat-content.is-empty-lifted:has(
+    .input-area.is-composer-expanded:not([data-composer-collapsing="true"])
+  )
+  > :not(.chat-input-region) {
+  display: none;
+}
+
+.chat-content .chat-empty-below-slot {
+  flex: 0 0 auto;
+  width: 100%;
+  min-height: 0;
+  padding: 28px 12px 0;
+}
+
+.chat-empty-below-content {
+  display: contents;
+}
+
+.chat-empty-below-slot > .chat-empty-below-content {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 26px;
+  width: 100%;
+  max-width: 1120px;
+  margin: 0 auto;
+}
+
+.chat-content .chat-empty-below-slot .chat-empty-recent-section {
+  max-width: 560px;
+  margin-top: 0;
+}
+
+.chat-content .chat-empty-below-slot .chat-empty-worktrees-section {
+  max-width: 760px;
+  margin-top: 0;
+  gap: 12px;
+}
+
+.chat-content .chat-empty-below-slot .chat-empty-quick-actions {
+  max-width: 720px;
+  margin-top: 0;
+}
+
+/* 下方只有快捷卡片时水平居中，与其他区块并存时保持左对齐 */
+.chat-content .chat-empty-below-slot .chat-empty-quick-actions:first-child {
+  align-self: center;
+}
+
+.chat-content .chat-empty-below-slot .chat-empty-quick-error {
+  margin: 0;
+}
+
+:root[data-density="compact"] .chat-content .chat-empty-below-slot {
+  padding-right: 8px;
+  padding-left: 8px;
+}
+
+:root[data-layout-style="layered"]
+  .app-shell:not(.right-panel-fullscreen)
+  .chat-content
+  .chat-empty-below-slot {
+  padding-right: 6px;
+}
+
+  @media (max-width: 720px) {
+  .chat-content.is-empty-lifted .chat-area {
+    padding: 0 12px 10px;
   }
 
-  .chat-content.is-empty .chat-area {
-    justify-content: flex-start;
-    padding-bottom: 0;
+  .chat-content .chat-empty-below-slot {
+    padding: 22px 10px 0;
   }
 }
 
@@ -12276,9 +12511,6 @@ body.is-panel-resizing * {
   padding: 0 20px;
   text-align: center;
   user-select: none;
-  /* 容器查询锚点：quick-actions 依据此宽度决定自动隐藏 */
-  container-type: inline-size;
-  container-name: chat-greeting;
 }
 
 .chat-empty-greeting-brand {
@@ -12679,11 +12911,13 @@ body.is-panel-resizing * {
 }
 
 .chat-empty-greeting-title {
-  max-width: 420px;
-  margin: 32px 0 0;
-  color: var(--text-secondary);
-  font-size: 14px;
-  line-height: 1.6;
+  max-width: 920px;
+  margin: 20px 0 0;
+  color: var(--text-primary);
+  font-size: clamp(22px, 2.3vw, 28px);
+  font-weight: 700;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
   /* Long unbroken names (e.g. SSH remote workspace paths like
      user@host:/very/long/path) must wrap instead of overflowing. */
   overflow-wrap: anywhere;
@@ -12697,8 +12931,8 @@ body.is-panel-resizing * {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  margin: 8px 0 0;
-  color: var(--text-muted);
+  margin: 12px 0 0;
+  color: var(--text-tertiary);
   font-size: 12px;
   line-height: 1.5;
 }
@@ -12709,116 +12943,41 @@ body.is-panel-resizing * {
 
 .chat-empty-help-hint-action,
 .chat-empty-help-hint-dismiss {
-  padding: 0 2px;
-  border: 0;
-  border-radius: 4px;
-  background: none;
+  padding: 1px 6px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: transparent;
   color: var(--text-secondary);
   font: inherit;
-  text-decoration: underline;
-  text-underline-offset: 3px;
   cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    color 0.15s ease;
 }
 
 .chat-empty-help-hint-action:hover,
 .chat-empty-help-hint-dismiss:hover {
+  border-color: var(--border-color);
   color: var(--text-primary);
 }
 
 .chat-empty-help-hint-action:focus-visible,
 .chat-empty-help-hint-dismiss:focus-visible {
   outline: none;
-  box-shadow: 0 0 0 3px var(--focus-ring);
+  border-color: var(--accent-color);
 }
 
 /* Quick action cards in empty chat state */
 .chat-empty-quick-actions {
-  --quick-gap: 12px;
-  position: relative;
-  display: flex;
-  align-items: stretch;
-  justify-content: center;
-  gap: var(--quick-gap);
-  /* 占满问候列内容宽：shrink-to-fit 会在跨断点收卡时随剩余卡片塌缩并整体
-     重新居中，盒内百分比基准漂移导致隐藏卡钉位错位形变；盒宽恒等于容器
-     查询宽度后基准稳定，隐藏卡得以按断点处固定尺寸逐像素钉回原槽位 */
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+  gap: 10px;
   width: 100%;
-  margin-top: 96px;
-  /* 极窄时整体淡出；visibility 离散过渡保证淡出结束才不可见、淡入立即开始 */
-  transition:
-    opacity 0.28s ease,
-    transform 0.28s ease,
-    visibility 0.28s ease;
-}
-
-/* 宽度决定可见卡片数：单卡低于约 176px 舒适下限时从尾部逐张收起。
-   断点处满员行恰好铺满盒宽，行尾槽位即盒的 inline-end 边缘，故隐藏卡
-   absolute 钉在行尾、以断点处的固定卡宽（由断点宽度反推）淡出淡入——
-   不参与 flex 行高，尺寸不随容器继续缩放而形变；恢复时固定尺寸与回流
-   槽位逐像素重合，仅做淡入 */
-@container chat-greeting (max-width: 551px) {
-  .chat-empty-quick-actions .chat-empty-quick-card {
-    width: calc((100% - var(--quick-gap)) / 2);
-  }
-
-  .chat-empty-quick-card:nth-child(3) {
-    position: absolute;
-    top: 0;
-    inset-inline-end: 0;
-    width: calc((551px - var(--quick-gap) * 2) / 3);
-    opacity: 0;
-    visibility: hidden;
-    transform: translateY(6px);
-  }
-}
-
-@container chat-greeting (max-width: 363px) {
-  .chat-empty-quick-actions .chat-empty-quick-card {
-    width: 100%;
-  }
-
-  .chat-empty-quick-card:nth-child(2) {
-    position: absolute;
-    top: 0;
-    inset-inline-end: 0;
-    width: calc((363px - var(--quick-gap)) / 2);
-    opacity: 0;
-    visibility: hidden;
-    transform: translateY(6px);
-  }
-
-  /* 已完全隐藏，直接脱离渲染层 */
-  .chat-empty-quick-card:nth-child(3) {
-    display: none;
-  }
-}
-
-@container chat-greeting (max-width: 219px) {
-  .chat-empty-quick-card:nth-child(1) {
-    position: absolute;
-    top: 0;
-    inset-inline: 0;
-    margin-inline: auto;
-    width: 219px;
-    opacity: 0;
-    visibility: hidden;
-    transform: translateY(6px);
-  }
-
-  .chat-empty-quick-card:nth-child(2),
-  .chat-empty-quick-card:nth-child(3) {
-    display: none;
-  }
-
-  .chat-empty-quick-actions {
-    opacity: 0;
-    visibility: hidden;
-    transform: translateY(6px);
-  }
+  max-width: 680px;
+  margin-top: 24px;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .chat-empty-quick-actions,
   .chat-empty-quick-card {
     transition: none;
   }
@@ -12826,12 +12985,12 @@ body.is-panel-resizing * {
 
 .chat-empty-quick-card {
   position: relative;
-  display: block;
-  width: calc((100% - var(--quick-gap) * 2) / 3);
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
   min-width: 0;
-  max-width: 220px;
   overflow: hidden;
-  padding: 16px 18px;
+  padding: 12px 14px;
   border: 1px solid var(--border-color);
   border-radius: var(--radius-lg);
   background: var(--surface-island-muted);
@@ -12839,12 +12998,8 @@ body.is-panel-resizing * {
   text-align: left;
   cursor: pointer;
   transition:
-    border-color 0.18s ease,
-    background 0.18s ease,
-    opacity 0.28s ease,
-    transform 0.28s ease,
-    width 0.28s ease,
-    visibility 0.28s ease;
+    border-color 0.16s ease,
+    background 0.16s ease;
 }
 
 .chat-empty-quick-card:hover:not(:disabled) {
@@ -12853,30 +13008,25 @@ body.is-panel-resizing * {
 }
 
 .chat-empty-quick-card:focus-visible {
-  outline: 2px solid var(--text-tertiary);
-  outline-offset: 2px;
+  outline: none;
+  border-color: var(--accent-color);
 }
 
 .chat-empty-quick-card:disabled {
   cursor: progress;
-  opacity: 0.7;
+  opacity: 0.65;
 }
 
 .chat-empty-quick-card-icon {
-  position: absolute;
-  top: 14px;
-  left: 14px;
+  flex-shrink: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: var(--accent-green-text);
-}
-.chat-empty-quick-card.is-api .chat-empty-quick-card-icon {
-  color: var(--accent-amber-text);
-}
-
-.chat-empty-quick-card.is-theme .chat-empty-quick-card-icon {
-  color: var(--text-tertiary);
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-md);
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
 }
 
 .chat-empty-quick-card-icon svg {
@@ -12886,9 +13036,8 @@ body.is-panel-resizing * {
 .chat-empty-quick-card-text {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
   min-width: 0;
-  padding-left: 24px;
 }
 
 .chat-empty-quick-card-title {
@@ -12913,11 +13062,6 @@ body.is-panel-resizing * {
 }
 
 /* Empty chat worktrees section */
-.chat-empty-greeting:has(.chat-empty-worktrees-section)
-  .chat-empty-quick-actions {
-  margin-top: 24px;
-}
-
 .chat-empty-worktrees-section {
   width: 100%;
   max-width: 660px;
@@ -12930,8 +13074,10 @@ body.is-panel-resizing * {
 
 .chat-empty-worktrees-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
+  gap: 4px 12px;
   padding: 0 4px;
 }
 
@@ -32142,9 +32288,10 @@ button.user-message-source:hover {
   max-height: none;
 }
 
-/* ===== 输入框内嵌弹层 ===== */
-/* 加号菜单 / @ 提及 / 斜杠指令 / 回滚目标经 portal 渲染进输入框顶部的这一块：
-   弹层成为输入框的一部分，打开时把输入内容往下推，不再浮在文本上方遮挡内容。
+/* ===== 输入框弹层 ===== */
+/* 加号菜单 / @ 提及 / 斜杠指令 / 回滚目标经 portal 渲染进输入框顶部的这一块。
+   大屏输入时作为框内顶部区域（下方基础规则）；常规输入时浮在输入框上方，
+   不占文档流，开合不会改变输入框的位置与高度。
    高度随内容自适应，只设上限，避免内容少时留出大片空白。 */
 .input-popover-layer {
   display: flex;
@@ -32162,6 +32309,48 @@ button.user-message-source:hover {
 
 .input-popover-layer:empty {
   display: none;
+}
+
+/* 常规输入：弹层贴在输入框上方，与输入框共用外轮廓（看起来是一个整体）；
+   不占文档流，开合不会推动输入框/输入区位置。
+   包含块是 .input-box 的 padding box，left/right -1px、bottom 100% 即对齐边框外沿 */
+.input-area:not(.is-composer-expanded) .input-popover-layer {
+  position: absolute;
+  right: -1px;
+  bottom: 100%;
+  left: -1px;
+  z-index: 20;
+  max-height: min(340px, 42vh);
+  margin: 0;
+  border: 1px solid var(--border-color);
+  border-bottom: none;
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  background: var(--surface-island-strong);
+}
+
+/* 弹层打开时输入框让出顶边与上圆角，外轮廓由弹层顶边延续，两者拼成一个整体 */
+.input-area:not(.is-composer-expanded)
+  .input-box:has(.input-popover-layer:not(:empty)) {
+  border-top-color: transparent;
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+
+/* 弹层打开时光环向上拉长，整圈包住「弹层 + 输入框」（高度由 InputPopoverHost 写入） */
+.input-area:not(.is-composer-expanded)
+  .input-box:has(.input-popover-layer:not(:empty))::before {
+  top: calc(-1 * var(--input-popover-height, 0px) - 1px);
+  z-index: 30;
+}
+
+/* 浮层外壳已提供边框与表面，内层弹窗退化为纯内容 */
+.input-area:not(.is-composer-expanded)
+  .input-popover-layer
+  > :is(.file-mention-popup, .chat-command-panel, .rollback-picker-popup) {
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
 }
 
 /* 悬浮弹层在这个上下文里退化为静态区块，高度由内容决定 */
@@ -35988,8 +36177,11 @@ button.user-message-source:hover {
   overflow: hidden;
 }
 
-/* 会话面板顶部的会话待办条：补上顶栏在面板内不可见的 TODO 入口。 */
+/* 会话面板顶部的会话操作条：补上顶栏在面板内不可见的时间轴与 TODO 入口。 */
 .right-panel-conversation-todo {
+  display: flex;
+  align-items: center;
+  gap: 2px;
   flex-shrink: 0;
   box-sizing: border-box;
   width: 100%;
@@ -36000,6 +36192,10 @@ button.user-message-source:hover {
 
 .right-panel-conversation-todo:empty {
   display: none;
+}
+
+.top-bar-timeline-menu.is-inline {
+  flex-shrink: 0;
 }
 
 /* 独立面板窗口顶部操作栏（系统标题栏已隐藏）：整栏可拖拽，窗口控制按钮保持可点击。 */
@@ -36072,13 +36268,13 @@ button.user-message-source:hover {
    opacity 的合成淡出，部分平台上会以收起前的几何残留在面板上方
    （右面板全屏时中部泄露的「对话区滚动条」竖条）。聊天悬浮卡片
    仍可见，需排除在外。 */
-.app-shell.sidebar-collapsed .sidebar,
+.app-shell.sidebar-collapsed .sidebar.collapsed,
 .app-shell.right-panel-fullscreen:not(.chat-float-enabled) .main-content {
   scrollbar-width: none;
 }
 
-.app-shell.sidebar-collapsed .sidebar::-webkit-scrollbar,
-.app-shell.sidebar-collapsed .sidebar ::-webkit-scrollbar,
+.app-shell.sidebar-collapsed .sidebar.collapsed::-webkit-scrollbar,
+.app-shell.sidebar-collapsed .sidebar.collapsed ::-webkit-scrollbar,
 .app-shell.right-panel-fullscreen:not(.chat-float-enabled)
   .main-content::-webkit-scrollbar,
 .app-shell.right-panel-fullscreen:not(.chat-float-enabled)

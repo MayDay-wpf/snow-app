@@ -10,11 +10,13 @@ import {
   GitBranch,
   History,
   Loader2,
+  MessageSquare,
   Palette,
   Plug,
   Terminal,
 } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 
 import type { MainContentView } from "./types";
 import type {
@@ -24,12 +26,17 @@ import type {
 } from "../../../preload";
 import { useI18n } from "../../i18n";
 import {
+  getTimeGreetingSlotKey,
+  pickTimeGreetingPrefix,
+} from "../../i18n/timeGreetings";
+import {
   formatDisplayPath,
   normalizePathForCompare,
 } from "../../utils/formatDisplayPath";
 import { parseDbTimestamp } from "../sidebar/mainSidebar/chatTimeGroup";
 import { HelpSkillDisabledDialog } from "../common/HelpSkillDisabledDialog";
 import { PixelLogo } from "../common/PixelLogo";
+import { EmptyChatSkyDecor } from "./EmptyChatSkyDecor";
 import { useChatConversationContext } from "./chatMessages";
 import { rightPanelEvents } from "../rightPanel/rightPanelEvents";
 import {
@@ -84,13 +91,31 @@ const cachedRecentConversations = new Map<string, ChatConversationRecord[]>();
 type EmptyChatGreetingProps = {
   activeDirectory?: WorkspaceDirectoryRecord | null;
   onNavigateToView?: (view: MainContentView) => void;
+  belowComposerSlot?: HTMLElement | null;
 };
 
 export function EmptyChatGreeting({
   activeDirectory,
   onNavigateToView,
+  belowComposerSlot,
 }: EmptyChatGreetingProps): React.JSX.Element {
   const { t, locale } = useI18n();
+  const [greetingNow, setGreetingNow] = useState(() => new Date());
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      const next = new Date();
+      setGreetingNow((prev) =>
+        getTimeGreetingSlotKey(prev) === getTimeGreetingSlotKey(next)
+          ? prev
+          : next,
+      );
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const timeGreetingPrefix = useMemo(
+    () => pickTimeGreetingPrefix(locale, greetingNow),
+    [locale, greetingNow],
+  );
   const {
     pendingWorktreeId,
     setPendingWorktreeId,
@@ -333,45 +358,8 @@ export function EmptyChatGreeting({
     });
   }, [activeDirectory?.directoryId, prefillComposer, t]);
 
-  return (
-    <div className="chat-empty-greeting">
-      <div className="chat-empty-greeting-brand">
-        <PixelLogo className="chat-empty-greeting-logo" />
-      </div>
-      <p className="chat-empty-greeting-title">
-        {activeDirectory
-          ? t("chat.greetingWithProject", {
-              defaultValue: "What would you like to work on in {{name}}?",
-              values: { name: activeDirectory.name },
-            })
-          : t("chat.greetingNoProject", {
-              defaultValue: "Select a workspace project to get started.",
-            })}
-      </p>
-      {showHelpHint && (
-        <div className="chat-empty-help-hint">
-          <CircleHelp size={13} strokeWidth={1.8} />
-          <span>
-            {t("chat.helpHintText", {
-              defaultValue: "You can also ask me how to use Snow",
-            })}
-          </span>
-          <button
-            className="chat-empty-help-hint-action"
-            onClick={handleAskHelp}
-            type="button"
-          >
-            {t("chat.helpHintAsk", { defaultValue: "Ask" })}
-          </button>
-          <button
-            className="chat-empty-help-hint-dismiss"
-            onClick={dismissHelpGuideHint}
-            type="button"
-          >
-            {t("chat.helpHintDismiss", { defaultValue: "Don't show again" })}
-          </button>
-        </div>
-      )}
+  const belowComposerContent = (
+    <div className="chat-empty-below-content">
       {worktrees.length > 0 && (
         <div className="chat-empty-worktrees-section">
           <div className="chat-empty-worktrees-header">
@@ -542,7 +530,15 @@ export function EmptyChatGreeting({
                   title={title}
                   onClick={() => handleSelectRecent(record)}
                 >
-                  <span className="chat-empty-recent-item-title">{title}</span>
+                  <span className="chat-empty-recent-item-main">
+                    <MessageSquare
+                      size={13}
+                      strokeWidth={1.8}
+                      className="chat-empty-recent-item-icon"
+                      aria-hidden="true"
+                    />
+                    <span className="chat-empty-recent-item-title">{title}</span>
+                  </span>
                   {time ? (
                     <span className="chat-empty-recent-item-time">{time}</span>
                   ) : null}
@@ -627,6 +623,53 @@ export function EmptyChatGreeting({
       {addProjectError ? (
         <p className="chat-empty-quick-error">{addProjectError}</p>
       ) : null}
+    </div>
+  );
+
+  return (
+    <div className="chat-empty-greeting">
+      <EmptyChatSkyDecor />
+      <div className="chat-empty-greeting-brand">
+        <PixelLogo className="chat-empty-greeting-logo" />
+      </div>
+      <p className="chat-empty-greeting-title">
+        {activeDirectory
+          ? t("chat.greetingWithProject", {
+              defaultValue: "{{prefix}}，想在 {{name}} 中做些什么？",
+              values: { prefix: timeGreetingPrefix, name: activeDirectory.name },
+            })
+          : t("chat.greetingGeneral", {
+              defaultValue: "{{prefix}}，想做些什么？",
+              values: { prefix: timeGreetingPrefix },
+            })}
+      </p>
+      {showHelpHint && (
+        <div className="chat-empty-help-hint">
+          <CircleHelp size={13} strokeWidth={1.8} />
+          <span>
+            {t("chat.helpHintText", {
+              defaultValue: "You can also ask me how to use Snow",
+            })}
+          </span>
+          <button
+            className="chat-empty-help-hint-action"
+            onClick={handleAskHelp}
+            type="button"
+          >
+            {t("chat.helpHintAsk", { defaultValue: "Ask" })}
+          </button>
+          <button
+            className="chat-empty-help-hint-dismiss"
+            onClick={dismissHelpGuideHint}
+            type="button"
+          >
+            {t("chat.helpHintDismiss", { defaultValue: "Don't show again" })}
+          </button>
+        </div>
+      )}
+      {belowComposerSlot
+        ? createPortal(belowComposerContent, belowComposerSlot)
+        : belowComposerContent}
       <HelpSkillDisabledDialog
         open={isHelpSkillDialogOpen}
         onClose={() => setIsHelpSkillDialogOpen(false)}

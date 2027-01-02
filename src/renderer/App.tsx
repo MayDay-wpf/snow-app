@@ -56,6 +56,7 @@ import {
 } from "./ssh/sshConnectionStore";
 import { CONVERSATION_SELECTED_EVENT } from "./components/mainContent/chatMessages/hooks/useConversationManagement";
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
+import { usePanelHoverPreview } from "./hooks/usePanelHoverPreview";
 import { requestEscapeAbort } from "./components/mainContent/chatInput/escapeAbortGuard";
 import { useI18n } from "./i18n";
 import { useTheme } from "./hooks/useTheme";
@@ -643,6 +644,10 @@ export const App = (): React.JSX.Element => {
     initialPanelState.rightPanel,
   );
   const [isRightPanelFullscreen, setIsRightPanelFullscreen] = useState(false);
+  const sidebarPreview = usePanelHoverPreview(isSidebarCollapsed);
+  const rightPanelPreview = usePanelHoverPreview(
+    isRightPanelCollapsed && !isRightPanelFullscreen,
+  );
   // 拖宽右面板进入越界区后的"待全屏"状态：主内容区据此显示遮罩提醒。
   const [isRightPanelFullscreenPending, setIsRightPanelFullscreenPending] =
     useState(false);
@@ -1713,6 +1718,7 @@ export const App = (): React.JSX.Element => {
               activeDirectory={activeDirectory}
               activeMainView={activeMainView}
               isCollapsed={isSidebarCollapsed}
+              hoverPreview={sidebarPreview.panel}
               onActiveDirectoryChange={handleActiveDirectoryChange}
               onSelectMainView={setActiveMainView}
               onOpenSshWizard={handleOpenSshWizard}
@@ -1756,6 +1762,7 @@ export const App = (): React.JSX.Element => {
             <RightPanel
               ref={rightPanelRef}
               isCollapsed={isRightPanelCollapsed}
+              hoverPreview={rightPanelPreview.panel}
               isFullscreen={isRightPanelFullscreen}
               activeDirectory={activeDirectory}
               onSelectMainView={setActiveMainView}
@@ -1770,6 +1777,8 @@ export const App = (): React.JSX.Element => {
             activeView={activeMainView}
             isSidebarCollapsed={isSidebarCollapsed}
             isRightPanelCollapsed={isRightPanelCollapsed}
+            sidebarPreview={sidebarPreview}
+            rightPanelPreview={rightPanelPreview}
             activeDirectory={activeDirectory}
             onToggleSidebar={() => {
               // 手动切换视为用户接管，清除自动恢复标记（手动收起的不再自动展开）

@@ -366,6 +366,12 @@ export function WorkspaceSidebarContent({
     onSwitchContent("settings");
   }, [onSelectMainView, onSwitchContent]);
 
+  /** 页脚「设置」入口：切到设置侧栏并默认展示「通用设置」页。 */
+  const handleOpenSettings = useCallback((): void => {
+    onSelectMainView("general-settings");
+    onSwitchContent("settings");
+  }, [onSelectMainView, onSwitchContent]);
+
   useEffect(() => {
     const unsubSearch = shortcutEvents.on("toggle-search", () => {
       setIsSearchOpen((prev) => !prev);
@@ -550,7 +556,7 @@ export function WorkspaceSidebarContent({
         <div className="sidebar-footer-row">
           <button
             className="nav-item"
-            onClick={() => onSwitchContent("settings")}
+            onClick={handleOpenSettings}
             type="button"
           >
             <Settings size={18} strokeWidth={1.8} />
