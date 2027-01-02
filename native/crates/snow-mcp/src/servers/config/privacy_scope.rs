@@ -1,7 +1,7 @@
 //! config 服务 `privacy` 作用域：隐私过滤设置（单例）。
 //!
-//! 真源是 system_settings 的 `privacy_settings`（与 UI「隐私」设置页同源）：
-//! `{enabled, mode, api:{url, apiKey, model}, toolResults:{tools}}`。
+//! 真源是 system_settings 的 `privacy_settings`（与 UI「隐私」设置页同源）。
+//! `allowlist` 和 `words` 提供时整体替换，读取仅返回数量。
 //!
 //! - `mode`：`local`（本地过滤）或 `api`（调用外部脱敏服务）。
 //! - `api.apiKey`：读取时掩码；写入时省略或传空字符串表示**保留旧值**
@@ -17,10 +17,11 @@
 use std::path::Path;
 
 use napi::bindgen_prelude::*;
+use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::mcp::privacy_mask::custom_rules;
-use crate::storage::services::system_settings::PrivacySettings;
+use crate::mcp::privacy_mask::{custom_rules, guards};
+use crate::storage::services::privacy_settings::{PrivacySettings, PrivacyWord};
 
 const TOOL_GET: &str = "get";
 const TOOL_SET: &str = "set";
@@ -28,7 +29,8 @@ const TOOL_DELETE: &str = "delete";
 
 const PRIVACY_KEY: &str = "settings";
 const SUPPORTED_MODES: &[&str] = &["local", "api"];
-const CUSTOM_RULE_FORMAT: &str = "{id?, name, pattern (Rust regex, use (?i) for case-insensitive), group? (capture group to mask, default 0 = whole match), replacement? (empty = mask with *), enabled? (default true)}";
+const CUSTOM_RULE_FORMAT: &str = "{id?, name, category?, pattern (Rust regex, (?i) for case-insensitive), group? (default 0 = whole match), groups?:[captureIndex], action? (mask by default, warn or block), replacement? (empty = mask with *), guards?:[name from availableGuards], allowlist?:[string], enabled? (default true)}";
+const WORD_FORMAT: &str = "{value: string, ignoreCase?: boolean, wholeWord?: boolean} (both flags default false)";
 
 fn mask_secret(value: &str) -> Value {
     let chars: Vec<char> = value.chars().collect();
@@ -60,6 +62,11 @@ fn settings_view(settings: &PrivacySettings) -> Value {
             .iter()
             .map(|rule| rule.id)
             .collect::<Vec<_>>(),
+        "allowlistCount": settings.allowlist.len(),
+        "wordCount": settings.words.len(),
+        "wordFormat": WORD_FORMAT,
+        "listGuidance": "Only counts are shown for words and allowlists. Send words as objects and allowlist as strings. Each list replaces in full; omit to keep or send [] to clear.",
+        "availableGuards": guards::NAMES,
         "customRules": custom_rules::rules_view(&settings.custom_rules),
         "customRuleFormat": CUSTOM_RULE_FORMAT,
     })
@@ -184,6 +191,27 @@ fn apply_settings(value: &Value) -> Result<Value> {
         settings.disabled_rules = ids;
     }
 
+    if let Some(allowlist) = patch.get("allowlist") {
+        settings.allowlist = Vec::<String>::deserialize(allowlist)
+            .map_err(|_| invalid_arg("allowlist must be an array of strings".into()))?;
+    }
+    if let Some(words) = patch.get("words") {
+        let items = words
+            .as_array()
+            .ok_or_else(|| invalid_arg(format!("words must be an array of {WORD_FORMAT}")))?;
+        let mut parsed = Vec::with_capacity(items.len());
+        for (index, item) in items.iter().enumerate() {
+            // 仅接受对象；错误中不回显保密词或反序列化原文。
+            if !item.is_object() {
+                return Err(invalid_arg(format!("words[{index}] must be an object")));
+            }
+            let word = PrivacyWord::deserialize(item)
+                .map_err(|_| invalid_arg(format!("words[{index}] must be {WORD_FORMAT}")))?;
+            parsed.push(word);
+        }
+        settings.words = parsed;
+    }
+
     // 自定义规则：先整体替换，再增量 upsert，最后删除。
     if let Some(rules) = patch.get("customRules") {
         settings.custom_rules =
@@ -198,12 +226,14 @@ fn apply_settings(value: &Value) -> Result<Value> {
             custom_rules::remove_rules(settings.custom_rules, keys).map_err(invalid_arg)?;
     }
 
-    crate::storage::set_privacy_settings(settings.clone())?;
+    custom_rules::validate_settings(&settings).map_err(invalid_arg)?;
+    let view = settings_view(&settings);
+    crate::storage::set_privacy_settings(settings)?;
 
     Ok(json!({
         "scope": "privacy",
         "key": PRIVACY_KEY,
-        "value": settings_view(&settings),
+        "value": view,
     }))
 }
 

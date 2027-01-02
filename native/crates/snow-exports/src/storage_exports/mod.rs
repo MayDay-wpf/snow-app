@@ -18,7 +18,7 @@ pub(crate) use crate::storage::services::system_prompt_transfer::{
     SystemPromptExportResult, SystemPromptImportOutcome, SystemPromptImportPreview,
 };
 pub(crate) use crate::storage::services::privacy_settings::{
-    PrivacyApiConfig, PrivacyCustomRule, PrivacySettings, PrivacyToolResultsConfig,
+    PrivacyApiConfig, PrivacyCustomRule, PrivacySettings, PrivacyToolResultsConfig, PrivacyWord,
 };
 pub(crate) use crate::storage::services::theme_settings::{
     CustomTheme, ThemeBackground, ThemeCharacterCard, ThemeChatStyle, ThemePalette, ThemeRadius,

@@ -812,6 +812,7 @@ pub async fn prepare_context_request(
 
     // 历史图片按总量老化 / TODO 结果精简（仅请求副本）。
     super::history_trim::trim_history_for_request(&mut messages, request.database_path);
+    let messages = crate::mcp::privacy_mask::filter_conversation(messages, request.database_path).await?;
 
     Ok(PreparedConversationRequest {
         conversation_id,

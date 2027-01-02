@@ -11,7 +11,11 @@ export const quoteRemoteShellPath = (path: string): string => {
   const prefix = [
     'case "${OSTYPE:-$(uname -s 2>/dev/null)}" in',
     `(msys*|mingw*|MSYS*|MINGW*) printf '/${drive}' ;;`,
-    `(cygwin*|CYGWIN*) printf '/cygdrive/${drive}' ;;`,
+    // Git Bash 也可能报告 cygwin，按远端实际挂载的盘符选择前缀。
+    `(cygwin*|CYGWIN*)`,
+    `if [ -d /${drive} ] && [ ! -d /cygdrive/${drive} ]; then`,
+    `printf '/${drive}';`,
+    `else printf '/cygdrive/${drive}'; fi ;;`,
     `(*) printf %s ${shellQuote(match[0])} ;;`,
     "esac",
   ].join(" ");

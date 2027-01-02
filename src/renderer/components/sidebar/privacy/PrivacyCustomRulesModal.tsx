@@ -2,6 +2,7 @@ import { useI18n } from "../../../i18n";
 import { Modal } from "../../common/Modal";
 import { FileViewerContent } from "../../rightPanel/FileViewerContent";
 import type { PrivacyCustomRule } from "../../../../preload";
+import { PRIVACY_GUARDS } from "./PrivacyRuleFiles";
 
 const EDITOR_FILE_NAME = "privacy-custom-rules.json";
 
@@ -9,8 +10,10 @@ const EDITOR_FILE_NAME = "privacy-custom-rules.json";
 const TEMPLATE_RULES = [
   {
     name: "Internal domain",
+    category: "Internal network",
     pattern: "(?i)\\b[a-z0-9-]+\\.corp\\.example\\.com\\b",
     group: 0,
+    action: "mask",
     replacement: "",
     enabled: true,
   },
@@ -43,7 +46,8 @@ export function PrivacyCustomRulesModal({
       })}
       description={t("settings.privacyCustomEditorHint", {
         defaultValue:
-          "JSON array. Fields: name, pattern (Rust regex, (?i) for case-insensitive), group (capture group to mask, 0 = whole match), replacement (empty = mask with *), enabled.",
+          "JSON array. Fields: name, pattern (Rust regex, (?i) ignores case), group or groups, action (mask/warn/block), guards ({{guards}}), allowlist, replacement, enabled.",
+        values: { guards: PRIVACY_GUARDS.join(", ") },
       })}
       closeLabel={t("common.close", { defaultValue: "Close" })}
       onClose={onClose}

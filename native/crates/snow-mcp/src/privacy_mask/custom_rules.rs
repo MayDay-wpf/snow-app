@@ -3,27 +3,33 @@
 use regex::{Regex, RegexBuilder};
 use serde_json::{json, Value};
 
-use crate::storage::services::privacy_settings::PrivacyCustomRule;
+use crate::storage::services::privacy_settings::{PrivacyCustomRule, PrivacySettings};
 
-use super::{add_match, SensitiveMatch};
+use super::guards;
 
 pub(crate) const CUSTOM_RULES_MAX: usize = 200;
 const PATTERN_MAX_CHARS: usize = 2000;
 const NAME_MAX_CHARS: usize = 120;
 const REGEX_SIZE_LIMIT: usize = 1 << 20;
-const CONFIDENCE: f64 = 0.99;
-
-/// 星号遮罩的匹配类型；带替换文本时用前缀编码。
 pub(super) const MATCH_TYPE: &str = "custom";
 pub(super) const TEXT_PREFIX: &str = "custom_text:";
 
-pub(super) struct CompiledCustomRule {
-    regex: Regex,
-    group: usize,
-    match_type: String,
+fn check_list<'a>(values: impl Iterator<Item = &'a String>) -> Result<(), String> {
+    for (index, value) in values.enumerate() {
+        if index >= 1000 || value.trim().is_empty() || value.chars().count() > 1024 {
+            return Err("Expected at most 1000 non-blank entries of up to 1024 characters".into());
+        }
+    }
+    Ok(())
 }
 
-fn build_regex(pattern: &str) -> Result<Regex, String> {
+pub fn validate_settings(settings: &PrivacySettings) -> Result<(), String> {
+    check_list(settings.allowlist.iter())?;
+    check_list(settings.words.iter().map(|word| &word.value))?;
+    validate_rules(&settings.custom_rules)
+}
+
+pub(super) fn build_regex(pattern: &str) -> Result<Regex, String> {
     RegexBuilder::new(pattern)
         .size_limit(REGEX_SIZE_LIMIT)
         .build()
@@ -64,12 +70,22 @@ pub fn validate_rules(rules: &[PrivacyCustomRule]) -> Result<(), String> {
         }
         let regex = build_regex(&rule.pattern)
             .map_err(|error| format!("Rule \"{label}\": invalid regex: {error}"))?;
-        if rule.group as usize >= regex.captures_len() {
-            return Err(format!(
-                "Rule \"{label}\": group {} does not exist (pattern has {} capture group(s))",
-                rule.group,
-                regex.captures_len() - 1
-            ));
+        if !matches!(rule.action.as_str(), "mask" | "warn" | "block") {
+            return Err(format!("Rule \"{label}\": action must be mask, warn or block"));
+        }
+        if let Some(name) = rule.guards.iter().find(|name| !guards::NAMES.contains(&name.as_str())) {
+            return Err(format!("Rule \"{label}\": unknown guard {name}"));
+        }
+        check_list(rule.allowlist.iter())?;
+        if rule.category.chars().count() > NAME_MAX_CHARS || rule.groups.len() > regex.captures_len()
+            || rule.guards.len() > guards::NAMES.len()
+        {
+            return Err(format!("Rule \"{label}\": invalid category, groups or guards length"));
+        }
+        for group in std::iter::once(&rule.group).chain(&rule.groups) {
+            if *group as usize >= regex.captures_len() {
+                return Err(format!("Rule \"{label}\": group {group} does not exist"));
+            }
         }
     }
     Ok(())
@@ -104,6 +120,24 @@ fn parse_rule(value: &Value, base: Option<&PrivacyCustomRule>) -> Result<Privacy
     if let Some(replacement) = field_str(map, "replacement")? {
         rule.replacement = replacement.to_string();
     }
+    if let Some(category) = field_str(map, "category")? {
+        rule.category = category.trim().to_owned();
+    }
+    if let Some(action) = field_str(map, "action")? {
+        rule.action = action.to_owned();
+    }
+    if let Some(groups) = map.get("groups").filter(|value| !value.is_null()) {
+        rule.groups = serde_json::from_value(groups.clone())
+            .map_err(|_| "groups must be an array of non-negative integers".to_string())?;
+    }
+    if let Some(guards) = map.get("guards").filter(|value| !value.is_null()) {
+        rule.guards = serde_json::from_value(guards.clone())
+            .map_err(|_| "guards must be a string array".to_string())?;
+    }
+    if let Some(allowlist) = map.get("allowlist").filter(|value| !value.is_null()) {
+        rule.allowlist = serde_json::from_value(allowlist.clone())
+            .map_err(|_| "allowlist must be a string array".to_string())?;
+    }
     match map.get("group") {
         None | Some(Value::Null) => {}
         Some(group) => {
@@ -128,7 +162,9 @@ fn parse_rule(value: &Value, base: Option<&PrivacyCustomRule>) -> Result<Privacy
 }
 
 fn rule_items(value: &Value) -> Result<&Vec<Value>, String> {
-    // 兼容 { rules: [...] } 包装
+    if value.get("version").is_some_and(|version| version.as_u64() != Some(1)) {
+        return Err("Unsupported privacy rule set version (expected 1)".into());
+    }
     let list = value.get("rules").unwrap_or(value);
     list.as_array()
         .ok_or_else(|| "custom rules must be a JSON array of rule objects".to_string())
@@ -140,6 +176,8 @@ pub(crate) fn parse_rules(
     existing: &[PrivacyCustomRule],
 ) -> Result<Vec<PrivacyCustomRule>, String> {
     let mut rules = Vec::new();
+    // 版本化规则包独立于当前配置，避免同 id 的旧例外或动作被带入。
+    let existing = if value.get("version").is_some() { &[][..] } else { existing };
     for item in rule_items(value)? {
         let base = item
             .get("id")
@@ -226,6 +264,11 @@ pub(crate) fn rules_view(rules: &[PrivacyCustomRule]) -> Value {
                     "name": rule.name,
                     "pattern": rule.pattern,
                     "group": rule.group,
+                    "groups": rule.groups,
+                    "category": rule.category,
+                    "action": rule.action,
+                    "guards": rule.guards,
+                    "allowlistCount": rule.allowlist.len(),
                     "replacement": rule.replacement,
                     "enabled": rule.enabled,
                 })
@@ -234,47 +277,3 @@ pub(crate) fn rules_view(rules: &[PrivacyCustomRule]) -> Value {
     )
 }
 
-/// 只编译启用且合法的规则（非法规则静默跳过）。
-pub(super) fn compile_rules(rules: &[PrivacyCustomRule]) -> Vec<CompiledCustomRule> {
-    rules
-        .iter()
-        .filter(|rule| rule.enabled && !rule.pattern.is_empty())
-        .filter_map(|rule| {
-            let regex = build_regex(&rule.pattern).ok()?;
-            let group = rule.group as usize;
-            if group >= regex.captures_len() {
-                return None;
-            }
-            let match_type = if rule.replacement.is_empty() {
-                MATCH_TYPE.to_string()
-            } else {
-                format!("{TEXT_PREFIX}{}", rule.replacement)
-            };
-            Some(CompiledCustomRule {
-                regex,
-                group,
-                match_type,
-            })
-        })
-        .collect()
-}
-
-pub(super) fn collect_matches(
-    text: &str,
-    rules: &[CompiledCustomRule],
-    matches: &mut Vec<SensitiveMatch>,
-) {
-    for rule in rules {
-        if rule.group == 0 {
-            for m in rule.regex.find_iter(text) {
-                add_match(matches, m.start(), m.end(), &rule.match_type, CONFIDENCE);
-            }
-            continue;
-        }
-        for caps in rule.regex.captures_iter(text) {
-            if let Some(m) = caps.get(rule.group) {
-                add_match(matches, m.start(), m.end(), &rule.match_type, CONFIDENCE);
-            }
-        }
-    }
-}

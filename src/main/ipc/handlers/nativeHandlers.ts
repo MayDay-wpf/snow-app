@@ -555,14 +555,23 @@ export const registerNativeHandlers = (native: NativeBridge): void => {
   );
   ipcMain.handle(
     "settings:preview-privacy-mask",
-    (_event, sample: unknown, disabledRules: unknown, customRules: unknown) => {
+    (
+      _event,
+      sample: unknown,
+      disabledRules: unknown,
+      customRules: unknown,
+      allowlist?: unknown,
+      words?: unknown,
+    ) => {
       if (typeof sample !== "string") {
         throw new Error("Preview sample must be a string");
       }
       return native.previewPrivacyMask(
         sample,
-        Array.isArray(disabledRules) ? (disabledRules as string[]) : [],
-        Array.isArray(customRules) ? (customRules as never) : [],
+        Array.isArray(disabledRules) ? disabledRules : [],
+        Array.isArray(customRules) ? customRules : [],
+        Array.isArray(allowlist) ? allowlist : undefined,
+        Array.isArray(words) ? words : undefined,
       );
     },
   );

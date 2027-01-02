@@ -29,6 +29,8 @@ import {
   type PrivacyToggleGroup,
 } from "./privacy/PrivacyToggleList";
 import { PrivacyCustomRulesModal } from "./privacy/PrivacyCustomRulesModal";
+import { PrivacyGlobalLists } from "./privacy/PrivacyGlobalLists";
+import { PrivacyRuleFiles } from "./privacy/PrivacyRuleFiles";
 import type {
   PrivacyApiConfig,
   PrivacyCustomRule,
@@ -62,6 +64,8 @@ const DEFAULT_PRIVACY_SETTINGS: PrivacySettings = {
   },
   disabledRules: [],
   customRules: [],
+  allowlist: [],
+  words: [],
 };
 
 type PrivacyTab = "tools" | "rules";
@@ -261,33 +265,37 @@ export function PrivacySettingsPanel({
 
   const customRules = useMemo(() => form.customRules ?? [], [form.customRules]);
 
-  const customGroups = useMemo<PrivacyToggleGroup[]>(
-    () =>
-      customRules.length === 0
-        ? []
-        : [
-            {
-              id: CUSTOM_GROUP_ID,
-              title: t("settings.privacyCustomGroup", {
-                defaultValue: "Custom rules",
-              }),
-              items: customRules.map((rule) => ({
-                id: rule.id,
-                title: rule.name,
-                subtitle: formatCustomRuleSubtitle(rule),
-                checked: rule.enabled,
-              })),
-            },
-          ],
-    [customRules, t],
-  );
+  const customGroups = useMemo<PrivacyToggleGroup[]>(() => {
+    const groups = new Map<string, PrivacyToggleGroup>();
+    for (const rule of customRules) {
+      const category = rule.category?.trim() ?? "";
+      let group = groups.get(category);
+      if (!group) {
+        group = {
+          id: `${CUSTOM_GROUP_ID}:${category}`,
+          title: category || t("settings.privacyCustomGroup", {
+            defaultValue: "Uncategorized",
+          }),
+          items: [],
+        };
+        groups.set(category, group);
+      }
+      group.items.push({
+        id: rule.id,
+        title: rule.name,
+        subtitle: formatCustomRuleSubtitle(rule),
+        checked: rule.enabled,
+      });
+    }
+    return Array.from(groups.values());
+  }, [customRules, t]);
 
   // 测试框：按当前表单（含未保存修改）在 Rust 侧预览脱敏结果。
   // 总开关关闭时脱敏整体不生效，这里也不再预览，避免产生“仍在脱敏”的错觉。
   useEffect(() => {
+    setPreviewOutput("");
+    setPreviewError("");
     if (!previewSample || !form.enabled) {
-      setPreviewOutput("");
-      setPreviewError("");
       return;
     }
     let cancelled = false;
@@ -297,6 +305,8 @@ export function PrivacySettingsPanel({
           previewSample,
           form.disabledRules ?? [],
           form.customRules ?? [],
+          form.allowlist?.filter((value) => value.trim()) ?? [],
+          toWords(form.words),
         )
         .then((masked) => {
           if (!cancelled) {
@@ -318,7 +328,14 @@ export function PrivacySettingsPanel({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [previewSample, form.enabled, form.disabledRules, form.customRules]);
+  }, [
+    previewSample,
+    form.enabled,
+    form.disabledRules,
+    form.customRules,
+    form.allowlist,
+    form.words,
+  ]);
 
   const toolGroups = useMemo<PrivacyToggleGroup[]>(() => {
     const selected = new Set(form.toolResults.tools);
@@ -427,6 +444,7 @@ export function PrivacySettingsPanel({
       customRules: saved,
     }));
     setIsRulesEditorOpen(false);
+    setError("");
     setStatus(
       t("settings.privacyCustomSaved", {
         defaultValue: "Custom rules saved.",
@@ -442,8 +460,14 @@ export function PrivacySettingsPanel({
         const normalized = normalizePrivacySettings(settings);
         await window.snow.setPrivacySettings(normalized);
         if (isMountedRef.current) {
-          setForm(normalized);
-          setLastSaved(normalized);
+          // 空行只留在表单中；异步回写不能覆盖用户继续输入的内容。
+          const snapshot = {
+            ...normalized,
+            allowlist: settings.allowlist,
+            words: settings.words,
+          };
+          setForm((current) => current === settings ? snapshot : current);
+          setLastSaved(snapshot);
           setStatus(
             t("settings.privacySaveSuccess", {
               defaultValue: "Privacy settings saved.",
@@ -477,8 +501,13 @@ export function PrivacySettingsPanel({
   useDebouncedAutoSave(saveValue, saveSettings, SAVE_DEBOUNCE_MS);
 
   const handleReset = (): void => {
-    // 重置不清空用户自定义规则。
-    const next = { ...DEFAULT_PRIVACY_SETTINGS, customRules: form.customRules };
+    // 重置保留用户自定义规则和全局列表。
+    const next = {
+      ...DEFAULT_PRIVACY_SETTINGS,
+      customRules: form.customRules,
+      allowlist: form.allowlist,
+      words: form.words,
+    };
     setForm(next);
     setError("");
     setStatus("");
@@ -818,27 +847,27 @@ export function PrivacySettingsPanel({
                     {t("settings.privacyCustomRules", {
                       defaultValue: "Custom rules",
                     })}
-                    <ApiSettingsHintIcon
-                      hint={t("settings.privacyCustomRulesInfo", {
-                        defaultValue:
-                          "Define your own regex rules to mask project-specific data such as internal hosts or employee IDs. You can also ask the AI to write them via the config tool.",
-                      })}
-                    />
+                    <ApiSettingsHintIcon hint={t("settings.privacyCustomRulesInfo")} />
                   </strong>
+                </div>
+                <div className="privacy-rule-actions">
                   <button
                     className="api-settings-action-btn secondary"
                     onClick={() => setIsRulesEditorOpen(true)}
                     type="button"
-                    disabled={isConfigDisabled}
+                    disabled={isConfigDisabled || saveValue !== null}
                   >
                     <FilePenLine size={15} strokeWidth={1.9} />
-                    <span>
-                      {t("settings.privacyCustomEdit", {
-                        defaultValue: "Edit rules",
-                      })}
-                    </span>
+                    <span>{t("settings.privacyCustomEdit")}</span>
                   </button>
+                  <PrivacyRuleFiles
+                    rules={customRules}
+                    disabled={isConfigDisabled || saveValue !== null || isRulesEditorOpen}
+                    onSaved={handleCustomRulesSaved}
+                    onError={setError}
+                  />
                 </div>
+                <span className="privacy-option-count">{t("settings.privacyFileScope")}</span>
                 {customGroups.length > 0 ? (
                   <PrivacyToggleList
                     groups={customGroups}
@@ -861,18 +890,20 @@ export function PrivacySettingsPanel({
                 )}
               </div>
 
+              <PrivacyGlobalLists
+                allowlist={form.allowlist}
+                words={form.words}
+                disabled={isLoading || !form.enabled}
+                onChange={(patch) => setForm((current) => ({ ...current, ...patch }))}
+              />
+
               <div className="api-settings-form-section">
                 <div className="api-settings-form-section-header">
                   <strong className="api-settings-form-section-title">
                     {t("settings.privacyPreview", {
                       defaultValue: "Test masking",
                     })}
-                    <ApiSettingsHintIcon
-                      hint={t("settings.privacyPreviewInfo", {
-                        defaultValue:
-                          "Paste sample text to preview the local rules (built-in and custom) using the current switches.",
-                      })}
-                    />
+                    <ApiSettingsHintIcon hint={t("settings.privacyPreviewInfo")} />
                   </strong>
                 </div>
                 <textarea
@@ -884,15 +915,15 @@ export function PrivacySettingsPanel({
                   })}
                   rows={4}
                   spellCheck={false}
-                  disabled={isConfigDisabled}
+                  disabled={isLoading || !form.enabled}
                 />
                 {previewError ? (
-                  <div className="sub-agent-tool-state is-error">
+                  <div className="sub-agent-tool-state is-error" role="alert">
                     <AlertCircle size={15} />
                     <span>{previewError}</span>
                   </div>
-                ) : previewSample ? (
-                  <div className="privacy-preview-output">
+                ) : previewSample && form.enabled ? (
+                  <div className="privacy-preview-output" role="status">
                     <ScanEye size={14} />
                     <pre>{previewOutput}</pre>
                   </div>
@@ -927,9 +958,11 @@ export function PrivacySettingsPanel({
 }
 
 const formatCustomRuleSubtitle = (rule: PrivacyCustomRule): string => {
-  const target = rule.group > 0 ? ` [#${rule.group}]` : "";
-  const replacement = rule.replacement ? ` -> ${rule.replacement}` : "";
-  return `${rule.pattern}${target}${replacement}`;
+  const groups = rule.groups?.length ? rule.groups : [rule.group];
+  const target = groups.map((group) => `#${group}`).join(", ");
+  const action = rule.action ?? "mask";
+  const replacement = action === "mask" && rule.replacement ? ` -> ${rule.replacement}` : "";
+  return `[${action}] ${rule.pattern} [${target}]${replacement}`;
 };
 
 const toCustomRules = (value: unknown): PrivacyCustomRule[] =>
@@ -941,7 +974,35 @@ const toCustomRules = (value: unknown): PrivacyCustomRule[] =>
         group: typeof item.group === "number" ? item.group : 0,
         replacement: toText(item.replacement),
         enabled: item.enabled !== false,
+        category: typeof item.category === "string" ? item.category : undefined,
+        groups: Array.isArray(item.groups)
+          ? item.groups.filter((n) => Number.isSafeInteger(n) && n >= 0)
+          : undefined,
+        action:
+          item.action === "mask" || item.action === "warn" || item.action === "block"
+            ? item.action
+            : undefined,
+        guards: toStrings(item.guards),
+        allowlist: toStrings(item.allowlist),
       }))
+    : [];
+
+const toStrings = (value: unknown): string[] | undefined =>
+  Array.isArray(value)
+    ? value.filter((item): item is string => typeof item === "string")
+    : undefined;
+
+const toWords = (value: unknown) =>
+  Array.isArray(value)
+    ? value.filter(isRecord).flatMap((word) =>
+        typeof word.value === "string" && word.value.trim()
+          ? [{
+              value: word.value,
+              ignoreCase: typeof word.ignoreCase === "boolean" ? word.ignoreCase : undefined,
+              wholeWord: typeof word.wholeWord === "boolean" ? word.wholeWord : undefined,
+            }]
+          : [],
+      )
     : [];
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -994,5 +1055,7 @@ const normalizePrivacySettings = (value: unknown): PrivacySettings => {
     toolResults: { tools },
     disabledRules,
     customRules: toCustomRules(source.customRules),
+    allowlist: toStrings(source.allowlist)?.filter((value) => value.trim()) ?? [],
+    words: toWords(source.words),
   };
 };

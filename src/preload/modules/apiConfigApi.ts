@@ -34,6 +34,7 @@ import type {
   PrivacyCustomRule,
   PrivacyRuleInfo,
   PrivacySettings,
+  PrivacyWord,
   ProxyBrowserSettings,
   ProxyProbeInput,
   ProxyProbeResult,
@@ -263,12 +264,16 @@ export const apiConfigApi = {
     sample: string,
     disabledRules: string[],
     customRules: PrivacyCustomRule[],
+    allowlist?: string[],
+    words?: PrivacyWord[],
   ): Promise<string> =>
     ipcRenderer.invoke(
       "settings:preview-privacy-mask",
       sample,
       disabledRules,
       customRules,
+      allowlist,
+      words,
     ),
   getThemeSettings: (): Promise<ThemeSettings> =>
     ipcRenderer.invoke("settings:get-theme-settings"),

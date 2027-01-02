@@ -39868,6 +39868,39 @@ body.is-right-pane-resizing-y * {
   font-size: 12px;
 }
 
+.privacy-rule-actions,
+.privacy-word-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  min-width: 0;
+}
+
+.privacy-word-row > input {
+  flex: 1 1 130px;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font-size: 12px;
+}
+
+.privacy-word-row .toggle-switch {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.privacy-option-group-title {
+  overflow-wrap: anywhere;
+}
+
+.privacy-option-group-title small {
+  flex-shrink: 0;
+}
+
 .privacy-preview-input {
   width: 100%;
   min-height: 72px;

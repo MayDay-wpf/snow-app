@@ -23,17 +23,49 @@ pub struct PrivacyToolResultsConfig {
 }
 
 /// 用户自定义脱敏规则（Rust regex 语法）。
-#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct PrivacyCustomRule {
     pub id: String,
     pub name: String,
+    pub category: String,
     pub pattern: String,
-    /// 遮罩的捕获组序号，0 为整段匹配。
+    /// 兼容旧规则的单个捕获组序号，0 为整段匹配。
     pub group: u32,
-    /// 替换文本；为空时按字符数替换为 *。
+    pub groups: Vec<u32>,
+    pub action: String,
     pub replacement: String,
+    pub guards: Vec<String>,
+    pub allowlist: Vec<String>,
     pub enabled: bool,
+}
+
+impl Default for PrivacyCustomRule {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            name: String::new(),
+            category: String::new(),
+            pattern: String::new(),
+            group: 0,
+            groups: Vec::new(),
+            action: "mask".to_string(),
+            replacement: String::new(),
+            guards: Vec::new(),
+            allowlist: Vec::new(),
+            enabled: false,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PrivacyWord {
+    pub value: String,
+    #[serde(default)]
+    pub ignore_case: bool,
+    #[serde(default)]
+    pub whole_word: bool,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
@@ -46,6 +78,8 @@ pub struct PrivacySettings {
     /// 已关闭的本地脱敏规则 id；缺省为空即全部启用。
     pub disabled_rules: Vec<String>,
     pub custom_rules: Vec<PrivacyCustomRule>,
+    pub allowlist: Vec<String>,
+    pub words: Vec<PrivacyWord>,
 }
 
 impl PrivacySettings {
@@ -90,7 +124,11 @@ pub fn get_privacy_settings(database_path: &Path) -> Result<PrivacySettings> {
     let mut settings = serde_json::from_str::<PrivacySettings>(&raw_value).map_err(|error| {
         Error::new(
             Status::GenericFailure,
-            format!("Failed to parse privacy settings: {error}"),
+            format!(
+                "Failed to parse privacy settings at line {}, column {}",
+                error.line(),
+                error.column()
+            ),
         )
     })?;
     settings.normalize();

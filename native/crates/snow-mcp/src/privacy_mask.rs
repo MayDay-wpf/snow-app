@@ -29,6 +29,15 @@ use crate::storage::services::privacy_settings::{PrivacyCustomRule, PrivacySetti
 
 pub mod custom_rules;
 mod db_connection;
+pub mod guards;
+mod policy;
+
+pub use policy::{filter_conversation, preview};
+
+/// 提示词检索等内部场景固定使用全量内置规则。
+pub fn mask_local(text: &str) -> String {
+    policy::preview(text, &PrivacySettings::default())
+}
 
 type ApiResult<T> = std::result::Result<T, String>;
 
@@ -70,6 +79,7 @@ pub const PRIVACY_RULES: &[PrivacyRuleInfo] = &[
     PrivacyRuleInfo { id: "authorization", group: "credential", label: "Authorization token", example: "Bearer ... / Basic ..." },
     PrivacyRuleInfo { id: "url_query_secret", group: "credential", label: "URL query secret", example: "?token=... &api_key=..." },
     PrivacyRuleInfo { id: "context_secret", group: "credential", label: "Sensitive key-value", example: "password=... / api_key: ..." },
+    PrivacyRuleInfo { id: "json_sensitive", group: "credential", label: "Sensitive JSON fields", example: r#"{"password":"abc"}"# },
     PrivacyRuleInfo { id: "cli_option_secret", group: "credential", label: "CLI secret option", example: "--token ... / --password ..." },
     PrivacyRuleInfo { id: "db_connection", group: "credential", label: "Database connection string", example: "Server=...;User Id=...;Password=..." },
     PrivacyRuleInfo { id: "china_id", group: "personal", label: "China ID card number", example: "15 / 18 digits, checksum validated" },
@@ -78,10 +88,8 @@ pub const PRIVACY_RULES: &[PrivacyRuleInfo] = &[
     PrivacyRuleInfo { id: "payment_card", group: "personal", label: "Payment card number", example: "13-19 digits, Luhn validated" },
 ];
 
-/// 规则启停判定：disabled 为已关闭的规则 id 集合；custom 为已编译的自定义规则。
 struct RuleFilter<'a> {
     disabled: &'a [String],
-    custom: &'a [custom_rules::CompiledCustomRule],
 }
 
 impl RuleFilter<'_> {
@@ -509,28 +517,43 @@ fn is_valid_phone_number(value: &str) -> bool {
     true
 }
 
+use std::sync::LazyLock;
+
+static DIRECT: LazyLock<Vec<DirectSecretPattern>> = LazyLock::new(direct_secret_patterns);
+static QUOTED: LazyLock<Regex> = LazyLock::new(quoted_context_pattern);
+static UNQUOTED: LazyLock<Regex> = LazyLock::new(unquoted_context_pattern);
+static CLI: LazyLock<Regex> = LazyLock::new(cli_option_pattern);
+static AUTH: LazyLock<Regex> = LazyLock::new(authorization_pattern);
+static QUERY: LazyLock<Regex> = LazyLock::new(url_query_pattern);
+static ID: LazyLock<Regex> = LazyLock::new(china_id_pattern);
+static MOBILE: LazyLock<Regex> = LazyLock::new(china_mobile_pattern);
+static PHONE: LazyLock<Regex> = LazyLock::new(global_phone_pattern);
+static CARD: LazyLock<Regex> = LazyLock::new(payment_card_pattern);
+
 fn collect_validated_matches(text: &str, matches: &mut Vec<SensitiveMatch>, filter: &RuleFilter) {
     if filter.on("china_id") {
-        for m in china_id_pattern().find_iter(text) {
-            if is_valid_chinese_id(m.as_str()) {
+        for m in ID.find_iter(text) {
+            if guards::accepts("china_id", text, m.start(), m.end()) {
                 add_match(matches, m.start(), m.end(), "china_id", 0.95);
             }
         }
     }
     if filter.on("china_mobile") {
-        for m in china_mobile_pattern().find_iter(text) {
-            add_match(matches, m.start(), m.end(), "phone", 0.9);
+        for m in MOBILE.find_iter(text) {
+            if guards::accepts("china_mobile", text, m.start(), m.end()) {
+                add_match(matches, m.start(), m.end(), "phone", 0.9);
+            }
         }
     }
     if filter.on("global_phone") {
-        for m in global_phone_pattern().find_iter(text) {
+        for m in PHONE.find_iter(text) {
             if is_valid_phone_number(m.as_str()) {
                 add_match(matches, m.start(), m.end(), "phone", 0.9);
             }
         }
     }
     if filter.on("payment_card") {
-        for m in payment_card_pattern().find_iter(text) {
+        for m in CARD.find_iter(text) {
             if is_valid_payment_card(m.as_str()) {
                 add_match(matches, m.start(), m.end(), "payment_card", 0.9);
             }
@@ -540,7 +563,7 @@ fn collect_validated_matches(text: &str, matches: &mut Vec<SensitiveMatch>, filt
 
 fn collect_local_sensitive_matches(text: &str, filter: &RuleFilter) -> Vec<SensitiveMatch> {
     let mut matches = Vec::new();
-    for pattern in direct_secret_patterns() {
+    for pattern in DIRECT.iter() {
         if !filter.on(pattern.rule_id) {
             continue;
         }
@@ -557,7 +580,7 @@ fn collect_local_sensitive_matches(text: &str, filter: &RuleFilter) -> Vec<Sensi
         collect_context_matches_multi(
             text,
             &mut matches,
-            &quoted_context_pattern(),
+            &QUOTED,
             1,
             &[2, 3, 4],
             "context_secret",
@@ -566,7 +589,7 @@ fn collect_local_sensitive_matches(text: &str, filter: &RuleFilter) -> Vec<Sensi
         collect_context_matches_multi(
             text,
             &mut matches,
-            &unquoted_context_pattern(),
+            &UNQUOTED,
             1,
             &[2],
             "context_secret",
@@ -577,7 +600,7 @@ fn collect_local_sensitive_matches(text: &str, filter: &RuleFilter) -> Vec<Sensi
         add_regex_value_group_multi_matches(
             text,
             &mut matches,
-            &cli_option_pattern(),
+            &CLI,
             &[2, 3, 4, 5],
             "context_secret",
             0.85,
@@ -587,7 +610,7 @@ fn collect_local_sensitive_matches(text: &str, filter: &RuleFilter) -> Vec<Sensi
         add_regex_value_group_matches(
             text,
             &mut matches,
-            &authorization_pattern(),
+            &AUTH,
             2,
             "authorization",
             0.95,
@@ -597,7 +620,7 @@ fn collect_local_sensitive_matches(text: &str, filter: &RuleFilter) -> Vec<Sensi
         add_regex_value_group_matches(
             text,
             &mut matches,
-            &url_query_pattern(),
+            &QUERY,
             3,
             "url_query_secret",
             0.85,
@@ -607,7 +630,6 @@ fn collect_local_sensitive_matches(text: &str, filter: &RuleFilter) -> Vec<Sensi
         db_connection::collect_db_connection_matches(text, &mut matches);
     }
     collect_validated_matches(text, &mut matches, filter);
-    custom_rules::collect_matches(text, filter.custom, &mut matches);
     matches
 }
 
@@ -634,16 +656,12 @@ fn merge_sensitive_matches(mut matches: Vec<SensitiveMatch>) -> Vec<SensitiveMat
             merged.push(m);
             continue;
         }
-        let match_len = m.end - m.start;
-        let last_len = last.end - last.start;
-        if m.end > last.end && m.confidence >= last.confidence - 0.1 {
-            last.end = m.end;
-        }
-        if match_len > last_len && m.confidence > last.confidence {
-            last.start = m.start;
-            last.end = m.end;
-            last.match_type = m.match_type.clone();
-            last.confidence = m.confidence;
+        // 交叠区间取并集，不能让保留首尾的内置遮罩露出保密词。
+        if m.end > last.end || (m.match_type == custom_rules::MATCH_TYPE
+            && !last.match_type.starts_with(custom_rules::TEXT_PREFIX))
+        {
+            last.end = last.end.max(m.end);
+            last.match_type = custom_rules::MATCH_TYPE.to_owned();
         }
     }
     merged
@@ -918,102 +936,6 @@ fn restore_image_payloads(masked: &str, payloads: &[(String, String)]) -> Option
     Some(restored)
 }
 
-fn mask_local_rules(text: &str, filter: &RuleFilter) -> String {
-    let matches = collect_local_sensitive_matches(text, filter);
-    apply_matches(text, matches)
-}
-
-/// 全量规则遮罩（提示词上下文等内部场景，不受用户规则开关影响）。
-pub fn mask_local(text: &str) -> String {
-    mask_local_with(text, &[], &[])
-}
-
-/// 按用户关闭的内置规则跳过，并叠加启用的自定义规则后遮罩。
-pub fn mask_local_with(text: &str, disabled: &[String], custom: &[PrivacyCustomRule]) -> String {
-    let compiled = custom_rules::compile_rules(custom);
-    let filter = RuleFilter {
-        disabled,
-        custom: &compiled,
-    };
-    let mut protected = text.to_string();
-    let mut payloads = Vec::new();
-    replace_image_data_url_spans(&mut protected, &mut payloads);
-    if payloads.is_empty() {
-        return mask_local_rules(text, &filter);
-    }
-    let masked = mask_local_rules(&protected, &filter);
-    restore_image_payloads(&masked, &payloads).unwrap_or(masked)
-}
-
-/// 仅应用自定义规则（API 模式远端脱敏后补充执行）。
-fn mask_custom_only(text: &str, custom: &[PrivacyCustomRule]) -> String {
-    let compiled = custom_rules::compile_rules(custom);
-    if compiled.is_empty() {
-        return text.to_string();
-    }
-    let mut matches = Vec::new();
-    custom_rules::collect_matches(text, &compiled, &mut matches);
-    apply_matches(text, matches)
-}
-
-/// Apply the configured privacy mode to already image-free text.
-async fn mask_text_raw(text: &str, settings: &PrivacySettings) -> String {
-    if settings.mode == "api" && !settings.api.url.is_empty() {
-        if let Ok(masked) = mask_with_api(text, settings).await {
-            if settings.custom_rules.iter().all(|rule| !rule.enabled) {
-                return masked;
-            }
-            let custom = settings.custom_rules.clone();
-            let fallback = masked.clone();
-            return tokio::task::spawn_blocking(move || mask_custom_only(&masked, &custom))
-                .await
-                .unwrap_or(fallback);
-        }
-    }
-
-    let text_owned = text.to_string();
-    let disabled = settings.disabled_rules.clone();
-    let custom = settings.custom_rules.clone();
-    match tokio::task::spawn_blocking(move || mask_local_with(&text_owned, &disabled, &custom)).await {
-        Ok(masked) => masked,
-        Err(_) => text.to_string(),
-    }
-}
-
-/// Mask `text` using the configured privacy mode. Local mode is pure regex
-/// and runs synchronously inside `spawn_blocking`; API mode posts to the
-/// configured endpoint and falls back to local rules on any failure.
-/// Image payloads (data URLs and image content blocks) are opaque: they are
-/// swapped for tokens before masking and restored byte-for-byte afterwards.
-pub async fn mask_text(text: &str, settings: &PrivacySettings) -> String {
-    if text.is_empty() {
-        return text.to_string();
-    }
-
-    let prepared = {
-        let text_owned = text.to_string();
-        tokio::task::spawn_blocking(move || protect_image_payloads(&text_owned)).await
-    };
-    let Ok(Some((protected, payloads))) = prepared else {
-        return mask_text_raw(text, settings).await;
-    };
-
-    let masked = mask_text_raw(&protected, settings).await;
-    if let Some(restored) = restore_image_payloads(&masked, &payloads) {
-        return restored;
-    }
-
-    // The remote filter rewrote a placeholder. Never let that lose the image:
-    // mask locally and restore deterministically.
-    let local_text = protected.clone();
-    let disabled = settings.disabled_rules.clone();
-    let custom = settings.custom_rules.clone();
-    let local_masked = tokio::task::spawn_blocking(move || mask_local_with(&local_text, &disabled, &custom))
-        .await
-        .unwrap_or(protected);
-    restore_image_payloads(&local_masked, &payloads).unwrap_or(local_masked)
-}
-
 async fn mask_with_api(text: &str, settings: &PrivacySettings) -> ApiResult<String> {
     let mut headers = reqwest::header::HeaderMap::new();
     headers.insert(
@@ -1094,5 +1016,5 @@ pub async fn mask_tool_result_if_needed(tool_full_name: &str, content: &str) -> 
         return Ok(content.to_string());
     }
 
-    Ok(mask_text(content, &settings).await)
+    policy::filter_result(content, settings).await
 }

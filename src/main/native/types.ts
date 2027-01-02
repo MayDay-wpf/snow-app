@@ -481,6 +481,14 @@ export type PrivacySettings = {
   disabledRules?: string[];
   /** 自定义脱敏规则；省略时后端保留已存储值。 */
   customRules?: PrivacyCustomRule[];
+  allowlist?: string[];
+  words?: PrivacyWord[];
+};
+
+export type PrivacyWord = {
+  value: string;
+  ignoreCase?: boolean;
+  wholeWord?: boolean;
 };
 
 export type PrivacyCustomRule = {
@@ -492,6 +500,11 @@ export type PrivacyCustomRule = {
   /** 替换文本；为空时按字符替换为 *。 */
   replacement: string;
   enabled: boolean;
+  category?: string;
+  groups?: number[];
+  action?: "mask" | "warn" | "block";
+  guards?: string[];
+  allowlist?: string[];
 };
 
 export type PrivacyRuleInfo = {
@@ -2992,6 +3005,8 @@ export type NativeBridge = ImageGenerationNativeApi & {
     sample: string,
     disabledRules: string[],
     customRules: PrivacyCustomRule[],
+    allowlist?: string[],
+    words?: PrivacyWord[],
   ) => Promise<string>;
   getThemeSettings: () => Promise<ThemeSettings>;
   setThemeSettings: (settings: ThemeSettings) => Promise<void>;

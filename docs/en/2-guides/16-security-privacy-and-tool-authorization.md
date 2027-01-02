@@ -20,7 +20,7 @@ Browser popups share the opener webview's session and cookies and preserve `wind
 
 ## 2. Privacy filtering
 
-Privacy filtering is disabled by default (**Settings → Privacy**, settings page id: `privacy-settings`). When enabled, it processes only the **tool results** selected in settings. It is not global DLP for chat input, web pages, logs, Hooks, or every network request.
+Privacy filtering is disabled by default (**Settings → Privacy**, settings page id: `privacy-settings`). When enabled, selected tool results are filtered. The main conversation also checks those tools' arguments and results on the model request copy. When custom rules or confidential words are configured, the local custom policy also applies to user message text. This does not rewrite actual tool execution arguments, scrub stored history, or cover every web page, Hook, log or network request.
 
 The default selected tools are:
 
@@ -32,15 +32,47 @@ The settings UI can additionally select `codebase-search`, `websearch-websearch-
 
 ### 2.1 Local mode
 
-Local mode applies regex and validation rules in the Rust MCP backend before the result crosses the NAPI boundary into Node/Electron. Rules cover private-key blocks, JWTs, common API keys, sensitive key-value pairs, `Authorization` values, URL query tokens, Chinese national ID numbers, and payment-card numbers.
+Local mode applies regex, format validation and context guards in the Rust MCP backend before the result crosses the NAPI boundary into Node/Electron. Rules cover private-key blocks, JWTs, common API keys, sensitive key-value pairs, whole JSON sensitive fields, `Authorization` values, URL query tokens, Chinese national ID numbers, phone numbers, and payment-card numbers.
 
 Local mode does not call an external service, but rules can still produce false positives, false negatives, or leave contextual clues from which a secret can be inferred. Enabling filtering is not a reason to read unnecessary credential files or widen a tool's scope.
 
 ### 2.2 API mode and failure fallback
 
-API mode sends the text to the configured privacy-filter HTTP API as JSON containing `text`, `aggregation_strategy: "simple"`, and `mask_token: "[{label}]"`. When an API key is configured, Snow attempts to send both `x-api-key` and Bearer `Authorization` headers. A successful response must contain `masked_text`.
+In API mode, selected tool results first pass through local rules, the allowlist and secret words; a `block` match aborts immediately without calling the API. Remaining masked text is sent to the configured privacy-filter HTTP API as JSON containing `text`, `aggregation_strategy: "simple"`, and `mask_token: "[{label}]"`. When an API key is configured, Snow attempts to send both `x-api-key` and Bearer `Authorization` headers. A successful response must contain `masked_text`.
 
-The API endpoint therefore becomes another trusted party, and the text being filtered leaves the device. On an HTTP error, network failure, response parsing error, or missing `masked_text`, Snow **falls back to local rules** rather than passing the original text through. Only an exceptional failure of the local background task itself can return the original text, so data minimization and human review are still required for highly sensitive work.
+The API endpoint therefore sees only locally processed text. On an HTTP error, network failure, response parsing error, or missing `masked_text`, Snow **falls back to the local result** rather than passing the original text through. A failure of the local background task returns an error, so data minimization and human review are still required for highly sensitive work.
+
+### 2.3 Custom rules and rule sets
+
+Custom rules remain compatible with the old fields and add categories, multiple capture groups, actions, validation guards and per-rule allowlists. The rule editor accepts a JSON array; rule-set files use a `version: 1` wrapper (`customRules` in `config-manage` also accepts this format):
+
+```json
+{
+  "version": 1,
+  "rules": [
+    {
+      "id": "internal_api_key",
+      "name": "Internal API key",
+      "category": "Credentials / API keys",
+      "pattern": "(?i)corp_(?:key|token)_[a-z0-9]{12,}",
+      "group": 0,
+      "groups": [],
+      "action": "mask",
+      "guards": ["not_variable"],
+      "allowlist": ["corp_example_only"],
+      "replacement": "{{API_KEY}}",
+      "enabled": true
+    }
+  ]
+}
+```
+
+- `group` selects one capture index and `groups` selects several; a nonempty `groups` takes precedence, and `0` means the whole match. Multiple groups and guards avoid duplicating one pattern for different branches.
+- `action` is `mask` (default; replaces captures, using `*` per character when `replacement` is empty), `warn` (records the rule name in the system log without rewriting text; preview shows `[Privacy warn]`), or `block` (prevents the corresponding tool result or main conversation request from leaving and returns a `[Privacy block]` error naming the rule).
+- `guards` run before the action and must all accept the candidate: `china_id`, `luhn`, `public_ip`, `iban`, `ssn`, `mac`, `date`, `email`, `secret_context`, `not_variable`, `url_password`, `china_mobile`. `secret_context` expects the value capture rather than the whole match; `public_ip` excludes private/reserved ranges and version contexts; `china_mobile` ignores numbers embedded in long order IDs.
+- Per-rule `allowlist` exempts exact values for that rule; global `allowlist` exempts matching text from built-in and custom rules. Literal `words` are not exempted by the allowlist and accept optional `{ "value": "...", "ignoreCase": true, "wholeWord": true }` flags; date-shaped words also match equivalents such as `2024-03-05`, `2024年3月5日` and `Mar 5, 2024`.
+- The built-in `json_sensitive` rule masks entire JSON field values whose names look sensitive (`password`, `secret`, `token`, `api_key`, `private_key`, `credential`, `authorization`, `cookie`, `key`, etc.) while excluding `*_id`, `*count`, `tokens`, `token_type`, `public_key` and similar fields. Disable it like any other built-in rule.
+- Settings group rules by `category` with collapse and whole-group toggles. Import/export uses the `privacy-rules.v1.json` format containing custom rules and per-rule allowlists only — no global allowlist, secret words or API credentials. Confirmed imports replace all existing custom rules.
 
 ## 3. Tool authorization flow
 
