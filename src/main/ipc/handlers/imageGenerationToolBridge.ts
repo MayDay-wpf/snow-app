@@ -158,6 +158,8 @@ export const forwardMcpToolChunk = (
   } catch {
     // A disposed renderer must not fail the native task.
   }
+  // Transient per-invocation progress is neither a task snapshot nor a log event.
+  if (metadata.type === "comfy_progress") return;
   recordImageGenerationDelivery(
     chunkSent ? "chunk_ipc_sent" : "chunk_ipc_dropped",
     identity,

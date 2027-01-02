@@ -6,6 +6,10 @@ use super::{
 
 pub(super) type IndexedOutput = (usize, workflow::OutputImage);
 
+pub(super) const DOWNLOAD_FAILED: &str = "ComfyUI /view download failed";
+pub(super) const DOWNLOAD_TIMEOUT: &str = "ComfyUI /view download timed out";
+pub(super) const INVALID_IMAGE: &str = "invalid or unsupported image data";
+
 async fn view(
     client: &ComfyUiClient,
     reference: &Value,
@@ -50,7 +54,7 @@ async fn view(
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
     }
-    Err("ComfyUI /view download failed")
+    Err(DOWNLOAD_FAILED)
 }
 
 /// `decode` 保留原有动图判定；对已启用解码器的格式还要排除仅有文件头的损坏图片。
@@ -102,7 +106,7 @@ pub(super) async fn download(
         };
         let fetched = tokio::time::timeout(timeout, view(client, reference, cancel, runtime))
             .await
-            .unwrap_or(Err("ComfyUI /view download timed out"));
+            .unwrap_or(Err(DOWNLOAD_TIMEOUT));
         let result = match fetched {
             Ok(bytes) => {
                 // 高分辨率解码不要阻塞异步取消/轮询；坏图或解码器异常只影响这一项。
@@ -111,7 +115,7 @@ pub(super) async fn download(
                     .await
                     .ok()
                     .flatten()
-                    .ok_or("invalid or unsupported image data")
+                    .ok_or(INVALID_IMAGE)
             }
             Err(reason) => Err(reason),
         };

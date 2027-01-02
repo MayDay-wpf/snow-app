@@ -1625,6 +1625,12 @@ export const zhTW = {
     "輸入新的提示詞（留空則沿用原提示詞）",
   "toolCall.imagegen.regenerate": "生成",
   "toolCall.imagegen.queued": "排隊中，前面還有 {{count}} 個任務",
+  "toolCall.imagegen.error.comfyConnection": "無法連線至 ComfyUI",
+  "toolCall.imagegen.error.comfyRequestTimeout": "ComfyUI HTTP 請求逾時",
+  "toolCall.imagegen.error.comfyLost": "ComfyUI 找不到任務",
+  "toolCall.imagegen.error.comfyHistory": "無法讀取 ComfyUI 任務紀錄",
+  "toolCall.imagegen.error.comfyTimeout": "等待 ComfyUI 生成結果逾時",
+  "toolCall.imagegen.error.comfyDownload": "ComfyUI 圖片下載失敗",
   "toolCall.imagegen.error.timeout": "生成逾時",
   "toolCall.imagegen.error.auth": "API 金鑰無效或無存取權限",
   "toolCall.imagegen.error.rateLimit": "請求頻率過高或額度已用盡",
@@ -6406,6 +6412,18 @@ export const zhTW = {
   "rightPanel.aiDrawing.generatingDetail": "正在生成圖片，請稍候…",
   "rightPanel.aiDrawing.resultCount": "本次生成 {{count}} 張",
   "rightPanel.aiDrawing.lightboxCounter": "{{index}} / {{total}}",
+  "rightPanel.aiDrawing.errorHint.comfyConnection":
+    "請確認 ComfyUI 已啟動，並核對影像生成設定中的服務位址和連接埠。",
+  "rightPanel.aiDrawing.errorHint.comfyRequestTimeout":
+    "未及時收到 HTTP 回應。請先查看 ComfyUI 佇列和歷史紀錄，避免重複提交。",
+  "rightPanel.aiDrawing.errorHint.comfyLost":
+    "佇列和歷史紀錄中都找不到任務。請檢查服務是否重新啟動、佇列是否被清空，並查看輸出資料夾。",
+  "rightPanel.aiDrawing.errorHint.comfyHistory":
+    "暫時無法確認任務狀態。請檢查 ComfyUI 歷史紀錄 API 和佇列，先不要重複提交。",
+  "rightPanel.aiDrawing.errorHint.comfyTimeout":
+    "等待結果已超過時限。請先查看 ComfyUI 佇列和歷史紀錄，必要時延長生成逾時時間。",
+  "rightPanel.aiDrawing.errorHint.comfyDownload":
+    "請在 ComfyUI 歷史紀錄中查看輸出，檢查圖片檔案和下載 API，無須重新執行工作流程。",
   "rightPanel.aiDrawing.errorHint.timeout":
     "生成耗時過長，可稍後重試，或關閉串流預覽後重試。",
   "rightPanel.aiDrawing.errorHint.auth":

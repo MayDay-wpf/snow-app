@@ -22,7 +22,12 @@ import {
   type ClassifiedImageGenError,
   type ImageGenErrorKind,
 } from "../mainContent/chatMessages/toolCalls/imagegenUtils";
-import type { DrawingGalleryItem, StreamingImageItem } from "./drawingTypes";
+import { comfyProgressText } from "../../utils/comfyProgress";
+import type {
+  DrawingComfyRun,
+  DrawingGalleryItem,
+  StreamingImageItem,
+} from "./drawingTypes";
 import { resolveLibraryDataUrl, resolveUploadDataUrl } from "./LibraryImage";
 import { drawingAnimation, type DrawingAnimation } from "./drawingAnimation";
 import { drawingLabels } from "./drawingLabels";
@@ -37,6 +42,8 @@ export type CanvasGalleryItem = DrawingGalleryItem;
 
 export type DrawingCanvasAreaProps = {
   isGenerating: boolean;
+  comfy?: DrawingComfyRun;
+  stopping: boolean;
   streamingItems: StreamingImageItem[];
   count: number;
   ratio: string;
@@ -112,29 +119,34 @@ const GenerativeSkeletonCard = memo(function GenerativeSkeletonCard({
   index,
   total,
   streaming,
+  livePhase,
   ratioClass,
   t,
 }: {
   index: number;
   total: number;
   streaming?: StreamingImageItem;
+  /** undefined 才启用原有动画；空串表示本请求暂无进度。 */
+  livePhase?: string;
   ratioClass: string;
   t: (key: string, options?: { defaultValue?: string }) => string;
 }): React.JSX.Element {
   const [phaseIndex, setPhaseIndex] = useState(0);
 
-  // 动态模拟采样阶段（纯动画视觉状态切换：采样 → 合成 → 细节）
+  const simulate = livePhase === undefined;
   useEffect(() => {
+    if (!simulate) return;
     const timer1 = window.setTimeout(() => setPhaseIndex(1), 2200);
     const timer2 = window.setTimeout(() => setPhaseIndex(2), 5200);
     return () => {
       window.clearTimeout(timer1);
       window.clearTimeout(timer2);
     };
-  }, []);
+  }, [simulate]);
 
-  const phaseLabel =
-    phaseIndex === 0
+  const phaseLabel = !simulate
+    ? livePhase
+    : phaseIndex === 0
       ? t("rightPanel.aiDrawing.simulatingPhase1", {
           defaultValue: "潜空间采样",
         })
@@ -188,10 +200,9 @@ const GenerativeSkeletonCard = memo(function GenerativeSkeletonCard({
         </div>
       </div>
 
-      {/* 仿真阶段状态徽标 */}
-      <div className="ai-drawing-skeleton-badge">
-        <span className="ai-drawing-skeleton-dot" />
-        <span>{`${cardIndexPadded}/${totalPadded} · ${phaseLabel}`}</span>
+      <div className="ai-drawing-skeleton-badge" title={livePhase || undefined}>
+        {phaseLabel && <span className="ai-drawing-skeleton-dot" />}
+        <span>{`${cardIndexPadded}/${totalPadded}${phaseLabel ? ` · ${phaseLabel}` : ""}`}</span>
       </div>
 
       {/* 卡片底纹微光感 */}
@@ -245,6 +256,8 @@ const AnimationBadge = memo(function AnimationBadge({
 
 export const DrawingCanvasArea = memo(function DrawingCanvasArea({
   isGenerating,
+  comfy,
+  stopping,
   streamingItems,
   count,
   ratio,
@@ -270,21 +283,42 @@ export const DrawingCanvasArea = memo(function DrawingCanvasArea({
   const { t } = useI18n();
   const ratioClass = getRatioClassName(ratio);
 
-  // 1. 生成中状态：无论是否流式，瞬时渲染 count 个卡片骨架槽位，并带动态模拟渲染
+  // ComfyUI 的序号标识请求而非成品图；只有当前请求显示真实阶段。
   if (isGenerating) {
-    const slots = Array.from({ length: Math.max(1, count) }, (_, i) => i);
+    const total = comfy?.count ?? count;
+    const progress = stopping ? undefined : comfy?.progress;
+    const text = progress && comfyProgressText(progress, t);
+    const slots = Array.from({ length: Math.max(1, total) }, (_, i) => i);
     return (
       <>
         <div className="ai-drawing-status ai-drawing-status-generating">
           <Loader2 size={16} strokeWidth={1.8} className="ai-drawing-spin" />
-          <span>
-            {streamingItems.length > 0
-              ? t("toolCall.imagegen.streamingPreview", {
-                  defaultValue: "Generating… preview",
-                })
-              : t("rightPanel.aiDrawing.generatingDetail")}
-          </span>
-          {count > 1 && (
+          {comfy ? (
+            <span
+              role="status"
+              title={text?.full}
+              style={{ overflowWrap: "anywhere" }}
+            >
+              {stopping
+                ? t("rightPanel.aiDrawing.stopping")
+                : (text?.label ?? t("toolCall.imagegen.comfy.noUpdate"))}
+              {text?.detail && (
+                <>
+                  <br />
+                  <small>{text.detail}</small>
+                </>
+              )}
+            </span>
+          ) : (
+            <span>
+              {streamingItems.length > 0
+                ? t("toolCall.imagegen.streamingPreview", {
+                    defaultValue: "Generating… preview",
+                  })
+                : t("rightPanel.aiDrawing.generatingDetail")}
+            </span>
+          )}
+          {!comfy && count > 1 && (
             <span className="ai-drawing-streaming-count">
               {streamingItems.length > 0
                 ? `${streamingItems.length} / ${count}`
@@ -301,7 +335,14 @@ export const DrawingCanvasArea = memo(function DrawingCanvasArea({
               <GenerativeSkeletonCard
                 key={`skeleton-slot-${slotIndex}`}
                 index={slotIndex}
-                total={count}
+                total={total}
+                livePhase={
+                  comfy
+                    ? progress?.index === slotIndex
+                      ? (text?.phase ?? "")
+                      : ""
+                    : undefined
+                }
                 streaming={streaming}
                 ratioClass={ratioClass}
                 t={t}

@@ -21,6 +21,40 @@ pub(crate) fn is_loopback_endpoint(base_url: &str) -> bool {
     })
 }
 
+pub(crate) const CONNECTION_FAILED: &str = "[ComfyUI] Connection failed";
+pub(crate) const REQUEST_TIMEOUT: &str = "[ComfyUI] HTTP request timed out";
+
+// reqwest 的 Display 可能包含带凭据的 URL 或图片路径，不能用于分类或回传。
+fn request_error(error: reqwest::Error) -> Error {
+    Error::from_reason(if error.is_timeout() {
+        REQUEST_TIMEOUT
+    } else if error.is_connect() {
+        CONNECTION_FAILED
+    } else {
+        "ComfyUI request failed"
+    })
+}
+
+// 成功响应必须是有效 JSON；错误响应即使是空正文或 HTML，也应保留 HTTP 状态。
+async fn response_json(response: reqwest::Response, label: &str) -> Result<Value> {
+    let status = response.status();
+    let body = response.json::<Value>().await;
+    if !status.is_success() {
+        return Err(api_error(
+            &format!("ComfyUI {label} failed"),
+            status.as_u16(),
+            &body.unwrap_or(Value::Null),
+        ));
+    }
+    body.map_err(|error| {
+        if error.is_decode() {
+            Error::from_reason(format!("Invalid ComfyUI {label} response"))
+        } else {
+            request_error(error)
+        }
+    })
+}
+
 /// 参考图负载（base64 + mime），与 imagegen 的 `ReferenceImage` 解耦，
 /// 避免共享层反向依赖某个具体 provider 的私有类型。
 pub struct ImagePayload {
@@ -56,9 +90,9 @@ impl ComfyUiClient {
             ));
         }
         if !(base_url.starts_with("http://") || base_url.starts_with("https://")) {
-            return Err(Error::from_reason(format!(
-                "Invalid ComfyUI base URL \"{base_url}\": only http(s) is supported"
-            )));
+            return Err(Error::from_reason(
+                "Invalid ComfyUI base URL: only http(s) is supported",
+            ));
         }
         let http = if is_loopback_endpoint(&base_url) {
             // 避免系统代理转发本机的参考图与工作流；直连请求不跟随重定向。
@@ -68,9 +102,11 @@ impl ComfyUiClient {
                 .user_agent(crate::api::http_client::app_user_agent())
                 .timeout(timeout)
                 .build()
-                .map_err(|error| Error::from_reason(format!("Failed to create HTTP client: {error}")))?
+                .map_err(|_| Error::from_reason("Failed to create HTTP client"))?
         } else {
-            crate::api::http_client::build_proxied_client_with_timeout(timeout).await?
+            crate::api::http_client::build_proxied_client_with_timeout(timeout)
+                .await
+                .map_err(|_| Error::from_reason("Failed to create HTTP client"))?
         };
         Ok(Self { base_url, http })
     }
@@ -89,17 +125,8 @@ impl ComfyUiClient {
             .get(self.url(path))
             .send()
             .await
-            .map_err(|error| Error::from_reason(format!("ComfyUI {label} request failed: {error}")))?;
-        let status = response.status();
-        let body = response.json::<Value>().await;
-        if !status.is_success() {
-            return Err(api_error(
-                &format!("ComfyUI {label} failed"),
-                status.as_u16(),
-                &body.unwrap_or(Value::Null),
-            ));
-        }
-        body.map_err(|_| Error::from_reason(format!("Invalid ComfyUI {label} response")))
+            .map_err(request_error)?;
+        response_json(response, label).await
     }
 
     /// `GET /system_stats`：设备 / 显存 / ComfyUI 版本。
@@ -122,11 +149,9 @@ impl ComfyUiClient {
             .get(self.url("/object_info"))
             .send()
             .await
-            .map_err(|error| {
-                Error::from_reason(format!("ComfyUI object info request failed: {error}"))
-            })?;
+            .map_err(request_error)?;
         let status = response.status();
-        let text = response.text().await.unwrap_or_default();
+        let text = response.text().await.map_err(request_error)?;
         if !status.is_success() {
             let body: Value = serde_json::from_str(&text).unwrap_or_else(|_| json!({}));
             return Err(api_error("ComfyUI object info failed", status.as_u16(), &body));
@@ -139,14 +164,8 @@ impl ComfyUiClient {
         let mut url = reqwest::Url::parse(&self.url("/userdata"))
             .map_err(|error| Error::from_reason(format!("Invalid ComfyUI base URL: {error}")))?;
         url.query_pairs_mut().append_pair("dir", "workflows");
-        let response = self.http.get(url).send().await.map_err(|error| {
-            Error::from_reason(format!("ComfyUI workflow list request failed: {error}"))
-        })?;
-        let status = response.status();
-        let body: Value = response.json().await.unwrap_or_else(|_| json!([]));
-        if !status.is_success() {
-            return Err(api_error("ComfyUI workflow list failed", status.as_u16(), &body));
-        }
+        let response = self.http.get(url).send().await.map_err(request_error)?;
+        let body = response_json(response, "workflow list").await?;
         Ok(body
             .as_array()
             .map(|items| {
@@ -167,15 +186,8 @@ impl ComfyUiClient {
     pub async fn get_workflow(&self, name: &str) -> Result<Value> {
         let encoded = encode_userdata_path(&format!("workflows/{name}"));
         let url = self.url(&format!("/userdata/{encoded}"));
-        let response = self.http.get(url).send().await.map_err(|error| {
-            Error::from_reason(format!("ComfyUI workflow read failed: {error}"))
-        })?;
-        let status = response.status();
-        let body: Value = response.json().await.unwrap_or_else(|_| json!({}));
-        if !status.is_success() {
-            return Err(api_error("ComfyUI workflow read failed", status.as_u16(), &body));
-        }
-        Ok(body)
+        let response = self.http.get(url).send().await.map_err(request_error)?;
+        response_json(response, "workflow read").await
     }
 
     /// `POST /upload/image`：把参考图放进 ComfyUI 的 input 目录，返回可写进工作流的
@@ -186,9 +198,7 @@ impl ComfyUiClient {
         let part = reqwest::multipart::Part::bytes(bytes)
             .file_name(file_name)
             .mime_str(&image.mime_type)
-            .map_err(|error| {
-                Error::from_reason(format!("Failed to build ComfyUI upload part: {error}"))
-            })?;
+            .map_err(|_| Error::from_reason("Failed to build ComfyUI upload part"))?;
         let form = reqwest::multipart::Form::new()
             .part("image", part)
             .text("overwrite", "true")
@@ -200,21 +210,15 @@ impl ComfyUiClient {
             .multipart(form)
             .send()
             .await
-            .map_err(|error| Error::from_reason(format!("ComfyUI image upload failed: {error}")))?;
-        let status = response.status();
-        let body: Value = response.json().await.unwrap_or_else(|_| json!({}));
-        if !status.is_success() {
-            return Err(api_error("ComfyUI image upload failed", status.as_u16(), &body));
-        }
+            .map_err(request_error)?;
+        let body = response_json(response, "image upload").await?;
         let name = body
             .get("name")
             .and_then(Value::as_str)
             .unwrap_or("")
             .trim();
         if name.is_empty() {
-            return Err(Error::from_reason(format!(
-                "ComfyUI upload response is missing `name`: {body}"
-            )));
+            return Err(Error::from_reason("ComfyUI upload response is missing `name`"));
         }
         let subfolder = body
             .get("subfolder")
@@ -237,21 +241,15 @@ impl ComfyUiClient {
             .json(&body)
             .send()
             .await
-            .map_err(|error| Error::from_reason(format!("ComfyUI /prompt request failed: {error}")))?;
-        let status = response.status();
-        let response_body: Value = response.json().await.unwrap_or_else(|_| json!({}));
-        if !status.is_success() {
-            return Err(api_error("ComfyUI prompt failed", status.as_u16(), &response_body));
-        }
+            .map_err(request_error)?;
+        let response_body = response_json(response, "prompt").await?;
         let prompt_id = response_body
             .get("prompt_id")
             .and_then(Value::as_str)
             .map(str::to_string)
             .filter(|id| !id.is_empty())
             .ok_or_else(|| {
-                Error::from_reason(format!(
-                    "ComfyUI /prompt response is missing `prompt_id`: {response_body}"
-                ))
+                Error::from_reason("ComfyUI /prompt response is missing `prompt_id`")
             })?;
         Ok(prompt_id)
     }
@@ -279,7 +277,7 @@ impl ComfyUiClient {
             .get(url)
             .send()
             .await
-            .map_err(|error| Error::from_reason(format!("ComfyUI /view request failed: {error}")))?;
+            .map_err(request_error)?;
         let status = response.status();
         if !status.is_success() {
             let body: Value = response.json().await.unwrap_or_else(|_| json!({}));
@@ -288,11 +286,9 @@ impl ComfyUiClient {
         let bytes = response
             .bytes()
             .await
-            .map_err(|error| Error::from_reason(format!("Failed to read ComfyUI image bytes: {error}")))?;
+            .map_err(request_error)?;
         if bytes.is_empty() {
-            return Err(Error::from_reason(format!(
-                "ComfyUI returned an empty image for \"{filename}\""
-            )));
+            return Err(Error::from_reason("ComfyUI returned an empty image"));
         }
         Ok(bytes.to_vec())
     }
@@ -308,7 +304,7 @@ impl ComfyUiClient {
             .json(&json!({}))
             .send()
             .await
-            .map_err(|error| Error::from_reason(format!("ComfyUI /interrupt failed: {error}")))?;
+            .map_err(request_error)?;
         if !response.status().is_success() {
             let status = response.status().as_u16();
             let body: Value = response.json().await.unwrap_or_else(|_| json!({}));
@@ -326,7 +322,7 @@ impl ComfyUiClient {
             .json(&body)
             .send()
             .await
-            .map_err(|error| Error::from_reason(format!("ComfyUI queue delete failed: {error}")))?;
+            .map_err(request_error)?;
         if !response.status().is_success() {
             let status = response.status().as_u16();
             let body: Value = response.json().await.unwrap_or_else(|_| json!({}));
@@ -361,17 +357,13 @@ impl ComfyUiClient {
             .json(&json!({}))
             .send()
             .await
-            .map_err(|error| Error::from_reason(format!("ComfyUI job cancel failed: {error}")))?;
+            .map_err(request_error)?;
         let status = response.status();
         // 404 = 旧引擎没这个路由；405 = 路由存在但方法不对（同样是版本差异）。
         if status.as_u16() == 404 || status.as_u16() == 405 {
             return Ok(CancelJobOutcome::Unsupported);
         }
-        if !status.is_success() {
-            let body: Value = response.json().await.unwrap_or_else(|_| json!({}));
-            return Err(api_error("ComfyUI job cancel failed", status.as_u16(), &body));
-        }
-        let body: Value = response.json().await.unwrap_or_else(|_| json!({}));
+        let body = response_json(response, "job cancel").await?;
         Ok(
             if body
                 .get("cancelled")
@@ -562,6 +554,49 @@ mod tests {
         for endpoint in ["http://localhost.example.org", "https://example.org/127.0.0.1", "file://localhost/a"] {
             assert!(!is_loopback_endpoint(endpoint), "{endpoint}");
         }
+    }
+
+    #[test]
+    fn malformed_success_is_not_an_empty_workflow_or_noop_cancel() {
+        let (base, handle) = spawn_mock(vec![
+            ("/userdata?", "not-json"),
+            ("/userdata/", "not-json"),
+            ("/api/jobs/p1/cancel", "not-json"),
+        ]);
+        runtime().block_on(async {
+            let client = ComfyUiClient::new(&base, Some(5)).await.unwrap();
+            assert!(client.list_workflows().await.is_err());
+            assert!(client.get_workflow("test.json").await.is_err());
+            assert!(client.cancel_job("p1").await.is_err());
+        });
+        handle.join().unwrap();
+    }
+
+    #[test]
+    fn malformed_error_body_preserves_http_status() {
+        let (base, handle) = spawn_mock_status(vec![("/prompt", 502, "<html>private</html>")]);
+        runtime().block_on(async {
+            let client = ComfyUiClient::new(&base, Some(5)).await.unwrap();
+            let error = client.submit_prompt(&json!({}), "test").await.unwrap_err();
+            assert!(error.reason.contains("502"));
+            assert!(!error.reason.contains("private"));
+        });
+        handle.join().unwrap();
+    }
+
+    #[test]
+    fn transport_errors_do_not_expose_the_request_url() {
+        runtime().block_on(async {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let url = format!("http://{}/private?token=secret", listener.local_addr().unwrap());
+            let http = reqwest::Client::builder().no_proxy().build().unwrap();
+            let request = |timeout| http.get(&url).timeout(timeout).send();
+            let timeout = request(Duration::from_millis(100)).await.unwrap_err();
+            assert_eq!(request_error(timeout).reason, REQUEST_TIMEOUT);
+            drop(listener);
+            let refused = request(Duration::from_secs(10)).await.unwrap_err();
+            assert_eq!(request_error(refused).reason, CONNECTION_FAILED);
+        });
     }
 
     #[test]

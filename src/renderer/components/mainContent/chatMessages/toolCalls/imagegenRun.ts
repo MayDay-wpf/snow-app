@@ -9,6 +9,11 @@
  * interactionId 只标识本次主动尝试，不复用会话任务或上一次重跑的幂等键。
  */
 import { drawingJson } from "../../../../../shared/drawingJson";
+import {
+  advanceComfyProgress,
+  parseComfyProgress,
+  type ComfyProgress,
+} from "../../../../utils/comfyProgress";
 import type { ToolCallInfo } from "../utils/conversationTypes";
 import { isWorkflowHistory, type ImageGenHistory } from "./imagegenHistory";
 import {
@@ -178,8 +183,10 @@ export const runImageGenCall = async (
   history: ImageGenHistory | undefined,
   version: ImageGenVersionMode,
   onStreaming?: (images: ImageGenStreamingImage[]) => void,
+  onProgress?: (progress: ComfyProgress) => void,
 ): Promise<ImageGenOutput> => {
   const request = imageGenRunArgs(argsJson, history, version);
+  let progress: ComfyProgress | undefined;
 
   // 一次点击只生成一次，底层重投同一 IPC 仍携带相同的幂等键。不传原会话/批次。
   const attemptId = `imagegen-rerun-${crypto.randomUUID()}`;
@@ -194,11 +201,28 @@ export const runImageGenCall = async (
       undefined, // checkpointWorkDir
       undefined, // sensitiveAuthorizationToken
       (chunk) => {
-        if (!active || !onStreaming || chunk.stream !== "imagegen") return;
+        if (!active || chunk.stream !== "imagegen") return;
         try {
           const record: unknown = JSON.parse(chunk.data);
+          if (!isRecord(record)) return;
+          if (record.type === "comfy_progress") {
+            const next = parseComfyProgress(record);
+            if (next && advanceComfyProgress(progress, next) === next) {
+              progress = next;
+              onProgress?.(next);
+            }
+            return;
+          }
           if (
-            !isRecord(record) ||
+            record.type === "completed" ||
+            record.type === "failed" ||
+            record.type === "cancelled"
+          ) {
+            active = false;
+            return;
+          }
+          if (
+            !onStreaming ||
             record.type !== "partial_image" ||
             typeof record.data !== "string" ||
             typeof record.mimeType !== "string" ||

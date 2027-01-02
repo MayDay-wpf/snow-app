@@ -108,7 +108,12 @@ import {
   libraryDataCache,
   uploadDataCache,
 } from "./LibraryImage";
+import {
+  advanceComfyProgress,
+  parseComfyProgress,
+} from "../../utils/comfyProgress";
 import type {
+  DrawingComfyRun,
   DrawingGalleryItem,
   DrawingLibraryRecord,
   StreamingImageItem,
@@ -154,7 +159,11 @@ type DrawingPanelContentProps = {
 
 type GenerationState =
   | { status: "idle" }
-  | { status: "running"; streaming: StreamingImageItem[] }
+  | {
+      status: "running";
+      streaming: StreamingImageItem[];
+      comfy?: DrawingComfyRun;
+    }
   | { status: "done"; result: ParsedImageGenResult; draftKey: string }
   | { status: "error"; error: ClassifiedImageGenError };
 
@@ -282,6 +291,12 @@ const ERROR_KIND_ICONS: Record<
   }>
 > = {
   timeout: Clock3,
+  comfyConnection: WifiOff,
+  comfyRequestTimeout: Clock3,
+  comfyLost: FileWarning,
+  comfyHistory: ServerCrash,
+  comfyTimeout: Clock3,
+  comfyDownload: ImageOff,
   auth: KeyRound,
   rateLimit: Gauge,
   contentFiltered: ShieldAlert,
@@ -300,6 +315,9 @@ const ERROR_KIND_ICONS: Record<
 /** 需要引导用户去「图像生成设置」的错误类别（配置类问题）。 */
 const ERROR_KINDS_OPEN_SETTINGS: ReadonlySet<ImageGenErrorKind> = new Set([
   "auth",
+  "comfyConnection",
+  "comfyRequestTimeout",
+  "comfyTimeout",
   "noModel",
   "modelNotFound",
 ]);
@@ -1560,7 +1578,11 @@ export function DrawingPanelContent({
     let submitted = false;
     setStopping(false);
     setCancelNote(null);
-    setGen({ status: "running", streaming: [] });
+    setGen({
+      status: "running",
+      streaming: [],
+      comfy: workflowDriven ? { count } : undefined,
+    });
     const stale = () =>
       activeRun.current !== run ||
       run.cancelled ||
@@ -1638,6 +1660,25 @@ export function DrawingPanelContent({
           }
           try {
             const parsed: unknown = JSON.parse(chunk.data);
+            const progress = workflowDriven && parseComfyProgress(parsed);
+            if (progress) {
+              setGen((prev) => {
+                if (
+                  prev.status !== "running" ||
+                  !prev.comfy ||
+                  prev.comfy.count !== progress.total
+                )
+                  return prev;
+                const next = advanceComfyProgress(
+                  prev.comfy.progress,
+                  progress,
+                );
+                return next === prev.comfy.progress
+                  ? prev
+                  : { ...prev, comfy: { ...prev.comfy, progress: next } };
+              });
+              return;
+            }
             if (
               typeof parsed === "object" &&
               parsed !== null &&
@@ -1691,7 +1732,7 @@ export function DrawingPanelContent({
                       }
                     }
                     merged.sort((a, b) => a.index - b.index);
-                    return { status: "running", streaming: merged };
+                    return { ...prev, streaming: merged };
                   });
                 });
               }
@@ -3651,6 +3692,8 @@ export function DrawingPanelContent({
           />
           <DrawingCanvasArea
             isGenerating={isGenerating}
+            comfy={gen.status === "running" ? gen.comfy : undefined}
+            stopping={stopping}
             streamingItems={streamingItems}
             count={count}
             ratio={ratio}

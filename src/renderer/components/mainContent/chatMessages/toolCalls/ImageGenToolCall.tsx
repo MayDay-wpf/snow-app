@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ComfyProgressCaption } from "./ComfyProgressCaption";
 import { createPortal } from "react-dom";
 import {
   AlertCircle,
@@ -23,7 +24,14 @@ import { rightPanelEvents } from "../../../rightPanel/rightPanelEvents";
 import type { ToolCallInfo } from "../utils/conversationTypes";
 import { getErrorMessage } from "../utils/conversationHelpers";
 import { ToolCallNode } from "./shared/ToolCallNode";
-import { imageGenerationStatusKey } from "../utils/imageGenerationState";
+import {
+  comfyProgressText,
+  type ComfyProgress,
+} from "../../../../utils/comfyProgress";
+import {
+  imageGenerationStatusKey,
+  liveComfyProgress,
+} from "../utils/imageGenerationState";
 import { ImageGenPromptParams } from "./ImageGenPromptParams";
 import { ImageGenToolbar } from "./ImageGenToolbar";
 import {
@@ -65,6 +73,7 @@ type RetryState =
   | {
       status: "running";
       streamingImages: NonNullable<ToolCallInfo["streamingImages"]>;
+      progress?: ComfyProgress;
     }
   | {
       status: "failed";
@@ -73,10 +82,22 @@ type RetryState =
       history: ReturnType<typeof imageGenRetryHistory>;
     };
 
-export const ImageGenToolCall = ({
+export const ImageGenToolCall = ({ toolCall }: ImageGenToolCallProps) => (
+  <ImageGenCard
+    key={JSON.stringify([
+      toolCall.interactionId,
+      toolCall.callId,
+      toolCall.imageGenerationTaskId,
+    ])}
+    toolCall={toolCall}
+  />
+);
+
+const ImageGenCard = ({
   toolCall,
 }: ImageGenToolCallProps): React.JSX.Element => {
   const { t } = useI18n();
+  const retrying = useRef(false);
   const capability = useImageEditCapability();
   const [lightbox, setLightbox] = useState<LightboxTarget | null>(null);
   /** 灯箱当前图片在 galleryItems 中的索引（-1 = 未打开），同批次切换用 */
@@ -111,7 +132,9 @@ export const ImageGenToolCall = ({
       argsJson: string,
       version: ImageGenVersionMode = "checked",
     ): Promise<void> => {
-      if (!options.canRun || retry.status === "running") return;
+      if (!options.canRun || retry.status === "running" || retrying.current)
+        return;
+      retrying.current = true;
       setRetry({ status: "running", streamingImages: [] });
       try {
         const next = await runImageGenCall(
@@ -122,10 +145,14 @@ export const ImageGenToolCall = ({
           (images) => {
             setRetry((prev) =>
               prev.status === "running"
-                ? { status: "running", streamingImages: images }
+                ? { ...prev, streamingImages: images }
                 : prev,
             );
           },
+          (progress) =>
+            setRetry((prev) =>
+              prev.status === "running" ? { ...prev, progress } : prev,
+            ),
         );
         setRefEdit(null);
         setOutput(next);
@@ -137,6 +164,8 @@ export const ImageGenToolCall = ({
           argsJson,
           history: imageGenRetryHistory(error, currentResult.history),
         });
+      } finally {
+        retrying.current = false;
       }
     },
     [toolCall, currentResult.history, options.canRun, retry.status],
@@ -573,7 +602,9 @@ export const ImageGenToolCall = ({
                 className="tool-call-imagegen-download"
                 onClick={() => {
                   const active =
-                    lightboxIndex >= 0 ? galleryItems[lightboxIndex] : undefined;
+                    lightboxIndex >= 0
+                      ? galleryItems[lightboxIndex]
+                      : undefined;
                   const imageKey =
                     active?.image?.path ||
                     active?.key ||
@@ -667,8 +698,7 @@ export const ImageGenToolCall = ({
   // 成功且有图片（本地或远程 URL）：直接以相框画廊展示，不再渲染工具卡片头部
   if (parsedResult.type === "success" && galleryItems.length > 0) {
     const resultImageCount = galleryItems.length;
-    const effectiveModel =
-      parsedResult.model || parsedArgs?.model || "";
+    const effectiveModel = parsedResult.model || parsedArgs?.model || "";
     const toolbarParams = [
       parsedArgs?.size,
       parsedArgs?.quality,
@@ -953,6 +983,9 @@ export const ImageGenToolCall = ({
       retry.status === "running" ||
       parsedResult.type === "pending");
   if (isGenerating && parsedResult.type !== "success") {
+    const progress =
+      retry.status === "running" ? retry.progress : liveComfyProgress(toolCall);
+    const text = progress && comfyProgressText(progress, t);
     const latestStream =
       streamingImages.length > 0
         ? streamingImages[streamingImages.length - 1]
@@ -976,21 +1009,25 @@ export const ImageGenToolCall = ({
                     size={22}
                     aria-hidden="true"
                   />
-                  <span>{generationLabel}</span>
+                  <span>{text?.phase ?? generationLabel}</span>
                 </div>
               )}
             </div>
-            <figcaption className="tool-call-imagegen-figure-caption">
-              <span className="tool-call-imagegen-figure-index">
-                {streamingImages.length > 0 ? streamingImages.length : "…"}
-              </span>
-              <span className="tool-call-imagegen-figure-label">
-                {latestStream
-                  ? t("toolCall.imagegen.streamingPreview")
-                  : generationLabel}
-              </span>
-              <span aria-hidden="true" />
-            </figcaption>
+            {text ? (
+              <ComfyProgressCaption text={text} />
+            ) : (
+              <figcaption className="tool-call-imagegen-figure-caption">
+                <span className="tool-call-imagegen-figure-index">
+                  {streamingImages.length > 0 ? streamingImages.length : "…"}
+                </span>
+                <span className="tool-call-imagegen-figure-label">
+                  {latestStream
+                    ? t("toolCall.imagegen.streamingPreview")
+                    : generationLabel}
+                </span>
+                <span aria-hidden="true" />
+              </figcaption>
+            )}
           </figure>
         </div>
       </div>
@@ -1028,11 +1065,10 @@ export const ImageGenToolCall = ({
               <span className="tool-call-error-title">
                 {t(imageGenErrorTitleKey(classifiedError.kind))}
               </span>
-              {classifiedError.detail ? (
-                <span className="tool-call-error-detail">
-                  {classifiedError.detail}
-                </span>
-              ) : null}
+              <span className="tool-call-error-detail">
+                {classifiedError.detail ||
+                  t(`rightPanel.aiDrawing.errorHint.${classifiedError.kind}`)}
+              </span>
             </span>
           </div>
         ) : null}

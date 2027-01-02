@@ -930,6 +930,7 @@ impl ImageGenService {
                     seed,
                     timeout_secs,
                     workbench,
+                    on_chunk,
                 )
                 .await
             }

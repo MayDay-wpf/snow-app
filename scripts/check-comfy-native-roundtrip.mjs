@@ -335,6 +335,7 @@ async function roundtrip(native) {
       output: [],
     },
   };
+  let progress;
   const server = createServer(async (req, res) => {
     const chunks = [];
     for await (const c of req) chunks.push(c);
@@ -343,11 +344,14 @@ async function roundtrip(native) {
       res
         .writeHead(200, { "content-type": "application/json" })
         .end(JSON.stringify(o));
+    if (progress?.handle(path, res, reply)) return;
     if (path === "/object_info") return reply(types);
     if (path === "/upload/image")
       return reply({ name: "qa-ref.png", subfolder: "", type: "input" });
     if (path === "/prompt" && req.method === "POST") {
-      posts.push(api.parseDrawingJson(Buffer.concat(chunks).toString()).prompt);
+      const body = api.parseDrawingJson(Buffer.concat(chunks).toString());
+      posts.push(body.prompt);
+      progress?.submitted(body.client_id);
       return reply({ prompt_id: "qa-" + posts.length, number: posts.length });
     }
     if (path.startsWith("/history/")) {
@@ -437,7 +441,7 @@ async function roundtrip(native) {
       );
     await save();
     let sequence = 0;
-    const call = async (fn, tool, args) => {
+    const invoke = async (fn, tool, args, notify = () => {}) => {
       const data =
         tool === "imagegen-generate"
           ? {
@@ -452,12 +456,16 @@ async function roundtrip(native) {
         undefined,
         undefined,
         undefined,
-        ...Array(7).fill(() => {}),
+        notify,
+        ...Array(6).fill(() => {}),
         undefined,
         undefined,
         undefined,
       );
-      const value = JSON.parse(raw);
+      return JSON.parse(raw);
+    };
+    const call = async (fn, tool, args) => {
+      const value = await invoke(fn, tool, args);
       if (value.status === "failed" || value.isError || value.error)
         throw Error(
           String(value.error || value.contentPreview || value.message),
@@ -692,6 +700,27 @@ async function roundtrip(native) {
         failures.push(error);
       }
     }
+    const { verifyProgress } = await import(
+      new URL("comfy-qa-progress.mjs", import.meta.url)
+    );
+    await verifyProgress({
+      server,
+      posts,
+      views,
+      verify,
+      async run(entry, fixture) {
+        const fn =
+          entry === "workbench"
+            ? native.callComfyWorkbench
+            : native.callMcpTool;
+        progress = fixture;
+        try {
+          return await invoke(fn, "imagegen-generate", args, fixture.notify);
+        } finally {
+          progress = undefined;
+        }
+      },
+    });
     async function checkDefault(fn, base, key, path, node, value) {
       const before = posts.length;
       for (const name of [key, path, path.replace(".", ".inputs.")]) {

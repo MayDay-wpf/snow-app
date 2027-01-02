@@ -1020,6 +1020,12 @@ export const galleryCommonParams = (
 // ---------------------------------------------------------------------------
 
 export type ImageGenErrorKind =
+  | "comfyConnection"
+  | "comfyRequestTimeout"
+  | "comfyLost"
+  | "comfyHistory"
+  | "comfyTimeout"
+  | "comfyDownload"
   | "timeout"
   | "auth"
   | "rateLimit"
@@ -1190,10 +1196,22 @@ const ERROR_CLASSIFIERS: Array<{
   },
 ];
 
+// 只认本地回执首句，不能根据云端自由文本中的 timeout、history 或 /view 推断。
+const COMFY_ERRORS = new Map<string, ImageGenErrorKind>([
+  ["[ComfyUI] Connection failed", "comfyConnection"],
+  ["[ComfyUI] HTTP request timed out", "comfyRequestTimeout"],
+  ["[ComfyUI] Task lost", "comfyLost"],
+  ["[ComfyUI] History unavailable", "comfyHistory"],
+  ["[ComfyUI] Generation timed out", "comfyTimeout"],
+  ["[ComfyUI] Image download failed", "comfyDownload"],
+]);
+
 /** 将后端英文错误消息归类为本地化类别。 */
 export const classifyImageGenError = (
   message: string,
 ): ClassifiedImageGenError => {
+  const kind = COMFY_ERRORS.get(message.split(".", 1)[0]);
+  if (kind) return { kind, detail: "" };
   const lower = message.toLowerCase();
   for (const rule of ERROR_CLASSIFIERS) {
     if (rule.test(lower)) {
@@ -1206,6 +1224,17 @@ export const classifyImageGenError = (
 /** 本地化标题对应的 i18n key（配合 t() 使用）。 */
 export const imageGenErrorTitleKey = (kind: ImageGenErrorKind): string =>
   `toolCall.imagegen.error.${kind}`;
+
+/** 图集和重试错误不展示内部回执标识；其它渠道保持原文。 */
+export function imageGenFailureText(
+  message: string,
+  t: (key: string) => string,
+) {
+  const kind = COMFY_ERRORS.get(message.split(".", 1)[0]);
+  return kind
+    ? `${t(imageGenErrorTitleKey(kind))} · ${t(`rightPanel.aiDrawing.errorHint.${kind}`)}`
+    : message;
+}
 
 /** 宽高比超过该阈值视为超宽（通栏展示），低于该阈值视为超窄（限高展示） */
 export const IMG_WIDE_RATIO = 1.6;

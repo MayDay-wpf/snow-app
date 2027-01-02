@@ -7,7 +7,10 @@ import {
   partialFailureNote,
 } from "./imagegenHistory";
 import type { ImageGenRunOptions, ImageGenVersionMode } from "./imagegenRun";
-import type { ParsedImageGenResult } from "./imagegenUtils";
+import {
+  imageGenFailureText,
+  type ParsedImageGenResult,
+} from "./imagegenUtils";
 
 type Props = {
   result: ParsedImageGenResult;
@@ -90,7 +93,7 @@ export const ImageGenHistoryPanel = ({
       ) : null}
       {failed !== undefined ? (
         <div role="alert" className="tool-call-error">
-          {text.failed}: {failed}
+          {text.failed}: {imageGenFailureText(failed, t)}
         </div>
       ) : null}
       {!canRun ? (

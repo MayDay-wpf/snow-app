@@ -8,6 +8,13 @@
  */
 
 import type { GeneratedImage } from "../mainContent/chatMessages/toolCalls/imagegenUtils";
+import type { ComfyProgress } from "../../utils/comfyProgress";
+
+/** 绑定提交时的工作流和请求数，切换模型或修改表单不影响正在运行的画布。 */
+export type DrawingComfyRun = {
+  count: number;
+  progress?: ComfyProgress;
+};
 
 /** 图库历史记录（与 `listImageLibrary` 返回的记录同构）。 */
 export type DrawingLibraryRecord = {
@@ -80,9 +87,7 @@ export const formatImageAspectRatio = (
     if (best) {
       return `${best[0]}:${best[1]}`;
     }
-    return ratio >= 1
-      ? `${ratio.toFixed(1)}:1`
-      : `1:${(1 / ratio).toFixed(1)}`;
+    return ratio >= 1 ? `${ratio.toFixed(1)}:1` : `1:${(1 / ratio).toFixed(1)}`;
   }
   return `${rw}:${rh}`;
 };

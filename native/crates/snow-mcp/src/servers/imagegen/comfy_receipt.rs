@@ -1,8 +1,33 @@
 //! 执行条件、每次已提交的参数、每个已下载的产物分别记录。不得投影渠道原文或图片数据。
 use super::{workflow, CleanupOutcome, ComfyRequestSummary, ImageGenChannel, ImageGenModelItem};
+use crate::comfyui::client::{CONNECTION_FAILED, REQUEST_TIMEOUT};
 use crate::comfyui::profile::workflow_hash;
 use serde_json::{json, Value};
 use std::collections::HashMap;
+
+const LOST: &str = "[ComfyUI] Task lost";
+const HISTORY: &str = "[ComfyUI] History unavailable";
+const TIMEOUT: &str = "[ComfyUI] Generation timed out";
+const DOWNLOAD: &str = "[ComfyUI] Image download failed";
+
+pub(super) fn request_failure(error: &napi::Error, before_submission: bool) -> &'static str {
+    match error.reason.as_str() {
+        CONNECTION_FAILED => CONNECTION_FAILED,
+        REQUEST_TIMEOUT => REQUEST_TIMEOUT,
+        _ if before_submission => "request failed before submission",
+        _ => "ComfyUI request failed",
+    }
+}
+
+pub(super) fn history_failure(error: &napi::Error) -> &'static str {
+    if error.reason.starts_with("ComfyUI lost the task") {
+        LOST
+    } else if error.reason.starts_with("ComfyUI generation timed out") {
+        TIMEOUT
+    } else {
+        HISTORY
+    }
+}
 
 pub(super) struct Conditions<'a> {
     pub channel: &'a ImageGenChannel,
@@ -178,7 +203,18 @@ impl RunReceipt {
             result["status"] = json!("failed");
             result["isError"] = json!(true);
             result["errorCode"] = json!("generation_failed");
-            "ComfyUI generation returned no images.".to_string()
+            // 纯文本转发也必须保留类别；仅失败终态以首个已知原因开头。
+            let category = self.missing_outputs.iter().find_map(|item| {
+                use super::outputs::{DOWNLOAD_FAILED, DOWNLOAD_TIMEOUT, INVALID_IMAGE};
+                match item["reason"].as_str()? {
+                    DOWNLOAD_FAILED | DOWNLOAD_TIMEOUT | INVALID_IMAGE => Some(DOWNLOAD),
+                    reason @ (CONNECTION_FAILED | REQUEST_TIMEOUT | LOST | HISTORY | TIMEOUT) => {
+                        Some(reason)
+                    }
+                    _ => None,
+                }
+            });
+            format!("{}.", category.unwrap_or("ComfyUI generation returned no images"))
         } else if partial {
             format!("Partial success: saved {generated} image(s).")
         } else {
@@ -190,10 +226,16 @@ impl RunReceipt {
                 .iter()
                 .filter_map(|m| m["reason"].as_str())
                 .collect();
-            message.push_str(&format!(
-                " {missing} missing output(s): {}. Do not resubmit the batch.",
-                reasons.into_iter().collect::<Vec<_>>().join("; ")
-            ));
+            let details = reasons
+                .into_iter()
+                .filter(|reason| !message.starts_with(*reason))
+                .collect::<Vec<_>>();
+            message.push_str(&format!(" {missing} missing output(s)"));
+            if !details.is_empty() {
+                message.push_str(": ");
+                message.push_str(&details.join("; "));
+            }
+            message.push_str(". Do not resubmit the batch.");
         }
         if generated > 0 {
             message.push_str(" Images are displayed in the built-in UI; do not repeat paths or render them again. To continue editing or inspecting a saved image, pass its image/ path to images[].path or image-describe.");
@@ -333,6 +375,43 @@ pub(super) fn js_seed(value: u64) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn failure_categories_do_not_copy_engine_details_or_change_terminal_states() {
+        use super::super::outputs::{DOWNLOAD_FAILED, DOWNLOAD_TIMEOUT, INVALID_IMAGE};
+        let history = |message: &str| history_failure(&napi::Error::from_reason(message.to_owned()));
+        assert_eq!(history("ComfyUI lost the task (private)"), LOST);
+        assert_eq!(history("ComfyUI generation timed out after 60s (private)"), TIMEOUT);
+        assert_eq!(history(REQUEST_TIMEOUT), HISTORY);
+        assert_eq!(history("private: ComfyUI generation timed out"), HISTORY);
+        let other = napi::Error::from_reason("private: connection timeout");
+        assert_eq!(request_failure(&other, true), "request failed before submission");
+        assert_eq!(request_failure(&other, false), "ComfyUI request failed");
+        for reason in [CONNECTION_FAILED, REQUEST_TIMEOUT] {
+            assert_eq!(request_failure(&napi::Error::from_reason(reason), false), reason);
+        }
+        for (reason, category) in [
+            (CONNECTION_FAILED, CONNECTION_FAILED),
+            (REQUEST_TIMEOUT, REQUEST_TIMEOUT),
+            (LOST, LOST),
+            (HISTORY, HISTORY),
+            (TIMEOUT, TIMEOUT),
+            (DOWNLOAD_FAILED, DOWNLOAD),
+            (DOWNLOAD_TIMEOUT, DOWNLOAD),
+            (INVALID_IMAGE, DOWNLOAD),
+        ] {
+            let mut receipt = RunReceipt::default();
+            receipt.request_failed(reason);
+            receipt.request_failed("ComfyUI request failed");
+            let mut result = json!({});
+            receipt.finish(&mut result, 0, false);
+            assert_eq!(result["errorCode"], "generation_failed");
+            assert!(result["error"].as_str().unwrap().starts_with(category));
+            assert_eq!(result["error"], result["contentPreview"]);
+            assert_eq!(result["error"], result["content"][0]["text"]);
+            assert_eq!(result["missingOutputCount"], 1);
+        }
+    }
 
     #[test]
     fn stage_dimensions_require_complete_distinct_numeric_targets() {
